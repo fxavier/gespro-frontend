@@ -80,14 +80,19 @@ A autorização para executar uma acção concreta, no formato
 `modulo:accao[:sub-accao]`. O catálogo é global e igual para todos os Tenants —
 o que varia entre Tenants é quem tem o quê, nunca o que existe.
 
+O primeiro segmento é um nome histórico e **não** é o [[Módulo]]: a tesouraria e a
+contabilidade partilham `financas`, e as contas a pagar estão no Núcleo apesar de
+começarem por `compras`. Uma Permissão só vale se o Papel a tiver **e** o seu Módulo
+estiver activo.
+
 ## Subscrição e planos
 
 ### Plano
 Um escalão do catálogo que a GestPro vende (hoje Básico, Profissional e
 Empresarial). O catálogo vive na tabela `Plano` e é gerido pelo
 Administrador de plataforma (ADR-0049): pode ganhar planos novos e um plano pode
-ficar **Arquivado**. Determina o preço, os Limites do Plano e as funcionalidades
-anunciadas ao cliente. O preço é do escalão, não
+ficar **Arquivado**. Determina o preço, os Limites do Plano, os [[Módulo]]s incluídos e
+as funcionalidades anunciadas ao cliente. O preço é do escalão, não
 do número de pessoas: acrescentar um Utilizador dentro do Limite não muda o que
 se paga.
 
@@ -145,6 +150,9 @@ fecha. Os dados não se apagam: apagar é um acto pedido pelo cliente, nunca um 
 Pagar e exportar continuam a funcionar em Leitura. Um estado de onde o cliente não pudesse
 sair seria uma armadilha, não uma cobrança.
 
+> **Não confundir com** o [[Módulo em Leitura]]: esse é uma fatia do Tenant, sem prazo, e o resto
+> do Tenant continua a escrever.
+
 _Evitar_: suspenso, congelado, read-only.
 
 ### Fechado
@@ -170,6 +178,79 @@ usar o que tem e deixa de poder criar mais.
 Nunca se recusa a descida de Plano por causa disto, e nunca se desactiva ninguém em nome do
 cliente: escolher quais das pessoas dele perdem o acesso não é uma decisão nossa. Ver
 [[Utilizador]].
+
+## Módulos
+
+### Módulo
+Uma fatia funcional do ERP — Faturação, Inventário, RH, Produção… — que o Tenant pode ter ou não
+ter, e ligar ou desligar. Que Módulos existem é decidido pela GestPro e é igual para todos; um
+Módulo pode depender de outro (o POS não funciona sem Inventário).
+
+**Não é:** uma [[Permissão]] (essa diz *quem* pode, o Módulo diz *se* o Tenant tem); nem o
+primeiro segmento do código da Permissão; nem uma linha das funcionalidades anunciadas do
+[[Plano]], que é texto e não autoriza nada.
+
+_Evitar_: feature, funcionalidade, add-on, pacote.
+
+### Núcleo
+O Módulo que todo o Tenant tem, sempre: contabilidade geral, IVA, contas a pagar, entidades
+mestre (clientes, fornecedores, produtos) e administração do Tenant. É o destino de quase tudo
+o que os outros Módulos fazem.
+
+**Não é:** um Módulo que se venda, se ligue ou se desligue; nem «o plano mais baixo».
+
+### Direito ao módulo
+O Tenant pode usar o Módulo porque o seu [[Plano]] o inclui ou porque o comprou como
+[[Módulo adicional]]. É um facto comercial: só a GestPro (pelo Plano) e a cobrança (pelo
+adicional) o mudam.
+
+**Não é:** estar ligado. Ter direito e não querer usar é [[Desligado]]; querer usar e não ter
+direito não se resolve nas definições, resolve-se a comprar.
+
+### Módulo adicional
+Um Módulo comprado à parte do Plano, com preço próprio por Módulo, cobrado na mesma subscrição
+e no mesmo ciclo da [[Assinatura]].
+
+**Não é:** um assento (o preço nunca é por pessoa); nem outro Plano; nem um Módulo que o Plano
+do Tenant já inclui — esse não se vende duas vezes.
+
+### Ligado
+O Módulo com direito que o Tenant escolheu usar. É o que todo o Módulo com direito é até alguém
+o desligar.
+
+### Desligado
+O Módulo com direito que o Tenant escolheu não usar: some do menu e das rotas, os dados ficam, e
+volta a ligar-se sem pagar nada. É uma preferência do cliente, decidida pelo administrador do
+Tenant.
+
+**Não é:** perder o direito (desligado continua pago e religa num clique); nem apagar ou anular
+nada do que lá foi feito; nem [[Indisponível]].
+
+_Evitar_: desactivado (colide com o Utilizador desactivado), suspenso, inactivo.
+
+### Módulo em Leitura
+Um Módulo que o Tenant já usou e que deixou de poder usar — perdeu o direito, ou perdeu uma
+dependência. Vê e exporta o que é seu; não grava, excepto para fechar o que ficou a meio (uma
+caixa aberta). Não tem prazo nem fecha.
+
+**Não é:** a [[Leitura]] do Tenant, que abrange tudo, dura trinta dias e acaba em [[Fechado]];
+nem [[Desligado]], que foi o cliente a escolher. Os números que o Módulo já produziu continuam a
+contar no resto do Tenant — o IVA, a tesouraria, um salário.
+
+### Indisponível
+Um Módulo que o Tenant nunca usou e que não pode estar activo — porque não tem direito a ele, ou
+porque um Módulo de que depende não está activo. Não aparece no menu, só na lista de Módulos, com a
+razão: «disponível para adicionar» ou «depende de …».
+
+**Não é:** [[Desligado]] (esse tem direito); nem [[Módulo em Leitura]] (esse tem dados do
+cliente, e por isso nunca se esconde).
+
+### Já usado
+O Módulo em que o Tenant alguma vez gravou — directamente, ou por outro Módulo que dependa dele
+(uma venda no POS usa o Inventário). Decide se a perda de direito dá [[Módulo em Leitura]] ou
+[[Indisponível]]. Na dúvida, um Módulo conta como já usado.
+
+**Não é:** ter registos visíveis hoje; nem estar ligado.
 
 ## Contabilidade
 
