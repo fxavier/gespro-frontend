@@ -135,6 +135,57 @@ describe('catálogo de módulos — integrações opcionais (ADR-0051 §1)', () 
     expect(lista.some((i: { com: CodigoModulo; tipo: string }) => i.com === com && i.tipo === tipo)).toBe(true);
   });
 
+  /**
+   * Linha «ANALYTICS e `/dashboard` → todos | apresentação» do §1, derivada do código (iteração 2 do 1.1-v),
+   * não do «todos» genérico: um módulo-fonte é aquele cujos modelos a secção de KPI lê. Modelos do NUCLEO
+   * (`contaPagar`, `produto`, `cliente`, `user`) não criam integração.
+   *
+   * ANALYTICS — `kpi*Impl` de `src/server/services/plataforma/analytics.service.ts`:
+   *   VENDAS_POS  venda (l. 59, 68, 78), comissao (l. 88)
+   *   INVENTARIO  saldoStock (l. 121), movimentoStock (l. 137, 143)
+   *   COMPRAS     pedidoCompra (l. 177, 185)
+   *   CAIXA       sessaoCaixa (l. 238), movimentoCaixa (l. 243, 264, 273)
+   *   RH          colaborador (l. 318), registoAssiduidade (l. 319), solicitacaoFerias (l. 322)
+   *   PROJETOS    projeto (l. 323), timesheet (l. 324)
+   *   TICKETS     ticket (l. 358, 361, 368)
+   *   TRANSPORTE  viatura (l. 375–377), atividade (l. 378)
+   *   TESOURARIA  movimentoBancario reconciliado (l. 282–283, `reconciliacaoRatio`) — reconciliação bancária, ADR §1
+   *
+   * NUCLEO (`/dashboard`) — os campos que `src/app/dashboard/page.tsx` mostra, vindos de `dashboardGeralImpl`
+   * (analytics.service.ts l. 403), e o `ChecklistOnboarding` (page.tsx l. 184):
+   *   VENDAS_POS  dados.vendas.* (page.tsx l. 67, 73) ← venda
+   *   INVENTARIO  dados.stock.* (l. 83, 87) ← saldoStock
+   *   COMPRAS     dados.compras.pedidosPendentes (l. 92) ← pedidoCompra
+   *   CAIXA       dados.financas.resultadoLiquido / saldoCaixaAtual (l. 98, 102) ← movimentoCaixa, sessaoCaixa
+   *   RH          dados.rh.* (l. 120, 121) ← colaborador, registoAssiduidade
+   *   TICKETS     dados.operacoes.ticket* (l. 126, 127, 132) ← ticket
+   *   FATURACAO   checklist-onboarding.tsx l. 44 (fatura.count)
+   * PROJETOS e TRANSPORTE são calculados por `dashboardGeralImpl` mas o `/dashboard` não os mostra: não entram.
+   */
+  const APRESENTACAO: Partial<Record<CodigoModulo, readonly CodigoModulo[]>> = {
+    ANALYTICS: ['VENDAS_POS', 'INVENTARIO', 'COMPRAS', 'CAIXA', 'RH', 'PROJETOS', 'TICKETS', 'TRANSPORTE', 'TESOURARIA'],
+    NUCLEO: ['VENDAS_POS', 'INVENTARIO', 'COMPRAS', 'CAIXA', 'RH', 'TICKETS', 'FATURACAO'],
+  };
+
+  it.each(Object.entries(APRESENTACAO) as [CodigoModulo, readonly CodigoModulo[]][])(
+    '%s: as integrações de apresentação são exactamente os módulos-fonte que as suas secções de KPI lêem',
+    (de, fontes) => {
+      const declaradas = (MODULOS[de].integracoesOpcionais ?? [])
+        .filter((i: { tipo: string }) => i.tipo === 'apresentacao')
+        .map((i: { com: CodigoModulo }) => i.com)
+        .sort();
+      expect(declaradas).toEqual([...fontes].sort());
+    },
+  );
+
+  it('só ANALYTICS e NUCLEO (/dashboard) declaram integrações de apresentação', () => {
+    const outros = definicoes()
+      .filter((d) => d.codigo !== 'ANALYTICS' && d.codigo !== 'NUCLEO')
+      .filter((d) => (d.integracoesOpcionais ?? []).some((i: { tipo: string }) => i.tipo === 'apresentacao'))
+      .map((d) => d.codigo);
+    expect(outros).toEqual([]);
+  });
+
   it('uma integração opcional aponta para um código válido, outro módulo, e nunca é dependência dura', () => {
     for (const d of definicoes()) {
       for (const i of d.integracoesOpcionais ?? []) {
@@ -279,6 +330,8 @@ describe('moduloDaRota (ADR-0051 §1)', () => {
     ['/contabilidade/reconciliacao?periodo=3', 'TESOURARIA'],
     ['/contabilidade/reconciliacao#topo', 'TESOURARIA'],
     // fora do catálogo (ADR §Consequências: `/stock` e `/procurement` ficam de fora)
+    // centro de notificações é transversal (decisão do orquestrador, iteração 2 do 1.1-v)
+    ['/notificacoes', 'NUCLEO'],
     ['/stock', null],
     ['/procurement', null],
   ])('moduloDaRota(%j) → %j', (caminho, esperado) => {
