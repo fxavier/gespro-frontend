@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
 import { withCron } from '@/lib/api/with-cron';
+import type { CodigoModulo } from '@/lib/modulos';
+
+/** Módulo a que este cron pertence (ADR-0051 §4). Verificado pelo gate-modulos.mjs. */
+export const MODULO: CodigoModulo = 'NUCLEO';
 import { logger } from '@/server/observability/logger';
 import { reconciliarIdentidades } from '@/server/auth/reconciliacao';
 

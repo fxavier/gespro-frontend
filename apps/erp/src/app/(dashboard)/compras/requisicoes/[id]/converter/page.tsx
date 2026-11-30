@@ -13,6 +13,7 @@ import { comprasService } from '@/server/services/compras/compras.service';
 import { PageHeader, StatusBadge, EmptyState } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
 import { ConverterRequisicaoForm } from './_components/converter-requisicao-form';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -23,7 +24,8 @@ export default async function ConverterRequisicaoPage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   let requisicao;
@@ -35,7 +37,7 @@ export default async function ConverterRequisicaoPage({ params }: Props) {
   if (!requisicao) notFound();
 
   const detalhe = `/compras/requisicoes/${id}`;
-  if (requisicao.status !== 'APROVADA' || !permissions.includes('compras:pedido:criar')) {
+  if (requisicao.status !== 'APROVADA' || !permissoes.has('compras:pedido:criar')) {
     redirect(detalhe);
   }
 

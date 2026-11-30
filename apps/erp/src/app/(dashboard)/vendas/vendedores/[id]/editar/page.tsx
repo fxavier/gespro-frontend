@@ -6,6 +6,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { vendedorService } from '@/server/services/comercial/index';
 import { NotFoundError } from '@/lib/errors';
 import { PageHeader } from '@/components/patterns';
@@ -20,8 +21,9 @@ export default async function EditarVendedorPage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let vendedor;
   try {
@@ -32,7 +34,7 @@ export default async function EditarVendedorPage({ params }: Props) {
   }
 
   const perfil = `/vendas/vendedores/${id}`;
-  if (!permissions.includes('vendas:vendedores:editar')) redirect(perfil);
+  if (!permissoes.has('vendas:vendedores:editar')) redirect(perfil);
 
   return (
     <div className="p-6 space-y-6">

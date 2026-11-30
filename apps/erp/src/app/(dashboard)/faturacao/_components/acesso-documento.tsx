@@ -1,6 +1,7 @@
 import 'server-only';
 import Link from 'next/link';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Button } from '@/components/ui/button';
 
 /**
@@ -30,8 +31,9 @@ export interface AcessoDocumento {
 /** Sem sessão, vai para o login. */
 export async function acessoDocumento(): Promise<AcessoDocumento> {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
-  return { ctx: { tenantId, userId }, tem: (p) => permissions.includes(p) };
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
+  return { ctx: { tenantId, userId }, tem: (p) => permissoes.has(p) };
 }
 
 

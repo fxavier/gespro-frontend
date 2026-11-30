@@ -1,5 +1,6 @@
 import 'server-only';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as contabilidadeService from '@/server/services/financas/contabilidade.service';
 import type { ExercicioContabil } from '@/server/services/financas/contabilidade.interface';
@@ -25,14 +26,15 @@ export interface AcessoExercicios {
 /** Sessão + permissões do encerramento e da aplicação do resultado. Sem sessão, vai para o login. */
 export async function acessoExercicios(): Promise<AcessoExercicios> {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   return {
     ctx: { tenantId, userId },
-    podeEncerrar: permissions.includes(PERM_ENCERRAR),
-    podeReabrir: permissions.includes(PERM_REABRIR),
-    podeEncerrarDefinitivo: permissions.includes(PERM_ENCERRAR_DEFINITIVO),
-    podeAplicarResultado: permissions.includes(PERM_APLICAR_RESULTADO),
-    podeExportar: permissions.includes(PERM_EXPORTAR),
+    podeEncerrar: permissoes.has(PERM_ENCERRAR),
+    podeReabrir: permissoes.has(PERM_REABRIR),
+    podeEncerrarDefinitivo: permissoes.has(PERM_ENCERRAR_DEFINITIVO),
+    podeAplicarResultado: permissoes.has(PERM_APLICAR_RESULTADO),
+    podeExportar: permissoes.has(PERM_EXPORTAR),
   };
 }
 

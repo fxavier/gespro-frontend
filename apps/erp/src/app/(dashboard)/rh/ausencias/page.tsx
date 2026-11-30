@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { prisma } from '@/server/db/client';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Button } from '@/components/ui/button';
 import { PageHeader, FilterBar, TableSkeleton } from '@/components/patterns';
 import type { FilterConfig } from '@/components/patterns';
@@ -112,7 +113,8 @@ export default async function AusenciasPage({
   const { session } = await exigirSessaoDeTenant();
 
   const { tenantId, id: userId } = session.user;
-  const podeAprovar = (session.user.permissions ?? []).includes('rh:ausencias:aprovar');
+  const permissoes = await permissoesDoPedido();
+  const podeAprovar = permissoes.has('rh:ausencias:aprovar');
 
   const rawParams = await searchParams;
   const flatParams: Record<string, string> = {};

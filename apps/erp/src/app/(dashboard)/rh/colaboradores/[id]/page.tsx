@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Edit, ArrowLeft, Mail, Phone } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { ColaboradorService } from '@/server/services/pessoas-projetos/rh.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader, StatusBadge, DetailShell } from '@/components/patterns';
@@ -36,7 +37,8 @@ export default async function ColaboradorDetalhePage({ params }: Props) {
   }
 
   if (!colaborador) notFound();
-  const podeGerirDocumentos = (session.user.permissions ?? []).includes('rh:colaboradores:update');
+  const permissoes = await permissoesDoPedido();
+  const podeGerirDocumentos = permissoes.has('rh:colaboradores:update');
 
   const podeEditar = colaborador.status !== 'INACTIVO';
 

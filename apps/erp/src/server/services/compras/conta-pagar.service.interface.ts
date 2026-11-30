@@ -189,7 +189,7 @@ export interface IContaPagarService {
    *      Diário: CAIXA (numerário) ou BANCO (bancário/carteira).
    *      Em NUMERARIO: regista também MovimentoCaixa PAGAMENTO na sessão do utilizador.
    */
-  registarPagamento(input: CreatePagamentoInput, ctx: Ctx): Promise<PagamentoDto>;
+  registarPagamento(input: CreatePagamentoInput, ctx: Ctx & { permissions?: ReadonlySet<string> }): Promise<PagamentoDto>;
 
   listarPagamentos(
     filtros: FilterPagamentoInput,

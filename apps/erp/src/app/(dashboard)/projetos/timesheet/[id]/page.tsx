@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { formatarData, formatarDataHora } from '@/lib/format-date';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { prisma } from '@/server/db/client';
@@ -17,7 +18,8 @@ import { DecisaoTimesheet } from './_components/decisao-timesheet';
 export default async function TimesheetDetalhePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
   const ts = await runWithTenantContext({ tenantId, userId }, () =>
     prisma.timesheet.findFirst({
@@ -44,7 +46,7 @@ export default async function TimesheetDetalhePage({ params }: { params: Promise
 
   const rejeitado = ts.motivoRejeicao !== null;
   const estado = ts.aprovado ? 'APROVADO' : rejeitado ? 'REJEITADO' : 'PENDENTE';
-  const podeDecidir = !ts.aprovado && !rejeitado && permissions.includes('projetos:timesheets:aprovar');
+  const podeDecidir = !ts.aprovado && !rejeitado && permissoes.has('projetos:timesheets:aprovar');
 
   const metadata = [
     { label: 'Colaborador', value: ts.colaborador.nome },

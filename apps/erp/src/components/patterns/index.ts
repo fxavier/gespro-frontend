@@ -47,3 +47,5 @@ export type {
 } from './upload-documento';
 
 export { CampoDia } from './campo-dia';
+
+export { ModuloNaoActivo } from './modulo-nao-activo';

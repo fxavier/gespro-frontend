@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Command,
@@ -37,6 +37,8 @@ import {
   ListOrdered,
   Scale,
 } from 'lucide-react';
+import { usePermissions } from '@/hooks/usePermissions';
+import { podeVerRota } from '@/lib/permissoes-rotas';
 
 interface NavItem {
   label: string;
@@ -99,13 +101,6 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Analytics', href: '/analytics', icon: BarChart3, group: 'Analytics' },
 ];
 
-// Agrupar por grupo
-const GROUPS = NAV_ITEMS.reduce<Record<string, NavItem[]>>((acc, item) => {
-  if (!acc[item.group]) acc[item.group] = [];
-  acc[item.group]!.push(item);
-  return acc;
-}, {});
-
 interface CommandPaletteProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -114,10 +109,13 @@ interface CommandPaletteProps {
 /**
  * Paleta de comandos global (Cmd+K).
  * Navegação para qualquer página por pesquisa de texto.
+ * Filtra os itens pela mesma decisão da barra lateral: podeVerRota() com
+ * as permissões efectivas (papel ∩ módulos activos, ADR-0051 §4).
  */
 export function CommandPalette({ open: externalOpen, onOpenChange }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
+  const { permissions } = usePermissions();
 
   const isControlled = externalOpen !== undefined;
   const isOpen = isControlled ? externalOpen : open;
@@ -146,13 +144,31 @@ export function CommandPalette({ open: externalOpen, onOpenChange }: CommandPale
     router.push(href);
   };
 
+  // Filtra os itens pela mesma lógica da barra lateral (#76).
+  const permissoesArr = useMemo(() => Array.from(permissions), [permissions]);
+  const itensFiltrados = useMemo(
+    () => NAV_ITEMS.filter((item) => podeVerRota(item.href, permissoesArr)),
+    [permissoesArr]
+  );
+
+  // Agrupar por grupo (dinâmico: só os itens visíveis)
+  const grupos = useMemo(
+    () =>
+      itensFiltrados.reduce<Record<string, NavItem[]>>((acc, item) => {
+        if (!acc[item.group]) acc[item.group] = [];
+        acc[item.group]!.push(item);
+        return acc;
+      }, {}),
+    [itensFiltrados]
+  );
+
   return (
     <CommandDialog open={isOpen} onOpenChange={setIsOpen}>
       <CommandInput placeholder="Pesquisar páginas, módulos..." aria-label="Pesquisar" />
       <CommandList>
         <CommandEmpty>Nenhum resultado encontrado.</CommandEmpty>
 
-        {Object.entries(GROUPS).map(([group, items], index) => (
+        {Object.entries(grupos).map(([group, items], index) => (
           <span key={group}>
             {index > 0 && <CommandSeparator />}
             <CommandGroup heading={group}>

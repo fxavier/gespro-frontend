@@ -19,6 +19,11 @@ import { listarTenantsComAcesso } from '@/server/provisioning/tenants-com-acesso
 import { USER_ID_AUTOMATICO } from '@/server/services/financas/contabilidade.service';
 import { recalcularEstadosDocumentos, gerarAlertasDocumentos } from '@/server/services/operacoes/alertas.service';
 import { notificacaoService } from '@/server/services/plataforma/notificacao.service';
+import { estadoDoTenant } from '@/server/modulos/estado';
+import type { CodigoModulo } from '@/lib/modulos';
+
+/** Módulo a que este cron pertence (ADR-0051 §4). Verificado pelo gate-modulos.mjs. */
+export const MODULO: CodigoModulo = 'TRANSPORTE';
 
 // ============================================================
 // Emitir notificações para utilizadores com permissão de transporte
@@ -114,6 +119,11 @@ export const GET = withCron(async () => {
     }> = [];
 
     for (const tenant of tenants) {
+      // ADR-0051 §4: só processa tenants com TRANSPORTE ACTIVO.
+      // DESLIGADO, LEITURA e INDISPONIVEL: salta sem recalcular nem notificar.
+      const estados = await estadoDoTenant(tenant.id);
+      if (estados.TRANSPORTE !== 'ACTIVO') continue;
+
       // 1. Recalcular estados dos documentos
       // O serviço usa o cliente estendido: precisa do contexto do tenant.
       const resultado = await runWithTenantContext(

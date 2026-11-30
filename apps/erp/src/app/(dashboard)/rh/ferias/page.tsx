@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { prisma } from '@/server/db/client';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Button } from '@/components/ui/button';
 import { PageHeader, FilterBar, TableSkeleton } from '@/components/patterns';
 import type { FilterConfig } from '@/components/patterns';
@@ -105,10 +106,10 @@ export default async function FeriasPage({
   const { session } = await exigirSessaoDeTenant();
 
   const { tenantId, id: userId } = session.user;
-  const permissoes = session.user.permissions ?? [];
-  const podeAprovar = permissoes.includes('rh:ferias:aprovar');
-  const podeSolicitar = permissoes.includes('rh:ferias:solicitar');
-  const podeIniciarPeriodo = permissoes.includes('rh:ferias:create');
+  const permissoes = await permissoesDoPedido();
+  const podeAprovar = permissoes.has('rh:ferias:aprovar');
+  const podeSolicitar = permissoes.has('rh:ferias:solicitar');
+  const podeIniciarPeriodo = permissoes.has('rh:ferias:create');
 
   const rawParams = await searchParams;
   const flatParams: Record<string, string> = {};

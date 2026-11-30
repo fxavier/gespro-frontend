@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
     correspondenciaBancaria: model(),
     regraSugestaoLancamento: model(),
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
   };
   return { db, projetar: vi.fn(), matching: vi.fn() };
 });

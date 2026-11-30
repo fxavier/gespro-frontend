@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { z } from 'zod';
 import { Plus } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as faturacaoService from '@/server/services/financas/faturacao.service';
 import { clienteService } from '@/server/services/comercial/cliente.service';
@@ -95,7 +96,8 @@ interface PageProps {
 
 export default async function ProformaPage({ searchParams }: PageProps) {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
   const rawParams = await searchParams;
   const flat = Object.fromEntries(
@@ -130,7 +132,7 @@ export default async function ProformaPage({ searchParams }: PageProps) {
       />
 
       <Suspense key={JSON.stringify(filtros)} fallback={<TableSkeleton rows={8} cols={6} />}>
-        <ProformasSection filtros={filtros} tenantId={tenantId} userId={userId} permissoes={permissions} />
+        <ProformasSection filtros={filtros} tenantId={tenantId} userId={userId} permissoes={[...permissoes]} />
       </Suspense>
     </div>
   );

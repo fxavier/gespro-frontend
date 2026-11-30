@@ -19,6 +19,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // Spec 26: estado dos módulos = tudo ACTIVO nos unitários (porquê: cabeçalho do ficheiro).
+    setupFiles: ['./test/setup-unit-modulos.ts'],
     // Sem paralelismo entre ficheiros — alguns testes de integração legados
     // partilham a mesma DB e poderiam colidir se corressem em paralelo.
     fileParallelism: false,
