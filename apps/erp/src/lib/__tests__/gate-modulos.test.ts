@@ -533,4 +533,217 @@ export async function cancelarSessaoCaixa() {
       esperarSoViolacao(correrGate(raiz), 'PRECONDICAO_SEM_FUNCAO', 'CAIXA');
     });
   });
+
+  // -------------------------------------------------------------------------
+  // Iteração 2 — falsos negativos encontrados na revisão do gate.
+  // -------------------------------------------------------------------------
+
+  describe('leitura directa da sessão — formas que fogem à string exacta', () => {
+    const pagina = (corpo: string) => `type Sessao = { user: { permissions: string[] } } | null;
+export default async function Pagina({ session }: { session: Sessao }) {
+${corpo}
+}
+`;
+
+    it.each([
+      ['encadeamento opcional', '  return session?.user?.permissions ?? [];'],
+      ['acesso por índice', "  return session!.user['permissions'];"],
+      ['desestruturação de session.user', '  const { permissions } = session!.user;\n  return permissions;'],
+      [
+        'desestruturação aninhada de session',
+        '  const { user: { permissions } } = session!;\n  return permissions;',
+      ],
+    ])('%s → LEITURA_DIRECTA_SESSAO', (_nome, corpo) => {
+      const raiz = montarArvore({ 'src/app/(dashboard)/rh/ferias/page.tsx': pagina(corpo) });
+      esperarSoViolacao(correrGate(raiz), 'LEITURA_DIRECTA_SESSAO', 'rh/ferias/page.tsx');
+    });
+
+    it('a expressão dentro de uma string literal NÃO conta', () => {
+      const raiz = montarArvore({
+        'src/app/(dashboard)/rh/ferias/page.tsx': `const AVISO = 'nunca ler session.user.permissions directamente';
+export default function Pagina() {
+  return AVISO;
+}
+`,
+      });
+      esperarLimpo(correrGate(raiz));
+    });
+
+    it('`ctx.permissions` (o conjunto efectivo do pipeline) NÃO conta', () => {
+      const raiz = montarArvore({
+        'src/server/services/caixa/numerario.ts': `export function podeOperar(ctx: { permissions: Set<string> }) {
+  return ctx.permissions.has('caixa:operar');
+}
+`,
+      });
+      esperarLimpo(correrGate(raiz));
+    });
+  });
+
+  describe('actions — só contam as opções do nível 1', () => {
+    const ficheiroActions = (corpo: string) => `'use server';
+import { z } from 'zod';
+import { createSafeAction } from '@/server/safe-action';
+
+const S = z.object({});
+type T = null;
+
+${corpo}
+`;
+
+    it.each([
+      [
+        '`permission:` só numa mensagem dentro do handler',
+        `export const obterResumoRh = createSafeAction({
+  schema: S,
+  permiteEmLeitura: true,
+  handler: async () => {
+    throw new Error('falta permission: rh:ver');
+  },
+});`,
+      ],
+      [
+        '`modulo:` só num argumento dentro do handler',
+        `export const obterResumoRh = createSafeAction({
+  schema: S,
+  permiteEmLeitura: true,
+  handler: async (_d, ctx) => svc.listar({ modulo: 'CAIXA' }, ctx),
+});`,
+      ],
+      [
+        '`plataforma: true` só num objecto aninhado',
+        `export const obterResumoRh = createSafeAction({
+  schema: S,
+  permiteEmLeitura: true,
+  handler: async () => ({ origem: { plataforma: true } }),
+});`,
+      ],
+      [
+        'createSafeAction com argumentos de tipo',
+        `export const obterResumoRh = createSafeAction<typeof S, T>({
+  schema: S,
+  permiteEmLeitura: true,
+  handler: async () => null,
+});`,
+      ],
+    ])('%s → ACTION_SEM_PERMISSAO_NEM_MODULO', (_nome, corpo) => {
+      const raiz = montarArvore({ 'src/server/actions/rh.actions.ts': ficheiroActions(corpo) });
+      esperarSoViolacao(correrGate(raiz), 'ACTION_SEM_PERMISSAO_NEM_MODULO', 'obterResumoRh');
+    });
+
+    it('action numa só linha seguida de outra com permission → só a primeira dispara', () => {
+      const raiz = montarArvore({
+        'src/server/actions/rh.actions.ts': ficheiroActions(`export const obterResumoRh = createSafeAction({ schema: S, permiteEmLeitura: true, handler: async () => null });
+
+export const listarFerias = createSafeAction({
+  permission: 'vendas:ver',
+  schema: S,
+  permiteEmLeitura: true,
+  handler: async () => null,
+});`),
+      });
+      const r = correrGate(raiz);
+      esperarSoViolacao(r, 'ACTION_SEM_PERMISSAO_NEM_MODULO', 'obterResumoRh');
+      expect(
+        violacoes(r, 'ACTION_SEM_PERMISSAO_NEM_MODULO').some((l) => l.includes('listarFerias')),
+        r.saida,
+      ).toBe(false);
+    });
+
+    it("`'/rh/*'` numa string não abre comentário: a action seguinte, sem nada, dispara", () => {
+      const raiz = montarArvore({
+        'src/server/actions/rh.actions.ts': ficheiroActions(`export const gravarFerias = createSafeAction({
+  permission: 'vendas:ver',
+  schema: S,
+  revalidate: { paths: ['/rh/*'] },
+  handler: async () => null,
+});
+
+/** Leitura do resumo. */
+export const obterResumoRh = createSafeAction({
+  schema: S,
+  permiteEmLeitura: true,
+  handler: async () => null,
+});`),
+      });
+      const r = correrGate(raiz);
+      esperarSoViolacao(r, 'ACTION_SEM_PERMISSAO_NEM_MODULO', 'obterResumoRh');
+      expect(
+        violacoes(r, 'ACTION_SEM_PERMISSAO_NEM_MODULO').some((l) => l.includes('gravarFerias')),
+        r.saida,
+      ).toBe(false);
+    });
+  });
+
+  describe('crons — formas válidas da declaração', () => {
+    it("`'https://x'` numa string não abre comentário de linha", () => {
+      const raiz = montarArvore({
+        'src/app/api/cron/abrir-exercicio/route.ts': ficheiroCron(
+          "const DOC = 'https://x'; export const MODULO = 'NUCLEO';",
+        ),
+      });
+      esperarLimpo(correrGate(raiz));
+    });
+
+    it('`MODULO` com anotação de tipo e com aspas duplas', () => {
+      const raiz = montarArvore({
+        'src/app/api/cron/abrir-exercicio/route.ts': ficheiroCron(
+          "import type { CodigoModulo } from '@/lib/modulos';\nexport const MODULO: CodigoModulo = 'NUCLEO';",
+        ),
+        'src/app/api/cron/fecho-caixa/route.ts': ficheiroCron('export const MODULO = "CAIXA";'),
+      });
+      esperarLimpo(correrGate(raiz));
+    });
+  });
+
+  describe('pré-condições — forma real do modulos.service', () => {
+    it('tipo da função inline e corpo com chavetas aninhadas → sem violação', () => {
+      const raiz = montarArvore({
+        'src/lib/modulos.ts': catalogoCom((c) => {
+          c.VENDAS_POS.preCondicoesDesligar = ['RESERVAS_STOCK_ACTIVAS'];
+          c.VENDAS_POS.accoesDeEncerramento = ['cancelarVenda'];
+        }),
+        'src/server/services/plataforma/modulos.service.ts': `import 'server-only';
+import type { CodigoModulo } from '@/lib/modulos';
+
+declare function contar(tx: unknown, filtro: { tenantId: string; tipo: string }): Promise<number>;
+
+export const PRE_CONDICOES_DESLIGAR: Partial<Record<CodigoModulo, (tx: unknown, tenantId: string) => Promise<string | null>>> = {
+  CAIXA: async (_tx, _tenantId) => null,
+  VENDAS_POS: async (tx, tenantId) => {
+    const n = await contar(tx, { tenantId, tipo: 'Venda' });
+    return n > 0 ? 'RESERVAS_STOCK_ACTIVAS' : null;
+  },
+};
+`,
+      });
+      esperarLimpo(correrGate(raiz));
+    });
+  });
+
+  describe('encerramento — forma genérica', () => {
+    it('`export const X = createSafeAction<…>({` conta como Server Action', () => {
+      const raiz = montarArvore({
+        'src/server/actions/caixa.actions.ts': ACTIONS_CAIXA.replace(
+          'createSafeAction({',
+          'createSafeAction<typeof S, null>({',
+        ).replace(
+          "import { createSafeAction } from '@/server/safe-action';",
+          "import { createSafeAction } from '@/server/safe-action';\nconst S = z.object({ id: z.string() });",
+        ),
+      });
+      esperarLimpo(correrGate(raiz));
+    });
+  });
+
+  describe('falha fechada', () => {
+    it('permissoes-rotas.ts que não se consegue importar → exit 1 com [ERRO_FATAL]', () => {
+      const raiz = montarArvore({
+        'src/lib/permissoes-rotas.ts': `import outro from '@/lib/outro';\n${ficheiroRotas(ROTAS_BASE)}\nexport const X = outro;\n`,
+      });
+      const r = correrGate(raiz);
+      expect(r.status, r.saida).toBe(1);
+      expect(violacoes(r, 'ERRO_FATAL').length, r.saida).toBeGreaterThan(0);
+    });
+  });
 });
