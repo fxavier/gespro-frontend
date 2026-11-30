@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Gera docs/manual/GestPro-Manual-de-Utilizador.pdf a partir dos capítulos Markdown.
+"""Gera o PDF de um dos manuais do GestPro a partir dos capítulos Markdown.
+
+  --manual utilizador (omissão) → docs/manual/GestPro-Manual-de-Utilizador.pdf  (fonte: docs/manual/NN-*.md)
+  --manual tecnico              → docs/sistema/GestPro-Manual-Tecnico.pdf       (fonte: docs/sistema/NN-*.md)
 
 Os Markdown são a fonte de verdade; o PDF regenera-se, nunca se edita à mão.
 
 Uso (na raiz do repositório):
-    pip install markdown-it-py playwright pillow pypdf && playwright install chromium   # uma vez (pillow e pypdf são opcionais)
-    python3 docs/manual/tools/build_pdf.py [--out caminho.pdf] [--html caminho.html]
+    pip install markdown-it-py playwright pillow pypdf && playwright install chromium   # uma vez (pillow, pypdf e qpdf são opcionais)
+    python3 docs/manual/tools/build_pdf.py [--manual utilizador|tecnico] [--out caminho.pdf] [--html caminho.html]
 
 O que faz:
   * junta capa, índice e os capítulos NN-*.md por ordem numérica;
   * gera âncoras ao estilo do GitHub (as mesmas que os .md já usam) e prefixa-as por
     capítulo, para que as ligações entre capítulos funcionem dentro do PDF;
   * ligações para ficheiros fora do manual (ADRs, CONTEXT.md…) ficam como texto;
-  * embebe as capturas de img/ e acrescenta marcadores (outline) e numeração de páginas.
+  * embebe as imagens (capturas de img/, diagramas de ../diagramas/) e acrescenta marcadores
+    (outline) e numeração de páginas.
 """
 from __future__ import annotations
 
@@ -26,8 +30,27 @@ from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
 
-MANUAL_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_OUT = MANUAL_DIR / "GestPro-Manual-de-Utilizador.pdf"
+DOCS_DIR = Path(__file__).resolve().parents[2]
+PERFIS = {
+    "utilizador": {
+        "dir": DOCS_DIR / "manual",
+        "pdf": "GestPro-Manual-de-Utilizador.pdf",
+        "titulo": "Manual de Utilizador",
+        "sub": "Guia completo dos módulos, com capturas de ecrã e casos práticos ponta-a-ponta",
+        "intro": "Como usar este manual",
+        "assunto": "Manual de utilizador do GestPro",
+    },
+    "tecnico": {
+        "dir": DOCS_DIR / "sistema",
+        "pdf": "GestPro-Manual-Tecnico.pdf",
+        "titulo": "Manual Técnico",
+        "sub": "Arquitectura, dados, segurança, API, operação e desenvolvimento do GestPro ERP",
+        "intro": "Como usar este manual",
+        "assunto": "Manual técnico do GestPro para engenharia e operação",
+    },
+}
+PERFIL = PERFIS["utilizador"]
+MANUAL_DIR = PERFIL["dir"]
 AUTOR = "Xavier Francisco Nhagumbe"
 AUTOR_FUNCAO = "Engenheiro de Software"
 CHAPTER_RE = re.compile(r"^(\d{2})-[\w-]+\.md$")
@@ -64,11 +87,13 @@ def render_md(text: str) -> str:
 
 
 _JPEG_DIR: Path | None = None
+IMG_MAX_PX = 1200
 
 
 def embed_uri(img: Path) -> str:
-    """URI da captura a embeber. Com Pillow, converte para JPEG (q=85) numa pasta temporária:
-    o PDF fica com ~metade do tamanho, sem perda visível em capturas de ecrã. Sem Pillow, usa o PNG."""
+    """URI da imagem a embeber. Com Pillow, reduz a no máximo IMG_MAX_PX de largura e converte para
+    JPEG (q=78) numa pasta temporária: o PDF fica várias vezes mais pequeno, sem perda visível em
+    capturas de ecrã impressas em A4. Sem Pillow, usa o PNG original."""
     global _JPEG_DIR
     try:
         from PIL import Image
@@ -77,9 +102,13 @@ def embed_uri(img: Path) -> str:
     if _JPEG_DIR is None:
         import tempfile
         _JPEG_DIR = Path(tempfile.mkdtemp(prefix="manual-img-"))
+    if img.suffix.lower() == ".svg":
+        return img.as_uri()
     out = _JPEG_DIR / (img.parent.name + "__" + img.stem + ".jpg")
     if not out.exists():
-        Image.open(img).convert("RGB").save(out, "JPEG", quality=85, optimize=True)
+        im = Image.open(img).convert("RGB")
+        im.thumbnail((IMG_MAX_PX, IMG_MAX_PX * 4))  # A4 a ~180 mm úteis: 1200 px dão ~170 dpi
+        im.save(out, "JPEG", quality=78, optimize=True, progressive=True)
     return out.as_uri()
 
 
@@ -242,8 +271,8 @@ def build_html() -> str:
     cover = f"""
 <section class="cover">
   <div class="brand">GESTPRO</div>
-  <h1>Manual de Utilizador</h1>
-  <div class="sub">Guia completo dos módulos, com capturas de ecrã e casos práticos ponta-a-ponta</div>
+  <h1>{PERFIL["titulo"]}</h1>
+  <div class="sub">{PERFIL["sub"]}</div>
   <div class="autor">Autor: <strong>{AUTOR}</strong><span>{AUTOR_FUNCAO}</span></div>
   <div class="meta">Edição de {data} · {len(chs)} capítulos</div>
 </section>"""
@@ -256,10 +285,10 @@ def build_html() -> str:
   <h1>Índice</h1>
   <ul class="toc">{toc_html}</ul>
 </section>
-<section class="chapter intro" id="introducao"><h1>Como usar este manual</h1>{intro}</section>"""
+<section class="chapter intro" id="introducao"><h1>{PERFIL["intro"]}</h1>{intro}</section>"""
 
     return f"""<!doctype html><html lang="pt"><head><meta charset="utf-8">
-<title>GestPro — Manual de Utilizador</title><meta name="author" content="{AUTOR} — {AUTOR_FUNCAO}"><style>{CSS}</style></head>
+<title>GestPro — {PERFIL["titulo"]}</title><meta name="author" content="{AUTOR} — {AUTOR_FUNCAO}"><style>{CSS}</style></head>
 <body>{cover}{indice}{''.join(rendered)}</body></html>"""
 
 
@@ -278,19 +307,41 @@ def definir_metadados(pdf: Path) -> None:
     if not any(t.startswith(f"{ultimo}.") for t in titulos):
         sys.exit(f"erro: PDF truncado — o capítulo {ultimo} não está nos marcadores ({len(reader.pages)} páginas). Gere outra vez.")
     writer = PdfWriter(clone_from=reader)
-    writer.add_metadata({"/Title": "GestPro — Manual de Utilizador",
+    writer.add_metadata({"/Title": f"GestPro — {PERFIL['titulo']}",
                          "/Author": f"{AUTOR} — {AUTOR_FUNCAO}",
-                         "/Subject": "Manual de utilizador do GestPro"})
+                         "/Subject": PERFIL["assunto"]})
     with open(pdf, "wb") as f:
         writer.write(f)
 
 
+def compactar(pdf: Path) -> None:
+    """Reescreve o PDF com object streams (qpdf, sem perdas): ~30 % mais pequeno, sobretudo pela árvore
+    de estrutura do PDF etiquetado. Sem qpdf no PATH, deixa o PDF como está."""
+    import shutil
+    import subprocess
+    qpdf = shutil.which("qpdf")
+    if not qpdf:
+        print("aviso: qpdf não instalado — PDF não compactado", file=sys.stderr)
+        return
+    tmp = pdf.with_suffix(".qpdf.pdf")
+    subprocess.run([qpdf, "--object-streams=generate", "--compress-streams=y", "--recompress-flate",
+                    "--compression-level=9", str(pdf), str(tmp)], check=True)
+    tmp.replace(pdf)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--manual", choices=sorted(PERFIS), default="utilizador",
+                    help="que manual gerar (omissão: utilizador)")
+    ap.add_argument("--out", type=Path, help="caminho do PDF (omissão: o da pasta do manual)")
     ap.add_argument("--html", type=Path, help="grava também o HTML intermédio (útil para depurar)")
     ap.add_argument("--chromium", help="caminho do executável Chromium (opcional)")
     args = ap.parse_args()
+
+    global PERFIL, MANUAL_DIR
+    PERFIL = PERFIS[args.manual]
+    MANUAL_DIR = PERFIL["dir"]
+    args.out = args.out or MANUAL_DIR / PERFIL["pdf"]
 
     doc = build_html()
     tmp_html = args.html or MANUAL_DIR / ".manual-build.html"
@@ -300,7 +351,7 @@ def main() -> None:
 
     footer = ('<div style="width:100%;font-size:7.5pt;color:#5b6675;padding:0 16mm;display:flex;'
               'justify-content:space-between;font-family:Arial,sans-serif">'
-              '<span>GestPro — Manual de Utilizador</span>'
+              f'<span>GestPro — {PERFIL["titulo"]}</span>'
               '<span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>')
     with sync_playwright() as p:
         launch = {"executable_path": args.chromium} if args.chromium else {}
@@ -315,6 +366,7 @@ def main() -> None:
     if not args.html:
         tmp_html.unlink(missing_ok=True)
     definir_metadados(args.out)
+    compactar(args.out)
     print(f"PDF gerado: {args.out}")
 
 
