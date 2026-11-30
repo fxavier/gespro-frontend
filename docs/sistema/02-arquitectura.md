@@ -29,7 +29,7 @@ apoio.*
 
 | Camada | Onde | Responsabilidade |
 |---|---|---|
-| Borda | `src/proxy.ts` (convenção do Next 16 que substitui o `middleware.ts`, #533) | Cabeçalhos de segurança e CSP com nonce, CORS, `PUBLIC_PATHS`, sessão ausente → 307 `/auth/login`, guarda de `/plataforma` |
+| Borda | `src/proxy.ts` (convenção `proxy` do Next 16, #533) | Cabeçalhos de segurança e CSP com nonce, CORS, `PUBLIC_PATHS`, sessão ausente → 307 `/auth/login`, guarda de `/plataforma` |
 | Entrada — leitura | `page.tsx` (Server Component) | `auth()` → `runWithTenantContext` → serviço. Nunca faz fetch à própria API |
 | Entrada — mutação | `src/server/actions/*.actions.ts` via `createSafeAction` (`src/server/safe-action.ts`) | sessão → permissão → Zod → recusa em Leitura → contexto de tenant → handler → `ActionResult<Serializado<T>>`. Com `plataforma: true` corre o pipeline do administrador de plataforma (sem tenant) |
 | Entrada — HTTP | `src/app/api/**/route.ts` via `withApi` (`src/lib/api/with-api.ts`) | Exportações, PDF, webhooks, cron, probes; envelope de resposta ([API](05-api.md)) |
