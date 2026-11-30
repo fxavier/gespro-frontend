@@ -295,6 +295,12 @@ function esperarSoViolacao(r: ResultadoGate, codigo: string, contendo?: string) 
   expect(codigosVistos(r), r.saida).toEqual([codigo]);
 }
 
+/** Exactamente estes códigos (e nenhum outro), com saída 1. */
+function esperarViolacoes(r: ResultadoGate, codigos: string[]) {
+  expect(r.status, r.saida).toBe(1);
+  expect([...codigosVistos(r)].sort(), r.saida).toEqual([...codigos].sort());
+}
+
 function esperarLimpo(r: ResultadoGate) {
   expect(codigosVistos(r), r.saida).toEqual([]);
   expect(r.status, r.saida).toBe(0);
@@ -475,7 +481,14 @@ export const desactivarTenant = createSafeAction({
           c.CAIXA.accoesDeEncerramento = [];
         }),
       });
-      esperarSoViolacao(correrGate(raiz), 'PRECONDICAO_SEM_ENCERRAMENTO', 'CAIXA');
+      // `fecharSessaoCaixa` continua com a bandeira e saiu do catálogo: é violação própria (it. 5).
+      const r = correrGate(raiz);
+      esperarViolacoes(r, ['BANDEIRA_ENCERRAMENTO_SEM_CATALOGO', 'PRECONDICAO_SEM_ENCERRAMENTO']);
+      expect(violacoes(r, 'PRECONDICAO_SEM_ENCERRAMENTO').some((l) => l.includes('CAIXA')), r.saida).toBe(true);
+      expect(
+        violacoes(r, 'BANDEIRA_ENCERRAMENTO_SEM_CATALOGO').some((l) => l.includes('fecharSessaoCaixa')),
+        r.saida,
+      ).toBe(true);
     });
 
     it('acção de encerramento sem pré-condição → PRECONDICAO_SEM_ENCERRAMENTO', () => {
@@ -907,6 +920,34 @@ ${opcoes}  schema: z.object({ id: z.string() }),
         ),
       });
       esperarLimpo(correrGate(raiz));
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Iteração 5 — a bandeira fora do catálogo é violação mesmo num módulo que
+  // tem `accoesDeEncerramento` (senão qualquer action dele escreveria em LEITURA).
+  // -------------------------------------------------------------------------
+
+  describe('bandeira de encerramento num módulo com encerramentos declarados', () => {
+    const abrirSessao = (declaracao: string) => `'use server';
+import { z } from 'zod';
+import { createSafeAction } from '@/server/safe-action';
+
+export const abrirSessaoCaixa = createSafeAction({
+  ${declaracao}
+  encerramento: true,
+  schema: z.object({ fundoInicial: z.string() }),
+  revalidate: { paths: ['/caixa'] },
+  handler: async () => null,
+});
+`;
+
+    it.each([
+      ["com `permission: 'caixa:abrir'`", "permission: 'caixa:abrir',"],
+      ["sem permission, com `modulo: 'CAIXA'`", "modulo: 'CAIXA',"],
+    ])('abrirSessaoCaixa %s e a bandeira → BANDEIRA_ENCERRAMENTO_SEM_CATALOGO', (_nome, declaracao) => {
+      const raiz = montarArvore({ 'src/server/actions/caixa-abrir.actions.ts': abrirSessao(declaracao) });
+      esperarSoViolacao(correrGate(raiz), 'BANDEIRA_ENCERRAMENTO_SEM_CATALOGO', 'abrirSessaoCaixa');
     });
   });
 });
