@@ -22,6 +22,7 @@
  *      `apps/erp/instrumentation-node.ts` com o MESMO comportamento: sondas
  *      sempre; OTel só com `OTEL_EXPORTER_OTLP_ENDPOINT`; shutdown em SIGTERM;
  *      imports estáticos-por-string (o @vercel/nft precisa deles no standalone).
+ *      OTel JS 3.x (#677): Resource → resourceFromAttributes; sdk-trace-base → sdk-trace; logRecordProcessors.
  *   3. Documentação viva (CLAUDE.md da raiz, docs/runbooks, docs/sistema) e
  *      comentários de código em `apps/erp/src` deixam de nomear `middleware.ts`
  *      e o CLAUDE.md nomeia `src/proxy.ts`. ADRs e handoffs são histórico e
@@ -239,7 +240,7 @@ describe('#533 — instrumentation.ts só importa o módulo Node atrás da guard
       '@opentelemetry/sdk-logs',
       '@opentelemetry/resources',
       '@opentelemetry/semantic-conventions',
-      '@opentelemetry/sdk-trace-base',
+      '@opentelemetry/sdk-trace',
       '@prisma/instrumentation',
     ]) {
       expect(codigo, `falta import('${pacote}') literal`).toContain(`import('${pacote}')`);
@@ -298,9 +299,9 @@ describe('#533 — registerNode() mantém o comportamento (sondas sempre; OTel s
     vi.doMock('@opentelemetry/exporter-trace-otlp-http', () => ({ OTLPTraceExporter: class {} }));
     vi.doMock('@opentelemetry/exporter-logs-otlp-http', () => ({ OTLPLogExporter: class {} }));
     vi.doMock('@opentelemetry/sdk-logs', () => ({ SimpleLogRecordProcessor: class {} }));
-    vi.doMock('@opentelemetry/resources', () => ({ Resource: class {} }));
+    vi.doMock('@opentelemetry/resources', () => ({ resourceFromAttributes: () => ({}) }));
     vi.doMock('@opentelemetry/semantic-conventions', () => ({ ATTR_SERVICE_NAME: 'service.name' }));
-    vi.doMock('@opentelemetry/sdk-trace-base', () => ({ TraceIdRatioBasedSampler: class {} }));
+    vi.doMock('@opentelemetry/sdk-trace', () => ({ TraceIdRatioBasedSampler: class {} }));
     vi.doMock('@prisma/instrumentation', () => ({ PrismaInstrumentation: class {} }));
   });
 
@@ -314,7 +315,7 @@ describe('#533 — registerNode() mantém o comportamento (sondas sempre; OTel s
       '@opentelemetry/sdk-logs',
       '@opentelemetry/resources',
       '@opentelemetry/semantic-conventions',
-      '@opentelemetry/sdk-trace-base',
+      '@opentelemetry/sdk-trace',
       '@prisma/instrumentation',
     ]) {
       vi.doUnmock(m);
@@ -344,6 +345,12 @@ describe('#533 — registerNode() mantém o comportamento (sondas sempre; OTel s
     await registerNode();
     expect(startProbes).toHaveBeenCalledTimes(1);
     expect(sdkCriado).toHaveBeenCalledTimes(1);
+    // OTel JS 3.x (#677): o NodeSDK recebe `logRecordProcessors` (array); o singular é ignorado.
+    const opts = sdkCriado.mock.calls[0][0] as Record<string, unknown>;
+    expect(opts.resource, 'o NodeSDK não recebeu `resource`').toBeDefined();
+    expect(Array.isArray(opts.logRecordProcessors), 'logRecordProcessors tem de ser array').toBe(true);
+    expect(opts.logRecordProcessors as unknown[]).toHaveLength(1);
+    expect(opts.logRecordProcessor, '`logRecordProcessor` (singular) é a API antiga').toBeUndefined();
     expect(sdkStart).toHaveBeenCalledTimes(1);
     expect(on.mock.calls.some(([ev]) => ev === 'SIGTERM')).toBe(true);
   });
