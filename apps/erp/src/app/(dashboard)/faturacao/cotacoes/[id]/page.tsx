@@ -9,6 +9,7 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as faturacaoService from '@/server/services/financas/faturacao.service';
 import { TRANSICOES_COTACAO_COMERCIAL } from '@/server/services/financas/faturacao.interface';
@@ -27,7 +28,8 @@ export default async function CotacaoDetalhePage({ params }: Props) {
   const { id } = await params;
 
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   const cotacao = await runWithTenantContext(ctx, () =>
@@ -136,7 +138,7 @@ export default async function CotacaoDetalhePage({ params }: Props) {
                 podeRejeitar={permitidas.includes('REJEITADA')}
                 podeConverter={permitidas.includes('CONVERTIDA')}
                 podeCancelar={
-                  permitidas.includes('CANCELADA') && permissions.includes('faturacao:cotacao:gerir')
+                  permitidas.includes('CANCELADA') && permissoes.has('faturacao:cotacao:gerir')
                 }
               />
             }

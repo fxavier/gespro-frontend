@@ -1,23 +1,22 @@
 'use client';
 
 import { useSession } from 'next-auth/react';
-import { useMemo } from 'react';
+import { usePermissoesEfectivas } from '@/components/providers/permissoes-efectivas-provider';
 
 /**
- * Hook cliente que expõe permissões do utilizador autenticado
- * directamente da sessão JWT (sem round-trip ao servidor).
+ * Hook cliente que expõe as permissões EFECTIVAS (papel ∩ módulos activos).
+ * As permissões vêm do `PermissoesEfectivasProvider` alimentado pelo layout —
+ * nunca directamente da sessão (ADR-0051 §4, nó 1.7).
+ *
+ * Sem provider (ex.: fora do dashboard) devolve conjunto vazio.
  *
  * Uso:
  *   const { can, permissions, isLoading } = usePermissions()
  *   if (can('faturacao:criar')) { ... }
  */
 export function usePermissions() {
-  const { data: session, status } = useSession();
-
-  const permissions = useMemo<Set<string>>(
-    () => new Set(session?.user?.permissions ?? []),
-    [session],
-  );
+  const { status } = useSession();
+  const permissions = usePermissoesEfectivas();
 
   function can(permission: string): boolean {
     return permissions.has(permission);

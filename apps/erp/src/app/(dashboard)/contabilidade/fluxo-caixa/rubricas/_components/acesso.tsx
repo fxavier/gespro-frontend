@@ -1,5 +1,6 @@
 import 'server-only';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { voltarSeguro } from '@/lib/validations/fluxo-caixa';
 
 export const PERM_LEITURA = 'financas:fluxo-caixa:leitura';
@@ -16,8 +17,9 @@ export interface AcessoDFC {
 /** Sessão + as três permissões da DFC. Sem sessão, vai para o login. */
 export async function acessoDFC(): Promise<AcessoDFC> {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
-  const tem = (p: string) => permissions.includes(p);
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
+  const tem = (p: string) => permissoes.has(p);
   return {
     ctx: { tenantId, userId },
     podeLer: tem(PERM_LEITURA) || tem(PERM_CONFIGURAR) || tem(PERM_VALIDAR),

@@ -13,6 +13,7 @@ import { comprasService } from '@/server/services/compras/compras.service';
 import { PageHeader, StatusBadge } from '@/components/patterns';
 import { nivelPendenteDoAprovador } from '@/lib/compras-aprovacao';
 import { RejeitarRequisicaoForm } from './_components/rejeitar-requisicao-form';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -23,7 +24,8 @@ export default async function RejeitarRequisicaoPage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
   let requisicao;
   try {
@@ -35,7 +37,7 @@ export default async function RejeitarRequisicaoPage({ params }: Props) {
   }
   if (!requisicao) notFound();
 
-  const nivel = permissions.includes('compras:aprovacao:decidir')
+  const nivel = permissoes.has('compras:aprovacao:decidir')
     ? nivelPendenteDoAprovador(requisicao, userId)
     : null;
   if (nivel === null) redirect(`/compras/requisicoes/${id}`);

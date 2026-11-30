@@ -25,6 +25,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { Settings2, TriangleAlert } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { BusinessRuleError } from '@/lib/errors';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { listarPeriodos } from '@/server/services/financas/contabilidade.service';
@@ -121,9 +122,10 @@ interface PageProps {
 
 export default async function DfcPage({ searchParams }: PageProps) {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
-  if (!permissions.includes(PERMISSAO)) {
+  if (!permissoes.has(PERMISSAO)) {
     return (
       <div className="p-6 space-y-6">
         <PageHeader {...CABECALHO} />
@@ -154,7 +156,7 @@ export default async function DfcPage({ searchParams }: PageProps) {
           <Button asChild variant="outline" size="sm">
             <Link href="/contabilidade/fluxo-caixa/rubricas" data-testid="dfc-configurar-rubricas">
               <Settings2 className="h-4 w-4 mr-1.5" aria-hidden="true" />
-              {permissions.includes(PERMISSAO_CONFIGURAR) ? 'Configurar rubricas' : 'Rubricas'}
+              {permissoes.has(PERMISSAO_CONFIGURAR) ? 'Configurar rubricas' : 'Rubricas'}
             </Link>
           </Button>
         }
@@ -191,8 +193,8 @@ export default async function DfcPage({ searchParams }: PageProps) {
               periodoFimId={intervalo.fim.id}
               tenantId={tenantId}
               userId={userId}
-              podeConfigurar={permissions.includes(PERMISSAO_CONFIGURAR)}
-              podeExportar={permissions.includes(PERMISSAO_EXPORTAR)}
+              podeConfigurar={permissoes.has(PERMISSAO_CONFIGURAR)}
+              podeExportar={permissoes.has(PERMISSAO_EXPORTAR)}
               voltar={`/contabilidade/dfc?${new URLSearchParams({ dataInicio: intervalo.dataInicio, dataFim: intervalo.dataFim }).toString()}`}
             />
           </Suspense>

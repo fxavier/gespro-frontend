@@ -12,6 +12,7 @@ import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { comprasService } from '@/server/services/compras/compras.service';
 import { PageHeader, StatusBadge } from '@/components/patterns';
 import { RegistarRespostaForm } from './_components/registar-resposta-form';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -25,7 +26,8 @@ export default async function RegistarRespostaCotacaoPage({ params, searchParams
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
   let cotacao;
   try {
@@ -42,7 +44,7 @@ export default async function RegistarRespostaCotacaoPage({ params, searchParams
   if (
     !convite ||
     !['ENVIADA', 'RESPONDIDA'].includes(cotacao.status) ||
-    !permissions.includes('compras:cotacao:resposta')
+    !permissoes.has('compras:cotacao:resposta')
   ) {
     redirect(detalhe);
   }

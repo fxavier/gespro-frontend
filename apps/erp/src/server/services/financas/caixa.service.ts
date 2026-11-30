@@ -1,6 +1,7 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma, prismaBase } from '@/server/db/client';
+import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { totaisSessaoCaixa, type TotaisSessaoCaixa } from '@/lib/caixa-movimentos';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
@@ -97,6 +98,10 @@ export async function abrirSessao(
   ctx: Ctx,
 ): Promise<SessaoCaixa> {
   return prismaBase.$transaction(async (tx) => {
+    // ADR-0051 §5: tranca partilhada — compatível com outras escritas, incompatível com
+    // o lock exclusivo de desligarModulo; fecha a janela da pré-condição (nó 1.4).
+    await trancarModulosPartilhado(tx, ctx.tenantId);
+
     const terminalId = input.terminalId;
     if (terminalId) {
       // #267: um caixa ABERTO por terminal. A tranca na linha do terminal serializa aberturas

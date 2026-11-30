@@ -5,6 +5,7 @@ import { BusinessRuleError, NotFoundError, ValidationError } from '@/lib/errors'
 import { RE_CODIGO_PLANO } from '@/lib/validations/common';
 import { PlanoCamposSchema, type PlanoCampos } from '@/lib/validations/planos';
 import { getRequestContext } from '@/server/observability/context';
+import { MODULOS, ordenarPeloCatalogo, type CodigoModulo } from '@/lib/modulos';
 
 /**
  * Escrita do catálogo de planos pelo administrador de plataforma (ADR-0049 §1–§5, #526).
@@ -298,6 +299,117 @@ export async function obterPlanoAdmin(id: string): Promise<PlanoAdmin | null> {
   return { ...plano, assinaturas: _count.assinaturas };
 }
 
+// ─── módulos por plano (ADR-0051 §7, Fase 1) ────────────────────────────────
+
+/**
+ * Número de Assinaturas activas (TRIAL, ATIVA, LEITURA) no plano. Usado pelo formulário antes
+ * de gravar para mostrar quantos tenants são afectados (ADR-0049 §5 — só o COUNT, nunca tenantIds).
+ */
+export async function contarAssinaturasDoPlano(codigoPlano: string): Promise<number> {
+  return prismaBase.assinatura.count({
+    where: { planoAssinatura: codigoPlano, estado: { in: ['TRIAL', 'ATIVA', 'LEITURA'] } },
+  });
+}
+
+/**
+ * Substitui o conjunto de módulos não-Núcleo do plano (ADR-0051 §7, Fase 1).
+ * Retroactivo: qualquer Tenant com Assinatura no plano vê o novo conjunto logo no pedido seguinte.
+ *
+ * Validações (antes da tx, sem escrever):
+ *  - MODULO_INVALIDO   → NUCLEO ou código fora do catálogo (incluindo '');
+ *  - PLANO_DEPENDENCIA_EM_FALTA → módulo cujo `dependeDe` não-Núcleo não vem no pedido.
+ *
+ * Dentro da tx:
+ *  - plano inexistente → NotFoundError (404);
+ *  - apaga todos os PlanoModulo do plano e cria os novos;
+ *  - grava UMA linha em AuditoriaPlataforma (antes/depois = `{ modulos: [...] }` pelo catálogo).
+ *
+ * Devolve `{ modulos, assinaturasAfectadas }`. `modulos` é pela ordem do catálogo MODULOS.
+ */
+export async function definirModulosDoPlano(
+  ctx: PlataformaCtx,
+  codigoPlano: string,
+  modulosInput: string[],
+): Promise<{ modulos: string[]; assinaturasAfectadas: number }> {
+  // 0. Autor obrigatório (falha cedo, antes de qualquer I/O)
+  if (!ctx?.keycloakSub) throw new Error('plano-admin: autor (keycloakSub) em falta');
+
+  // 1. Deduplica
+  const uniq = [...new Set(modulosInput)];
+
+  // 2. Valida: sem NUCLEO, sem desconhecidos, sem vazio
+  const catalogoKeys = new Set<string>(Object.keys(MODULOS));
+  for (const m of uniq) {
+    if (!catalogoKeys.has(m) || MODULOS[m as CodigoModulo].nucleo) {
+      throw new BusinessRuleError('MODULO_INVALIDO', `Código de módulo inválido: «${m}»`);
+    }
+  }
+
+  // 3. Verifica dependências não-Núcleo
+  const pedidoSet = new Set(uniq);
+  const emFaltaSet = new Set<string>();
+  for (const m of uniq) {
+    for (const dep of MODULOS[m as CodigoModulo].dependeDe) {
+      if (!MODULOS[dep].nucleo && !pedidoSet.has(dep)) {
+        emFaltaSet.add(dep);
+      }
+    }
+  }
+  if (emFaltaSet.size > 0) {
+    const falta = [...emFaltaSet].sort();
+    throw new BusinessRuleError(
+      'PLANO_DEPENDENCIA_EM_FALTA',
+      `Módulos necessários em falta: ${falta.join(', ')}`,
+      { falta },
+    );
+  }
+
+  // 4. Substituição + trilho, numa transacção
+  return prismaBase.$transaction(async (tx) => {
+    // Tranca a linha do Plano para serializar pedidos concorrentes no mesmo plano (ADR-0051 §7)
+    const [p] = await tx.$queryRaw<Array<{ codigo: string }>>`
+      SELECT codigo FROM "Plano" WHERE codigo = ${codigoPlano} FOR UPDATE`;
+    if (!p) throw new NotFoundError(`Plano «${codigoPlano}» não encontrado`);
+
+    // Conjunto actual (para o trilho) — lido depois da tranca
+    const atuaisLinhas = await tx.planoModulo.findMany({
+      where: { planoCodigo: codigoPlano },
+      select: { modulo: true },
+    });
+    const antes = ordenarPeloCatalogo(atuaisLinhas.map((l) => l.modulo));
+
+    // Substituição: apaga tudo e cria os novos
+    await tx.planoModulo.deleteMany({ where: { planoCodigo: codigoPlano } });
+    if (uniq.length > 0) {
+      await tx.planoModulo.createMany({
+        data: uniq.map((modulo) => ({ planoCodigo: codigoPlano, modulo })),
+      });
+    }
+
+    const novos = ordenarPeloCatalogo(uniq);
+
+    // COUNT de assinaturas activas (ADR-0049 §5 — nunca tenantIds)
+    const assinaturasAfectadas = await tx.assinatura.count({
+      where: { planoAssinatura: codigoPlano, estado: { in: ['TRIAL', 'ATIVA', 'LEITURA'] } },
+    });
+
+    // Trilho — UMA linha, antes/depois = { modulos: [...] } pela ordem do catálogo
+    await tx.auditoriaPlataforma.create({
+      data: {
+        keycloakSub: ctx.keycloakSub,
+        acao: 'ACTUALIZAR',
+        entidade: 'Plano',
+        codigo: codigoPlano,
+        antes: { modulos: antes } as Prisma.InputJsonObject,
+        depois: { modulos: novos } as Prisma.InputJsonObject,
+        requestId: ctx.requestId ?? getRequestContext()?.requestId ?? null,
+      },
+    });
+
+    return { modulos: novos, assinaturasAfectadas };
+  });
+}
+
 export const planoAdminService = {
   criarPlano,
   actualizarPlano,
@@ -306,4 +418,6 @@ export const planoAdminService = {
   apagarPlano,
   listarPlanosAdmin,
   obterPlanoAdmin,
+  definirModulosDoPlano,
+  contarAssinaturasDoPlano,
 };

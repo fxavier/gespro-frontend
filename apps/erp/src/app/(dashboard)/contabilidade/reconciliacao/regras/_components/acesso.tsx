@@ -1,5 +1,6 @@
 import 'server-only';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 export const PERM_RECONCILIACAO = 'financas:banca:reconciliacao';
 export const PERM_LEITURA = 'financas:leitura';
@@ -17,8 +18,9 @@ export interface AcessoRegras {
  */
 export async function acessoRegras(): Promise<AcessoRegras> {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
-  const tem = (p: string) => permissions.includes(p);
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
+  const tem = (p: string) => permissoes.has(p);
   const podeEscrever = tem(PERM_RECONCILIACAO);
   return {
     ctx: { tenantId, userId },

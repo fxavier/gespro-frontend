@@ -7,6 +7,8 @@ import { SinoNotificacoes } from '@/components/layout/SinoNotificacoes';
 import { FaixaLeitura } from '@/components/layout/FaixaLeitura';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { assinaturaService } from '@/server/services/plataforma/assinatura.service';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
+import { PermissoesEfectivasProvider } from '@/components/providers/permissoes-efectivas-provider';
 
 /**
  * Layout global do dashboard — Server Component.
@@ -25,6 +27,10 @@ export default async function DashboardLayout({
   const barraRecolhida =
     (await cookies()).get(COOKIE_BARRA_LATERAL)?.value === VALOR_RECOLHIDA;
 
+  // Permissões efectivas: papel ∩ módulos activos do tenant (ADR-0051 §4).
+  // A sessão é lida dentro de permissoesDoPedido() — não se lê .permissions aqui.
+  const permissoes = [...await permissoesDoPedido()];
+
   // Dias que faltam para o acesso fechar. Só se lê a assinatura quando a sessão
   // já diz que o tenant está em Leitura — nos outros 99,9% dos pedidos não há
   // consulta nenhuma, e o estado de acesso vem do JWT (ADR-0011).
@@ -37,32 +43,34 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background">
-      {/* Sidebar esquerda — filtrada pelas permissões da sessão */}
-      <AppSidebar
-        userPermissions={session.user.permissions ?? []}
-        defaultCollapsed={barraRecolhida}
-      />
-
-      {/* Área de conteúdo principal */}
-      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-        {/* Cabeçalho com breadcrumbs, notificações e menu de utilizador */}
-        <AppHeader
-          notificationSlot={<SinoNotificacoes tenantId={tenantId} userId={userId} />}
+    <PermissoesEfectivasProvider permissoes={permissoes}>
+      <div className="flex h-screen w-full overflow-hidden bg-background">
+        {/* Sidebar esquerda — filtrada pelas permissões efectivas */}
+        <AppSidebar
+          userPermissions={permissoes}
+          defaultCollapsed={barraRecolhida}
         />
 
-        {/* Modo de leitura: em todas as páginas, porque o bloqueio é em todas */}
-        {session.user.acesso === 'leitura' && <FaixaLeitura diasRestantes={diasDeLeitura} />}
+        {/* Área de conteúdo principal */}
+        <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+          {/* Cabeçalho com breadcrumbs, notificações e menu de utilizador */}
+          <AppHeader
+            notificationSlot={<SinoNotificacoes tenantId={tenantId} userId={userId} />}
+          />
 
-        {/* Conteúdo da página */}
-        <main
-          className="flex-1 overflow-auto"
-          id="main-content"
-          tabIndex={-1}
-        >
-          {children}
-        </main>
+          {/* Modo de leitura: em todas as páginas, porque o bloqueio é em todas */}
+          {session.user.acesso === 'leitura' && <FaixaLeitura diasRestantes={diasDeLeitura} />}
+
+          {/* Conteúdo da página */}
+          <main
+            className="flex-1 overflow-auto"
+            id="main-content"
+            tabIndex={-1}
+          >
+            {children}
+          </main>
+        </div>
       </div>
-    </div>
+    </PermissoesEfectivasProvider>
   );
 }

@@ -3,6 +3,7 @@
  *
  * Padrão: KPIs reais via dashboardService.dashboardGeral(); Suspense por secção.
  * Remove mocks hardcoded da versão anterior (Dashboard.tsx).
+ * Esconde secções de KPI cujo módulo-fonte não esteja ACTIVO ou LEITURA (ADR-0051 §4).
  */
 
 import { Suspense } from 'react';
@@ -24,6 +25,8 @@ import { AvisoEmailPorConfirmar } from '@/components/onboarding/aviso-email-por-
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { contextoModulos } from '@/server/modulos/estado';
+import { seccaoDeKpiVisivel } from '@/lib/modulos';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Skeletons
@@ -166,6 +169,18 @@ export default async function DashboardPage({
   const vemDoOnboarding = params.onboarding === '1';
   const desfechoVerificacao = typeof params.verificacao === 'string' ? params.verificacao : undefined;
 
+  // Estado dos módulos para gate de visibilidade das secções de KPI (ADR-0051 §4).
+  const { estados } = await contextoModulos(tenantId);
+
+  // Visibilidade por módulo-fonte das integrações de apresentação do NUCLEO.
+  const mostrarVendas = seccaoDeKpiVisivel(estados, 'VENDAS_POS');
+  const mostrarInventario = seccaoDeKpiVisivel(estados, 'INVENTARIO');
+  const mostrarCompras = seccaoDeKpiVisivel(estados, 'COMPRAS');
+  const mostrarPrincipais = mostrarVendas || mostrarInventario || mostrarCompras;
+  const mostrarRH = seccaoDeKpiVisivel(estados, 'RH');
+  const mostrarTickets = seccaoDeKpiVisivel(estados, 'TICKETS');
+  const mostrarSecundarios = mostrarRH || mostrarTickets;
+
   return (
     <div className="p-6 space-y-6">
       <PageHeader
@@ -189,15 +204,19 @@ export default async function DashboardPage({
         />
       </Suspense>
 
-      {/* KPIs Principais — Suspense independente */}
-      <Suspense fallback={<KpiSkeleton />}>
-        <KpisPrincipais tenantId={tenantId} userId={userId} />
-      </Suspense>
+      {/* KPIs Principais — só com VENDAS_POS, INVENTARIO ou COMPRAS activos */}
+      {mostrarPrincipais && (
+        <Suspense fallback={<KpiSkeleton />}>
+          <KpisPrincipais tenantId={tenantId} userId={userId} />
+        </Suspense>
+      )}
 
-      {/* KPIs Secundários */}
-      <Suspense fallback={<SecondaryKpiSkeleton />}>
-        <KpisSecundarios tenantId={tenantId} userId={userId} />
-      </Suspense>
+      {/* KPIs Secundários — só com RH ou TICKETS activos */}
+      {mostrarSecundarios && (
+        <Suspense fallback={<SecondaryKpiSkeleton />}>
+          <KpisSecundarios tenantId={tenantId} userId={userId} />
+        </Suspense>
+      )}
 
       {/* Accões Rápidas */}
       <Card>

@@ -73,8 +73,12 @@ com uma sessão fresca; depois de qualquer corrida, `git checkout -- apps/erp/pl
 O ficheiro versionado tem uma sessão expirada — um script ad-hoc com esse `storageState` cai no login;
 corre `npx playwright test --project=setup` primeiro, **numa invocação à parte** — juntar ficheiros a um
 comando com `--project=setup` corre só o setup («No tests found»).
-Para correr os E2E contra outro servidor (ex.: worktree na 3109): `BASE_URL=http://localhost:3109 npx playwright test …`
-— o `playwright.config.ts` lê `BASE_URL` e reutiliza um servidor que já esteja a responder. Relatório HTML com trace
+Para correr os E2E contra outro servidor (ex.: worktree na 3109) o `BASE_URL` não chega: o `webServer.url` do
+`playwright.config.ts` está fixo em `:3000`, e o `reuseExistingServer` só olha para essa porta (arranca ou reutiliza o
+da 3000). Usa um config temporário dentro de `apps/erp/` — `import base from './playwright.config'; export default
+{ ...base, webServer: undefined };` — e `BASE_URL=http://localhost:3109 npx playwright test -c <cfg> --project=e2e …`
+(o projecto `e2e` corre o `setup` como dependência). O `next dev` gera `apps/erp/AGENTS.md` e `apps/erp/CLAUDE.md`
+não versionados — não os commites. Relatório HTML com trace
 de cada passo: `npx playwright show-report` (em `apps/erp/playwright-report/`). Os E2E que concluem vendas
 (`27-pos-documento-fiscal`) e os que emitem ou pagam documentos (`13` encomendas, `38` nota de débito, `40`/`41`
 facturas paga e vencidas, e quase todos os `42-…` a `55-…` das lacunas — cada um diz no cabeçalho o que deixa) deixam
@@ -146,6 +150,12 @@ não só o ficheiro novo. Com a máquina carregada (várias worktrees com `next 
 pesados como `reconciliacao/__tests__/extracto.parser.test.ts` estouram o tecto de 5 s — repete-os com a máquina
 livre antes de culpar o código.
 
+Dois avisos do mesmo género: (1) uma **resolução de conflito** num merge pode deixar o `main` sem compilar mesmo
+com os dois lados verdes (o merge do #621 deixou uma função importada **e** declarada e JSX duplicado) — depois de
+resolver conflitos, corre `tsc --noEmit` antes do push; (2) os unitários em `src/**/__tests__` dobram o `tx` à mão:
+uma tranca nova (`tx.$queryRaw` com `FOR UPDATE`) parte-os com `tx.$queryRaw is not a function` — corre os unitários
+do módulo, não só a integração. Ajustar esse duplo é alterar um oráculo (doutrina: verificador distinto).
+
 **Shell do agente é zsh**: `$VAR` sem aspas **não** se parte em palavras (`vitest run $FICHEIROS` passa um
 único argumento) — usa um array `F=(a b); … "${F[@]}"`. O `psql` não está instalado no host e o utilizador
 do Postgres não é `postgres`:
@@ -162,6 +172,12 @@ Outro modo: o **daemon** do Docker Desktop pendura (`docker info` sem resposta) 
 responder — o `next dev` funciona, mas os Testcontainers ficam presos em «RUN» para sempre. O `quit` do Docker
 Desktop não chega; termina o `com.docker.backend`, reabre o Docker e faz `docker compose up -d` — o `gespro-db` e
 o Keycloak não voltam sozinhos. Confirma depois o `pg_stat_archiver` (acima).
+Terceiro modo, com o arquivamento **saudável**: o volume `gespro_gespro-walarchive` não tem retenção e cresce com cada
+seed, suite e E2E (chegou a 299 GB em 2026-10; o disco encheu e o daemon pendurou). Ver `docker system df -v`.
+Poda: `./infra/local/scripts/backup-base.sh` (cópia base nova), depois no contentor
+`pg_archivecleanup -n /var/lib/postgresql/wal-archive <label>.backup` (ensaio) e sem `-n`, com o `.backup` mais
+recente (`ls -t *.backup | head -1`); confirma com `pg_switch_wal()` que o arquivamento continua. Perde-se o PITR
+anterior a essa cópia. O espaço volta ao Mac aos poucos (o `Docker.raw` é esparso).
 
 ### Migrations — só o orquestrador, e **não-interativas**
 Todo o `npx prisma …` corre a partir de `apps/erp/` (é lá que estão `prisma.config.ts` e o schema); na raiz
@@ -314,6 +330,18 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 
 **Identificadores em Zod** — usa `idEntidade()` de `src/lib/validations/common.ts`, não `z.string().cuid()`. O Prisma gera cuid, mas o `tenant-bootstrap` atribui **uuid** às contas PGC (o `createMany` insere por níveis e o filho precisa do id da mãe antes de ela existir). Um `.cuid()` num campo que carregue id de conta rejeita todas as contas reais, em produção inclusive.
 
+**Zod 4 (#625)** — o projecto está em zod 4 e `@hookform/resolvers` 5; três mudanças silenciosas têm helper em
+`src/lib/validations/common.ts`, usa-os:
+
+- `required_error`/`invalid_type_error`/`errorMap` são **ignorados** (a mensagem sai «Invalid input: expected …»):
+  passa `erroDeTipo('Campo obrigatório', 'Valor inválido')` como segundo argumento do construtor.
+- `.partial()` passou a **aplicar os `.default()`** às chaves em falta — uma edição parcial grava `ativo: true`,
+  `status`… sem o utilizador lhes tocar. Usa `parcial(schema)`; recusa na construção as formas em que o default ainda
+  vazaria (`.default().optional()`, `.default().transform()`, `.default().refine()`).
+- `.multipleOf(0.01)` passou a aceitar `0.1 + 0.2`: dinheiro é `dinheiro()` (ou `duasCasas()` para encadear).
+Formulário com coerção/transform: `useForm<z.input<typeof S>, unknown, z.output<typeof S>>`. Oráculo das mensagens
+pt-PT: `src/lib/validations/__tests__/zod4-oraculo-625.test.ts`.
+
 **Séries de documento** — ao estender o enum `TipoSerieDocumento`, acrescenta a série a `SERIES_INICIAIS` (`src/server/provisioning/tenant-bootstrap.ts`). O número é atribuído dentro da transacção: sem série, a operação inteira falha com «série activa não encontrada» em **todos** os tenants. Aconteceu a encomendas, devoluções e contagens de stock.
 
 **Permissões novas** — acrescentar uma permissão a `prisma/seed/rbac.ts` não a liga a papel nenhum nos
@@ -326,7 +354,7 @@ a colidir no `@@unique([tenantId, numero])` — e o erro aparece ao utilizador, 
 
 **UI** — **sem modais**: criar/editar/detalhar são rotas dedicadas; única excepção é `AlertDialog` para confirmação destrutiva (confirmar, não recolher dados: um campo de texto é formulário, logo é rota). Zero cores hardcoded (só tokens `@theme`); dark mode obrigatório.
 
-**Build de produção (`output: 'standalone'`)** — apanha o que `pnpm check` e `pnpm dev` não apanham: `useSearchParams()`/`usePathname()` sem `Suspense` boundary partem o prerender (envolve o componente em `<Suspense>`). Corre `pnpm build` antes de entregar mudanças de deploy/routing. O `pnpm start` fixa `--port 3000`; para smoke numa porta livre usa `npx next start -p <porta>`.
+**Build de produção (`output: 'standalone'`)** — apanha o que `pnpm check` e `pnpm dev` não apanham: `useSearchParams()`/`usePathname()` sem `Suspense` boundary partem o prerender (envolve o componente em `<Suspense>`). Corre `pnpm build` antes de entregar mudanças de deploy/routing. O `pnpm start` fixa `--port 3000`; para smoke numa porta livre usa `npx next start -p <porta>`. Em produção (`next start`/standalone) o servidor responde 500 a todos os pedidos (`/api/health` incluído, logo o health check não deixa a instância entrar ao serviço) sem `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (#552); para um smoke de instância única sem Valkey, `RATE_LIMIT_MEMORIA_EM_PRODUCAO=1`.
 
 **Proxy e probes** — `src/proxy.ts` redirige pedidos não-autenticados para `/auth/login`. Endpoints que têm de responder sem sessão (`/api/health`, `/api/ready`, `/api/metrics` para o HEALTHCHECK do Docker/App Runner; `/api/auth/*`) **têm de estar em `PUBLIC_PATHS`** — senão os health checks recebem 307 em vez de 200.
 O proxy vive **em `apps/erp/src/`** e só aí: com a app em `src/app`, o `next dev` só procura `src/proxy.ts`,
@@ -412,6 +440,19 @@ diferente e permitido antes de chamar (ex.: pagamento parcial numa `VENCIDA` man
 utilizador, não um ramo de fluxo normal. A tabela de transições vive em `src/lib/state-machines.ts` (client-safe)
 quando a UI precisa dela para decidir que botões mostra.
 
+**Trancas nas transições** — um duplo clique é uma corrida: duas tx lêem o mesmo estado e as duas transitam
+(caixa fechada duas vezes, stock libertado duas vezes — #554, #555, #557, #558, #559). Dentro da `$transaction`, primeiro
+`SELECT id FROM "<Tabela>" WHERE id = … AND "tenantId" = … FOR UPDATE`, **depois** ler o estado e decidir
+(`trancarLinha` em `faturacao.service`, `trancarSessaoCaixa` em `caixa.service`; quem só precisa que a linha continue
+num estado usa `FOR SHARE`). Respeita a ordem de trancas existente, senão há deadlock: `Venda → Fatura → SessaoCaixa`;
+`SessaoPOS → SessaoCaixa` (o fecho de caixa tranca as sessões POS antes da caixa, como a venda POS);
+`OrdemProducao → SaldoStock`; com módulos (ADR-0051), `Encomenda/OrdemProducao → advisory modulos (partilhada) → SaldoStock`.
+A tx que segura a advisory **exclusiva** de ligar/desligar (`pg_advisory_xact_lock(hashtext('modulos:'||tenantId))`) só faz
+SELECT simples e escreve em `ModuloTenant` — nunca espera por linhas de negócio; é isso que permite tomar a partilhada a
+meio de uma tx que já trancou linhas. Teste determinista da corrida: a tx do teste tranca a linha, lança as duas chamadas
+com `Promise.all`, espera em `pg_stat_activity` (`wait_event_type = 'Lock'`) até as ver bloqueadas e só então
+liberta — `Promise.all` sozinho é sorte (molde: `test/integration/caixa-fecho-tranca-558.test.ts`).
+
 **Campos numéricos** — o `ui/Input` base, quando `type="number"`, selecciona o conteúdo ao focar, apaga zeros à
 esquerda enquanto se escreve e repõe `0` se ficar vazio ao sair. Não reimplementar isto nos formulários.
 
@@ -453,6 +494,21 @@ abrem um `DropdownMenu` (rato, toque e teclado). ⌘B/Ctrl+B alterna.
 - `EXPIRADO`, `SUSPENSA` e `CANCELADA` continuam no enum e **não se escrevem** — só existem por
   causa de linhas antigas.
 
+**Módulos por tenant (ADR-0051)** — 15 módulos em `src/lib/modulos.ts` (catálogo client-safe; estados `ACTIVO`/
+`LEITURA`/`DESLIGADO`/`INDISPONIVEL`, de `estadoModulos`); permissão efectiva = papel ∩ módulo. Consequências:
+- O estado lê-se **por pedido** da base (`server/modulos/estado.ts`) e **nunca se guarda** — nem na sessão, nem em cache.
+- Páginas, layouts e serviços lêem permissões por `permissoesDoPedido()` (`server/modulos/permissoes-do-pedido.ts`) ou
+  `ctx.permissions` (já efectivo nos pipelines), **nunca** `session.user.permissions` — o `gate-modulos` recusa.
+- Action sem `permission` declara `modulo: '<CODIGO>'`; as acções de encerramento do catálogo declaram
+  `encerramento: true` (o gate verifica nos dois sentidos: catálogo sem bandeira e bandeira fora do catálogo).
+- Cada cron exporta `MODULO` e só processa tenants com ele `ACTIVO`; cada tipo de notificação entra no
+  `MODULO_POR_TIPO` (exaustivo: tipo novo sem módulo não compila).
+- As **leituras de cálculo** entre módulos (IVA, projecção, payroll ← comissões) **nunca filtram** pelo estado do
+  módulo-fonte; só a apresentação (menu, rota, KPI) esconde.
+- A suite unitária dobra o estado (tudo `ACTIVO`) em `test/setup-unit-modulos.ts`; comportamento por módulo prova-se
+  na integração (`modulos-pipeline-26`).
+- Módulo novo = código em `src/lib/modulos.ts` (prefixos, dependências, pré-condições) + `pnpm gates` verde.
+
 **Catálogo de planos (ADR-0049)** — os planos vivem na tabela global `Plano` (sem `tenantId`, chave `codigo`
 imutável), geridos pelo administrador de plataforma em `/plataforma/planos`; o número de planos não é fixo.
 Nunca reintroduzas uma constante de catálogo nem um enum de códigos: `lib/planos.ts` só tem tipos e funções
@@ -472,6 +528,9 @@ identidade tenha o papel (#549, adenda ao ADR-0049 §5): o `auth.ts` descarta-o 
 callback `session`, e `criarAccaoPlataforma`/`exigirPlataformaAdmin` recusam com 404 se houver tenant. Quem precisa
 das duas coisas usa uma segunda identidade (sub-endereçamento, ADR-0011 §5). As escritas de plataforma ficam no trilho global `AuditoriaPlataforma`,
 **não** no `AuditLog` do tenant (que exige `tenantId`): quem escreve uma acção de plataforma nova grava lá à mão.
+Uma action que recebe o **id de um tenant** do cliente é de plataforma, nunca uma permissão de tenant: as de gestão de
+tenants (`criar/actualizar/desactivar/reactivarTenant`) eram `core_tenancy:configurar` — que o ADMIN de qualquer tenant
+tem (`ADMIN: allCodes()`) — e deixavam um cliente desactivar outro (#41).
 
 **Identidade preexistente nunca se reaproveita (#549)** — `garantirUtilizador` devolve `criado: false` quando o
 e-mail já tem identidade no realm (incluindo a do administrador de plataforma, que não tem `User` local, e as órfãs).
@@ -503,7 +562,7 @@ página, confirma que ela chega ao servidor: `git grep -l localStorage -- 'apps/
 contabilidade reais estão nos `*.interface.ts` dos serviços (os de protótipo, `src/types/contabilidade.ts`, saíram
 com o gerador `lib/contabilidade/balancete.ts`, #282).
 
-**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — cinco, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`). Manter a zero.
+**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — seis, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento). Manter a zero.
 
 ## Convenções detalhadas (normativas)
 

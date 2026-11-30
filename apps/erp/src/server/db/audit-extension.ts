@@ -43,6 +43,8 @@ export const AUDIT_MODELS = new Set<string>([
   'ContaBancaria',
   // #142 — (des)activar uma conta do plano tira-a ou devolve-a aos lançamentos.
   'ContaPGC',
+  // Spec 26 / ADR-0051 §5 — ligar/desligar um módulo muda o conjunto de permissões do tenant.
+  'ModuloTenant',
 ]);
 
 /**

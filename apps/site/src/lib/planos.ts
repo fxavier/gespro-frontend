@@ -40,6 +40,20 @@ const planoSchema = z.object({
   destaque: z.boolean().default(false),
   precoMensal: precoSchema,
   precoAnual: precoSchema,
+  /**
+   * ADR-0051 §7 Fase 1 — módulos não-Núcleo incluídos no plano, pela ordem do catálogo.
+   * Aditivo: um payload antigo sem `modulos` continua aceite (campo omitido).
+   * Defensivo: um tipo errado (não-array ou array com não-strings) é descartado em vez de
+   * degradar o catálogo para a demonstração (lição do ADR-0049, achado 2).
+   */
+  modulos: z.preprocess(
+    (v) => {
+      if (!Array.isArray(v)) return undefined;
+      if (!v.every((x) => typeof x === "string")) return undefined;
+      return v;
+    },
+    z.array(z.string()).default([]),
+  ),
 });
 
 const listaSchema = z.object({
@@ -96,6 +110,7 @@ export const PLANOS_DEMONSTRACAO: Plano[] = [
       "Contabilidade geral (PGC-NIRF)",
     ],
     destaque: false,
+    modulos: [],
     precoMensal: { valor: "29", moeda: "USD" },
     precoAnual: { valor: "290", moeda: "USD" },
   },
@@ -115,6 +130,7 @@ export const PLANOS_DEMONSTRACAO: Plano[] = [
       "Ponto de venda (POS)",
     ],
     destaque: true,
+    modulos: [],
     precoMensal: { valor: "79", moeda: "USD" },
     precoAnual: { valor: "790", moeda: "USD" },
   },
@@ -134,6 +150,7 @@ export const PLANOS_DEMONSTRACAO: Plano[] = [
       "Apoio prioritário",
     ],
     destaque: false,
+    modulos: [],
     precoMensal: { valor: "199", moeda: "USD" },
     precoAnual: { valor: "1990", moeda: "USD" },
   },

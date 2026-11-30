@@ -22,6 +22,7 @@ export const abrirSessaoCaixa = createSafeAction({
 export const fecharSessaoCaixa = createSafeAction({
   schema: FecharSessaoCaixaSchema,
   permission: 'caixa:fecho',
+  encerramento: true,
   revalidate: { tags: ['caixa'] },
   handler: (input, ctx) => caixa.fecharSessao(input, ctx),
 });
@@ -29,6 +30,7 @@ export const fecharSessaoCaixa = createSafeAction({
 export const cancelarSessaoCaixa = createSafeAction({
   schema: CancelarSessaoCaixaSchema,
   permission: 'caixa:cancelar',
+  encerramento: true,
   revalidate: { tags: ['caixa'] },
   handler: (input, ctx) => caixa.cancelarSessao(input.sessaoCaixaId, input.motivo, ctx),
 });

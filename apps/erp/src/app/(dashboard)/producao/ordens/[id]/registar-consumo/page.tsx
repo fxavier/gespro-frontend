@@ -9,6 +9,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { OrdemProducaoService } from '@/server/services/pessoas-projetos/producao.service';
 import { listarProdutos } from '@/server/services/inventario/catalogo.service';
 import { PageHeader, StatusBadge } from '@/components/patterns';
@@ -23,8 +24,9 @@ export default async function RegistarConsumoPage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let ordem;
   try {
@@ -35,7 +37,7 @@ export default async function RegistarConsumoPage({ params }: Props) {
 
   if (
     !['LIBERADA', 'EM_PRODUCAO'].includes(ordem.status) ||
-    !permissions.includes('producao:ordens:update')
+    !permissoes.has('producao:ordens:update')
   ) {
     redirect(`/producao/ordens/${id}`);
   }

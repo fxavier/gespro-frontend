@@ -18,14 +18,16 @@ import { EmptyState, PageHeader, StatusBadge } from '@/components/patterns';
 import { formatMZN } from '@/lib/format-currency';
 import { ROTULO_TIPO_CIRCUITO, ROTULO_TIPO_APROVACAO } from '@/lib/compras-aprovacao';
 import { DesactivarCircuito } from './_components/desactivar-circuito';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 export default async function CircuitosAprovacaoPage() {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   const circuitos = await runWithTenantContext(ctx, () => comprasService.listarConfiguracoesWorkflow(ctx));
-  const podeConfigurar = permissions.includes('compras:configurar');
+  const podeConfigurar = permissoes.has('compras:configurar');
 
   return (
     <div className="p-6 space-y-6">

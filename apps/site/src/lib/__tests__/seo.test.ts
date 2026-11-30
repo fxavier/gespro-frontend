@@ -38,6 +38,7 @@ describe("JSON-LD", () => {
     nome: "Profissional",
     limites: {},
     funcionalidades: [],
+    modulos: [],
     destaque: true,
     precoMensal: { valor: "79", moeda: "USD" },
     precoAnual: { valor: "790", moeda: "USD" },

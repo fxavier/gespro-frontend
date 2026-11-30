@@ -1,5 +1,6 @@
 import 'server-only';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { listarSeries } from '@/server/services/financas/faturacao.service';
 import type { SerieDocumento } from '@/server/services/financas/faturacao.interface';
@@ -18,8 +19,9 @@ export interface AcessoSeries {
 /** Sessão + as duas permissões das séries (#149). Sem sessão, vai para o login. */
 export async function acessoSeries(): Promise<AcessoSeries> {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
-  const tem = (p: string) => permissions.includes(p);
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
+  const tem = (p: string) => permissoes.has(p);
   return {
     ctx: { tenantId, userId },
     podeLer: tem(PERM_LEITURA),

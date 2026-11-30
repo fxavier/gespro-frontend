@@ -8,6 +8,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { OrdemProducaoService } from '@/server/services/pessoas-projetos/producao.service';
 import { PageHeader, StatusBadge } from '@/components/patterns';
 import { ReprovarQualidadeForm } from './_components/reprovar-qualidade-form';
@@ -21,8 +22,9 @@ export default async function ReprovarQualidadePage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let ordem;
   try {
@@ -31,7 +33,7 @@ export default async function ReprovarQualidadePage({ params }: Props) {
     notFound();
   }
 
-  if (ordem.status !== 'EM_PRODUCAO' || !permissions.includes('producao:ordens:update')) {
+  if (ordem.status !== 'EM_PRODUCAO' || !permissoes.has('producao:ordens:update')) {
     redirect(`/producao/ordens/${id}`);
   }
 

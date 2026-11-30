@@ -9,6 +9,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { comissaoService } from '@/server/services/comercial/index';
 import { NotFoundError } from '@/lib/errors';
 import { PageHeader, StatusBadge } from '@/components/patterns';
@@ -24,8 +25,9 @@ export default async function CancelarComissaoPage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let comissao;
   try {
@@ -38,7 +40,7 @@ export default async function CancelarComissaoPage({ params }: Props) {
   const detalhe = `/vendas/comissoes/${id}`;
   if (
     !['PENDENTE', 'APROVADA'].includes(comissao.status) ||
-    !permissions.includes('comissoes:gerir')
+    !permissoes.has('comissoes:gerir')
   ) {
     redirect(detalhe);
   }

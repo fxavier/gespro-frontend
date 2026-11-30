@@ -91,7 +91,16 @@ export const PlanoActualizarSchema = PlanoCamposSchema.extend({
 
 export const PlanoIdSchema = z.object({ id: idPlano });
 
+/** Definir os módulos de um plano (ADR-0051 §7, Fase 1). O serviço valida os códigos contra o catálogo. */
+export const PlanoDefinirModulosSchema = z.object({
+  /** Código do plano (imutável, no URL do formulário). */
+  codigoPlano: codigoPlano(),
+  /** Lista de módulos não-Núcleo a incluir no plano. O serviço deduplicará e validará cada código. */
+  modulos: z.array(z.string().trim(), erroDeTipo(undefined, 'Lista de módulos inválida')).default([]),
+});
+
 export type PlanoCamposInput = z.input<typeof PlanoCamposSchema>;
 export type PlanoCampos = z.output<typeof PlanoCamposSchema>;
 export type PlanoCriarInput = z.input<typeof PlanoCriarSchema>;
 export type PlanoActualizarInput = z.input<typeof PlanoActualizarSchema>;
+export type PlanoDefinirModulosInput = z.input<typeof PlanoDefinirModulosSchema>;

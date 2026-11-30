@@ -7,6 +7,8 @@ import { SinoNotificacoes } from '@/components/layout/SinoNotificacoes';
 import { FaixaLeitura } from '@/components/layout/FaixaLeitura';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { assinaturaService } from '@/server/services/plataforma/assinatura.service';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
+import { PermissoesEfectivasProvider } from '@/components/providers/permissoes-efectivas-provider';
 
 /**
  * Layout do dashboard inicial — Server Component.
@@ -23,6 +25,10 @@ export default async function DashboardLayout({
   const barraRecolhida =
     (await cookies()).get(COOKIE_BARRA_LATERAL)?.value === VALOR_RECOLHIDA;
 
+  // Permissões efectivas: papel ∩ módulos activos do tenant (ADR-0051 §4).
+  // A sessão é lida dentro de permissoesDoPedido() — não se lê .permissions aqui.
+  const permissoes = [...await permissoesDoPedido()];
+
   // Ver `(dashboard)/layout.tsx`: só se consulta a assinatura quando a sessão
   // já diz que o tenant está em Leitura.
   let diasDeLeitura = 0;
@@ -35,22 +41,24 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background">
-      <AppSidebar
-        userPermissions={session.user.permissions ?? []}
-        defaultCollapsed={barraRecolhida}
-      />
-      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-        <AppHeader
-          notificationSlot={
-            <SinoNotificacoes tenantId={tenantId} userId={userId} />
-          }
+    <PermissoesEfectivasProvider permissoes={permissoes}>
+      <div className="flex h-screen w-full overflow-hidden bg-background">
+        <AppSidebar
+          userPermissions={permissoes}
+          defaultCollapsed={barraRecolhida}
         />
-        {session.user.acesso === 'leitura' && <FaixaLeitura diasRestantes={diasDeLeitura} />}
-        <main className="flex-1 overflow-auto" id="main-content" tabIndex={-1}>
-          {children}
-        </main>
+        <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+          <AppHeader
+            notificationSlot={
+              <SinoNotificacoes tenantId={tenantId} userId={userId} />
+            }
+          />
+          {session.user.acesso === 'leitura' && <FaixaLeitura diasRestantes={diasDeLeitura} />}
+          <main className="flex-1 overflow-auto" id="main-content" tabIndex={-1}>
+            {children}
+          </main>
+        </div>
       </div>
-    </div>
+    </PermissoesEfectivasProvider>
   );
 }

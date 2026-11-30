@@ -6,6 +6,7 @@ import {
   AcessoLeituraError,
   AppError,
   ForbiddenError,
+  ModuloNaoActivoError,
   UnauthorizedError,
   ValidationError,
 } from '@/lib/errors';
@@ -15,6 +16,10 @@ import { recordRequest } from '@/server/observability/metrics';
 import { recordHttpRequest } from '@/server/observability/prom-registry';
 import { exportLimiter, rateLimitedResponse } from '@/server/security/rate-limiter';
 import { normalizeRoute } from './route-utils';
+import { MODULOS, moduloDaPermissao } from '@/lib/modulos';
+import { contextoModulos } from '@/server/modulos/estado';
+import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
+import { permissoesDaSessao } from '@/server/modulos/permissoes-do-pedido';
 
 export { normalizeRoute } from './route-utils';
 
@@ -143,16 +148,35 @@ export function withApi<Q = undefined, P = ParamsBrutos>(
         const { auth } = await import('@/lib/auth');
         const session = await auth();
         if (!session?.user) throw new UnauthorizedError();
-        const { id: uid, tenantId: tid, permissions } = session.user;
+        const { id: uid, tenantId: tid } = session.user;
         // #525: a sessão do administrador de plataforma sem tenant não chega
         // a rotas de tenant — o papel não abre dados de tenant.
         if (!tid) throw new ForbiddenError();
         tenantId = tid;
         userId = uid;
-        perms = new Set(permissions);
+        perms = new Set(permissoesDaSessao(session));
         if (opts?.permission && !perms.has(opts.permission)) throw new ForbiddenError();
 
-        // Leitura: vê e exporta tudo, não grava nada (ADR-0027 §6). O
+        // Estado dos módulos do tenant (memoizado por pedido via React.cache).
+        const { estados } = await contextoModulos(tenantId);
+
+        // Verificação do estado do módulo (ADR-0051 §4).
+        // Em LEITURA: GET passa sempre (exportações/PDF); escrita precisa de permiteEmLeitura.
+        const modulo = opts?.permission ? moduloDaPermissao(opts.permission) : null;
+        if (modulo) {
+          const estadoModulo = estados[modulo];
+          const nomeModulo = MODULOS[modulo]?.nome ?? modulo;
+          if (estadoModulo === 'DESLIGADO') throw new ModuloNaoActivoError('MODULO_DESLIGADO', modulo, nomeModulo);
+          if (estadoModulo === 'INDISPONIVEL') throw new ModuloNaoActivoError('MODULO_INDISPONIVEL', modulo, nomeModulo);
+          if (estadoModulo === 'LEITURA' && METODOS_DE_ESCRITA.has(method) && !opts?.permiteEmLeitura) {
+            throw new ModuloNaoActivoError('MODULO_EM_LEITURA', modulo, nomeModulo);
+          }
+        }
+
+        // Permissões efectivas: interseccionadas com o estado dos módulos.
+        perms = permissoesEfectivas(perms, estados);
+
+        // Leitura do Tenant: vê e exporta tudo, não grava nada (ADR-0027 §6).
         // `pagamento` (FECHADA comercial, issue #99) é a mesma fechadura.
         if (
           (session.user.acesso === 'leitura' || session.user.acesso === 'pagamento') &&

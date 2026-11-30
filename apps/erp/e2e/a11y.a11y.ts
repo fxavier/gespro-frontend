@@ -21,7 +21,8 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { checkA11y } from './helpers/a11y';
-import { esperarFormularioLogin } from './helpers/auth';
+import { esperarFormularioLogin, preencherLogin } from './helpers/auth';
+import { comBaseDados } from './helpers/db';
 import { emitirFatura, emitirNotaCredito } from './helpers/faturacao-ui';
 import { anularRascunho, criarRascunho, hrefLancamento } from './helpers/lancamentos-ui';
 
@@ -113,7 +114,7 @@ test.describe('A11y: Página de Login (ecrã do GestPro)', () => {
   test('a página de recusa /auth/erro é acessível', async ({ page }) => {
     // A recusa explícita («contacte o administrador…») é nossa e também conta.
     await page.goto('/auth/erro?motivo=nao-provisionado');
-    await expect(page.getByRole('heading')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 });
     await checkA11y(page, 'erro de autenticação');
   });
 });
@@ -734,6 +735,65 @@ test.describe('A11y: Contabilidade — Encerrar exercício (#138)', () => {
       ).toBeVisible({ timeout: 30_000 });
 
       await checkA11y(page, `encerrar exercício (${tema})`);
+    });
+  }
+});
+
+// Spec 26 (ADR-0051), nó 1.14: as duas páginas novas da Fase 1 — o ecrã do ADMIN do tenant que liga e desliga
+// módulos (com o AlertDialog de desligar aberto, que se CANCELA: nada se grava) e a secção «Módulos incluídos»
+// do plano, que só o administrador de plataforma vê.
+test.describe('A11y: Definições — Módulos (spec 26)', () => {
+  for (const tema of TEMAS) {
+    const nomeTema = tema === 'light' ? 'claro' : 'escuro';
+
+    test(`sem violações AA em /definicoes/modulos — tema ${nomeTema}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: tema });
+      // Sem `networkidle`: a migalha automática liga a `/definicoes` (sem página) e o prefetch desse 404 fica
+      // pendurado no browser em `next start` — a página nunca chega a «idle». As 15 linhas são o sinal.
+      await page.goto('/definicoes/modulos');
+      await expect(page.locator('[data-modulo]')).toHaveCount(15, { timeout: 30_000 });
+
+      await checkA11y(page, `módulos (${tema})`);
+
+      const linha = page.locator('[data-modulo="TRANSPORTE"]');
+      await linha.getByRole('button', { name: 'Desligar' }).click();
+      const dialogo = page.getByRole('alertdialog');
+      await expect(dialogo).toBeVisible();
+      // O axe a meio do fade-in do AlertDialog mede contraste com opacidade parcial e acusa falsos `color-contrast`.
+      await dialogo.evaluate((el) =>
+        Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+      );
+      await checkA11y(page, `módulos — confirmar desligar (${tema})`);
+      await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+      await expect(dialogo).toBeHidden();
+    });
+  }
+});
+
+test.describe('A11y: Plataforma — Editar plano com módulos (spec 26)', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  for (const tema of TEMAS) {
+    const nomeTema = tema === 'light' ? 'claro' : 'escuro';
+
+    test(`sem violações AA em /plataforma/planos/<BASICO>/editar — tema ${nomeTema}`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const id = await comBaseDados(async (c) => {
+        const r = await c.query<{ id: string }>(`SELECT id FROM "Plano" WHERE codigo = 'BASICO' LIMIT 1`);
+        return r.rows[0]?.id;
+      });
+      expect(id, 'plano BASICO em falta na base (pnpm db:seed)').toBeTruthy();
+
+      await page.goto('/auth/login');
+      await preencherLogin(page, { email: 'plataforma@gespro.mz', password: 'demo1234' });
+      await page.waitForURL(/\/plataforma/, { timeout: 60_000 });
+
+      await page.emulateMedia({ colorScheme: tema });
+      await page.goto(`/plataforma/planos/${id}/editar`);
+      await page.waitForLoadState('networkidle');
+      await expect(page.getByText('Módulos incluídos').first()).toBeVisible({ timeout: 30_000 });
+
+      await checkA11y(page, `editar plano com módulos (${tema})`);
     });
   }
 });

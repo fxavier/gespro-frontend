@@ -21,9 +21,14 @@ import {
 } from '@/server/auth/direct-grant';
 import type { JWT } from 'next-auth/jwt';
 import { loginLimiter } from '@/server/security/rate-limiter';
+import { ipDoCliente } from '@/server/security/ip-cliente';
 import { createElement, type ReactElement } from 'react';
 import { redirect } from 'next/navigation';
 import { podeVerRota } from '@/lib/permissoes-rotas';
+import { moduloDaPermissao } from '@/lib/modulos';
+import { permissaoDaRota } from '@/lib/permissoes-rotas';
+import { contextoModulos } from '@/server/modulos/estado';
+import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
 
 /**
  * Autenticação por Direct Access Grant contra o Keycloak (ADR-0029) com a
@@ -246,10 +251,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // `check` agora e `increment` SÓ na falha — de propósito. Contar
         // logins com êxito puniria o escritório inteiro atrás de um NAT e a
         // pessoa que entra em três dispositivos. Força bruta é sobre falhas.
-        const ip =
-          req?.headers?.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-          req?.headers?.get('x-real-ip') ||
-          'desconhecido';
+        // IP pelo proxy de confiança, nunca o 1.º valor do XFF (#552).
+        const ip = ipDoCliente(req?.headers);
         const chaveIp = `${ip}::login`;
         const chaveConta = `${identificador.toLowerCase()}::login`;
 
@@ -487,16 +490,47 @@ export async function requirePermission(permission: string): Promise<void> {
  * Guarda de página por rota (#76), chamada no `layout.tsx` de cada módulo:
  * `return (await exigirPermissaoPagina('/modulo')) ?? children;`.
  *
- * Decide com `podeVerRota` — a mesma função que filtra a barra lateral, logo o
- * menu nunca mostra o que a página recusa. Sem sessão, vai para o login; sem a
- * permissão de consulta da rota, devolve o «Sem permissão» partilhado em vez da
- * página. Com permissão, devolve `null`.
+ * Ordem de decisão (ADR-0051 §4):
+ *   1. Sem sessão → login.
+ *   2. permissoesEfectivas (interseccionadas com módulos) abrem a rota → null.
+ *   3. Papel (permissões brutas) abre, mas o módulo está DESLIGADO/INDISPONIVEL
+ *      → componente ModuloNaoActivo (nunca para LEITURA — a página abre em §4.c).
+ *   4. Papel não abre → SemPermissao.
  */
 export async function exigirPermissaoPagina(rota: string): Promise<ReactElement | null> {
   const session = await auth();
   if (!session?.user) redirect('/auth/login');
-  if (podeVerRota(rota, session.user.permissions ?? [])) return null;
-  // Import dinâmico: as rotas de API e as actions que usam este módulo não carregam UI.
+
+  const rawPerms = session.user.permissions ?? [];
+  const tenantId = session.user.tenantId;
+
+  // Sem tenantId (sessão de plataforma) → não há módulos para verificar.
+  if (!tenantId) {
+    if (podeVerRota(rota, rawPerms)) return null;
+    const { SemPermissao } = await import('@/components/patterns/sem-permissao');
+    return createElement('div', { className: 'p-6' }, createElement(SemPermissao));
+  }
+
+  const { estados } = await contextoModulos(tenantId);
+  const efectivas = permissoesEfectivas(rawPerms, estados);
+
+  // Passo 2: permissões efectivas abrem → null.
+  if (podeVerRota(rota, [...efectivas])) return null;
+
+  // Passo 3: papel (brutas) abria → módulo bloqueia (DESLIGADO ou INDISPONIVEL).
+  if (podeVerRota(rota, rawPerms)) {
+    const modulo = moduloDaPermissao(permissaoDaRota(rota) ?? '');
+    const estado = modulo ? estados[modulo] : null;
+    if (modulo && (estado === 'DESLIGADO' || estado === 'INDISPONIVEL')) {
+      const { ModuloNaoActivo } = await import('@/components/patterns/modulo-nao-activo');
+      const podeConfigurar = rawPerms.includes('core_tenancy:modulos:configurar');
+      return createElement('div', { className: 'p-6' }, createElement(ModuloNaoActivo, { modulo, estado, podeConfigurar }));
+    }
+    // LEITURA ou ACTIVO: a página abre (nunca deve chegar aqui, já tratado no passo 2).
+    return null;
+  }
+
+  // Passo 4: sem a permissão.
   const { SemPermissao } = await import('@/components/patterns/sem-permissao');
   return createElement('div', { className: 'p-6' }, createElement(SemPermissao));
 }

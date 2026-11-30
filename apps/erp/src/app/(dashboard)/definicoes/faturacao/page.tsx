@@ -13,6 +13,8 @@ import {
   paraPublico,
 } from '@/server/services/plataforma/plano.service';
 import { assinaturaCancelavel } from '@/lib/state-machines';
+import { efeitoDaMudancaDePlano, type CodigoModulo } from '@/lib/modulos';
+import { lerEntradasEstado } from '@/server/modulos/estado';
 import { FaturacaoAcoes } from './faturacao-acoes';
 
 /**
@@ -93,6 +95,22 @@ async function Subscricao({ tenantId, userId }: { tenantId: string; userId: stri
   ]);
   const planoActualArquivado = plano?.arquivadoEm ? paraPublico(plano) : null;
   const dataFmt = new Intl.DateTimeFormat('pt-PT', { dateStyle: 'long' });
+
+  // Efeito de mudança de plano (ADR-0051 §6, Req 5.5).
+  // Só computa quando os planos trazem o campo `modulos` (Fase 1 em diante).
+  // Aceita planos sem o campo (oráculos antigos 527/535/180) — efeitosPorPlano fica vazio.
+  const efeitosPorPlano: Record<string, { passamALeitura: string[]; ficamIndisponiveis: string[] }> = {};
+  const planosComModulos = planos.filter((p) => Array.isArray(p.modulos));
+  if (planosComModulos.length > 0) {
+    const entradas = await lerEntradasEstado(tenantId);
+    for (const p of planosComModulos) {
+      const efeito = efeitoDaMudancaDePlano(
+        entradas,
+        new Set((p.modulos as CodigoModulo[]) ?? []),
+      );
+      efeitosPorPlano[p.id] = efeito;
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -190,6 +208,7 @@ async function Subscricao({ tenantId, userId }: { tenantId: string; userId: stri
         cicloActual={assinatura.ciclo}
         temSubscricaoStripe={Boolean(assinatura.stripeCustomerId)}
         cancelavel={assinaturaCancelavel(assinatura.estado)}
+        efeitosPorPlano={efeitosPorPlano}
       />
     </div>
   );
