@@ -45,7 +45,11 @@ export interface PreferenciaNotificacaoItem {
 }
 
 export interface INotificacaoService {
-  emitir(dto: EmitirNotificacaoDto, ctx: Ctx): Promise<{ id: string }>;
+  /**
+   * Emite uma notificação. Devolve `null` se o módulo do tipo não estiver ACTIVO
+   * no tenant (ADR-0051 §4) — sem lançar, sem criar linha.
+   */
+  emitir(dto: EmitirNotificacaoDto, ctx: Ctx): Promise<{ id: string } | null>;
   listar(filtro: FiltroNotificacoes, ctx: Ctx): Promise<{
     items: NotificacaoListItem[];
     nextCursor: string | null;

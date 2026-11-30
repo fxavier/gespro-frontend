@@ -261,6 +261,7 @@ async function executarProvisionamento(
       // 7. Notificação de boas-vindas — in-app (o único e-mail do registo é o
       //    de acções do Keycloak, ADR-0013 §5; um segundo e-mail nosso seria
       //    ruído a competir com o único clique que interessa).
+      // Só escreve ALERTA_SISTEMA (módulo NUCLEO — sempre activo); ver MODULO_POR_TIPO em notificacao.service.ts (ADR-0051 §4).
       const notificacao = await tx.notificacao.create({
         data: {
           tenantId,
