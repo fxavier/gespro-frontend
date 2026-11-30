@@ -128,3 +128,14 @@ infra/**/crash.log
 # Nota: .terraform.lock.hcl é COMMITADO em cada stack (fixa versões dos providers)
 # Módulos não são raízes de deploy: o lock do `terraform init` dos testes não conta (#642)
 infra/modules/**/.terraform.lock.hcl
+
+# Artefactos locais (ferramentas e rascunhos de agentes — não versionar)
+.scratch/
+.serena/
+Claude outputs/
+~$*
+docs/manual/.manual-build.html
+# Diagramas: versionam-se a fonte (.drawio) e o .png que a documentação referencia;
+# as outras exportações são derivadas e pesadas.
+docs/diagramas/*.svg
+docs/diagramas/*.drawio.png
