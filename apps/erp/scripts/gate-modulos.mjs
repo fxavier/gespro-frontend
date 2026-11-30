@@ -11,6 +11,8 @@
  *   ACTION_SEM_PERMISSAO_NEM_MODULO — action sem permission, modulo ou plataforma
  *   PRECONDICAO_SEM_ENCERRAMENTO  — assimetria preCondições ↔ encerramentos
  *   ENCERRAMENTO_INEXISTENTE      — acção de encerramento não existe como createSafeAction
+ *   ENCERRAMENTO_SEM_BANDEIRA     — acção de encerramento existe mas sem encerramento: true ao nível 1
+ *   BANDEIRA_ENCERRAMENTO_SEM_CATALOGO — encerramento: true ao nível 1 mas nome não em accoesDeEncerramento
  *   PRECONDICAO_SEM_FUNCAO        — chave em falta ou a mais em PRE_CONDICOES_DESLIGAR
  *
  * Exit code 0 = OK; 1 = violações encontradas.
@@ -88,6 +90,11 @@ function removerComentarios(texto) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Execução principal — qualquer excepção inesperada produz [ERRO_FATAL] e exit 1
+// ---------------------------------------------------------------------------
+try {
 
 // ---------------------------------------------------------------------------
 // 1. Catálogo de módulos — import() dinâmico (Node 24 strip types automático)
@@ -324,6 +331,7 @@ for (const ficheiro of listarTsFicheiros(join(ROOT, 'src'))) {
 
 const DIR_ACTIONS = join(ROOT, 'src', 'server', 'actions');
 const actionExports = new Set(); // para ENCERRAMENTO_INEXISTENTE
+const actionsBandeira = new Set(); // actions com encerramento: true ao nível 1
 
 /**
  * Dado o texto de um ficheiro (já sem comentários), devolve a lista de
@@ -348,6 +356,7 @@ function extrairActions(texto) {
     let profAngles = 0;    // irrelevante aqui, mas segura
     // Recolha de chaves de nível 1 (profBraces === 1, profParens === 0)
     const chaves1 = new Set();
+    let encerramentoTrue = false;
     let dentroString = null;
     let escapeProximo = false;
 
@@ -401,9 +410,12 @@ function extrairActions(texto) {
             // Avançamos o pos para depois do identificador
             pos += identM[1].length;
             // Saltamos o ':'
-            const twoCharsAfter = texto.slice(pos).trimStart();
             const colonOff = texto.indexOf(':', pos);
             pos = colonOff + 1;
+            // Detecta encerramento: true ao nível 1
+            if (identM[1] === 'encerramento') {
+              if (/^\s*true\b/.test(texto.slice(pos))) encerramentoTrue = true;
+            }
             // Saltamos o valor até à próxima vírgula ou chave de fecho ao nível 1
             // (não precisamos de o interpretar — só não queremos extrair
             //  identificadores do valor como se fossem chaves)
@@ -450,7 +462,7 @@ function extrairActions(texto) {
       pos++;
     }
 
-    resultados.push({ nome, chaves: chaves1 });
+    resultados.push({ nome, chaves: chaves1, encerramentoTrue });
   }
 
   return resultados;
@@ -465,8 +477,9 @@ if (existsSync(DIR_ACTIONS)) {
 
     const linhas = textoOriginal.split('\n');
 
-    for (const { nome, chaves } of extrairActions(texto)) {
+    for (const { nome, chaves, encerramentoTrue } of extrairActions(texto)) {
       actionExports.add(nome);
+      if (encerramentoTrue) actionsBandeira.add(nome);
 
       if (chaves.has('plataforma')) continue; // plataforma: true → dispensado
       if (chaves.has('permission')) continue; // qualquer permission → válido
@@ -505,8 +518,16 @@ for (const [codigo, modulo] of Object.entries(MODULOS)) {
 }
 
 // ---------------------------------------------------------------------------
-// 10. Acções de encerramento — devem existir como createSafeAction
+// 10. Acções de encerramento — existência + bandeira encerramento: true
 // ---------------------------------------------------------------------------
+
+// Conjunto de todos os nomes de encerramento do catálogo (para verificação inversa)
+const todasAccoesEncerramento = new Set();
+for (const [, modulo] of Object.entries(MODULOS)) {
+  for (const nome of modulo.accoesDeEncerramento ?? []) {
+    todasAccoesEncerramento.add(nome);
+  }
+}
 
 for (const [codigo, modulo] of Object.entries(MODULOS)) {
   for (const nome of modulo.accoesDeEncerramento ?? []) {
@@ -515,7 +536,22 @@ for (const [codigo, modulo] of Object.entries(MODULOS)) {
         'ENCERRAMENTO_INEXISTENTE',
         `Acção de encerramento '${nome}' do módulo '${codigo}' não existe como export const createSafeAction`,
       );
+    } else if (!actionsBandeira.has(nome)) {
+      emit(
+        'ENCERRAMENTO_SEM_BANDEIRA',
+        `Acção de encerramento '${nome}' do módulo '${codigo}' não declara encerramento: true ao nível 1`,
+      );
     }
+  }
+}
+
+// Action com bandeira que não está no catálogo de encerramento — sem supressões.
+for (const nome of actionsBandeira) {
+  if (!todasAccoesEncerramento.has(nome)) {
+    emit(
+      'BANDEIRA_ENCERRAMENTO_SEM_CATALOGO',
+      `Action '${nome}' declara encerramento: true mas não está em accoesDeEncerramento de nenhum módulo`,
+    );
   }
 }
 
@@ -717,3 +753,8 @@ if (violacoes.length > 0) {
 
 console.log('OK: catálogo de módulos consistente.');
 process.exit(0);
+
+} catch (err) {
+  process.stderr.write(`[ERRO_FATAL] ${err.message}\n`);
+  process.exit(1);
+}
