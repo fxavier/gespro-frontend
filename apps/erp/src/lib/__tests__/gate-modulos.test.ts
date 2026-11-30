@@ -746,4 +746,85 @@ export const PRE_CONDICOES_DESLIGAR: Partial<Record<CodigoModulo, (tx: unknown, 
       expect(violacoes(r, 'ERRO_FATAL').length, r.saida).toBeGreaterThan(0);
     });
   });
+
+  // -------------------------------------------------------------------------
+  // Iteração 3 — falsos positivos de LEITURA_DIRECTA_SESSAO vistos na árvore real.
+  // -------------------------------------------------------------------------
+
+  describe('leitura directa da sessão — o que NÃO é ler a sessão', () => {
+    it.each([
+      [
+        'declaração de tipo da sessão (next-auth.d.ts)',
+        'src/types/next-auth.d.ts',
+        `declare module 'next-auth' {
+  interface Session {
+    user: { id: string; permissions: string[] };
+  }
+  interface User {
+    permissions: string[];
+  }
+}
+`,
+      ],
+      [
+        'parâmetro chamado permissions num serviço',
+        'src/server/services/caixa/numerario.ts',
+        `type Ctx = { tenantId: string; userId: string };
+export function f(permissions: ReadonlySet<string> | undefined) {
+  return permissions?.has('x');
+}
+export function g(ctx: Ctx & { permissions?: ReadonlySet<string> }) {
+  return ctx.permissions?.has('x') ?? false;
+}
+`,
+      ],
+      [
+        'filtro Prisma aninhado por permissão',
+        'src/server/services/plataforma/utilizadores.ts',
+        `declare const prisma: { user: { findMany: (a: unknown) => Promise<unknown[]> } };
+export function comPermissao() {
+  return prisma.user.findMany({
+    where: { roles: { some: { role: { permissions: { some: { permission: { code: 'x' } } } } } } },
+  });
+}
+export function comInclude() {
+  return prisma.user.findMany({
+    include: { roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } } },
+  });
+}
+`,
+      ],
+      [
+        'permissões de um utilizador lido da base (flatMap)',
+        'src/server/services/plataforma/papeis.ts',
+        `type U = { roles: { role: { permissions: { permission: { code: string } }[] } }[] };
+export function codigos(u: U) {
+  return u.roles.flatMap((ur) => ur.role.permissions.map((rp) => rp.permission.code));
+}
+`,
+      ],
+    ])('%s NÃO conta', (_nome, caminho, conteudo) => {
+      const raiz = montarArvore({ [caminho]: conteudo });
+      esperarLimpo(correrGate(raiz));
+    });
+  });
+
+  describe('leitura directa da sessão — formas vistas na árvore real que TÊM de contar', () => {
+    const pagina = (corpo: string) => `type Sessao = { user: { tenantId: string; id: string; permissions: string[] } };
+export default async function Pagina({ session }: { session: Sessao }) {
+${corpo}
+}
+`;
+
+    it.each([
+      [
+        'desestruturação com várias chaves',
+        '  const { tenantId, id: userId, permissions } = session.user;\n  return [tenantId, userId, permissions];',
+      ],
+      ['`(session.user.permissions ?? []).includes(…)`', "  return (session.user.permissions ?? []).includes('x');"],
+    ])('%s → LEITURA_DIRECTA_SESSAO', (_nome, corpo) => {
+      const raiz = montarArvore({ 'src/app/(dashboard)/rh/ferias/page.tsx': pagina(corpo) });
+      esperarSoViolacao(correrGate(raiz), 'LEITURA_DIRECTA_SESSAO', 'rh/ferias/page.tsx');
+    });
+  });
 });
