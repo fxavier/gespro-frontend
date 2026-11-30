@@ -70,10 +70,17 @@ export async function lerEntradasEstado(
 }
 
 /**
+ * Contexto completo dos módulos para o tenant (estados + jaUsados).
+ * Memoizado por pedido via React.cache; lê a base uma só vez.
+ */
+export const contextoModulos = cache(async (tenantId: string) => {
+  const e = await lerEntradasEstado(tenantId);
+  return { estados: estadoModulos(e), jaUsados: e.jaUsados };
+});
+
+/**
  * Estado efectivo de todos os módulos para o tenant.
  * Memoizado por pedido via React.cache (I/O só uma vez por render).
  */
-export const estadoDoTenant = cache(
-  async (tenantId: string): Promise<Record<CodigoModulo, EstadoModulo>> =>
-    estadoModulos(await lerEntradasEstado(tenantId)),
-);
+export const estadoDoTenant = async (tenantId: string): Promise<Record<CodigoModulo, EstadoModulo>> =>
+  (await contextoModulos(tenantId)).estados;

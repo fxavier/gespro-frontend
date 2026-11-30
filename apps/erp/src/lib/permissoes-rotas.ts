@@ -47,6 +47,13 @@ export const PERMISSAO_POR_ROTA: Record<string, string> = {
   '/definicoes/faturacao': 'assinatura:ver',
   // #177 — nome, NUIT, morada e regime de IVA do emitente: só quem configura o tenant.
   '/definicoes/empresa': 'core_tenancy:configurar',
+  // Spec 26 — reconciliação bancária (módulo TESOURARIA).
+  '/contabilidade/reconciliacao': 'financas:banca:reconciliacao',
+  // Spec 26 — activos fixos tangíveis (módulo ATIVOS).
+  '/inventario/ativos': 'ativos:read',
+  '/inventario/amortizacao': 'ativos:read',
+  '/inventario/abate': 'ativos:read',
+  '/inventario/manutencao': 'ativos:read',
 };
 
 /** Rotas que qualquer sessão vê. */

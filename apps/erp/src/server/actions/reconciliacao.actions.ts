@@ -82,6 +82,7 @@ export const abrirPeriodoAction = createSafeAction({
 export const fecharPeriodoAction = createSafeAction({
   schema: FecharPeriodoSchema,
   permission: PERMISSAO,
+  encerramento: true,
   revalidate: REVALIDATE,
   handler: (input, ctx) => reconciliacao.fecharPeriodoReconciliacao(input, ctx),
 });
@@ -89,6 +90,7 @@ export const fecharPeriodoAction = createSafeAction({
 export const cancelarPeriodoAction = createSafeAction({
   schema: PeriodoIdSchema,
   permission: PERMISSAO,
+  encerramento: true,
   revalidate: REVALIDATE,
   handler: ({ periodoId }, ctx) => reconciliacao.cancelarPeriodoReconciliacao(periodoId, ctx),
 });

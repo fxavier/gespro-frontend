@@ -81,6 +81,7 @@ export const cancelarVenda = createSafeAction({
     motivo: z.string().max(500).optional(),
   }),
   permission: 'vendas:cancelar',
+  encerramento: true,
   revalidate: {
     paths: ['/vendas'],
     tags: ['vendas'],
@@ -368,6 +369,7 @@ export const cancelarEncomenda = createSafeAction({
     localizacaoId: z.string().cuid().optional(),
   }),
   permission: 'vendas:encomendas:cancelar',
+  encerramento: true,
   revalidate: {
     paths: ['/vendas/pedidos'],
     tags: ['encomendas'],
