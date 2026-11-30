@@ -139,3 +139,5 @@ docs/manual/.manual-build.html
 # as outras exportações são derivadas e pesadas.
 docs/diagramas/*.svg
 docs/diagramas/*.drawio.png
+# Folha de trabalho pessoal do spec 26 (não versionar)
+GestPro — Módulos por tenant (ADR-0051, spec 26).xlsx
