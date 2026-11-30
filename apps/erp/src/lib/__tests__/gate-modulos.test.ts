@@ -149,6 +149,7 @@ import { createSafeAction } from '@/server/safe-action';
 
 export const fecharSessaoCaixa = createSafeAction({
   permission: 'caixa:fecho',
+  encerramento: true,
   schema: z.object({ id: z.string() }),
   revalidate: { paths: ['/caixa'] },
   handler: async () => null,
@@ -174,6 +175,12 @@ export const obterResumoVendas = createSafeAction({
   handler: async () => null,
 });
 `;
+
+/** `cancelarVenda` com a bandeira — para os casos que a declaram em `accoesDeEncerramento`. */
+const ACTIONS_VENDAS_COM_ENCERRAMENTO = ACTIONS_VENDAS.replace(
+  "permission: 'vendas:cancelar',",
+  "permission: 'vendas:cancelar',\n  encerramento: true,",
+);
 
 const ACTIONS_PLATAFORMA = `'use server';
 import { z } from 'zod';
@@ -476,6 +483,7 @@ export const desactivarTenant = createSafeAction({
         'src/lib/modulos.ts': catalogoCom((c) => {
           c.VENDAS_POS.accoesDeEncerramento = ['cancelarVenda'];
         }),
+        'src/server/actions/vendas.actions.ts': ACTIONS_VENDAS_COM_ENCERRAMENTO,
       });
       esperarSoViolacao(correrGate(raiz), 'PRECONDICAO_SEM_ENCERRAMENTO', 'VENDAS_POS');
     });
@@ -509,6 +517,7 @@ export async function cancelarSessaoCaixa() {
           c.VENDAS_POS.preCondicoesDesligar = ['RESERVAS_STOCK_ACTIVAS'];
           c.VENDAS_POS.accoesDeEncerramento = ['cancelarVenda'];
         }),
+        'src/server/actions/vendas.actions.ts': ACTIONS_VENDAS_COM_ENCERRAMENTO,
         'src/server/services/plataforma/modulos.service.ts': null,
       });
       const r = correrGate(raiz);
@@ -703,6 +712,7 @@ export const obterResumoRh = createSafeAction({
           c.VENDAS_POS.preCondicoesDesligar = ['RESERVAS_STOCK_ACTIVAS'];
           c.VENDAS_POS.accoesDeEncerramento = ['cancelarVenda'];
         }),
+        'src/server/actions/vendas.actions.ts': ACTIONS_VENDAS_COM_ENCERRAMENTO,
         'src/server/services/plataforma/modulos.service.ts': `import 'server-only';
 import type { CodigoModulo } from '@/lib/modulos';
 
@@ -825,6 +835,78 @@ ${corpo}
     ])('%s → LEITURA_DIRECTA_SESSAO', (_nome, corpo) => {
       const raiz = montarArvore({ 'src/app/(dashboard)/rh/ferias/page.tsx': pagina(corpo) });
       esperarSoViolacao(correrGate(raiz), 'LEITURA_DIRECTA_SESSAO', 'rh/ferias/page.tsx');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Iteração 4 — bandeira `encerramento: true` (decisão humana, checkpoint 3).
+  // -------------------------------------------------------------------------
+
+  describe('bandeira de encerramento', () => {
+    const caixaSem = (opcoes: string, handler = 'async () => null') => `'use server';
+import { z } from 'zod';
+import { createSafeAction } from '@/server/safe-action';
+
+export const fecharSessaoCaixa = createSafeAction({
+  permission: 'caixa:fecho',
+${opcoes}  schema: z.object({ id: z.string() }),
+  revalidate: { paths: ['/caixa'] },
+  handler: ${handler},
+});
+`;
+
+    it('acção do catálogo sem `encerramento: true` → ENCERRAMENTO_SEM_BANDEIRA', () => {
+      const raiz = montarArvore({ 'src/server/actions/caixa.actions.ts': caixaSem('') });
+      esperarSoViolacao(correrGate(raiz), 'ENCERRAMENTO_SEM_BANDEIRA', 'fecharSessaoCaixa');
+    });
+
+    it('`encerramento: false` não é bandeira → ENCERRAMENTO_SEM_BANDEIRA', () => {
+      const raiz = montarArvore({
+        'src/server/actions/caixa.actions.ts': caixaSem('  encerramento: false,\n'),
+      });
+      esperarSoViolacao(correrGate(raiz), 'ENCERRAMENTO_SEM_BANDEIRA', 'fecharSessaoCaixa');
+    });
+
+    it('`encerramento: true` só dentro do handler não conta → ENCERRAMENTO_SEM_BANDEIRA', () => {
+      const raiz = montarArvore({
+        'src/server/actions/caixa.actions.ts': caixaSem('', 'async () => ({ encerramento: true })'),
+      });
+      esperarSoViolacao(correrGate(raiz), 'ENCERRAMENTO_SEM_BANDEIRA', 'fecharSessaoCaixa');
+    });
+
+    it('acção do catálogo na forma genérica `createSafeAction<…>({` com a bandeira → sem violação', () => {
+      const raiz = montarArvore({
+        'src/server/actions/caixa.actions.ts': caixaSem('  encerramento: true,\n').replace(
+          'createSafeAction({',
+          'createSafeAction<{ id: string }, null>({',
+        ),
+      });
+      esperarLimpo(correrGate(raiz));
+    });
+
+    it('action com a bandeira fora do catálogo → BANDEIRA_ENCERRAMENTO_SEM_CATALOGO', () => {
+      const raiz = montarArvore({ 'src/server/actions/vendas.actions.ts': ACTIONS_VENDAS_COM_ENCERRAMENTO });
+      esperarSoViolacao(correrGate(raiz), 'BANDEIRA_ENCERRAMENTO_SEM_CATALOGO', 'cancelarVenda');
+    });
+
+    it('a bandeira fora do catálogo também se vê na forma genérica → BANDEIRA_ENCERRAMENTO_SEM_CATALOGO', () => {
+      const raiz = montarArvore({
+        'src/server/actions/vendas.actions.ts': ACTIONS_VENDAS_COM_ENCERRAMENTO.replace(
+          'export const cancelarVenda = createSafeAction({',
+          'export const cancelarVenda = createSafeAction<{ id: string }, null>({',
+        ),
+      });
+      esperarSoViolacao(correrGate(raiz), 'BANDEIRA_ENCERRAMENTO_SEM_CATALOGO', 'cancelarVenda');
+    });
+
+    it('`encerramento: true` aninhado no handler de uma action fora do catálogo NÃO conta', () => {
+      const raiz = montarArvore({
+        'src/server/actions/vendas.actions.ts': ACTIONS_VENDAS.replace(
+          "revalidate: { paths: ['/vendas'] },\n  handler: async () => null,",
+          "revalidate: { paths: ['/vendas'] },\n  handler: async () => ({ encerramento: true }),",
+        ),
+      });
+      esperarLimpo(correrGate(raiz));
     });
   });
 });
