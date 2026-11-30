@@ -12,6 +12,7 @@ import { planoAdminService } from '@/server/services/plataforma/plano-admin.serv
 import {
   PlanoActualizarSchema,
   PlanoCriarSchema,
+  PlanoDefinirModulosSchema,
   PlanoIdSchema,
 } from '@/lib/validations/planos';
 
@@ -60,4 +61,12 @@ export const apagarPlano = createSafeAction({
     await planoAdminService.apagarPlano(id, { keycloakSub: ctx.userId });
     return { id };
   },
+});
+
+export const definirModulosDoPlano = createSafeAction({
+  plataforma: true,
+  schema: PlanoDefinirModulosSchema,
+  revalidate: REVALIDAR,
+  handler: async ({ codigoPlano, modulos }, ctx) =>
+    planoAdminService.definirModulosDoPlano({ keycloakSub: ctx.userId }, codigoPlano, modulos),
 });

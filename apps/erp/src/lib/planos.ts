@@ -53,4 +53,10 @@ export interface PlanoPublico {
   destaque: boolean;
   /** Texto mostrado ao cliente, por ordem. Não liga nem desliga módulo nenhum. */
   funcionalidades: string[];
+  /**
+   * Módulos não-Núcleo incluídos neste plano (ADR-0051 §7, Fase 1).
+   * Códigos do catálogo `src/lib/modulos.ts`, pela ordem do catálogo.
+   * Nunca contém `NUCLEO`.
+   */
+  modulos: string[];
 }
