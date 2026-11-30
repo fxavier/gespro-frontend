@@ -70,6 +70,9 @@ verificador (oráculo escrito por quem não implementa; tem de falhar antes da i
 ## Fase 2 — Módulos adicionais pagos
 
 - [ ] 2.0 `[HUMANO][BLOCKING]` Q7: preços, que módulos saem dos planos de origem, Products/Prices criados no Stripe
+      **Suspensa (2026-11-30):** a repartição pelos planos de origem está decidida (ADR-0051, Q7); os
+      preços e o modelo dos adicionais (plano Custom, moeda à escolha, preços em `/plataforma`) esperam um
+      ADR novo que reabre o ADR-0009 e o ADR-0049 §4. Não avançar com 2.1–2.6 nem criar Products/Prices.
       (modo teste primeiro)
 - [ ] 2.1 ⚙ `ModuloAdicional`, `AssinaturaModulo`, enum. Gate: `migrate diff` vazio
 - [ ] 2.2-v Webhook: reconciliação de items, idempotência, eventos fora de ordem (#561), Price desconhecido.

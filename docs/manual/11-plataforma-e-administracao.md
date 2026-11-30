@@ -226,13 +226,23 @@ Empresas criadas antes de existir a subscrição aparecem como **Activa**, no pl
 <!-- captura: 11-plataforma-e-administracao/subscricao.png | /definicoes/faturacao -->
 ![Subscrição](img/11-plataforma-e-administracao/subscricao.png)
 
-Catálogo em vigor a 15 de Outubro de 2026 (pode mudar — o ecrã **Subscrição** mostra sempre os valores actuais):
+Catálogo em vigor a 30 de Novembro de 2026 (pode mudar — o ecrã **Subscrição** mostra sempre os valores actuais):
 
 | Plano | Mensal | Anual | Utilizadores | Armazéns | Suporte | Funcionalidades |
 |---|---|---|---|---|---|---|
 | Básico | 29 USD | 290 USD | 3 | 1 | Email (48h) | Facturação; Gestão de stock |
-| Profissional | 79 USD | 790 USD | 15 | 5 | Email + telefone (24h) | Contabilidade PGC-NIRF completa; Compras; Recursos humanos |
+| Profissional | 79 USD | 790 USD | 15 | 5 | Email + telefone (24h) | Compras e serviços; Tesouraria (reconciliação bancária); Recursos humanos |
 | Empresarial | 199 USD | 1990 USD | Ilimitado | Ilimitado | Gestor de conta dedicado (4h) | Multi-armazém; Produção; Projectos; Apoio dedicado |
+
+Módulos incluídos em cada plano (o **Núcleo** — contabilidade geral, IVA, contas a pagar, clientes, fornecedores, produtos e administração — vem em todos e não se desliga):
+
+| Plano | Módulos |
+|---|---|
+| Básico | Faturação, Inventário, Caixa, Vendas e POS |
+| Profissional | os do Básico + Compras, Serviços, Tesouraria, Recursos Humanos, Activos, Analytics |
+| Empresarial | todos: os do Profissional + Produção, Projectos, Transporte, Tickets |
+
+Ao mudar para um plano com menos módulos, os módulos que já usou passam a **Leitura** (vê e exporta, não grava) e nada se apaga; o ecrã **Subscrição** mostra-o em cada plano antes de mudar.
 
 Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém) são verificados: com o limite atingido, o GestPro recusa criar ou reactivar um utilizador e criar ou activar um armazém («O plano … permite até … e esse limite já foi atingido. …»). Contam só os activos; no Período de Teste valem os limites do plano escolhido; valem os limites que o plano tem **hoje**, também para subscrições existentes. Desactivar e mudar para um plano mais pequeno nunca são travados. A subscrição é cobrada em USD pelo Stripe e **não** é registada na contabilidade da sua empresa.
 
