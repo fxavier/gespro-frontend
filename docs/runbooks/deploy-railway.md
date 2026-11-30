@@ -116,6 +116,23 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
    `erp-db` → `erp` → crons (os crons não arrancam até ao seu horário).
 9. **[HUMANO] Keycloak, depois do primeiro arranque** — §Keycloak.
 10. **Smoke pós-deploy (#572)** — §Verificação em produção.
+11. **[HUMANO] Catálogo de módulos por plano (ADR-0051 §7)** — em `/plataforma/planos`, como
+    `plataforma-admin`. A migração `20261129120100_modulos_por_tenant_dados` dá **todos** os módulos a
+    todos os planos (zero mudança no deploy); a repartição decidida a 2026-11-30 aplica-se aqui, plano
+    a plano, em **Editar → Módulos incluídos** (o ecrã mostra as Assinaturas afectadas antes de gravar e
+    deixa linha em `AuditoriaPlataforma`):
+
+    | Plano | Módulos incluídos (além do Núcleo) |
+    |---|---|
+    | Básico | Faturação, Inventário, Caixa, Vendas e POS |
+    | Profissional | os do Básico + Compras, Serviços, Tesouraria, RH, Activos, Analytics |
+    | Empresarial | todos (os do Profissional + Produção, Projectos, Transporte, Tickets) |
+
+    No mesmo ecrã, no **Profissional**: descrição «Compras, serviços, tesouraria e recursos
+    humanos.» e funcionalidades «Compras e serviços», «Tesouraria (reconciliação bancária)»,
+    «Recursos humanos» — a contabilidade geral é Núcleo desde o ADR-0051 e deixou de distinguir o
+    plano. Confirmar em `GET /api/publico/planos` que cada plano traz os `modulos` acima. Os preços de
+    módulos adicionais e o plano Custom não se configuram aqui (Fase 2, à espera de ADR novo).
 
 ## Variáveis por serviço
 

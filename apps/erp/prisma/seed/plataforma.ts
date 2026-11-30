@@ -50,13 +50,13 @@ export async function seedPlataforma(
       {
         codigo: 'PROFISSIONAL',
         nome: 'Profissional',
-        descricao: 'Contabilidade PGC-NIRF completa, compras e recursos humanos.',
+        descricao: 'Compras, serviços, tesouraria e recursos humanos.',
         precoMensalUsd: '79.00',
         precoAnualUsd: '790.00',
         limiteUtilizadores: 15,
         limiteArmazens: 5,
         suporte: 'Email + telefone (24h)',
-        funcionalidades: ['Contabilidade PGC-NIRF completa', 'Compras', 'Recursos humanos'],
+        funcionalidades: ['Compras e serviços', 'Tesouraria (reconciliação bancária)', 'Recursos humanos'],
         ordem: 20,
         destaque: true,
       },
@@ -77,18 +77,19 @@ export async function seedPlataforma(
     skipDuplicates: true,
   });
 
-  // ADR-0051 §7 (Fase 1) — todos os módulos não-Núcleo em cada plano, mas só num plano que ainda
-  // não tenha nenhum: o seed nunca repõe um módulo que o administrador retirou em /plataforma.
-  // ponytail: lista igual à da migração 20261129120100; um teste garante que é subconjunto do
-  // catálogo de src/lib/modulos.ts (importá-lo daqui puxaria o catálogo para o seed antes do 1.1).
-  const MODULOS_NAO_NUCLEO = [
-    'FATURACAO', 'INVENTARIO', 'ATIVOS', 'CAIXA', 'VENDAS_POS', 'COMPRAS', 'SERVICOS',
-    'TESOURARIA', 'RH', 'PROJETOS', 'PRODUCAO', 'TRANSPORTE', 'TICKETS', 'ANALYTICS',
-  ];
-  for (const planoCodigo of ['BASICO', 'PROFISSIONAL', 'EMPRESARIAL']) {
+  // ADR-0051 §7 — módulos incluídos em cada plano de origem (repartição decidida a 2026-11-30;
+  // runbook deploy-railway.md, «Primeiro deploy»). Só num plano que ainda não tenha nenhum: o
+  // seed nunca repõe nem retira o que o administrador mudou em /plataforma.
+  // ponytail: códigos repetidos aqui (importar o catálogo puxaria src/ para o seed); um teste
+  // garante que os códigos na base são subconjunto do catálogo de src/lib/modulos.ts.
+  const BASICO = ['FATURACAO', 'INVENTARIO', 'CAIXA', 'VENDAS_POS'];
+  const PROFISSIONAL = [...BASICO, 'COMPRAS', 'SERVICOS', 'TESOURARIA', 'RH', 'ATIVOS', 'ANALYTICS'];
+  const EMPRESARIAL = [...PROFISSIONAL, 'PRODUCAO', 'PROJETOS', 'TRANSPORTE', 'TICKETS'];
+  const MODULOS_POR_PLANO: Record<string, string[]> = { BASICO, PROFISSIONAL, EMPRESARIAL };
+  for (const [planoCodigo, modulos] of Object.entries(MODULOS_POR_PLANO)) {
     if ((await prisma.planoModulo.count({ where: { planoCodigo } })) > 0) continue;
     await prisma.planoModulo.createMany({
-      data: MODULOS_NAO_NUCLEO.map((modulo) => ({ planoCodigo, modulo })),
+      data: modulos.map((modulo) => ({ planoCodigo, modulo })),
       skipDuplicates: true,
     });
   }

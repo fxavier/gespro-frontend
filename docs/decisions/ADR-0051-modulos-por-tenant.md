@@ -355,7 +355,7 @@ Verificação do catálogo contra o código (`rbac.ts`; imports e leituras Prism
 | Q4b | `analytics.service` só lê; serve `/analytics` e `/dashboard` | ANALYTICS opcional; secções filtradas por módulo-fonte nos dois ecrãs |
 | Q5 | — | Coluna `primeiraActivacaoEm`; fecho por dependências; migração marca os Tenants existentes (§3) |
 | Q6 | `fecharPeriodo` recusa com `SESSAO_CAIXA_ABERTA` e `RECONCILIACAO_EM_ANDAMENTO`; `ReservaStock ATIVA` (encomendas, vendas por encomenda, ordens de produção) sem expiração | Critério «bloqueia algo fora de M»; quatro pré-condições (PRODUCAO acrescentada na harmonização de 2026-11-29, com a action nova `cancelarOrdemProducao`); acções de encerramento em LEITURA do módulo (§5, §6) |
-| Q7 | — | `[HUMANO]` Fase 2: preços dos adicionais e que módulos saem dos planos de origem — decisão comercial, por tomar |
+| Q7 | — | `[HUMANO]` **Parcial (2026-11-30):** repartição pelos planos de origem decidida — Básico: Faturação, Inventário, Caixa, Vendas e POS; Profissional: + Compras, Serviços, Tesouraria, RH, Activos, Analytics; Empresarial: todos (runbook `deploy-railway.md`, passo 11). **Preços dos adicionais não confirmados:** o modelo comercial muda (quatro planos, com um Custom sem módulos incluídos e preços definidos em `/plataforma` na moeda escolhida), o que reabre o ADR-0009, o ADR-0049 §4 e a alternativa «à la carte» deste ADR — fica para um ADR novo. A Fase 2 (task 2.0) está suspensa até lá |
 
 ### Harmonização e aceitação (2026-11-29)
 
