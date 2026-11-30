@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Edit, ArrowLeft, Kanban, Target, TrendingUp } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { ProjetoService } from '@/server/services/pessoas-projetos/projetos.service';
 import { TRANSICOES_PROJETO } from '@/server/services/pessoas-projetos/projetos.interface';
 import { Button } from '@/components/ui/button';
@@ -36,8 +37,9 @@ export default async function ProjetoDetalhePage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let projeto;
   try {
@@ -52,7 +54,7 @@ export default async function ProjetoDetalhePage({ params }: Props) {
 
   const podeEditar = projeto.status !== 'ARQUIVADO' && projeto.status !== 'CANCELADO';
   // Uma acção por transição permitida a partir do estado actual (#167).
-  const transicoes = permissions.includes('projetos:update') ? (TRANSICOES_PROJETO[projeto.status] ?? []) : [];
+  const transicoes = permissoes.has('projetos:update') ? (TRANSICOES_PROJETO[projeto.status] ?? []) : [];
 
   const metadata = [
     { label: 'Código', value: <span className="font-medium tabular-nums">{projeto.codigo}</span> },

@@ -9,6 +9,7 @@
 
 import Link from 'next/link';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as contabilidadeService from '@/server/services/financas/contabilidade.service';
 import { PageHeader } from '@/components/patterns';
@@ -16,10 +17,10 @@ import { CalendarioForm } from './_components/calendario-form';
 
 export default async function ConfiguracoesContabilidadePage() {
   const { session } = await exigirSessaoDeTenant();
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
-  const { tenantId, id: userId, permissions } = session.user;
-
-  if (!permissions.includes('financas:configurar')) {
+  if (!permissoes.has('financas:configurar')) {
     return (
       <div className="p-6 space-y-6">
         <PageHeader

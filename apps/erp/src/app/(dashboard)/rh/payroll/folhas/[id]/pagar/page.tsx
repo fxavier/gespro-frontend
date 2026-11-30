@@ -11,6 +11,7 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { NotFoundError } from '@/lib/errors';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { PayrollService } from '@/server/services/pessoas-projetos/payroll.service';
@@ -33,9 +34,10 @@ const MESES = [
 export default async function PagarFolhaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
-  const tem = (p: string) => permissions.includes(p);
+  const permissoes = await permissoesDoPedido();
+  const tem = (p: string) => permissoes.has(p);
 
   const folha = await runWithTenantContext(ctx, () => PayrollService.obterFolha(id, ctx)).catch((e) => {
     if (e instanceof NotFoundError) return null;

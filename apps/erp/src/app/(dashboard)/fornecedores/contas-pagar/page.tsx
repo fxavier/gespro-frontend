@@ -15,6 +15,7 @@ import { PageHeader, FilterBar, KpiCard } from '@/components/patterns';
 import type { FilterConfig } from '@/components/patterns';
 import { ContasPagarTable } from './_components/contas-pagar-table';
 import { TableSkeleton, KpiSkeleton } from '../_components/table-skeletons';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Schema URL-safe
@@ -147,8 +148,9 @@ interface PageProps {
 export default async function ContasPagarPage({ searchParams }: PageProps) {
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
-  const podeCriar = permissions.includes('compras:conta-pagar:criar');
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
+  const podeCriar = permissoes.has('compras:conta-pagar:criar');
 
   const rawParams = await searchParams;
   const flatParams = Object.fromEntries(
