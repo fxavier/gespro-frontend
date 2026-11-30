@@ -128,7 +128,8 @@ test.describe('gestao-planos — catálogo gerido em /plataforma/planos', () => 
     await page.getByLabel(/^limite de utilizadores/i).fill('25');
     await page.getByRole('button', { name: /acrescentar funcionalidade/i }).click();
     await page.getByRole('textbox', { name: /^funcionalidade \d+$/i }).last().fill(FUNC_NOVA);
-    await page.getByRole('button', { name: /^guardar/i }).click();
+    // A página tem dois formulários (plano e módulos incluídos, spec 26): o botão é o do plano.
+    await page.getByRole('button', { name: /^guardar alterações/i }).click();
     await page.waitForURL((u) => !u.pathname.endsWith('/editar'), { timeout: 30_000 });
 
     await expect

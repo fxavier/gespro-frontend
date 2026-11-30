@@ -22,7 +22,7 @@
  *   @opentelemetry/exporter-trace-otlp-http
  *   @opentelemetry/exporter-logs-otlp-http
  *   @opentelemetry/sdk-logs
- *   @opentelemetry/sdk-trace-base
+ *   @opentelemetry/sdk-trace
  *   @opentelemetry/resources
  *   @opentelemetry/semantic-conventions
  *   @prisma/instrumentation
