@@ -432,6 +432,22 @@ export function moduloDaRota(caminho: string): CodigoModulo | null {
   return melhorCodigo;
 }
 
+// ── Catálogo utilitários (reutilizados por serviços) ─────────────────────────
+
+/** Módulos não-Núcleo pela ordem do catálogo (FATURACAO…ANALYTICS). */
+export const MODULOS_NAO_NUCLEO: readonly CodigoModulo[] = (
+  Object.keys(MODULOS) as CodigoModulo[]
+).filter((c) => !MODULOS[c].nucleo);
+
+/**
+ * Ordena e filtra `codigos` pela ordem do catálogo MODULOS.
+ * Descarta NUCLEO, desconhecidos e duplicados.
+ */
+export function ordenarPeloCatalogo(codigos: Iterable<string>): CodigoModulo[] {
+  const set = new Set(codigos);
+  return MODULOS_NAO_NUCLEO.filter((c) => set.has(c));
+}
+
 // ── Funções de apresentação ───────────────────────────────────────────────────
 
 /**
