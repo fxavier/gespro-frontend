@@ -19,7 +19,7 @@
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = process.cwd();
@@ -239,10 +239,12 @@ if (existsSync(DIR_CRON)) {
 //   P4: { user: { permissions } } = session  (desestruturação aninhada de session/sessao)
 // ---------------------------------------------------------------------------
 
-const EXCEPCOES_LEITURA = new Set([
-  resolve(ROOT, 'src', 'server', 'modulos', 'permissoes-efectivas.ts'),
+// Excepções por ficheiro individual
+const EXCEPCOES_LEITURA_FICHEIROS = new Set([
   resolve(ROOT, 'src', 'lib', 'auth.ts'),
 ]);
+// Excepção por directório: qualquer ficheiro sob src/server/modulos/ (ADR-0051 §4, nó 1.6)
+const MODULOS_DIR_PREFIXO = resolve(ROOT, 'src', 'server', 'modulos') + sep;
 
 /** Mascara conteúdos de strings (já sem comentários) para evitar falsos positivos. */
 function mascararConteudoStrings(texto) {
@@ -310,7 +312,9 @@ function listarTsFicheiros(dir) {
 }
 
 for (const ficheiro of listarTsFicheiros(join(ROOT, 'src'))) {
-  if (EXCEPCOES_LEITURA.has(resolve(ficheiro))) continue;
+  const resolvido = resolve(ficheiro);
+  if (EXCEPCOES_LEITURA_FICHEIROS.has(resolvido)) continue;
+  if (resolvido.startsWith(MODULOS_DIR_PREFIXO)) continue;
   const semComentarios = removerComentarios(readFileSync(ficheiro, 'utf8'));
   const mascarado = mascararConteudoStrings(semComentarios);
   if (temLeituraDirectaPermissoes(semComentarios, mascarado)) {

@@ -19,6 +19,7 @@ import { normalizeRoute } from './route-utils';
 import { MODULOS, moduloDaPermissao } from '@/lib/modulos';
 import { contextoModulos } from '@/server/modulos/estado';
 import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
+import { permissoesDaSessao } from '@/server/modulos/permissoes-do-pedido';
 
 export { normalizeRoute } from './route-utils';
 
@@ -147,13 +148,13 @@ export function withApi<Q = undefined, P = ParamsBrutos>(
         const { auth } = await import('@/lib/auth');
         const session = await auth();
         if (!session?.user) throw new UnauthorizedError();
-        const { id: uid, tenantId: tid, permissions } = session.user;
+        const { id: uid, tenantId: tid } = session.user;
         // #525: a sessão do administrador de plataforma sem tenant não chega
         // a rotas de tenant — o papel não abre dados de tenant.
         if (!tid) throw new ForbiddenError();
         tenantId = tid;
         userId = uid;
-        perms = new Set(permissions);
+        perms = new Set(permissoesDaSessao(session));
         if (opts?.permission && !perms.has(opts.permission)) throw new ForbiddenError();
 
         // Estado dos módulos do tenant (memoizado por pedido via React.cache).
