@@ -14,6 +14,7 @@ function plano(parcial: Partial<Plano> = {}): Plano {
     nome: "Básico",
     limites: {},
     funcionalidades: [],
+    modulos: [],
     destaque: false,
     precoMensal: { valor: "29", moeda: "USD" },
     precoAnual: { valor: "290", moeda: "USD" },
