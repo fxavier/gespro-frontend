@@ -420,6 +420,28 @@ describe('gate-modulos (ADR-0051, Req 9.1)', () => {
       const raiz = montarArvore({ 'src/lib/auth.ts': LEITURA_SESSAO });
       esperarLimpo(correrGate(raiz));
     });
+
+    // Nó 1.6: a excepção passa a ser o DIRECTÓRIO src/server/modulos/ (qualquer ficheiro sob ele),
+    // não uma lista de ficheiros — o helper `permissoes-do-pedido.ts` lê a sessão para a intersectar.
+    it('a mesma leitura em src/server/modulos/permissoes-do-pedido.ts NÃO conta (excepção por directório)', () => {
+      const raiz = montarArvore({ 'src/server/modulos/permissoes-do-pedido.ts': LEITURA_SESSAO });
+      esperarLimpo(correrGate(raiz));
+    });
+
+    it('a mesma leitura num subdirectório de src/server/modulos/ NÃO conta', () => {
+      const raiz = montarArvore({ 'src/server/modulos/sessao/ler.ts': LEITURA_SESSAO });
+      esperarLimpo(correrGate(raiz));
+    });
+
+    it('src/server/modulos-outro/x.ts → LEITURA_DIRECTA_SESSAO (prefixo por directório, não por string)', () => {
+      const raiz = montarArvore({ 'src/server/modulos-outro/x.ts': LEITURA_SESSAO });
+      esperarSoViolacao(correrGate(raiz), 'LEITURA_DIRECTA_SESSAO', 'modulos-outro');
+    });
+
+    it('src/server/modulos.ts (irmão do directório) → LEITURA_DIRECTA_SESSAO', () => {
+      const raiz = montarArvore({ 'src/server/modulos.ts': LEITURA_SESSAO });
+      esperarSoViolacao(correrGate(raiz), 'LEITURA_DIRECTA_SESSAO', 'modulos.ts');
+    });
   });
 
   describe('actions', () => {

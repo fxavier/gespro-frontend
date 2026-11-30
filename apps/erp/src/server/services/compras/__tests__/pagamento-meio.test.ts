@@ -11,6 +11,8 @@
  * registarLancamentoContabilistico e proximoNumeroSerie são outros contratos → mockados,
  * mas o mock do lançamento grava no duplo pelo `tx` recebido, para o rollback o apanhar.
  * registarMovimentoCaixa corre a sério (financas/caixa.service.ts) sobre o duplo.
+ *
+ * ADR-0051 §1 / spec 26 nó 1.6: numerário exige caixa:operar.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Prisma } from '@prisma/client';
@@ -36,6 +38,9 @@ vi.mock('@/server/services/financas/contabilidade.service', () => ({
 vi.mock('@/server/services/financas/faturacao.service', () => ({
   proximoNumeroSerie: mocks.proximoNumero,
 }));
+
+/** ADR-0051 §1: os casos de numerário correm com `caixa:operar` (a recusa por permissão prova-se noutro sítio). */
+const ctxNumerario = { ...ctx, permissions: new Set(['caixa:operar']) };
 
 let seq = 0;
 function instalar(c: Cenario) {
@@ -111,7 +116,7 @@ describe('T1 — NUMERARIO sai da caixa (111) com movimento na sessão do utiliz
     instalar(c);
     const svc = await servico();
 
-    await svc.registarPagamento(input(c, { formaPagamento: 'NUMERARIO', valor: 250.5 }), ctx);
+    await svc.registarPagamento(input(c, { formaPagamento: 'NUMERARIO', valor: 250.5 }), ctxNumerario);
 
     const l = unicoLancamento(c);
     afirmarEquilibrado(l, '250.50');
@@ -152,7 +157,7 @@ describe('T2 — NUMERARIO sem sessão ABERTA do próprio utilizador', () => {
     const svc = await servico();
 
     await expect(
-      svc.registarPagamento(input(c, { formaPagamento: 'NUMERARIO' }), ctx),
+      svc.registarPagamento(input(c, { formaPagamento: 'NUMERARIO' }), ctxNumerario),
     ).rejects.toMatchObject({ code: 'SESSAO_CAIXA_NECESSARIA' });
 
     afirmarNadaEscrito(c, contaAntes);
@@ -166,7 +171,7 @@ describe('T2 — NUMERARIO sem sessão ABERTA do próprio utilizador', () => {
     const svc = await servico();
 
     await expect(
-      svc.registarPagamento(input(c, { formaPagamento: 'NUMERARIO' }), ctx),
+      svc.registarPagamento(input(c, { formaPagamento: 'NUMERARIO' }), ctxNumerario),
     ).rejects.toMatchObject({ code: 'SESSAO_CAIXA_NECESSARIA' });
     afirmarNadaEscrito(c, contaAntes);
   });
