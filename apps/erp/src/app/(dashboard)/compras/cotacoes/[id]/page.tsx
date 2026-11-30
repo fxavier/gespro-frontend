@@ -18,6 +18,7 @@ import { PageHeader, StatusBadge, DetailShell } from '@/components/patterns';
 import { formatarData } from '@/lib/format-date';
 import { formatMZN } from '@/lib/format-currency';
 import { CotacaoAcoes } from '../_components/cotacao-acoes';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -30,7 +31,8 @@ export default async function CotacaoDetalhePage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
   let cotacao;
   try {
@@ -43,15 +45,15 @@ export default async function CotacaoDetalhePage({ params }: Props) {
   if (!cotacao) notFound();
 
   const podeResponder =
-    ESTADOS_DE_RESPOSTA.includes(cotacao.status) && permissions.includes('compras:cotacao:resposta');
+    ESTADOS_DE_RESPOSTA.includes(cotacao.status) && permissoes.has('compras:cotacao:resposta');
   const podeAdjudicar =
     cotacao.status === 'RESPONDIDA' &&
     cotacao.totalRespostas > 0 &&
-    permissions.includes('compras:cotacao:adjudicar');
-  const podeEnviar = cotacao.status === 'RASCUNHO' && permissions.includes('compras:cotacao:enviar');
+    permissoes.has('compras:cotacao:adjudicar');
+  const podeEnviar = cotacao.status === 'RASCUNHO' && permissoes.has('compras:cotacao:enviar');
   const podeCancelar =
     ['RASCUNHO', 'ENVIADA', 'RESPONDIDA'].includes(cotacao.status) &&
-    permissions.includes('compras:cotacao:cancelar');
+    permissoes.has('compras:cotacao:cancelar');
 
   const nomePorFornecedor = new Map(cotacao.fornecedores.map((f) => [f.fornecedorId, f.fornecedorNome]));
   const vencedorNome = cotacao.vencedorFornecedorId

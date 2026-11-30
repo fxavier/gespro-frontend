@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { ticketService } from '@/server/services/operacoes/ticket.service';
 import { PageHeader, DetailShell, StatusBadge } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
@@ -134,15 +135,15 @@ export default async function TicketDetalhePage({ params }: PageProps) {
   }
 
   const podeEditar = ticket.estado !== 'FECHADO' && ticket.estado !== 'CANCELADO';
-  const permissoes = session.user.permissions ?? [];
-  const podeAtribuir = podeEditar && permissoes.includes('tickets:atribuir');
-  const podeComentar = ticket.estado !== 'CANCELADO' && permissoes.includes('tickets:comentar');
+  const permissoes = await permissoesDoPedido();
+  const podeAtribuir = podeEditar && permissoes.has('tickets:atribuir');
+  const podeComentar = ticket.estado !== 'CANCELADO' && permissoes.has('tickets:comentar');
   // Só o solicitante avalia, uma vez, depois do fecho (o serviço impõe o mesmo).
   const podeAvaliar =
     ticket.estado === 'FECHADO' &&
     ticket.avaliacaoNota === null &&
     ticket.solicitanteId === userId &&
-    permissoes.includes('tickets:avaliar');
+    permissoes.has('tickets:avaliar');
 
   // Primeira página de agentes fundida por id com o agente já atribuído (ComboboxRemoto).
   let agentesIniciais: Array<{ id: string; nome: string; email: string }> = [];

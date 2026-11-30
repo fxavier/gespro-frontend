@@ -414,7 +414,16 @@ export const contaPagarService: IContaPagarService = {
     return result.count;
   },
 
-  async registarPagamento(input: CreatePagamentoInput, ctx: Ctx): Promise<PagamentoDto> {
+  async registarPagamento(input: CreatePagamentoInput, ctx: Ctx & { permissions?: ReadonlySet<string> }): Promise<PagamentoDto> {
+    // Padrão de exigirPermissaoDoMeio (faturacao.service §NUMERARIO): numerário exige caixa:operar.
+    // Verificação antes de qualquer escrita — recusa rápida sem abrir transacção.
+    if (input.formaPagamento === 'NUMERARIO' && !ctx.permissions?.has('caixa:operar')) {
+      throw new BusinessRuleError(
+        'MEIO_PAGAMENTO_SEM_PERMISSAO',
+        'Não tem permissão para operar o caixa: o pagamento em numerário não é possível.',
+      );
+    }
+
     return prisma.$transaction(async (rawTx) => {
       const tx = rawTx as unknown as PrismaClient;
       const txClient = rawTx as unknown as Prisma.TransactionClient;

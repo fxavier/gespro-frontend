@@ -16,6 +16,7 @@ import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { prisma } from '@/server/db/client';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { OrdemProducaoService } from '@/server/services/pessoas-projetos/producao.service';
 import { formatarData, formatarDataHora } from '@/lib/format-date';
 import { Button } from '@/components/ui/button';
@@ -43,8 +44,9 @@ export default async function OrdemProducaoDetalhePage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let ordem;
   try {
@@ -63,7 +65,7 @@ export default async function OrdemProducaoDetalhePage({ params }: Props) {
       )
     : null;
 
-  const podeActualizar = permissions.includes('producao:ordens:update');
+  const podeActualizar = permissoes.has('producao:ordens:update');
   const podeAvaliar = ordem.status === 'EM_PRODUCAO' && podeActualizar;
 
   return (

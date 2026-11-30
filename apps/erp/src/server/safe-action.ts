@@ -19,6 +19,7 @@ import { serializarDecimais, type Serializado } from '@/server/serializar';
 import { MODULOS, moduloDaPermissao, type CodigoModulo } from '@/lib/modulos';
 import { contextoModulos } from '@/server/modulos/estado';
 import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
+import { permissoesDaSessao } from '@/server/modulos/permissoes-do-pedido';
 import { marcarModuloUsado } from '@/server/services/plataforma/modulos.service';
 
 export type ActionResult<T> =
@@ -134,8 +135,8 @@ export function createSafeAction<S extends z.ZodType | undefined, T>(
     try {
       const session = await auth();
       if (!session?.user) throw new UnauthorizedError();
-      const { id: userId, tenantId, permissions } = session.user;
-      const perms = new Set(permissions);
+      const { id: userId, tenantId } = session.user;
+      const perms = new Set(permissoesDaSessao(session));
 
       // #525: a sessão do administrador de plataforma sem tenant não corre
       // actions de tenant — o papel não abre dados de tenant. Antes da

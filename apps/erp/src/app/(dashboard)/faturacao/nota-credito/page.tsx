@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { z } from 'zod';
 import { Plus } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as faturacaoService from '@/server/services/financas/faturacao.service';
 import { TRANSICOES_NOTA_CREDITO } from '@/server/services/financas/faturacao.interface';
@@ -99,10 +100,11 @@ interface PageProps {
 
 export default async function NotaCreditoPage({ searchParams }: PageProps) {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const acesso: Acesso = {
-    liquidar: permissions.includes('faturacao:nc:liquidar'),
-    cancelar: permissions.includes('faturacao:nc:cancelar'),
+    liquidar: permissoes.has('faturacao:nc:liquidar'),
+    cancelar: permissoes.has('faturacao:nc:cancelar'),
   };
 
   const rawParams = await searchParams;

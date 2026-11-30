@@ -22,6 +22,7 @@ import { MarcarLidaSchema, ActualizarPreferenciaSchema } from '@/lib/validations
 // ---------------------------------------------------------------------------
 
 export const marcarNotificacaoLida = createSafeAction({
+  modulo: 'NUCLEO',
   schema: MarcarLidaSchema,
   permiteEmLeitura: true,
   revalidate: { tags: ['notificacoes'] },
@@ -36,6 +37,7 @@ export const marcarNotificacaoLida = createSafeAction({
 // ---------------------------------------------------------------------------
 
 export const marcarTodasNotificacoesLidas = createSafeAction({
+  modulo: 'NUCLEO',
   permiteEmLeitura: true,
   revalidate: { tags: ['notificacoes'] },
   handler: async (_input, ctx) => notificacaoService.marcarTodasLidas(ctx),
@@ -46,6 +48,7 @@ export const marcarTodasNotificacoesLidas = createSafeAction({
 // ---------------------------------------------------------------------------
 
 export const actualizarPreferenciaNotificacao = createSafeAction({
+  modulo: 'NUCLEO',
   schema: ActualizarPreferenciaSchema,
   permiteEmLeitura: true,
   revalidate: { tags: ['notificacoes', 'preferencias-notificacoes'] },

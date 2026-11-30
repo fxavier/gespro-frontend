@@ -7,6 +7,8 @@
  *   - crédito em 111 ⇔ forma = NUMERARIO;
  *   - existe MovimentoCaixa ⇔ forma = NUMERARIO.
  * Duplo com estado (helpers/duplo-prisma.ts), um duplo novo por execução.
+ *
+ * ADR-0051 §1 / spec 26 nó 1.6: numerário exige caixa:operar.
  */
 import { describe, it, expect, vi } from 'vitest';
 import fc from 'fast-check';
@@ -28,6 +30,9 @@ vi.mock('@/server/services/financas/contabilidade.service', () => ({
 vi.mock('@/server/services/financas/faturacao.service', () => ({
   proximoNumeroSerie: mocks.proximoNumero,
 }));
+
+/** ADR-0051 §1: o numerário corre com `caixa:operar` (a recusa por permissão prova-se noutro sítio). */
+const ctxNumerario = { ...ctx, permissions: new Set(['caixa:operar']) };
 
 const FORMAS = ['TRANSFERENCIA_BANCARIA', 'CHEQUE', 'M-PESA', 'E-MOLA', 'NUMERARIO'] as const;
 type Forma = (typeof FORMAS)[number];
@@ -75,7 +80,7 @@ describe('T7 — propriedade: equilíbrio e caixa ⇔ numerário', () => {
             formaPagamento: forma,
             ...(contaBancariaId ? { contaBancariaId } : {}),
           } as any,
-          ctx,
+          forma === 'NUMERARIO' ? ctxNumerario : ctx,
         );
 
         const ls = c.duplo.linhas('lancamento');
