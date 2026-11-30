@@ -43,10 +43,11 @@ export async function registerNode(): Promise<void> {
     const { OTLPLogExporter } = await import('@opentelemetry/exporter-logs-otlp-http');
     // SimpleLogRecordProcessor vive em @opentelemetry/sdk-logs, não em sdk-node (B1c fix)
     const { SimpleLogRecordProcessor } = await import('@opentelemetry/sdk-logs');
-    const { Resource } = await import('@opentelemetry/resources');
+    const { resourceFromAttributes } = await import('@opentelemetry/resources');
     const { ATTR_SERVICE_NAME } = await import('@opentelemetry/semantic-conventions');
-    // TraceIdRatioBasedSampler: sampler correcto para amostragem por ratio (M3 fix)
-    const { TraceIdRatioBasedSampler } = await import('@opentelemetry/sdk-trace-base');
+    // TraceIdRatioBasedSampler: sampler correcto para amostragem por ratio (M3 fix).
+    // No OpenTelemetry JS 3.x vive em @opentelemetry/sdk-trace (sucessor de sdk-trace-base, #677).
+    const { TraceIdRatioBasedSampler } = await import('@opentelemetry/sdk-trace');
 
     // Carregamento opcional: instrumentação Prisma (só se @prisma/instrumentation instalado)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -68,11 +69,13 @@ export async function registerNode(): Promise<void> {
     const logsUrl = `${endpoint}/v1/logs`;
 
     const sdk = new NodeSDK({
-      resource: new Resource({ [ATTR_SERVICE_NAME]: serviceName }),
+      resource: resourceFromAttributes({ [ATTR_SERVICE_NAME]: serviceName }),
       traceExporter: new OTLPTraceExporter({ url: traceUrl }),
       // Exportador de logs via OTLP: cada linha de log estruturado vai para Loki via colector.
       // SimpleLogRecordProcessor é adequado para dev; em produção considerar Batch.
-      logRecordProcessor: new SimpleLogRecordProcessor(new OTLPLogExporter({ url: logsUrl })),
+      // OTel JS 3.x (#677): só a forma plural `logRecordProcessors`, e o processador
+      // recebe opções `{ exporter }` em vez do exportador posicional.
+      logRecordProcessors: [new SimpleLogRecordProcessor({ exporter: new OTLPLogExporter({ url: logsUrl }) })],
       ...(prismaInstrumentation.length > 0 && { instrumentations: prismaInstrumentation }),
       // Amostragem configurável por TraceIdRatioBasedSampler (M3 fix:
       // decision:1 = RECORD_ONLY, não exportado; TraceIdRatioBasedSampler usa RECORD_AND_SAMPLED)
