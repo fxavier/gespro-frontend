@@ -1034,7 +1034,158 @@ describe.skipIf(skip)('Spec 26 — modulos.service e estado do tenant (DB eféme
     });
   });
 
-  // Nota (opcional, não escrito): corrida determinista de dois desligar/ligar concorrentes à la
-  // caixa-fecho-tranca-558 — o contrato não fixa a linha a trancar (o ModuloTenant pode não existir),
-  // por isso não há ponto de espera determinista sem inventar o protocolo de trancas.
+  // ═══ iteração 4 — tranca, protótipo e atomicidade da marcação ════════════════════════════
+  //
+  // Contrato (orquestrador, iteração 4): ligar e desligar tomam, como PRIMEIRO passo de uma única
+  // $transaction, `pg_advisory_xact_lock(hashtext('modulos:' || tenantId))`. As corridas são
+  // deterministas (molde caixa-fecho-tranca-558): a tx do teste toma a mesma advisory lock, lança as
+  // duas chamadas, espera em pg_stat_activity até as ver à espera de tranca e só então liberta.
+
+  describe('concorrência (advisory lock por tenant)', () => {
+    /** Espera até haver `n` ligações à espera de tranca (advisory incluída: wait_event_type 'Lock'). */
+    async function esperarPorTranca(n: number): Promise<number> {
+      let visto = 0;
+      for (let i = 0; i < 100; i++) {
+        const [{ c }] = await db.$queryRaw<{ c: number }[]>`
+          SELECT count(*)::int AS c FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+        visto = c;
+        if (c >= n) break;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      return visto;
+    }
+
+    /** Segura a advisory lock do tenant enquanto `concorrentes` arrancam; devolve os resultados. */
+    async function comTrancaDoTenant<T>(tenantId: string, esperados: number, concorrentes: () => Promise<T>[]) {
+      let corridas!: Promise<PromiseSettledResult<T>[]>;
+      let vistos = 0;
+      await db.$transaction(
+        async (tx: any) => {
+          const chave = `modulos:${tenantId}`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${chave}::text))`;
+          corridas = Promise.allSettled(concorrentes());
+          vistos = await esperarPorTranca(esperados);
+        },
+        { timeout: 30_000 },
+      );
+      return { resultados: await corridas, vistos };
+    }
+
+    const codigoDe = (r: PromiseSettledResult<unknown>) =>
+      r.status === 'rejected' ? (r.reason as { code?: string }).code : undefined;
+
+    it('desligar INVENTARIO ∥ ligar COMPRAS → um só vence; nunca INVENTARIO desligado com COMPRAS ligado', async () => {
+      // COMPRAS é o ÚNICO dependente possível de INVENTARIO: os outros (ATIVOS, PRODUCAO, VENDAS_POS)
+      // ficam desligados, senão o desligar falharia sempre e não haveria corrida a ganhar.
+      const ctx = await novoTenant('corrida-inv-compras');
+      for (const m of ['ATIVOS', 'PRODUCAO', 'VENDAS_POS', 'COMPRAS']) await desligar(ctx, m);
+      const s0 = await estados(ctx);
+      expect(s0.INVENTARIO).toBe('ACTIVO');
+      expect(s0.COMPRAS).toBe('DESLIGADO');
+
+      const { resultados, vistos } = await comTrancaDoTenant(ctx.tenantId, 2, () => [
+        desligar(ctx, 'INVENTARIO'),
+        ligar(ctx, 'COMPRAS'),
+      ]);
+      expect(vistos, 'as duas chamadas têm de esperar pela advisory lock do tenant').toBeGreaterThanOrEqual(2);
+
+      expect(resultados.filter((x) => x.status === 'fulfilled'), JSON.stringify(resultados.map(codigoDe))).toHaveLength(1);
+      const recusas = resultados.map(codigoDe).filter(Boolean);
+      expect(recusas).toHaveLength(1);
+      expect(['MODULO_COM_DEPENDENTES', 'MODULO_DEPENDENCIA_INACTIVA']).toContain(recusas[0]);
+
+      // Estado final = um dos dois estados seriais.
+      const s = await estados(ctx);
+      const inv = await linha(ctx, 'INVENTARIO');
+      const compras = await linha(ctx, 'COMPRAS');
+      const invDesligado = inv?.ligado === false;
+      const comprasLigado = compras?.ligado === true;
+      expect(invDesligado && comprasLigado, 'estado não serial: INVENTARIO desligado com COMPRAS ligado').toBe(false);
+      if (resultados[0].status === 'fulfilled') {
+        // desligar venceu → ligar recusou por dependência inactiva
+        expect(recusas[0]).toBe('MODULO_DEPENDENCIA_INACTIVA');
+        expect(s.INVENTARIO).toBe('DESLIGADO');
+        expect(s.COMPRAS).toBe('DESLIGADO');
+      } else {
+        expect(recusas[0]).toBe('MODULO_COM_DEPENDENTES');
+        expect(s.INVENTARIO).toBe('ACTIVO');
+        expect(s.COMPRAS).toBe('ACTIVO');
+      }
+    });
+
+    it('dois desligar TICKETS concorrentes num tenant sem linha → ambos resolvem, 1 linha, 1 AuditLog', async () => {
+      const ctx = await novoTenant('corrida-tickets');
+      expect(await linhas(ctx)).toHaveLength(0);
+
+      const { resultados, vistos } = await comTrancaDoTenant(ctx.tenantId, 2, () => [
+        desligar(ctx, 'TICKETS'),
+        desligar(ctx, 'TICKETS'),
+      ]);
+      expect(vistos).toBeGreaterThanOrEqual(2);
+      for (const r of resultados) {
+        expect(r.status, r.status === 'rejected' ? String((r.reason as Error)?.message) : '').toBe('fulfilled');
+      }
+      expect(await db.moduloTenant.count({ where: { tenantId: ctx.tenantId, modulo: 'TICKETS' } })).toBe(1);
+      expect((await estados(ctx)).TICKETS).toBe('DESLIGADO');
+      await auditoria(ctx, 1);
+      await new Promise((res) => setTimeout(res, 400));
+      expect(await db.auditLog.count({ where: { tenantId: ctx.tenantId, entity: 'ModuloTenant' } })).toBe(1);
+    });
+  });
+
+  it('nomes do protótipo de Object (constructor, toString, hasOwnProperty) → MODULO_DESCONHECIDO, nada escrito', async () => {
+    const ctx = await novoTenant('prototipo');
+    for (const c of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+      expect((await recusa(desligar(ctx, c))).code, `desligar ${c}`).toBe('MODULO_DESCONHECIDO');
+      expect((await recusa(ligar(ctx, c))).code, `ligar ${c}`).toBe('MODULO_DESCONHECIDO');
+    }
+    expect(await linhas(ctx)).toHaveLength(0);
+    await new Promise((res) => setTimeout(res, 200));
+    expect(await db.auditLog.count({ where: { tenantId: ctx.tenantId, entity: 'ModuloTenant' } })).toBe(0);
+  });
+
+  describe('marcarModuloUsado é atómico', () => {
+    it('o fecho de VENDAS_POS fica com o MESMO primeiraActivacaoEm nas 4 linhas', async () => {
+      // Assinatura de uma única escrita (ou de uma só tx com now()). A coluna é timestamp(3), por isso
+      // a comparação é ao milissegundo, lida em SQL (to_char) e não por Date do JS.
+      const ctx = await novoTenant('marca-atomica');
+      await marcar(ctx, 'VENDAS_POS');
+      const r: { t: string; n: number }[] = await db.$queryRaw`
+        SELECT to_char("primeiraActivacaoEm", 'YYYY-MM-DD HH24:MI:SS.US') AS t, count(*)::int AS n
+        FROM "ModuloTenant" WHERE "tenantId" = ${ctx.tenantId} AND "primeiraActivacaoEm" IS NOT NULL
+        GROUP BY 1`;
+      expect(r, JSON.stringify(r)).toHaveLength(1);
+      expect(r[0].n).toBe(4);
+    });
+
+    it('tudo ou nada: se a escrita de uma linha do fecho falhar, nenhuma fica marcada', async () => {
+      // Injecção de falha na BASE (não no código): um trigger, só para este tenant, recusa a linha CAIXA.
+      // Sem ele não há forma de distinguir «uma instrução/uma tx» de «N escritas soltas».
+      const ctx = await novoTenant('marca-tudo-ou-nada');
+      const fn = `m26_falha_${s6}`;
+      await db.$executeRawUnsafe(`
+        CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN
+          IF NEW."tenantId" = '${ctx.tenantId}' AND NEW."modulo" = 'CAIXA' THEN
+            RAISE EXCEPTION 'falha injectada m26';
+          END IF;
+          RETURN NEW;
+        END $f$`);
+      await db.$executeRawUnsafe(
+        `CREATE TRIGGER ${fn}_t BEFORE INSERT OR UPDATE ON "ModuloTenant" FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+      );
+      try {
+        await recusa(marcar(ctx, 'VENDAS_POS')); // lançar ou engolir: o que se afirma é o estado
+      } finally {
+        await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${fn}_t ON "ModuloTenant"`);
+        await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${fn}()`);
+      }
+      const marcadas = await db.moduloTenant.count({
+        where: { tenantId: ctx.tenantId, primeiraActivacaoEm: { not: null } },
+      });
+      expect(marcadas, 'marcação parcial: jaUsado(VENDAS_POS) sem jaUsado(CAIXA) viola o I9').toBe(0);
+      expect(await linhas(ctx)).toHaveLength(0);
+    });
+  });
 });
