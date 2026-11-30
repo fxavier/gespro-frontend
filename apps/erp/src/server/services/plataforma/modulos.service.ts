@@ -127,8 +127,16 @@ export async function desligarModulo(ctx: Ctx, codigo: CodigoModulo, _motivo?: s
   await prisma.$transaction(async (rawTx) => {
     const tx = rawTx as unknown as TxClient;
 
-    // Lock de concorrência: serializa desligar/ligar do mesmo tenant na mesma transacção.
+    // Lock de concorrência: serializa desligar/ligar do mesmo tenant.
     // Mesmo padrão de compras.service.ts:369-370.
+    //
+    // Invariante de ordem de trancas (ADR-0051 §5):
+    //   Encomenda/OrdemProducao → advisory modulos (partilhada) → SaldoStock
+    //
+    // Esta tx exclusiva só faz SELECT simples e escreve em ModuloTenant — nunca
+    // espera por linhas de negócio; é isso que torna seguro tomar a partilhada
+    // (trancarModulosPartilhado) a meio de uma tx que já trancou
+    // Encomenda/OrdemProducao (reservarStock).
     const lockKey = 'modulos:' + ctx.tenantId;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}::text))`;
 
@@ -193,6 +201,7 @@ export async function ligarModulo(ctx: Ctx, codigo: CodigoModulo, _motivo?: stri
     const tx = rawTx as unknown as TxClient;
 
     // Lock de concorrência: mesma chave que desligarModulo — serializa ambas as direcções.
+    // Invariante de ordem: ver desligarModulo acima.
     const lockKey = 'modulos:' + ctx.tenantId;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}::text))`;
 

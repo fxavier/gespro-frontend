@@ -1,6 +1,8 @@
 // Hierarquia de erros aplicacional. Serviços/actions lançam estes; o cliente
 // nunca vê stack traces. Cross-tenant é sempre NotFound (404), nunca 403.
 
+import type { CodigoModulo } from '@/lib/modulos';
+
 export class AppError extends Error {
   readonly code: string;
   readonly status: number;
@@ -61,5 +63,25 @@ export class AcessoLeituraError extends AppError {
 export class BusinessRuleError extends AppError {
   constructor(code: string, message: string, details?: unknown) {
     super(code, message, 409, details);
+  }
+}
+
+/**
+ * Módulo não activo (ADR-0051 §3).
+ * Lançado pelo pipeline quando a permissão da action/rota pertence a um módulo
+ * DESLIGADO, INDISPONIVEL ou (write sem permiteEmLeitura) LEITURA.
+ */
+export class ModuloNaoActivoError extends AppError {
+  constructor(
+    code: 'MODULO_DESLIGADO' | 'MODULO_INDISPONIVEL' | 'MODULO_EM_LEITURA',
+    modulo: CodigoModulo,
+    nomeModulo: string,
+  ) {
+    const msgs: Record<typeof code, string> = {
+      MODULO_DESLIGADO:    `O módulo «${nomeModulo}» está desligado. Aceda a Definições › Módulos para activá-lo.`,
+      MODULO_INDISPONIVEL: `O módulo «${nomeModulo}» não está disponível no seu plano actual.`,
+      MODULO_EM_LEITURA:   `O módulo «${nomeModulo}» está em modo de leitura. Não é possível efectuar escritas.`,
+    };
+    super(code, msgs[code], 403, { modulo });
   }
 }

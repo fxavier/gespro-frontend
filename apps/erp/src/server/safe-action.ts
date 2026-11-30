@@ -7,6 +7,7 @@ import {
   AcessoLeituraError,
   AppError,
   ForbiddenError,
+  ModuloNaoActivoError,
   NotFoundError,
   UnauthorizedError,
   ValidationError,
@@ -15,6 +16,10 @@ import { logger } from '@/server/observability/logger';
 import { runWithRequestContext, newRequestId } from '@/server/observability/context';
 import { recordRequest } from '@/server/observability/metrics';
 import { serializarDecimais, type Serializado } from '@/server/serializar';
+import { MODULOS, moduloDaPermissao, type CodigoModulo } from '@/lib/modulos';
+import { contextoModulos } from '@/server/modulos/estado';
+import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
+import { marcarModuloUsado } from '@/server/services/plataforma/modulos.service';
 
 export type ActionResult<T> =
   | { ok: true; data: T }
@@ -39,6 +44,17 @@ interface SafeActionOptions<S extends z.ZodType | undefined, T> {
   plataforma?: false;
   schema?: S;
   permission?: string;
+  /**
+   * Módulo explícito para actions sem `permission` (ADR-0051 §4).
+   * Usado quando não há uma permissão cujo prefixo identifique o módulo.
+   */
+  modulo?: CodigoModulo;
+  /**
+   * Acção de encerramento (ADR-0051 §5): passa o módulo em LEITURA (mas não DESLIGADO/INDISPONIVEL)
+   * e injeta a própria `permission` no conjunto efectivo, independentemente do sufixo.
+   * Não isenta da Leitura do Tenant (ACESSO_LEITURA).
+   */
+  encerramento?: true;
   revalidate?: { paths?: string[]; tags?: string[] };
   /**
    * Deixa esta action correr com o tenant em **Leitura** (ADR-0032 §2).
@@ -128,13 +144,40 @@ export function createSafeAction<S extends z.ZodType | undefined, T>(
 
       if (opts.permission && !perms.has(opts.permission)) throw new ForbiddenError();
 
-      // Leitura: a sessão abre, a escrita não passa (ADR-0027 §6, ADR-0032 §2).
-      // Depois da permissão de propósito — quem não tem permissão nenhuma
-      // continua a receber 403, e não uma explicação sobre a subscrição.
+      // Estado dos módulos do tenant (memoizado por pedido via React.cache).
+      const { estados, jaUsados } = await contextoModulos(tenantId);
+
+      // Módulo associado a esta action: por prefixo da permissão ou explícito.
+      const modulo: CodigoModulo | null = opts.permission
+        ? moduloDaPermissao(opts.permission)
+        : (opts.modulo ?? null);
+
+      // Verificação do estado do módulo (ADR-0051 §4).
+      // Ordem: DESLIGADO/INDISPONIVEL recusam sempre; LEITURA recusa sem
+      // `permiteEmLeitura` ou `encerramento`; ACTIVO passa.
+      if (modulo) {
+        const estadoModulo = estados[modulo];
+        const nomeModulo = MODULOS[modulo]?.nome ?? modulo;
+        if (estadoModulo === 'DESLIGADO') throw new ModuloNaoActivoError('MODULO_DESLIGADO', modulo, nomeModulo);
+        if (estadoModulo === 'INDISPONIVEL') throw new ModuloNaoActivoError('MODULO_INDISPONIVEL', modulo, nomeModulo);
+        if (estadoModulo === 'LEITURA' && !opts.permiteEmLeitura && !opts.encerramento) {
+          throw new ModuloNaoActivoError('MODULO_EM_LEITURA', modulo, nomeModulo);
+        }
+      }
+
+      // Leitura do Tenant: a sessão abre, a escrita não passa (ADR-0027 §6, ADR-0032 §2).
+      // Depois da verificação do módulo de propósito — MODULO_EM_LEITURA tem prioridade.
       // `pagamento` (FECHADA comercial, issue #99) é a mesma fechadura.
       const soLeitura = session.user.acesso === 'leitura' || session.user.acesso === 'pagamento';
       if (soLeitura && !opts.permiteEmLeitura) {
         throw new AcessoLeituraError();
+      }
+
+      // Permissões efectivas: interseccionadas com o estado dos módulos.
+      let efectivas = permissoesEfectivas(perms, estados);
+      // Encerramento em módulo LEITURA: a própria permissão entra mesmo não tendo sufixo de leitura.
+      if (opts.encerramento && opts.permission && modulo && estados[modulo] === 'LEITURA') {
+        efectivas = new Set([...efectivas, opts.permission]);
       }
 
       let input: unknown = undefined;
@@ -157,13 +200,25 @@ export function createSafeAction<S extends z.ZodType | undefined, T>(
           opts.handler(input as never, {
             tenantId,
             userId,
-            permissions: perms,
+            permissions: efectivas,
           }),
         ),
       );
 
       opts.revalidate?.paths?.forEach((p) => revalidatePath(p));
       opts.revalidate?.tags?.forEach((t) => updateTag(t));
+
+      // Marcar o primeiro uso do módulo (ADR-0051 §4, I9).
+      // Só com revalidate (escrita), módulo ACTIVO, fora do NÚCLEO (o serviço filtra).
+      // Fire-and-forget: um erro na marcação loga mas não falha a action.
+      if (opts.revalidate && modulo && estados[modulo] === 'ACTIVO' && !jaUsados.has(modulo)) {
+        // Fire-and-forget: um erro na marcação loga mas não falha a action.
+        // `after()` de 'next/server' requer contexto de pedido Next.js — não disponível em
+        // testes de integração directos; usa void com o logger filho que já carrega requestId.
+        void marcarModuloUsado(tenantId, modulo).catch((err) =>
+          log.warn({ err, tenantId, modulo }, '[safe-action] falha ao marcar módulo como usado'),
+        );
+      }
 
       const duration = Date.now() - startTime;
       log.info({ duration }, 'action end');

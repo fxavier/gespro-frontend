@@ -1,10 +1,11 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
+import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { BusinessRuleError, NotFoundError, ValidationError } from '@/lib/errors';
 import { FILTRO_LANCAMENTO_MAPA, diaCivilEmMaputo } from '../financas/contabilidade.service';
 import { sqlForaDeFechoEAbertura } from '../financas/fora-de-fecho-e-abertura';
-import type { Ctx } from '../types';
+import type { Ctx, TxClient } from '../types';
 import {
   ESTADOS_CORRESPONDIDOS,
   distanciaDias,
@@ -114,6 +115,10 @@ export async function abrirPeriodo(input: AbrirPeriodoInput, ctx: Ctx) {
   if (inicio > fim) throw new ValidationError('A data de fim tem de ser igual ou posterior à data de início.');
 
   return prisma.$transaction(async (tx) => {
+    // ADR-0051 §5: tranca partilhada — fecha a janela da pré-condição de desligarModulo.
+    // Cast necessário: `prisma.$transaction` devolve o tipo estendido; mesmo padrão de modulos.service.ts:128.
+    await trancarModulosPartilhado(tx as unknown as TxClient, ctx.tenantId);
+
     const trancada = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "ContaBancaria" WHERE id = ${input.contaBancariaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
     if (trancada.length === 0) throw new NotFoundError('Conta bancária não encontrada');

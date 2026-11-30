@@ -255,6 +255,7 @@ export const listarOrdensProducaoAction = createSafeAction({
 export const cancelarOrdemProducao = createSafeAction({
   schema: z.object({ id: idEntidade() }),
   permission: 'producao:anular',
+  encerramento: true,
   revalidate: { tags: ['producao:ordens'] },
   handler: ({ id }, ctx) =>
     prismaBase.$transaction((tx) =>
