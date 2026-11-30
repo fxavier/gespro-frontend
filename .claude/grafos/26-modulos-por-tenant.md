@@ -33,8 +33,8 @@ Paragem por omissão: 3 iterações no mesmo vermelho ⇒ pára e devolve ao orq
 
 | Nó | Objectivo (uma pergunta) | Verificador externo | Veto | Estado |
 |---|---|---|---|---|
-| 1.1-v | Oráculos de `estadoModulos`/`moduloDaPermissao`: I1–I7 + I5b (fast-check, catálogos gerados e o real), I8 exemplo + totalidade sobre `PERMISSIONS` | `npx vitest run src/lib/__tests__/modulos*.test.ts` vermelho **só** por import em falta | revisor | por fazer |
-| 1.1 | `src/lib/modulos.ts`: 15 módulos exactamente como ADR §1; prefixo mais comprido por segmento; ordem topológica | 1.1-v verde sem alterações + 3 mutações mortas declaradas (fecho de dependências; Núcleo desligável; LEITURA sem jaUsados) | verificador, revisor | por fazer |
+| 1.1-v | Oráculos de `estadoModulos`/`moduloDaPermissao`: I1–I7 + I5b (fast-check, catálogos gerados e o real), I8 exemplo + totalidade sobre `PERMISSIONS` | `npx vitest run src/lib/__tests__/modulos*.test.ts` vermelho **só** por import em falta | revisor | **FEITO** (d4396148 + 3f86829b) |
+| 1.1 | `src/lib/modulos.ts`: 15 módulos exactamente como ADR §1; prefixo mais comprido por segmento; ordem topológica | 1.1-v verde sem alterações + 3 mutações mortas declaradas (fecho de dependências; Núcleo desligável; LEITURA sem jaUsados) | verificador, revisor | **FEITO** (164→168 verdes; mutações 10/7/11 mortas; revisão: 2 MAJOR corrigidos) |
 | 1.2-v | Testes do gate com fixtures: permissão órfã/dupla, rota órfã, cron sem módulo, leitura directa da sessão, action sem `permission` nem `modulo`, pré-condição sem encerramento, encerramento inexistente | `node --test scripts/__tests__/gate-modulos*` vermelho | revisor | por fazer |
 | 1.2 | `scripts/gate-modulos.mjs` + entrada em `gates.mjs` | 1.2-v verde; `pnpm gates` **revela** violações existentes (lista no handoff, sem corrigir) | revisor | por fazer |
 | 1.3 ⚙ | `PlanoModulo` + `ModuloTenant` + migração de dados (a) PlanoModulo × planos, (b) ModuloTenant por Tenant existente × não-Núcleo com `primeiraActivacaoEm`, (c) `core_tenancy:modulos:configurar` aos ADMIN; seed sem update | `prisma validate` · `migrate diff` vazio · teste: demo todo `ACTIVO` antes e depois, não-Núcleo com `primeiraActivacaoEm` | **humano** (checkpoint antes do deploy) | por fazer |
@@ -73,9 +73,9 @@ CLAUDE.md §«Regras invioláveis»; skills `prisma-conventions`, `api-conventio
 
 | Comando | Onde | Linha de base (`d095da5e`) |
 |---|---|---|
-| `pnpm check` | raiz da worktree | _a preencher_ |
-| `pnpm gates` | raiz da worktree | _a preencher_ |
-| `npx vitest run -c vitest.integration.config.ts` | `apps/erp` | _a preencher_ |
+| `pnpm check` | raiz da worktree | **vermelho**: 4 ficheiros / 3 testes (5028 verdes) — todos golden/sentinelas da DFC e projecção (spec 22) contra a base local com resíduos: `dfc-golden-sentinela.autoteste`, `dfc.golden`, `dfc.impedimentos-isolamento`, `projecao.golden` |
+| `pnpm gates` | raiz da worktree | verde (5 gates, 0 violações) |
+| `npx vitest run -c vitest.integration.config.ts` | `apps/erp` | **vermelho**: 5 ficheiros / 4 testes (1548 verdes), com load average ~400: `devolucao-troca-documento`, `devolucao-troca-documento-2`, `fatura-pagamento-lancamento` (G5 e «a: NUMERARIO sem caixa:operar»), `hash-documento-336` (S: NUIT do emitente), `venda-pos-anulacao` — 2 *hook timeouts* de 60 s, 3 `PrismaClientKnownRequestError`, 1 asserção. Código = `origin/main`; repetir com a máquina livre antes de atribuir a este run |
 | `pnpm build` | nós de UI/layout/build | — |
 | `pnpm e2e` / `pnpm e2e:a11y` (ficheiro do nó, sozinho; depois `git checkout -- apps/erp/playwright/.auth/admin.json`) | nós de UI | — |
 | `pnpm --filter site e2e:funil` | 1.10 | — |
