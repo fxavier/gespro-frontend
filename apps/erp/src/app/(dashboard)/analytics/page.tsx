@@ -4,6 +4,7 @@
  * Padrão: KPIs reais via kpi* do dashboardService; Suspense por domínio;
  * gráficos carregados com dynamic() para evitar SSR do recharts.
  * Zero mocks; zero cores hardcoded; zero Dialog.
+ * Esconde secções de KPI cujo módulo-fonte não esteja ACTIVO ou LEITURA (ADR-0051 §4).
  */
 
 import { Suspense } from 'react';
@@ -24,6 +25,8 @@ import {
   GraficoOperacoesWrapper as GraficoOperacoes,
   GraficoFinancasWrapper as GraficoFinancas,
 } from './_components/graficos';
+import { contextoModulos } from '@/server/modulos/estado';
+import { seccaoDeKpiVisivel } from '@/lib/modulos';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Skeletons
@@ -291,6 +294,9 @@ export default async function AnalyticsPage(_props: PageProps) {
 
   const { tenantId, id: userId } = session.user;
 
+  // Estado dos módulos para gate de visibilidade das secções de KPI (ADR-0051 §4).
+  const { estados } = await contextoModulos(tenantId);
+
   return (
     <div className="p-6 space-y-8">
       <PageHeader
@@ -299,65 +305,77 @@ export default async function AnalyticsPage(_props: PageProps) {
         breadcrumbs={[{ label: 'Analytics' }]}
       />
 
-      {/* Vendas */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
-          Vendas &amp; Comercial
-        </h2>
-        <Suspense fallback={<KpiSkeleton4 />}>
-          <KpisVendas tenantId={tenantId} userId={userId} />
-        </Suspense>
-      </section>
+      {/* Vendas — módulo-fonte VENDAS_POS */}
+      {seccaoDeKpiVisivel(estados, 'VENDAS_POS') && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
+            Vendas &amp; Comercial
+          </h2>
+          <Suspense fallback={<KpiSkeleton4 />}>
+            <KpisVendas tenantId={tenantId} userId={userId} />
+          </Suspense>
+        </section>
+      )}
 
-      {/* Stock */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
-          Inventário &amp; Stock
-        </h2>
-        <Suspense fallback={<KpiSkeleton4 />}>
-          <KpisStock tenantId={tenantId} userId={userId} />
-        </Suspense>
-      </section>
+      {/* Stock — módulo-fonte INVENTARIO */}
+      {seccaoDeKpiVisivel(estados, 'INVENTARIO') && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
+            Inventário &amp; Stock
+          </h2>
+          <Suspense fallback={<KpiSkeleton4 />}>
+            <KpisStock tenantId={tenantId} userId={userId} />
+          </Suspense>
+        </section>
+      )}
 
-      {/* Compras */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
-          Compras &amp; Fornecedores
-        </h2>
-        <Suspense fallback={<KpiSkeleton4 />}>
-          <KpisCompras tenantId={tenantId} userId={userId} />
-        </Suspense>
-      </section>
+      {/* Compras — módulo-fonte COMPRAS */}
+      {seccaoDeKpiVisivel(estados, 'COMPRAS') && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
+            Compras &amp; Fornecedores
+          </h2>
+          <Suspense fallback={<KpiSkeleton4 />}>
+            <KpisCompras tenantId={tenantId} userId={userId} />
+          </Suspense>
+        </section>
+      )}
 
-      {/* Finanças */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
-          Finanças &amp; Caixa
-        </h2>
-        <Suspense fallback={<KpiSkeleton4 />}>
-          <KpisFinancas tenantId={tenantId} userId={userId} />
-        </Suspense>
-      </section>
+      {/* Finanças — módulo-fonte CAIXA (Núcleo tem Finanças sempre; CAIXA é o módulo do saldo) */}
+      {seccaoDeKpiVisivel(estados, 'CAIXA') && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
+            Finanças &amp; Caixa
+          </h2>
+          <Suspense fallback={<KpiSkeleton4 />}>
+            <KpisFinancas tenantId={tenantId} userId={userId} />
+          </Suspense>
+        </section>
+      )}
 
-      {/* RH */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
-          Recursos Humanos
-        </h2>
-        <Suspense fallback={<KpiSkeleton3 />}>
-          <KpisRH tenantId={tenantId} userId={userId} />
-        </Suspense>
-      </section>
+      {/* RH — módulo-fonte RH */}
+      {seccaoDeKpiVisivel(estados, 'RH') && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
+            Recursos Humanos
+          </h2>
+          <Suspense fallback={<KpiSkeleton3 />}>
+            <KpisRH tenantId={tenantId} userId={userId} />
+          </Suspense>
+        </section>
+      )}
 
-      {/* Operações */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
-          Operações &amp; Transporte
-        </h2>
-        <Suspense fallback={<KpiSkeleton4 />}>
-          <KpisOperacoes tenantId={tenantId} userId={userId} />
-        </Suspense>
-      </section>
+      {/* Operações — módulo-fonte TICKETS (inclui Transporte) */}
+      {seccaoDeKpiVisivel(estados, 'TICKETS') && (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-muted-foreground uppercase tracking-wide">
+            Operações &amp; Transporte
+          </h2>
+          <Suspense fallback={<KpiSkeleton4 />}>
+            <KpisOperacoes tenantId={tenantId} userId={userId} />
+          </Suspense>
+        </section>
+      )}
     </div>
   );
 }

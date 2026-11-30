@@ -3,6 +3,8 @@ import { prismaBase } from '@/server/db/client';
 import { NotFoundError } from '@/lib/errors';
 import { emailProvider } from '@/server/email';
 import { alertaTemplate } from '@/server/email/templates/alerta';
+import { estadoDoTenant } from '@/server/modulos/estado';
+import type { CodigoModulo } from '@/lib/modulos';
 import type { Ctx } from '@/server/services/types';
 import type {
   EmitirNotificacaoDto,
@@ -27,6 +29,19 @@ const CANAIS_DEFAULT: Record<TipoNotificacao, CanalNotificacao[]> = {
   ALERTA_SISTEMA: ['IN_APP'],
 };
 
+/**
+ * Mapa tipo → módulo (ADR-0051 §4). Exaustivo: um tipo novo no enum sem módulo não compila.
+ * TRANSPORTE → requer módulo TRANSPORTE ACTIVO; NUCLEO → sempre activo, nunca bloqueado.
+ */
+const MODULO_POR_TIPO: Record<TipoNotificacao, CodigoModulo> = {
+  DOCUMENTO_EXPIRADO: 'TRANSPORTE',
+  DOCUMENTO_PROXIMO_EXPIRAR: 'TRANSPORTE',
+  MANUTENCAO_PENDENTE: 'TRANSPORTE',
+  RESET_PASSWORD: 'NUCLEO',
+  CONVITE_UTILIZADOR: 'NUCLEO',
+  ALERTA_SISTEMA: 'NUCLEO',
+};
+
 // ---------------------------------------------------------------------------
 // Implementação
 // ---------------------------------------------------------------------------
@@ -45,9 +60,20 @@ const CANAIS_DEFAULT: Record<TipoNotificacao, CanalNotificacao[]> = {
  *   é validado como pertencente ao mesmo tenant antes de qualquer escrita.
  */
 
-async function emitir(dto: EmitirNotificacaoDto, ctx: Ctx): Promise<{ id: string }> {
+async function emitir(dto: EmitirNotificacaoDto, ctx: Ctx): Promise<{ id: string } | null> {
   const { tenantId } = ctx;
   const destinatarioId = dto.userId;
+
+  // ADR-0051 §4: verificar se o módulo do tipo está ACTIVO no tenant.
+  // NUCLEO é sempre activo — só os tipos de outros módulos são verificados.
+  // Devolve null (sem lançar) se o módulo não estiver ACTIVO; erros propagam.
+  const moduloTipo = MODULO_POR_TIPO[dto.tipo];
+  if (moduloTipo !== 'NUCLEO') {
+    const estados = await estadoDoTenant(tenantId);
+    if (estados[moduloTipo] !== 'ACTIVO') {
+      return null;
+    }
+  }
 
   // BLOCKER FIX: Validar que o destinatário existe e pertence ao tenant do caller.
   // Impede emissão cross-tenant e carrega o email validado.

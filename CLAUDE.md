@@ -446,7 +446,10 @@ quando a UI precisa dela para decidir que botões mostra.
 (`trancarLinha` em `faturacao.service`, `trancarSessaoCaixa` em `caixa.service`; quem só precisa que a linha continue
 num estado usa `FOR SHARE`). Respeita a ordem de trancas existente, senão há deadlock: `Venda → Fatura → SessaoCaixa`;
 `SessaoPOS → SessaoCaixa` (o fecho de caixa tranca as sessões POS antes da caixa, como a venda POS);
-`OrdemProducao → SaldoStock`. Teste determinista da corrida: a tx do teste tranca a linha, lança as duas chamadas
+`OrdemProducao → SaldoStock`; com módulos (ADR-0051), `Encomenda/OrdemProducao → advisory modulos (partilhada) → SaldoStock`.
+A tx que segura a advisory **exclusiva** de ligar/desligar (`pg_advisory_xact_lock(hashtext('modulos:'||tenantId))`) só faz
+SELECT simples e escreve em `ModuloTenant` — nunca espera por linhas de negócio; é isso que permite tomar a partilhada a
+meio de uma tx que já trancou linhas. Teste determinista da corrida: a tx do teste tranca a linha, lança as duas chamadas
 com `Promise.all`, espera em `pg_stat_activity` (`wait_event_type = 'Lock'`) até as ver bloqueadas e só então
 liberta — `Promise.all` sozinho é sorte (molde: `test/integration/caixa-fecho-tranca-558.test.ts`).
 
@@ -490,6 +493,21 @@ abrem um `DropdownMenu` (rato, toque e teclado). ⌘B/Ctrl+B alterna.
   `Tenant.deletedAt`, e quem os arbitra é `estadoDeAcesso()`, em `lib/state-machines.ts`.
 - `EXPIRADO`, `SUSPENSA` e `CANCELADA` continuam no enum e **não se escrevem** — só existem por
   causa de linhas antigas.
+
+**Módulos por tenant (ADR-0051)** — 15 módulos em `src/lib/modulos.ts` (catálogo client-safe; estados `ACTIVO`/
+`LEITURA`/`DESLIGADO`/`INDISPONIVEL`, de `estadoModulos`); permissão efectiva = papel ∩ módulo. Consequências:
+- O estado lê-se **por pedido** da base (`server/modulos/estado.ts`) e **nunca se guarda** — nem na sessão, nem em cache.
+- Páginas, layouts e serviços lêem permissões por `permissoesDoPedido()` (`server/modulos/permissoes-do-pedido.ts`) ou
+  `ctx.permissions` (já efectivo nos pipelines), **nunca** `session.user.permissions` — o `gate-modulos` recusa.
+- Action sem `permission` declara `modulo: '<CODIGO>'`; as acções de encerramento do catálogo declaram
+  `encerramento: true` (o gate verifica nos dois sentidos: catálogo sem bandeira e bandeira fora do catálogo).
+- Cada cron exporta `MODULO` e só processa tenants com ele `ACTIVO`; cada tipo de notificação entra no
+  `MODULO_POR_TIPO` (exaustivo: tipo novo sem módulo não compila).
+- As **leituras de cálculo** entre módulos (IVA, projecção, payroll ← comissões) **nunca filtram** pelo estado do
+  módulo-fonte; só a apresentação (menu, rota, KPI) esconde.
+- A suite unitária dobra o estado (tudo `ACTIVO`) em `test/setup-unit-modulos.ts`; comportamento por módulo prova-se
+  na integração (`modulos-pipeline-26`).
+- Módulo novo = código em `src/lib/modulos.ts` (prefixos, dependências, pré-condições) + `pnpm gates` verde.
 
 **Catálogo de planos (ADR-0049)** — os planos vivem na tabela global `Plano` (sem `tenantId`, chave `codigo`
 imutável), geridos pelo administrador de plataforma em `/plataforma/planos`; o número de planos não é fixo.
@@ -544,7 +562,7 @@ página, confirma que ela chega ao servidor: `git grep -l localStorage -- 'apps/
 contabilidade reais estão nos `*.interface.ts` dos serviços (os de protótipo, `src/types/contabilidade.ts`, saíram
 com o gerador `lib/contabilidade/balancete.ts`, #282).
 
-**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — cinco, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`). Manter a zero.
+**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — seis, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento). Manter a zero.
 
 ## Convenções detalhadas (normativas)
 

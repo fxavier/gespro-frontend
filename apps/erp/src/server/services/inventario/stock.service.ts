@@ -3,6 +3,7 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
+import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { exigirLugarNoPlano } from '@/server/billing/limites-plano';
@@ -705,6 +706,9 @@ export async function reservarStock(
   data: ReservaStockInput,
   ctx: Ctx,
 ): Promise<ReservaStockResult> {
+  // ADR-0051 §5: tranca partilhada — fecha a janela da pré-condição de desligarModulo.
+  await trancarModulosPartilhado(tx, ctx.tenantId);
+
   const qtd = new Prisma.Decimal(data.quantidade);
 
   // Atómico: incrementa saldoReservado apenas se saldo - saldoReservado >= quantidade.

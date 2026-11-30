@@ -11,6 +11,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, XCircle } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { comissaoService } from '@/server/services/comercial/index';
 import { NotFoundError } from '@/lib/errors';
 import { PageHeader, StatusBadge } from '@/components/patterns';
@@ -38,8 +39,9 @@ export default async function ComissaoDetalhePage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let comissao;
   try {
@@ -49,8 +51,8 @@ export default async function ComissaoDetalhePage({ params }: Props) {
     throw e;
   }
 
-  const podeGerir = permissions.includes('comissoes:gerir');
-  const podePagar = permissions.includes('comissoes:pagar');
+  const podeGerir = permissoes.has('comissoes:gerir');
+  const podePagar = permissoes.has('comissoes:pagar');
   const aberta = comissao.status === 'PENDENTE' || comissao.status === 'APROVADA';
 
   return (

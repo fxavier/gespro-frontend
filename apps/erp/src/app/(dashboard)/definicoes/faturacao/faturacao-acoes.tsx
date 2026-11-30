@@ -24,6 +24,7 @@ import {
 } from '@/server/actions/onboarding.actions';
 import type { CicloId, PlanoId, PlanoPublico } from '@/lib/planos';
 import { LEITURA_DIAS } from '@/lib/state-machines';
+import { MODULOS, type CodigoModulo } from '@/lib/modulos';
 
 /**
  * Folha cliente da página de subscrição.
@@ -32,6 +33,9 @@ import { LEITURA_DIAS } from '@/lib/state-machines';
  * pagamento acontece no Stripe (redirect). O único `AlertDialog` é a confirmação
  * destrutiva do cancelamento — a excepção permitida pelas convenções de UI.
  */
+/** Efeito de mudança para um plano: módulos que passam a Leitura ou ficam indisponíveis. */
+type EfeitoPlano = { passamALeitura: string[]; ficamIndisponiveis: string[] };
+
 export function FaturacaoAcoes({
   planos,
   planoActualArquivado = null,
@@ -39,6 +43,7 @@ export function FaturacaoAcoes({
   cicloActual,
   temSubscricaoStripe,
   cancelavel,
+  efeitosPorPlano = {},
 }: {
   /** Catálogo (não arquivados), lido pelo Server Component — nunca importado aqui. */
   planos: PlanoPublico[];
@@ -48,6 +53,11 @@ export function FaturacaoAcoes({
   cicloActual: CicloId | null;
   temSubscricaoStripe: boolean;
   cancelavel: boolean;
+  /**
+   * Efeito de mudança para cada plano (ADR-0051 §6, Req 5.5).
+   * Ausente quando o catálogo ainda não traz o campo `modulos` (compatibilidade retroactiva).
+   */
+  efeitosPorPlano?: Record<string, EfeitoPlano>;
 }) {
   const [ciclo, setCiclo] = useState<CicloId>(cicloActual ?? 'MENSAL');
   const [pendente, iniciar] = useTransition();
@@ -135,6 +145,7 @@ export function FaturacaoAcoes({
         {planos.map((plano) => {
           const id = plano.id;
           const actual = id === planoActual;
+          const efeito = efeitosPorPlano[id];
           return (
             <Card key={id} className={actual ? 'border-primary' : undefined}>
               <CardHeader className="space-y-1">
@@ -146,6 +157,9 @@ export function FaturacaoAcoes({
               </CardHeader>
               <CardContent className="space-y-4">
                 <DetalhePlano plano={plano} ciclo={ciclo} />
+                {efeito && (efeito.passamALeitura.length > 0 || efeito.ficamIndisponiveis.length > 0) && (
+                  <EfeitoMudancaPlano efeito={efeito} />
+                )}
                 <Button
                   className="w-full"
                   disabled={pendente}
@@ -201,6 +215,35 @@ export function FaturacaoAcoes({
           </AlertDialog>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Nome legível de um módulo a partir do catálogo. */
+function nomeModulo(codigo: string): string {
+  return MODULOS[codigo as CodigoModulo]?.nome ?? codigo;
+}
+
+/**
+ * Aviso de impacto de mudança de plano (ADR-0051 §6).
+ * Mostra os módulos que passam a Leitura e os que deixam de estar disponíveis.
+ * Só renderizado quando pelo menos uma das listas é não vazia.
+ */
+function EfeitoMudancaPlano({ efeito }: { efeito: EfeitoPlano }) {
+  return (
+    <div className="space-y-1.5 rounded-md border border-muted bg-muted/40 p-3 text-sm">
+      {efeito.passamALeitura.length > 0 && (
+        <p className="text-muted-foreground">
+          <span className="font-medium text-foreground">Passam a Leitura:</span>{' '}
+          {efeito.passamALeitura.map(nomeModulo).join(', ')}
+        </p>
+      )}
+      {efeito.ficamIndisponiveis.length > 0 && (
+        <p className="text-muted-foreground">
+          <span className="font-medium text-foreground">Deixam de estar disponíveis:</span>{' '}
+          {efeito.ficamIndisponiveis.map(nomeModulo).join(', ')}
+        </p>
+      )}
     </div>
   );
 }

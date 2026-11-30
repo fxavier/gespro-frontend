@@ -15,12 +15,14 @@ import { FilterFornecedorSchema } from '@/lib/validations/fornecedores';
 import { PageHeader } from '@/components/patterns';
 import { diaIsoMaputo } from '@/lib/format-date';
 import { NovaContaPagarForm } from './_components/nova-conta-pagar-form';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 export default async function NovaContaPagarPage() {
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
-  if (!permissions.includes('compras:conta-pagar:criar')) redirect('/fornecedores/contas-pagar');
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
+  if (!permissoes.has('compras:conta-pagar:criar')) redirect('/fornecedores/contas-pagar');
   const ctx = { tenantId, userId };
 
   // Primeira página de cada lista para o ComboboxRemoto; o resto chega pela pesquisa no servidor.

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, Edit } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { NotFoundError } from '@/lib/errors';
 import { formatarData } from '@/lib/format-date';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
@@ -16,8 +17,9 @@ import { DetailShell, PageHeader, StatusBadge } from '@/components/patterns';
 export default async function TarefaDetalhePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let tarefa;
   try {
@@ -27,7 +29,7 @@ export default async function TarefaDetalhePage({ params }: { params: Promise<{ 
     throw e;
   }
 
-  const podeEditar = permissions.includes('projetos:tarefas:update');
+  const podeEditar = permissoes.has('projetos:tarefas:update');
 
   const metadata = [
     { label: 'Código', value: <span className="font-mono text-sm">{tarefa.codigo}</span> },

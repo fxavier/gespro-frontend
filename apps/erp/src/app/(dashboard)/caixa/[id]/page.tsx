@@ -19,6 +19,7 @@ import { formatMZN } from '@/lib/format-currency';
 import { formatarDataExtensa } from '@/lib/format-date';
 import { acoesSessaoCaixa } from '@/lib/caixa-acoes';
 import { MovimentosTable, type MovimentoCaixaResumo } from '../_components/movimentos-table';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 export default async function SessaoCaixaDetalhePage({
   params,
@@ -26,7 +27,8 @@ export default async function SessaoCaixaDetalhePage({
   params: Promise<{ id: string }>;
 }) {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const { id } = await params;
   const ctx = { tenantId, userId };
 
@@ -43,7 +45,7 @@ export default async function SessaoCaixaDetalhePage({
   const acoes = acoesSessaoCaixa({
     status: sessao.status,
     movimentos: sessao.movimentos,
-    permissoes: permissions,
+    permissoes: [...permissoes],
   });
 
   // Decimal → string na fronteira SC→CC.

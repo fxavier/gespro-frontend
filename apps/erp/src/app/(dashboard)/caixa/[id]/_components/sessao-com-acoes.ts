@@ -9,10 +9,12 @@ import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { acoesSessaoCaixa } from '@/lib/caixa-acoes';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as caixaService from '@/server/services/financas/caixa.service';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 export async function sessaoComAcoes(id: string) {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   const sessao = await runWithTenantContext(ctx, () => caixaService.obterSessao(id, ctx));
@@ -21,7 +23,7 @@ export async function sessaoComAcoes(id: string) {
   const acoes = acoesSessaoCaixa({
     status: sessao.status,
     movimentos: sessao.movimentos,
-    permissoes: permissions,
+    permissoes: [...permissoes],
   });
   return { sessao: { id: sessao.id, numero: sessao.numero, status: sessao.status }, acoes };
 }

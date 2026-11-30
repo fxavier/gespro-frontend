@@ -26,6 +26,7 @@ import { BusinessRuleError, NotFoundError } from '@/lib/errors';
  * com captcha.
  */
 export const reenviarVerificacaoEmail = createSafeAction({
+  modulo: 'NUCLEO',
   permiteEmLeitura: true,
   handler: async (_input, ctx) => {
     const utilizador = await prismaBase.user.findFirst({

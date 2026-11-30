@@ -1,6 +1,7 @@
 'use server';
 import { z } from 'zod';
 import { createSafeAction } from '@/server/safe-action';
+import { idEntidade } from '@/lib/validations/common';
 import { prismaBase } from '@/server/db/client';
 import {
   reservarStock,
@@ -248,4 +249,16 @@ export const listarOrdensProducaoAction = createSafeAction({
   permission: 'producao:ordens:read',
   permiteEmLeitura: true,
   handler: (filter, ctx) => OrdemProducaoService.listar(filter, ctx),
+});
+
+// Spec 26 / ADR-0051 §6 — acção de encerramento do módulo PRODUCAO.
+export const cancelarOrdemProducao = createSafeAction({
+  schema: z.object({ id: idEntidade() }),
+  permission: 'producao:anular',
+  encerramento: true,
+  revalidate: { tags: ['producao:ordens'] },
+  handler: ({ id }, ctx) =>
+    prismaBase.$transaction((tx) =>
+      OrdemProducaoService.transitarStatus(tx, id, 'CANCELADA', stockService, ctx),
+    ),
 });

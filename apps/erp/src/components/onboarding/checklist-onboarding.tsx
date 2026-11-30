@@ -3,9 +3,12 @@ import { CheckCircle2, Circle } from 'lucide-react';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { assinaturaService } from '@/server/services/plataforma/assinatura.service';
 import { prismaBase } from '@/server/db/client';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/patterns';
+
+const PERM_MODULOS = 'core_tenancy:modulos:configurar';
 
 /**
  * Checklist de primeiros passos, mostrada no dashboard após o handoff de
@@ -20,6 +23,7 @@ export async function ChecklistOnboarding({
   userId,
   forcar = false,
   emailVerificado = true,
+  permissoes,
 }: {
   tenantId: string;
   userId: string;
@@ -30,6 +34,12 @@ export async function ChecklistOnboarding({
    * confirmou — a origem do valor é a sessão, e só ela.
    */
   emailVerificado?: boolean;
+  /**
+   * Permissões do pedido (spec 26 / nó 1.12). Se omitido, o componente chama
+   * `permissoesDoPedido()` internamente. Útil em testes para controlar o
+   * estado sem dobrar a sessão.
+   */
+  permissoes?: string[];
 }) {
   const assinatura = await runWithTenantContext({ tenantId, userId }, () =>
     assinaturaService.obterOuNulo({ tenantId, userId }),
@@ -93,6 +103,18 @@ export async function ChecklistOnboarding({
   const concluidos = passos.filter((p) => p.feito).length;
   if (concluidos === passos.length) return null;
 
+  // Passo opcional «Escolher os módulos que vai usar» (spec 26 / nó 1.12).
+  // Não conta para o progresso — o contador continua «n/5».
+  // A permissão é lida do prop se fornecido (facilita testes), caso contrário
+  // delega em permissoesDoPedido() que a intersecciona com os módulos activos.
+  let mostrarPassoModulos = false;
+  if (permissoes !== undefined) {
+    mostrarPassoModulos = permissoes.includes(PERM_MODULOS);
+  } else {
+    const permsSet = await permissoesDoPedido();
+    mostrarPassoModulos = permsSet.has(PERM_MODULOS);
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
@@ -132,6 +154,20 @@ export async function ChecklistOnboarding({
               )}
             </li>
           ))}
+          {mostrarPassoModulos && (
+            <li className="flex items-start gap-3 border-t pt-3 mt-1">
+              <Circle className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">Escolher os módulos que vai usar</p>
+                <p className="text-xs text-muted-foreground">
+                  Opcional — active só as funcionalidades de que a sua empresa precisa.
+                </p>
+              </div>
+              <Button asChild size="sm" variant="outline">
+                <Link href="/definicoes/modulos">Configurar</Link>
+              </Button>
+            </li>
+          )}
         </ul>
       </CardContent>
     </Card>

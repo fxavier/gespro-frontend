@@ -13,6 +13,7 @@ import { notFound } from 'next/navigation';
 import { DollarSign, Clock, CheckCircle, TrendingUp, ArrowLeft, Pencil } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { vendedorService } from '@/server/services/comercial/index';
 import { NotFoundError } from '@/lib/errors';
 import { formatarData } from '@/lib/format-date';
@@ -145,8 +146,9 @@ export default async function VendedorDetalhePage({ params }: PageProps) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
+  const permissoes = await permissoesDoPedido();
 
   let vendedor;
   try {
@@ -175,7 +177,7 @@ export default async function VendedorDetalhePage({ params }: PageProps) {
                 Vendedores
               </Link>
             </Button>
-            {permissions.includes('vendas:vendedores:editar') && (
+            {permissoes.has('vendas:vendedores:editar') && (
               <Button asChild variant="outline" size="sm">
                 <Link href={`/vendas/vendedores/${vendedorId}/editar`}>
                   <Pencil className="h-4 w-4 mr-2" aria-hidden="true" />
@@ -183,7 +185,7 @@ export default async function VendedorDetalhePage({ params }: PageProps) {
                 </Link>
               </Button>
             )}
-            {vendedor.status !== 'INATIVO' && permissions.includes('vendas:vendedores:excluir') && (
+            {vendedor.status !== 'INATIVO' && permissoes.has('vendas:vendedores:excluir') && (
               <DesativarVendedorBotao id={vendedorId} nome={vendedor.nome} />
             )}
           </div>

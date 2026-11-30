@@ -19,6 +19,7 @@ import { PageHeader, StatusBadge, DetailShell } from '@/components/patterns';
 import { formatarData } from '@/lib/format-date';
 import { formatMZN } from '@/lib/format-currency';
 import { PedidoAcoes } from '../_components/pedido-acoes';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -33,7 +34,8 @@ export default async function PedidoCompraDetalhePage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
   let pedido;
   try {
@@ -45,14 +47,14 @@ export default async function PedidoCompraDetalhePage({ params }: Props) {
   }
   if (!pedido) notFound();
 
-  const podeAvancar = permissions.includes('compras:pedido:enviar');
+  const podeAvancar = permissoes.has('compras:pedido:enviar');
   const podeReceber =
-    ESTADOS_RECEBIVEIS.includes(pedido.status) && permissions.includes('compras:recebimento:registar');
+    ESTADOS_RECEBIVEIS.includes(pedido.status) && permissoes.has('compras:recebimento:registar');
   const podeCancelar =
-    ESTADOS_CANCELAVEIS.includes(pedido.status) && permissions.includes('compras:pedido:cancelar');
+    ESTADOS_CANCELAVEIS.includes(pedido.status) && permissoes.has('compras:pedido:cancelar');
   /** #567: fechar em falta reutiliza a permissão de cancelar. */
   const podeFecharEmFalta =
-    pedido.status === 'RECEBIDO_PARCIAL' && permissions.includes('compras:pedido:cancelar');
+    pedido.status === 'RECEBIDO_PARCIAL' && permissoes.has('compras:pedido:cancelar');
 
   const tabItens = (
     <div className="rounded-lg border overflow-hidden">

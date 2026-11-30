@@ -12,6 +12,7 @@ import { Edit, ArrowLeft, CheckCircle, XCircle as XCircleIcon, Clock, FileCheck 
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { comprasService } from '@/server/services/compras/compras.service';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -41,7 +42,8 @@ export default async function RequisicaoDetalhePage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
   let requisicao;
   try {
@@ -56,9 +58,9 @@ export default async function RequisicaoDetalhePage({ params }: Props) {
 
   const podeEditar = requisicao.status === 'RASCUNHO' || requisicao.status === 'PENDENTE';
   // #110: uma requisição aprovada converte-se em pedido numa rota própria (escolhe a cotação).
-  const podeConverter = requisicao.status === 'APROVADA' && permissions.includes('compras:pedido:criar');
+  const podeConverter = requisicao.status === 'APROVADA' && permissoes.has('compras:pedido:criar');
   // Aprovar/rejeitar (#108): só o aprovador PENDENTE do nível corrente, com a permissão.
-  const nivelPendente = permissions.includes('compras:aprovacao:decidir')
+  const nivelPendente = permissoes.has('compras:aprovacao:decidir')
     ? nivelPendenteDoAprovador(requisicao, userId)
     : null;
 

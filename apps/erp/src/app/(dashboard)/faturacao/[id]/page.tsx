@@ -7,6 +7,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Banknote, Download } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as faturacaoService from '@/server/services/financas/faturacao.service';
 import { ESTADOS_FATURA_PAGAVEL } from '@/server/services/financas/faturacao.interface';
@@ -37,8 +38,8 @@ export default async function FaturaDetalhePage({ params }: Props) {
   const { id } = await params;
 
   const { session } = await exigirSessaoDeTenant();
-
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   let fatura;
@@ -61,12 +62,12 @@ export default async function FaturaDetalhePage({ params }: Props) {
 
   const pendente = n(fatura.total) - n(fatura.totalPago);
   const podePagar =
-    ESTADOS_FATURA_PAGAVEL.includes(fatura.status) && permissions.includes(PERM.faturaPagar);
+    ESTADOS_FATURA_PAGAVEL.includes(fatura.status) && permissoes.has(PERM.faturaPagar);
   // Mesma regra que o serviço impõe: só a partir do dia de Maputo seguinte ao vencimento.
   const podeMarcarVencida =
     (fatura.status === 'EMITIDA' || fatura.status === 'PARCIALMENTE_PAGA') &&
     faturacaoService.vencimentoJaPassou(fatura.dataVencimento) &&
-    permissions.includes(PERM.faturaGerir);
+    permissoes.has(PERM.faturaGerir);
 
   const tabLinhas = (
     <div className="rounded-lg border overflow-hidden">

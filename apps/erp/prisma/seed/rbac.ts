@@ -383,6 +383,8 @@ export const PERMISSIONS: { code: string; descricao: string }[] = [
   // ── Core-tenancy ──────────────────────────────────────────────────────────
   { code: 'core_tenancy:ver',        descricao: 'Consultar configurações do tenant' },
   { code: 'core_tenancy:configurar', descricao: 'Configurar dados e preferências do tenant' },
+  // ADR-0051 §2 — ligar/desligar módulos do tenant: só ADMIN (excluída do GESTOR abaixo).
+  { code: 'core_tenancy:modulos:configurar', descricao: 'Ligar e desligar os módulos do tenant' },
 
   // ── Administração de utilizadores e permissões ────────────────────────────
   { code: 'admin:ver_utilizadores',   descricao: 'Consultar utilizadores e roles' },
@@ -517,6 +519,8 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
       'admin:gerir_permissoes',
       'admin:gerir_integracoes',
       'core_tenancy:configurar',
+      // ADR-0051 §2 — os módulos do tenant são decisão do ADMIN.
+      'core_tenancy:modulos:configurar',
       'financas:plano-contas:escrita',
       'financas:fechar_periodo',
       'financas:periodo:reabrir',

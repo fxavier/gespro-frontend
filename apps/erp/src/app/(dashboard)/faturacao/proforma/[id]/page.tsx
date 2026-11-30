@@ -8,6 +8,7 @@
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as faturacaoService from '@/server/services/financas/faturacao.service';
 import { TRANSICOES_PROFORMA } from '@/server/services/financas/faturacao.interface';
@@ -26,7 +27,8 @@ export default async function ProformaDetalhePage({ params }: Props) {
   const { id } = await params;
 
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   const proforma = await runWithTenantContext(ctx, () => faturacaoService.obterProforma(id, ctx));
@@ -124,7 +126,7 @@ export default async function ProformaDetalhePage({ params }: Props) {
                 podeAceitar={permitidas.includes('ACEITE')}
                 podeConverter={permitidas.includes('CONVERTIDA')}
                 podeCancelar={
-                  permitidas.includes('CANCELADA') && permissions.includes('faturacao:proforma:cancelar')
+                  permitidas.includes('CANCELADA') && permissoes.has('faturacao:proforma:cancelar')
                 }
               />
             }

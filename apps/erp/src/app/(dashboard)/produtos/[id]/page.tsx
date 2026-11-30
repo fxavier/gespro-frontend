@@ -6,6 +6,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { Edit, ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { obterProduto } from '@/server/services/inventario/catalogo.service';
 import { listarSaldos } from '@/server/services/inventario/stock.service';
@@ -29,8 +30,8 @@ export default async function ProdutoDetalhePage({ params }: Props) {
   const { id } = await params;
 
   const { session } = await exigirSessaoDeTenant();
-
   const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   let produto;
@@ -44,7 +45,7 @@ export default async function ProdutoDetalhePage({ params }: Props) {
 
   if (!produto) notFound();
 
-  const podeVerStock = (session.user.permissions ?? []).includes('inventario:ver');
+  const podeVerStock = permissoes.has('inventario:ver');
   const saldos = podeVerStock
     ? (await runWithTenantContext(ctx, () => listarSaldos({ produtoId: id, take: 100 }, ctx))).items
     : [];

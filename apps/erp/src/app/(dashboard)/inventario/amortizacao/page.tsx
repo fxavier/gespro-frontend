@@ -7,6 +7,7 @@ import { Suspense } from 'react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { ativosService } from '@/server/services/inventario/ativos.service';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { PageHeader } from '@/components/patterns';
 import { TableSkeleton } from '../ativos/_components/table-skeletons';
 import { diaCivilMaputo } from '@/lib/periodo-fiscal';
@@ -26,7 +27,8 @@ export default async function AmortizacaoPage() {
   const { session } = await exigirSessaoDeTenant();
 
   const { tenantId, id: userId } = session.user;
-  const podeProcessar = session.user.permissions?.includes('ativos:admin') ?? false;
+  const permissoes = await permissoesDoPedido();
+  const podeProcessar = permissoes.has('ativos:admin');
   // Mês corrente no fuso de Maputo (o servidor corre em UTC).
   const [ano, mes] = diaCivilMaputo(new Date()).split('-').map(Number);
 

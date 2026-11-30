@@ -293,6 +293,7 @@ export async function notificarAdministradores(
 
   if (admins.length === 0) return [];
 
+  // Só escreve ALERTA_SISTEMA (módulo NUCLEO — sempre activo); ver MODULO_POR_TIPO em notificacao.service.ts (ADR-0051 §4).
   const criadas = await tx.notificacao.createManyAndReturn({
     data: admins.map((u) => ({
       tenantId,

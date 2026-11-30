@@ -11,6 +11,7 @@ import { comprasService } from '@/server/services/compras/compras.service';
 import { PageHeader } from '@/components/patterns';
 import { SemPermissao } from '@/components/patterns/sem-permissao';
 import { CircuitoForm } from '../_components/circuito-form';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 const BREADCRUMBS = [
   { label: 'Compras', href: '/compras/requisicoes' },
@@ -20,9 +21,10 @@ const BREADCRUMBS = [
 
 export default async function NovoCircuitoPage() {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
-  if (!permissions.includes('compras:configurar')) {
+  if (!permissoes.has('compras:configurar')) {
     return (
       <div className="p-6 space-y-6">
         <PageHeader title="Novo circuito de aprovação" breadcrumbs={BREADCRUMBS} />

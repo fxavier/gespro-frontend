@@ -15,6 +15,7 @@ import { listarLocalizacoes } from '@/server/services/inventario/stock.service';
 import { PageHeader, StatusBadge } from '@/components/patterns';
 import { diaIsoMaputo } from '@/lib/format-date';
 import { RegistarRecepcaoForm } from './_components/registar-recepcao-form';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -25,7 +26,8 @@ export default async function ReceberPedidoCompraPage({ params }: Props) {
 
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
   const ctx = { tenantId, userId };
 
   let pedido;
@@ -39,7 +41,7 @@ export default async function ReceberPedidoCompraPage({ params }: Props) {
   const detalhe = `/compras/pedidos/${id}`;
   if (
     !['EM_TRANSITO', 'RECEBIDO_PARCIAL'].includes(pedido.status) ||
-    !permissions.includes('compras:recebimento:registar')
+    !permissoes.has('compras:recebimento:registar')
   ) {
     redirect(detalhe);
   }

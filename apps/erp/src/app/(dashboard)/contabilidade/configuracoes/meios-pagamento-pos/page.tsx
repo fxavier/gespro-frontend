@@ -8,6 +8,7 @@
 
 import Link from 'next/link';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as contabilidadeService from '@/server/services/financas/contabilidade.service';
 import { listarContasMeioPagamentoPOS } from '@/server/services/financas/meio-pagamento.service';
@@ -24,9 +25,10 @@ const BREADCRUMBS = [
 
 export default async function MeiosPagamentoPOSPage() {
   const { session } = await exigirSessaoDeTenant();
-  const { tenantId, id: userId, permissions } = session.user;
+  const { tenantId, id: userId } = session.user;
+  const permissoes = await permissoesDoPedido();
 
-  if (!permissions.includes('financas:configurar')) {
+  if (!permissoes.has('financas:configurar')) {
     return (
       <div className="p-6 space-y-6">
         <PageHeader title={TITULO} breadcrumbs={BREADCRUMBS} />
