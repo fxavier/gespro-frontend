@@ -77,6 +77,22 @@ export async function seedPlataforma(
     skipDuplicates: true,
   });
 
+  // ADR-0051 §7 (Fase 1) — todos os módulos não-Núcleo em cada plano, mas só num plano que ainda
+  // não tenha nenhum: o seed nunca repõe um módulo que o administrador retirou em /plataforma.
+  // ponytail: lista igual à da migração 20261129120100; um teste garante que é subconjunto do
+  // catálogo de src/lib/modulos.ts (importá-lo daqui puxaria o catálogo para o seed antes do 1.1).
+  const MODULOS_NAO_NUCLEO = [
+    'FATURACAO', 'INVENTARIO', 'ATIVOS', 'CAIXA', 'VENDAS_POS', 'COMPRAS', 'SERVICOS',
+    'TESOURARIA', 'RH', 'PROJETOS', 'PRODUCAO', 'TRANSPORTE', 'TICKETS', 'ANALYTICS',
+  ];
+  for (const planoCodigo of ['BASICO', 'PROFISSIONAL', 'EMPRESARIAL']) {
+    if ((await prisma.planoModulo.count({ where: { planoCodigo } })) > 0) continue;
+    await prisma.planoModulo.createMany({
+      data: MODULOS_NAO_NUCLEO.map((modulo) => ({ planoCodigo, modulo })),
+      skipDuplicates: true,
+    });
+  }
+
   // Assinatura (#429): sem ela o tenant fica fora de `listarTenantsComAcesso` e os crons
   // não correm. ATIVA/EMPRESARIAL é o acesso que o tenant já tinha sem Assinatura (aberto,
   // sem limites) — a mesma da migração 20261010120000_assinatura_tenants_anteriores.

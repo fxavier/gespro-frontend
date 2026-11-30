@@ -324,6 +324,8 @@ model Plano {
   updatedAt DateTime @updatedAt
 
   assinaturas Assinatura[]
+  /// ADR-0051 §1 — módulos não-Núcleo incluídos neste plano (direito pelo plano).
+  modulos     PlanoModulo[]
 
   @@index([arquivadoEm, ordem])
 }
@@ -404,4 +406,35 @@ model ChaveIdempotencia {
   updatedAt DateTime @updatedAt
 
   @@index([endpoint, createdAt])
+}
+
+/// ADR-0051 §2 — Direito pelo plano: que módulos não-Núcleo o plano inclui. Escritor único: o
+/// Administrador de plataforma (`/plataforma/planos`). `modulo` é um código do catálogo em
+/// `src/lib/modulos.ts`, validado no serviço (não é enum: o catálogo é código, não schema).
+/// Editar é retroactivo, como os limites (ADR-0049 §2).
+model PlanoModulo {
+  planoCodigo String
+  plano       Plano    @relation(fields: [planoCodigo], references: [codigo], onDelete: Restrict, onUpdate: Restrict)
+  modulo      String
+  createdAt   DateTime @default(now())
+
+  @@id([planoCodigo, modulo])
+}
+
+/// ADR-0051 §2–§3 — Ligação (preferência do Tenant) e «já usado». Ausência de linha = ligado
+/// (Tenants novos); os existentes recebem uma linha por módulo na migração 20261129120100.
+/// Escritores: `configurarModulo` (ligado) e o `createSafeAction` (primeiraActivacaoEm, só na
+/// primeira escrita de dados — ligar e desligar não contam). O estado efectivo NÃO se guarda.
+model ModuloTenant {
+  id                  String    @id @default(cuid())
+  tenantId            String
+  modulo              String
+  ligado              Boolean   @default(true)
+  primeiraActivacaoEm DateTime?
+  alteradoPorUserId   String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([tenantId, modulo])
+  @@index([tenantId])
 }
