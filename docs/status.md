@@ -1,5 +1,26 @@
 # Estado do Programa de Modernização — GestPro ERP
 
+## 🧩 Módulos por tenant (ADR-0051 · spec 26) — Fase 1 entregue em PRs (2026-11-30)
+
+Grafo `.claude/grafos/26-modulos-por-tenant.md`, fecho em [`handoff/26-modulos-fecho.md`](handoff/26-modulos-fecho.md).
+Cada tenant liga e desliga 15 módulos (`src/lib/modulos.ts`); permissão efectiva = papel ∩ módulo, lida por pedido nos
+três pipelines (`createSafeAction`, `withApi`, `exigirPermissaoPagina`), no menu, na CommandPalette, nos KPI, nos crons
+e nas notificações; sexto gate `gate-modulos`; ecrã `/definicoes/modulos` (ADMIN), módulos por plano em
+`/plataforma/planos/[id]/editar`, aviso na mudança de plano e passo opcional no onboarding. A migração de dados deixa
+todos os tenants existentes com tudo ligado e «já usado»: o deploy não muda o comportamento de ninguém.
+
+PRs: #679 (1.1 catálogo + ADR) · #680 (1.3 schema e migração) · #681 (1.2 gate) · #682 (1.4 serviço) · #683 (1.10
+planos, endpoint, site) · #684 (1.5 pipelines) · #685 (1.6 violações + `caixa:operar` nas contas a pagar) · #686 (1.9
+crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/modulos` + E2E 69) · #689 (1.10-UI, 1.11,
+1.12). **Ordem de merge**: #679 → #680 → #682 → #684 → #685 → {#686, #687} → #688 → #689; o #683 entra depois do #680
+(antes do #689); o #681 entra **com** o #685 (sozinho deixa `pnpm gates` vermelho). Todos com base `main`.
+
+**Dívida**: marcação de «já usado» em `void` depois da resposta; `contextoModulos` faz 3 queries por action/handler
+(k6 contra a linha de base do ADR-0018 por correr); `estadoDoTenant` memoizado por pedido; `usePermissions.test.ts`
+testa uma cópia e não o hook; gate por texto (aliases escapam). **Humano**: Q7 comercial (Fase 2); repartir os módulos
+pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
+Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
+
 ## 🧾 Regularização das vendas de encomenda sem factura (#612) — script entregue (2026-10-21)
 
 `apps/erp/scripts/regularizar-vendas-encomenda.ts` (dry-run por omissão, `--aplicar` para escrever): as vendas
