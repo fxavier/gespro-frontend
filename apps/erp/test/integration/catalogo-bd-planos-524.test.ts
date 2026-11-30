@@ -490,6 +490,8 @@ describe.skipIf(skip)('#524 — catálogo de planos na base (ADR-0049) — DB ef
         precoAnual: { valor: 125, moeda: 'USD' },
         destaque: true,
         funcionalidades: ['Linha um', 'Linha dois'],
+        // ADR-0051: campo aditivo modulos (o plano de teste não tem linhas PlanoModulo → só Núcleo).
+        modulos: [],
       });
       expect(JSON.stringify(planos)).not.toContain('price_tcb_pub');
       expect(JSON.stringify(planos)).not.toContain('STRIPE_');
