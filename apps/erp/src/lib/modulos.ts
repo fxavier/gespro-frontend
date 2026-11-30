@@ -517,3 +517,34 @@ export function estadoModulos(
 
   return resultado;
 }
+
+// ── Efeito de mudança de plano ────────────────────────────────────────────────
+
+/**
+ * Calcula o impacto imediato de trocar para um novo plano (ADR-0051 §6, Req 5.5).
+ *
+ * Compara `estadoModulos(e)` com `estadoModulos({ ...e, direito: modulosDoPlanoNovo })`:
+ *   - passamALeitura     = módulos que NÃO eram LEITURA e passam a LEITURA;
+ *   - ficamIndisponiveis = módulos que NÃO eram INDISPONIVEL e passam a INDISPONIVEL;
+ *   - ambos pela ordem do catálogo (`MODULOS`), sem NUCLEO, sem repetidos.
+ *
+ * Pura: não muta as entradas, não faz I/O.
+ */
+export function efeitoDaMudancaDePlano(
+  e: {
+    direito: ReadonlySet<CodigoModulo>;
+    desligados: ReadonlySet<CodigoModulo>;
+    jaUsados: ReadonlySet<CodigoModulo>;
+  },
+  modulosDoPlanoNovo: ReadonlySet<CodigoModulo>,
+): { passamALeitura: CodigoModulo[]; ficamIndisponiveis: CodigoModulo[] } {
+  const antes = estadoModulos(e);
+  const depois = estadoModulos({ ...e, direito: modulosDoPlanoNovo });
+  const catalogo = Object.keys(MODULOS) as CodigoModulo[];
+  return {
+    passamALeitura: catalogo.filter((m) => antes[m] !== 'LEITURA' && depois[m] === 'LEITURA'),
+    ficamIndisponiveis: catalogo.filter(
+      (m) => antes[m] !== 'INDISPONIVEL' && depois[m] === 'INDISPONIVEL',
+    ),
+  };
+}
