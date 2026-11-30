@@ -127,6 +127,10 @@ em `comercial/`). O `transitar` que projectos, produção, qualidade, risco e re
 | **Ligação** — o Tenant quer usá-lo? | `ModuloTenant.ligado` | O ADMIN do Tenant, pela action `configurarModulo` (permissão nova `core_tenancy:modulos:configurar`) | `estadoModulos` |
 | **Estado efectivo** — o que o produto aplica agora | **em lado nenhum** | — (derivado) | pipelines, páginas, barra lateral, crons |
 
+**Tenant sem Assinatura = direito a todos os módulos.** Sem facto comercial não se corta nada: o acesso
+de um Tenant sem Assinatura já é arbitrado por `estadoDeAcesso()`, e em produção todo o Tenant nasce com
+Assinatura no provisionamento (emenda de 2026-11-30, decisão humana no nó 1.4).
+
 O Stripe nunca escreve na ligação; o Tenant nunca escreve no direito. Um adicional cancelado não desliga nada
 — tira o direito, e o estado deriva. Um módulo desligado pelo cliente não deixa de ser pago — continua com
 direito, e religa sem checkout.
