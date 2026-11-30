@@ -22,8 +22,8 @@
  *   - exigirPermissaoPagina(rota): efectivas abrem → null; senão, se o papel abre → elemento com o
  *     componente `ModuloNaoActivo` (`@/components/patterns/modulo-nao-activo`) e props `{ modulo, estado }`;
  *     senão → `SemPermissao`. Módulo em LEITURA: a página abre.
- *   - `PERMISSAO_POR_ROTA` ganha '/contabilidade/reconciliacao' → 'financas:banca:reconciliacao' e
- *     '/inventario/{ativos,amortizacao,abate,manutencao}' → 'ativos:read', cada uma com `layout.tsx`
+ *   - `PERMISSAO_POR_ROTA` ganha '/contabilidade/reconciliacao' → 'financas:tesouraria:leitura' (iteração 3:
+ *     a consulta, não a escrita — o OPERADOR tem de continuar a ver as regras, e2e/22) e '/inventario/{ativos,amortizacao,abate,manutencao}' → 'ativos:read', cada uma com `layout.tsx`
  *     que chama `exigirPermissaoPagina('<rota>')`.
  *   - Tranca partilhada: `caixaService.abrirSessao`, o contrato `reservarStock` e o `abrirPeriodo` da
  *     reconciliação tomam `pg_advisory_xact_lock_shared(hashtext('modulos:' || tenantId))` na sua tx.
@@ -125,7 +125,7 @@ const ENCERRAMENTO: Record<string, string> = {
 };
 
 const ROTAS_NOVAS: Record<string, string> = {
-  '/contabilidade/reconciliacao': 'financas:banca:reconciliacao',
+  '/contabilidade/reconciliacao': 'financas:tesouraria:leitura',
   '/inventario/ativos': 'ativos:read',
   '/inventario/amortizacao': 'ativos:read',
   '/inventario/abate': 'ativos:read',
@@ -836,10 +836,27 @@ describe.skipIf(skip)('Spec 26 — módulos nos pipelines, páginas e trancas (D
     it('reconciliação: TESOURARIA DESLIGADA → ModuloNaoActivo; o resto da contabilidade abre', async () => {
       const ModuloNaoActivo = await componenteModuloNaoActivo();
       const ctx = await tenantCom('pag-recon', [['TESOURARIA', 'DESLIGADO']]);
-      sessao(ctx, ['financas:ver', 'financas:banca:reconciliacao']);
+      sessao(ctx, ['financas:ver', 'financas:tesouraria:leitura']);
       expect(await exigirPermissaoPagina('/contabilidade')).toBeNull();
       const alvo = procurar(await exigirPermissaoPagina('/contabilidade/reconciliacao'), (e) => e.type === ModuloNaoActivo);
       expect(alvo?.props).toMatchObject({ modulo: 'TESOURARIA', estado: 'DESLIGADO' });
+    });
+
+    it('reconciliação abre a quem só tem financas:tesouraria:leitura (OPERADOR); fecha com TESOURARIA DESLIGADA', async () => {
+      const ModuloNaoActivo = await componenteModuloNaoActivo();
+      const activo = await tenantCom('pag-recon-leitura', []);
+      sessao(activo, ['financas:tesouraria:leitura']);
+      expect(await exigirPermissaoPagina('/contabilidade/reconciliacao')).toBeNull();
+      expect(await exigirPermissaoPagina('/contabilidade/reconciliacao/regras')).toBeNull();
+
+      const desligado = await tenantCom('pag-recon-leitura-desl', [['TESOURARIA', 'DESLIGADO']]);
+      sessao(desligado, ['financas:tesouraria:leitura']);
+      for (const rota of ['/contabilidade/reconciliacao', '/contabilidade/reconciliacao/regras']) {
+        const el = await exigirPermissaoPagina(rota);
+        const alvo = procurar(el, (e) => e.type === ModuloNaoActivo);
+        expect(alvo?.props, rota).toMatchObject({ modulo: 'TESOURARIA', estado: 'DESLIGADO' });
+        expect(procurar(el, (e) => e.type === SemPermissao), rota).toBeNull();
+      }
     });
 
     it('efeito imediato com a mesma sessão', async () => {
