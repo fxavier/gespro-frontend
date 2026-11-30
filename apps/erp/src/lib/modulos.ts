@@ -432,6 +432,24 @@ export function moduloDaRota(caminho: string): CodigoModulo | null {
   return melhorCodigo;
 }
 
+// ── Funções de apresentação ───────────────────────────────────────────────────
+
+/**
+ * Decide se a secção de KPI de um módulo-fonte deve ser visível (ADR-0051 §4).
+ *
+ * Visível ⟺ estados[moduloFonte] ∈ {ACTIVO, LEITURA}.
+ * DESLIGADO e INDISPONIVEL escondem a secção.
+ * A leitura de cálculo nunca filtra — só a apresentação.
+ * Pura: não muta as entradas.
+ */
+export function seccaoDeKpiVisivel(
+  estados: Record<CodigoModulo, EstadoModulo>,
+  moduloFonte: CodigoModulo,
+): boolean {
+  const estado = estados[moduloFonte];
+  return estado === 'ACTIVO' || estado === 'LEITURA';
+}
+
 // ── Função de estado ──────────────────────────────────────────────────────────
 
 /**

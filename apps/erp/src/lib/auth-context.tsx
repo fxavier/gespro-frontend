@@ -20,6 +20,7 @@
 import React, { createContext, useContext } from 'react';
 import { useSession, signIn, signOut } from 'next-auth/react';
 import type { Tenant, Usuario } from '@/types/tenant';
+import { usePermissoesEfectivas } from '@/components/providers/permissoes-efectivas-provider';
 
 interface AuthContextType {
   tenant: Tenant | null;
@@ -40,6 +41,8 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 /**
  * AuthProvider shim: usa a sessão real next-auth.
  * Não usa localStorage; não tem estado de registo de tenant (usar API dedicada).
+ * As permissões efectivas (papel ∩ módulos) são lidas pelo `useAuth()` via
+ * `usePermissoesEfectivas()` — não são armazenadas neste provider.
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { data: session, status } = useSession();
@@ -51,16 +54,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // utilizador nem um tenant para ela.
   const tenantId = session?.user?.tenantId;
 
-  // Construir um objecto Usuario a partir da sessão next-auth
+  // Construir um objecto Usuario a partir da sessão next-auth.
+  // As permissões efectivas (papel ∩ módulos activos) são injectadas por
+  // useAuth() via usePermissoesEfectivas() — não se lêem aqui (ADR-0051 §4).
   const usuario: Usuario | null = session?.user && tenantId
     ? {
         id: session.user.id,
         tenantId,
         nome: session.user.name ?? 'Utilizador',
         email: session.user.email ?? '',
-        funcao: 'TENANT_ADMIN', // permissões reais estão em session.user.permissions
+        funcao: 'TENANT_ADMIN',
         ativo: true,
-        permissoes: session.user.permissions ?? [],
+        permissoes: [], // sobreposto por useAuth() via usePermissoesEfectivas()
       }
     : null;
 
@@ -138,5 +143,14 @@ export function useAuth() {
   if (context === undefined) {
     throw new Error('useAuth deve ser usado dentro de um AuthProvider');
   }
-  return context;
+  // As permissões efectivas vêm do PermissoesEfectivasProvider (ADR-0051 §4).
+  // O AuthProvider está fora do provider; useAuth() lê no nível do consumidor
+  // (que está dentro, envolvido pelo layout). Sem provider → conjunto vazio.
+  const permissoesEfectivas = usePermissoesEfectivas();
+  return {
+    ...context,
+    usuario: context.usuario
+      ? { ...context.usuario, permissoes: [...permissoesEfectivas] }
+      : null,
+  };
 }

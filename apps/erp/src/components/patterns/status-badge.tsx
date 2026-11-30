@@ -471,6 +471,11 @@ export const STATUS_LABELS: Record<string, string> = {
   ARQUIVADA: 'Arquivada',
   SUBSTITUIDO: 'Substituído',
 
+  // Módulos (spec 26, ADR-0051) — partilhado com outros domínios (RH, inventário, etc.)
+  // ACTIVO já definido acima como 'Activo'; LEITURA já definido como 'Modo de Leitura';
+  // INDISPONIVEL já definido acima como 'Indisponível'
+  DESLIGADO: 'Desligado',
+
   // RH adicional
   INACTIVO: 'Inactivo',
   PERIODO_EXPERIMENTAL: 'Período Experimental',
