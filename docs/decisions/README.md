@@ -81,15 +81,15 @@ o histórico).
 | ADR | Título | Estado | Depende de |
 |---|---|---|---|
 | [0026](./ADR-0026-adiamento-fornecedor-infraestrutura.md) | **Adiamento da escolha de fornecedor e ambiente local de referência** | Proposto | revê 0005-b, 0012, 0014, 0019, 0020, 0022 |
-| [0050](./ADR-0050-producao-no-railway.md) | **Produção no Railway** | Proposto | substitui 0026 §4–§5; concretiza 0012, 0014, 0019, 0020, 0022; 0017 |
+| [0050](./ADR-0050-producao-no-railway.md) | **Produção no Railway** | Aceite | substitui 0026 §4–§5; concretiza 0012, 0014, 0019, 0020, 0022; 0017 |
 
 > O ADR-0026 é o que governa os quatro acima na parte de infraestrutura. Onde eles nomeiam serviços da
 > AWS, lê-se **capacidade requerida**; a AWS passou a ser uma implementação candidata, e o ambiente de
 > referência é local. O Terraform em `infra/live/` e `infra/modules/` fica **dormente**.
 >
-> O ADR-0050 (Proposto) propõe o fornecedor que o 0026 §5 adiava: **Railway** (EU West, Amesterdão),
-> com os documentos num bucket S3 com Object Lock. Se for aceite, o Terraform AWS passa de dormente a
-> **arquivado**, excepto o módulo de armazenamento.
+> O ADR-0050 (Aceite em 2026-11-30) escolhe o fornecedor que o 0026 §5 adiava: **Railway** (EU West, Amesterdão),
+> com os documentos num bucket S3 com Object Lock. Com ele, o Terraform AWS passa de dormente a
+> **arquivado** (`infra/_arquivo-aws/`), excepto o módulo de armazenamento.
 
 **Qualidade estrutural**
 

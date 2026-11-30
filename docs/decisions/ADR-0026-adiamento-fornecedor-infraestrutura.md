@@ -172,7 +172,7 @@ se ganha é chegar lá com tudo o resto provado, e com liberdade de escolher o �
 
 Não reescreve este ADR (ADR-0023); aponta para onde a decisão adiada no §5 foi registada.
 
-- O [ADR-0050](./ADR-0050-producao-no-railway.md) (Proposto) escolhe o **Railway**, região EU West
+- O [ADR-0050](./ADR-0050-producao-no-railway.md) (Aceite em 2026-11-30) escolhe o **Railway**, região EU West
   (Amesterdão, `europe-west4-drams3a`), com Postgres gerido e recuperação a um ponto no tempo, e os
   documentos num bucket **S3 da AWS com Object Lock** (`infra/modules/storage`).
 - Substitui o §5 (como e quando se decide) e o §4 (o Terraform deixa de estar dormente e passa a
