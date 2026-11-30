@@ -15,13 +15,13 @@ como motor primário; para o fecho da Leitura não há motor nenhum — o prazo 
 
 ## Contrato (é isto que se leva para produção)
 
-| Rota | Quando | O que faz |
-|---|---|---|
-| `/api/cron/expirar-trials` | diário, 03:00 UTC | Fim do Trial → Leitura · aviso a 7 dias do fecho · fim da Leitura → Fechada |
-| `/api/cron/expirar-registos-nao-verificados` | diário, 03:10 UTC | Expurga registos públicos que nunca confirmaram o e-mail (> 7 dias) |
-| `/api/cron/reconciliar-identidades` | diário, 03:15 UTC | Compara Identidade ↔ Utilizador. **Reporta, não apaga** (ADR-0013 §3) |
-| `/api/cron/transporte-alertas` | diário, 03:30 UTC | Recalcula estados de documentos e emite alertas |
-| `/api/cron/abrir-exercicio` | diário, 02:00 UTC | Cria `ExercicioContabil` + 13 `PeriodoContabil` + séries de documento. Por tenant: só actua no dia/mês configurado em `ConfiguracaoFiscal` (ADR-0033 §3). Idempotente. |
+| Rota | Quando | MODULO | O que faz |
+|---|---|---|---|
+| `/api/cron/expirar-trials` | diário, 03:00 UTC | `NUCLEO` | Fim do Trial → Leitura · aviso a 7 dias do fecho · fim da Leitura → Fechada |
+| `/api/cron/expirar-registos-nao-verificados` | diário, 03:10 UTC | `NUCLEO` | Expurga registos públicos que nunca confirmaram o e-mail (> 7 dias) |
+| `/api/cron/reconciliar-identidades` | diário, 03:15 UTC | `NUCLEO` | Compara Identidade ↔ Utilizador. **Reporta, não apaga** (ADR-0013 §3) |
+| `/api/cron/transporte-alertas` | diário, 03:30 UTC | `TRANSPORTE` | Recalcula estados de documentos e emite alertas; salta tenants sem TRANSPORTE ACTIVO |
+| `/api/cron/abrir-exercicio` | diário, 02:00 UTC | `NUCLEO` | Cria `ExercicioContabil` + 13 `PeriodoContabil` + séries de documento. Por tenant: só actua no dia/mês configurado em `ConfiguracaoFiscal` (ADR-0033 §3). Idempotente. |
 
 **Nota sobre a data da abertura de exercício:** a rota corre todos os dias (era `0 2 1 12 *`,
 passou a `0 2 * * *`). A data deixou de viver no crontab e passou a ser configurada por tenant
