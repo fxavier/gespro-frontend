@@ -5,7 +5,7 @@ Ponto de entrada único ([ADR-0023](decisions/ADR-0023-governacao-documentacao.m
 | Se queres… | Vai a |
 |---|---|
 | Usar o GestPro (utilizador final) | [`manual/`](manual/README.md) |
-| Perceber o sistema | [`sistema/`](sistema/README.md) — e o retrato de *wave* em `GestPro-Arquitectura-e-Estado.pdf` |
+| Perceber o sistema (manual técnico) | [`sistema/`](sistema/README.md) — PDF em `sistema/GestPro-Manual-Tecnico.pdf`; retrato de *wave* antigo em `GestPro-Arquitectura-e-Estado.pdf` |
 | Saber o que está feito e o que falta | [`status.md`](status.md) e [`sistema/08-lacunas-conhecidas.md`](sistema/08-lacunas-conhecidas.md) |
 | Escrever código que passe na revisão | [`../CLAUDE.md`](../CLAUDE.md) e `.claude/skills/*` — convenções normativas |
 | Perceber porque é assim | [`decisions/README.md`](decisions/README.md) |

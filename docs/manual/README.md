@@ -8,7 +8,7 @@ produto.
 
 **Autor:** Xavier Francisco Nhagumbe — Engenheiro de Software
 
-> **Versão:** corresponde ao GestPro de 20 de Outubro de 2026. Onde uma função existe mas ainda não
+> **Versão:** corresponde ao GestPro de 24 de Outubro de 2026 (`origin/main` em `c00b3e28`). Onde uma função existe mas ainda não
 > está completa, o capítulo diz-o numa caixa **Atenção** — preferimos avisar a deixar descobrir.
 
 ## Por onde começar
@@ -89,8 +89,12 @@ regeneram-se — não se editam à mão.
 ## Versão em PDF
 
 `GestPro-Manual-de-Utilizador.pdf` (nesta pasta) junta todos os capítulos, com as capturas, num único
-ficheiro para distribuir a clientes. Gera-se a partir destes Markdown — nunca se edita à mão:
+ficheiro para distribuir a clientes. As capturas são reduzidas a 1200 px e convertidas para JPEG na
+geração (com Pillow), sem tocar nos PNG de `img/`. Gera-se a partir destes Markdown — nunca se edita à mão:
 
 ```bash
-python3 docs/manual/tools/build_pdf.py   # requer: pip install markdown-it-py playwright pillow && playwright install chromium (pillow é opcional: reduz o PDF; pypdf, também opcional, grava o autor nos metadados)
+python3 docs/manual/tools/build_pdf.py   # --manual tecnico gera o manual técnico (docs/sistema/); requer: pip install markdown-it-py playwright pillow && playwright install chromium (pillow é opcional: reduz o PDF; pypdf, também opcional, grava o autor nos metadados)
 ```
+
+Para engenheiros: o [manual técnico](../sistema/README.md) descreve a arquitectura, os dados, a segurança,
+a API, a operação e o desenvolvimento.
