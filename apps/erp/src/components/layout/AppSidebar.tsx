@@ -194,6 +194,8 @@ const menuItems: MenuItem[] = [
       { title: 'Core Tenancy', href: '/core-tenancy', icon: Building2 },
       // Spec 19 — subscrição SaaS (plano, trial, Checkout/Portal).
       { title: 'Subscrição', href: '/definicoes/faturacao', icon: CreditCard },
+      // Spec 26 — ligar e desligar módulos por tenant (ADR-0051).
+      { title: 'Módulos', href: '/definicoes/modulos', icon: Settings },
     ],
   },
 ];
