@@ -16,33 +16,12 @@
  * Exit code 0 = OK; 1 = violações encontradas.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { join, relative, resolve, basename } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
 
 const ROOT = process.cwd();
 const violacoes = [];
-
-/**
- * import() seguro: pathToFileURL codifica '\' como %5C, que o Node.js ESM
- * recusa. Quando o cwd (ou outro caminho) tem '\' literal (raro em POSIX,
- * mas possível), copiamos para um caminho temporário sem barras invertidas.
- */
-async function importTS(absolutePath) {
-  const url = pathToFileURL(absolutePath).href;
-  if (!url.includes('%5C') && !url.includes('%5c') && !url.includes('%0A') && !url.includes('%0a')) {
-    return import(url);
-  }
-  const tmp = mkdtempSync(join(tmpdir(), 'gate-modulos-'));
-  const tmpFile = join(tmp, basename(absolutePath));
-  try {
-    copyFileSync(absolutePath, tmpFile);
-    return await import(pathToFileURL(tmpFile).href);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-}
 
 function emit(codigo, mensagem) {
   violacoes.push(`[${codigo}] ${mensagem}`);
@@ -118,7 +97,7 @@ const modulosPath = join(ROOT, 'src', 'lib', 'modulos.ts');
 let MODULOS = {};
 
 try {
-  const mod = await importTS(modulosPath);
+  const mod = await import(pathToFileURL(modulosPath).href);
   MODULOS = mod.MODULOS ?? {};
 } catch (err) {
   console.error(`[ERRO_FATAL] Não foi possível carregar src/lib/modulos.ts: ${err.message}`);
@@ -196,51 +175,25 @@ if (existsSync(rbacPath)) {
 
 // ---------------------------------------------------------------------------
 // 5. Rotas — src/lib/permissoes-rotas.ts
-//    Tenta import(); se falhar, faz fallback por texto para ainda detectar
-//    rotas órfãs (P6: ficheiro com import @/ não resolve mas tem PERMISSAO_POR_ROTA)
 // ---------------------------------------------------------------------------
 
 const rotasPath = join(ROOT, 'src', 'lib', 'permissoes-rotas.ts');
-let PERMISSAO_POR_ROTA = null; // null = não foi possível obter
-let permissaoRotasFallback = false; // true quando o import() falhou e usámos texto-fallback
+let PERMISSAO_POR_ROTA = {};
 
 if (existsSync(rotasPath)) {
   try {
-    const mod = await importTS(rotasPath);
+    const mod = await import(pathToFileURL(rotasPath).href);
     PERMISSAO_POR_ROTA = mod.PERMISSAO_POR_ROTA ?? {};
-  } catch {
-    // Fallback: extrai as chaves de PERMISSAO_POR_ROTA do texto-fonte
-    // Procura padrão  'chave': ou "/chave":
-    permissaoRotasFallback = true;
-    const src = removerComentarios(readFileSync(rotasPath, 'utf8'));
-    // Localiza o bloco da declaração
-    const declM = /PERMISSAO_POR_ROTA\s*[=:]\s*\{([^}]*)\}/.exec(src);
-    if (declM) {
-      PERMISSAO_POR_ROTA = {};
-      for (const km of declM[1].matchAll(/['"]([^'"]+)['"]\s*:/g)) {
-        PERMISSAO_POR_ROTA[km[1]] = ''; // valor irrelevante para a verificação
-      }
-    }
+  } catch (err) {
+    console.error(`[ERRO_FATAL] Não foi possível importar src/lib/permissoes-rotas.ts: ${err.message}`);
+    process.exit(1);
   }
-}
 
-let rotasOrfas = 0;
-
-if (PERMISSAO_POR_ROTA !== null) {
   for (const rota of Object.keys(PERMISSAO_POR_ROTA)) {
     if (!moduloDaRota(rota)) {
       emit('ROTA_SEM_MODULO', `Rota '${rota}' não pertence a nenhum módulo do catálogo`);
-      rotasOrfas++;
     }
   }
-}
-
-// Se o import() falhou e não há rotas órfãs detectadas (seja porque o fallback
-// encontrou só rotas válidas, seja porque o fallback também não conseguiu extrair
-// nada), o ficheiro é suspeito — emite ERRO_FATAL.
-// Se encontrou rotas órfãs, o fallback deu informação útil → omite ERRO_FATAL.
-if (permissaoRotasFallback && rotasOrfas === 0) {
-  emit('ERRO_FATAL', 'Não foi possível importar src/lib/permissoes-rotas.ts (import falhou)');
 }
 
 // ---------------------------------------------------------------------------
@@ -270,14 +223,13 @@ if (existsSync(DIR_CRON)) {
 }
 
 // ---------------------------------------------------------------------------
-// 7. Leitura directa da sessão — scan de src/ (exclui excepções e testes)
+// 7. Leitura directa da sessão — scan de src/ (exclui excepções, testes e .d.ts)
 //
 //  Padrões (aplicados após mascarar strings + remover comentários):
 //   P1: .user.permissions ou .user?.permissions (incluindo nova linha entre eles)
 //   P2: .user['permissions'] (notação por índice via acesso .user)
-//   P3: { permissions } = <expr>.user  (desestruturação de session.user)
-//   P4: { user: { permissions } }      (desestruturação aninhada)
-//   P5: ficheiro tem .user E permissions → cobre alias const u = session.user; u.permissions
+//   P3: { permissions } = <expr>.user  (desestruturação directa de .user)
+//   P4: { user: { permissions } } = session  (desestruturação aninhada de session/sessao)
 // ---------------------------------------------------------------------------
 
 const EXCEPCOES_LEITURA = new Set([
@@ -315,16 +267,15 @@ function mascararConteudoStrings(texto) {
  * @param textoMascarado — texto sem comentários com conteúdo de strings substituído por espaços
  */
 function temLeituraDirectaPermissoes(textoBruto, textoMascarado) {
-  // P1: cadeia .user.permissions (inc. multiline/optional/non-null) — usa mascarado para evitar strings
-  if (/\.user[?!]?\s*\.permissions\b/s.test(textoMascarado)) return true;
-  // P2: .user['permissions'] — usa texto bruto (a chave 'permissions' é uma string que seria mascarada)
+  // P1: user.permissions (inc. multiline/optional/non-null) — usa mascarado
+  //     \b cobre session.user.permissions E user.permissions (prop directa)
+  if (/\buser[?!]?\s*\.permissions\b/s.test(textoMascarado)) return true;
+  // P2: .user['permissions'] — usa texto bruto (a chave seria mascarada)
   if (/\.user[?!]?\s*\[['"]permissions['"]\]/.test(textoBruto)) return true;
-  // P3: destructuring { permissions } = <expr>.user
+  // P3: { permissions } = <expr>.user  (desestruturação directa de .user)
   if (/\{\s*[^}]*\bpermissions\b[^}]*\}\s*=\s*[^;]*\.user\b/.test(textoMascarado)) return true;
-  // P4: destructuring aninhado { user: { permissions } }
-  if (/\{\s*[^}]*\buser\s*:\s*\{[^}]*\bpermissions\b/.test(textoMascarado)) return true;
-  // P5: ficheiro contém .user E permissions — cobre alias (const u = session.user; u.permissions)
-  if (/\.user\b/.test(textoMascarado) && /\bpermissions\b/.test(textoMascarado)) return true;
+  // P4: { user: { permissions } } = session  (desestruturação aninhada — RHS obrigatório)
+  if (/\{[^}]*\buser\s*:\s*\{[^}]*\bpermissions\b[^}]*\}[^{}=;]*\}\s*=\s*(?:session|sessao)[!?]?\b/.test(textoMascarado)) return true;
   return false;
 }
 
@@ -339,6 +290,7 @@ function listarTsFicheiros(dir) {
       resultado.push(...listarTsFicheiros(caminho));
     } else if (
       (entrada.endsWith('.ts') || entrada.endsWith('.tsx')) &&
+      !entrada.endsWith('.d.ts') &&
       !entrada.endsWith('.test.ts') &&
       !entrada.endsWith('.test.tsx') &&
       !entrada.endsWith('.spec.ts') &&
