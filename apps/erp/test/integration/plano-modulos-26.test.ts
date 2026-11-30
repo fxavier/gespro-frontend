@@ -20,8 +20,10 @@
  *     - plano inexistente → NotFoundError (404);
  *     - grava UMA linha em AuditoriaPlataforma (acao 'ACTUALIZAR', entidade 'Plano',
  *       codigo = Plano.codigo, keycloakSub de ctx) com antes/depois = `{ modulos: [...] }`;
- *     - assinaturasAfectadas = COUNT agregado das Assinaturas do plano — nunca lista de clientes
- *       (ADR-0049 §5).
+ *     - assinaturasAfectadas = COUNT agregado das Assinaturas do plano com estado ∈ {TRIAL, ATIVA,
+ *       LEITURA} (uma FECHADA não conta) — nunca lista de clientes (ADR-0049 §5);
+ *     - a tx tranca a linha do Plano (`SELECT … FROM "Plano" WHERE codigo = … FOR UPDATE`) como
+ *       primeira instrução: dois pedidos concorrentes no mesmo plano serializam (iteração 3).
  *       contarAssinaturasDoPlano(codigoPlano) → Promise<number>  (o formulário mostra-o antes de gravar)
  *     - retroactivo: um Tenant com Assinatura nesse plano perde o direito no próprio pedido seguinte.
  *   B `GET /api/publico/planos` inclui em cada plano `modulos: string[]` — os códigos não-Núcleo do
@@ -150,7 +152,7 @@ describe.skipIf(skip)('spec 26 — módulos por plano (PlanoModulo) — DB efém
     return linhas.map((l: any) => l.modulo).sort();
   }
 
-  async function assinaturaFalsa(plano: string): Promise<string> {
+  async function assinaturaFalsa(plano: string, estado = 'ATIVA'): Promise<string> {
     seq += 1;
     const tenantId = `tenant-tpm26-${sufixo}-${seq}`;
     tenantsFalsos.push(tenantId);
@@ -158,7 +160,7 @@ describe.skipIf(skip)('spec 26 — módulos por plano (PlanoModulo) — DB efém
       data: {
         tenantId,
         planoAssinatura: plano,
-        estado: 'ATIVA',
+        estado,
         trialFim: new Date(Date.now() + 14 * 86_400_000),
       },
     });
@@ -432,6 +434,20 @@ describe.skipIf(skip)('spec 26 — módulos por plano (PlanoModulo) — DB efém
       expect(texto).not.toContain(t2);
     });
 
+    it('só contam Assinaturas TRIAL, ATIVA e LEITURA — uma FECHADA no mesmo plano não conta', async () => {
+      const s = await svc();
+      const codigo = await planoComModulos('ESTADOS', ['FATURACAO']);
+      await assinaturaFalsa(codigo, 'TRIAL');
+      await assinaturaFalsa(codigo, 'ATIVA');
+      await assinaturaFalsa(codigo, 'LEITURA');
+      await assinaturaFalsa(codigo, 'FECHADA');
+      const ctx = novoCtx();
+
+      expect(await s.contar(codigo)).toBe(3);
+      const r = await comoPlataforma(ctx, () => s.definir(ctx, codigo, ['FATURACAO', 'RH']));
+      expect(r.assinaturasAfectadas).toBe(3);
+    });
+
     it('sem Assinaturas, assinaturasAfectadas é 0', async () => {
       const s = await svc();
       const codigo = await planoComModulos('AFECT0', ['FATURACAO']);
@@ -440,6 +456,83 @@ describe.skipIf(skip)('spec 26 — módulos por plano (PlanoModulo) — DB efém
       const r = await comoPlataforma(ctx, () => s.definir(ctx, codigo, ['FATURACAO', 'RH']));
 
       expect(r.assinaturasAfectadas).toBe(0);
+    });
+  });
+
+  describe('A7 — dois pedidos concorrentes no mesmo plano (tranca FOR UPDATE do Plano)', () => {
+    /** Espera até haver `n` ligações à espera de tranca. Molde: caixa-fecho-tranca-558. */
+    async function esperarPorTranca(n: number): Promise<number> {
+      let visto = 0;
+      for (let i = 0; i < 100; i++) {
+        const [{ c }] = await db.$queryRaw`
+          SELECT count(*)::int AS c FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+        visto = c;
+        if (c >= n) break;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      return visto;
+    }
+
+    /** Segura a linha do Plano enquanto os dois pedidos arrancam; liberta quando os vê bloqueados. */
+    async function corrida(codigo: string, a: string[], b: string[]) {
+      const s = await svc();
+      const ctxA = novoCtx();
+      const ctxB = novoCtx();
+      let corridas!: Promise<PromiseSettledResult<any>[]>;
+      let vistos = 0;
+      await db.$transaction(
+        async (tx: any) => {
+          await tx.$queryRaw`SELECT id FROM "Plano" WHERE codigo = ${codigo} FOR UPDATE`;
+          corridas = Promise.allSettled([
+            comoPlataforma(ctxA, () => s.definir(ctxA, codigo, a)),
+            comoPlataforma(ctxB, () => s.definir(ctxB, codigo, b)),
+          ]);
+          vistos = await esperarPorTranca(2);
+        },
+        { timeout: 30_000 },
+      );
+      return { resultados: await corridas, vistos };
+    }
+
+    function ordenarPeloCatalogo(xs: string[]): string[] {
+      return [...xs].sort((x, y) => ORDEM_CATALOGO.indexOf(x) - ORDEM_CATALOGO.indexOf(y));
+    }
+
+    async function afirmarSerializado(rotulo: string, inicial: string[], a: string[], b: string[]) {
+      const codigo = await planoComModulos(rotulo, inicial);
+      const { resultados, vistos } = await corrida(codigo, a, b);
+
+      expect(vistos, 'os dois pedidos tinham de ficar à espera da tranca do Plano').toBeGreaterThanOrEqual(2);
+      for (const r of resultados) {
+        const motivo = r.status === 'rejected' ? `${(r.reason as any)?.name} ${(r.reason as any)?.code} ${(r.reason as any)?.message}` : '';
+        expect(r.status, `um dos pedidos rebentou: ${motivo}`).toBe('fulfilled');
+      }
+
+      const final = await modulosNaTabela(codigo);
+      const conjA = [...a].sort();
+      const conjB = [...b].sort();
+      const uniao = [...new Set([...a, ...b])].sort();
+      expect([conjA, conjB], `estado final ${JSON.stringify(final)} não é o de nenhum dos pedidos`).toContainEqual(final);
+      expect(final, 'o estado final nunca é a união').not.toEqual(uniao);
+
+      // Trilho encadeado: um parte do conjunto inicial, o outro parte do `depois` do primeiro.
+      const linhas = await trilho(codigo);
+      expect(linhas).toHaveLength(2);
+      const ini = { modulos: ordenarPeloCatalogo(inicial) };
+      const primeiro = linhas.find((l: any) => JSON.stringify(l.antes) === JSON.stringify(ini));
+      expect(primeiro, `nenhuma linha parte do conjunto inicial: ${JSON.stringify(linhas.map((l: any) => l.antes))}`).toBeDefined();
+      const segundo = linhas.find((l: any) => l !== primeiro);
+      expect(segundo.antes, 'o `antes` da segunda tem de ser o `depois` da primeira').toEqual(primeiro.depois);
+      expect(segundo.depois).toEqual({ modulos: ordenarPeloCatalogo(final) });
+    }
+
+    it('(a) conjuntos disjuntos: um ganha inteiro, nunca a união; trilho encadeado', async () => {
+      await afirmarSerializado('CORDIS', ['TICKETS'], ['FATURACAO', 'RH'], ['CAIXA', 'ANALYTICS']);
+    });
+
+    it('(b) conjuntos com um módulo comum: nenhum P2002, um ganha inteiro; trilho encadeado', async () => {
+      await afirmarSerializado('CORCOM', ['TICKETS'], ['FATURACAO', 'RH'], ['FATURACAO', 'CAIXA']);
     });
   });
 
