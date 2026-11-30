@@ -1,6 +1,6 @@
 # ADR-0050 — Produção no Railway
 
-- **Estado**: Proposto
+- **Estado**: Aceite (2026-11-30, por Xavier Francisco)
 - **Data**: 2026-10-22
 - **Contexto**: Spec 20 (Prontidão para Produção) · fase de provisionamento adiada pelo ADR-0026 §5 ·
   issues #572, #574, #575, #576, #577

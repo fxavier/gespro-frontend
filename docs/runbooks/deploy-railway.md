@@ -1,6 +1,6 @@
 # Runbook — produção no Railway (serviços, primeiro deploy e alertas)
 
-**Governa:** ADR-0050 «Produção no Railway» (Proposto), ADR-0012 (Keycloak), ADR-0014 (Valkey),
+**Governa:** ADR-0050 «Produção no Railway» (Aceite), ADR-0012 (Keycloak), ADR-0014 (Valkey),
 ADR-0020 (continuidade), ADR-0032 (agendador), ADR-0019 §4 (alertas). **Issues:** #572 (serviços e
 segredos em falta), #576 (alertas).
 **Código:** `infra/railway/` — `servicos.ts` (IaC), `keycloak/`, `keycloak-borda/`, `cron/`.
