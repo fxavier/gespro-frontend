@@ -144,7 +144,17 @@ describe.skipIf(skip)('#241 — devolução/troca emitem NC sem série pedida a 
     await db.tenant.create({
       data: { id: TENANT, nome: 'Tenant Série NC #241', slug: `serie-nc-241-${sufixo}`, nuit: `6${String(sufixo).slice(-8)}` },
     });
-    await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
+
+    // Congela o relógio em Junho para o ramo de Dezembro (tenant-bootstrap.ts:208)
+    // não criar séries de ano+1; só `Date` é falsificado — Testcontainers usa
+    // timers reais que não são afectados.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    try {
+      await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
+    } finally {
+      vi.useRealTimers(); // Restaura antes de qualquer asserção ou operação real
+    }
 
     const categoria = await db.categoriaProduto.create({ data: { tenantId: TENANT, nome: 'Mercadorias' } });
     const loc = await db.localizacao.create({

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   DIARIOS_INICIAIS,
   SERIES_INICIAIS,
@@ -361,6 +361,19 @@ describe('bootstrapPlanoContas', () => {
 });
 
 describe('diários e séries', () => {
+  // Congela o relógio num mês que não seja Dezembro para o ramo de Dezembro
+  // (tenant-bootstrap.ts:208) não duplicar as séries durante todos os testes
+  // existentes. Usar só `toFake: ['Date']` para não perturbar Testcontainers nem
+  // timers do sistema.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z')); // 14:00 Maputo = Junho
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('cria os 9 diários contabilísticos com tenantId', async () => {
     const n = await bootstrapDiarios(tx as never, 'tenant-1');
     expect(n).toBe(DIARIOS_INICIAIS.length);
@@ -418,6 +431,46 @@ describe('diários e séries', () => {
       data: [{ tenantId: 'tenant-1', ...CLIENTE_CONSUMIDOR_FINAL }],
       skipDuplicates: true,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Ramo de Dezembro (tenant-bootstrap.ts:208): em Dezembro cria séries para
+  // o ano corrente E para o seguinte. Prova o fuso Africa/Maputo em dois limiares.
+  // ---------------------------------------------------------------------------
+
+  it('em Dezembro cria séries para o ano corrente E o seguinte', async () => {
+    vi.setSystemTime(new Date('2026-12-10T12:00:00Z')); // 14:00 Maputo = Dezembro 2026
+    const n = await bootstrapSeriesDocumento(tx as never, 'tenant-1');
+    expect(n).toBe(2 * SERIES_INICIAIS.length);
+    const calls = tx.serieDocumento.createMany.mock.calls;
+    const anosUsados = new Set(calls.flatMap((c) => (c[0].data as Array<{ ano: number }>).map((s) => s.ano)));
+    expect(anosUsados).toContain(2026); // ano corrente em Maputo
+    expect(anosUsados).toContain(2027); // ano seguinte
+    expect(anosUsados.size).toBe(2);
+  });
+
+  it('em Dezembro bootstrapContabilidade reporta 2×SERIES_INICIAIS.length séries', async () => {
+    vi.setSystemTime(new Date('2026-12-10T12:00:00Z')); // 14:00 Maputo = Dezembro 2026
+    const r = await bootstrapContabilidade(tx as never, 'tenant-1');
+    expect(r.series).toBe(2 * SERIES_INICIAIS.length);
+  });
+
+  it('limiar: 31/12 às 23:30 Maputo (UTC 21:30) ainda é Dezembro — cria 2 anos', async () => {
+    // Em UTC é 21:30 do dia 31/12; em Maputo (UTC+2) já são 23:30 do dia 31/12 = Dezembro.
+    vi.setSystemTime(new Date('2026-12-31T21:30:00Z'));
+    const n = await bootstrapSeriesDocumento(tx as never, 'tenant-1');
+    expect(n).toBe(2 * SERIES_INICIAIS.length);
+  });
+
+  it('limiar: 1/1 às 00:30 Maputo (UTC 31/12 22:30) já é Janeiro — cria só 1 ano', async () => {
+    // Em UTC é 22:30 do dia 31/12; em Maputo (UTC+2) já são 00:30 do dia 1/1 = Janeiro 2027.
+    // O ramo de Dezembro NÃO dispara, e o ano em Maputo é 2027.
+    vi.setSystemTime(new Date('2026-12-31T22:30:00Z'));
+    const n = await bootstrapSeriesDocumento(tx as never, 'tenant-1');
+    expect(n).toBe(SERIES_INICIAIS.length);
+    const calls = tx.serieDocumento.createMany.mock.calls;
+    const anos = calls.flatMap((c) => (c[0].data as Array<{ ano: number }>).map((s) => s.ano));
+    expect(new Set(anos)).toEqual(new Set([2027])); // 2027 em Maputo, NÃO 2026
   });
 });
 
