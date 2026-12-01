@@ -118,19 +118,33 @@ test.describe('Séries de documento — ADMIN', () => {
 
   test.beforeAll(() => {
     if (!E_DEZEMBRO) return;
-    const id = psql(
+    const raw = psql(
       `UPDATE "SerieDocumento" SET ativo = false` +
       ` WHERE "tenantId" = (SELECT id FROM "Tenant" WHERE slug = 'demo')` +
       ` AND tipo = 'PROFORMA' AND ano = ${ANO} AND ativo = true RETURNING id;`,
     );
-    serieBootstrapSuspensaId = id.trim() || null;
+    // psql -Atc inclui o command tag ("UPDATE 1") mesmo com -t; extrai só a primeira
+    // linha não vazia que não seja um command tag.
+    serieBootstrapSuspensaId =
+      raw.split('\n').map((l) => l.trim()).find((l) => l && !/^UPDATE\b/.test(l)) ?? null;
   });
 
   test.afterAll(() => {
-    if (serieBootstrapSuspensaId) {
-      psql(`UPDATE "SerieDocumento" SET ativo = true WHERE id = '${serieBootstrapSuspensaId}';`);
-      serieBootstrapSuspensaId = null;
+    if (!serieBootstrapSuspensaId) return;
+    const raw = psql(
+      `UPDATE "SerieDocumento" SET ativo = true` +
+      ` WHERE id = '${serieBootstrapSuspensaId}' RETURNING id;`,
+    );
+    const reposto =
+      raw.split('\n').map((l) => l.trim()).find((l) => l && !/^UPDATE\b/.test(l)) ?? null;
+    if (!reposto) {
+      throw new Error(
+        `afterAll: falhou a reactivação da série PROFORMA/${ANO} do bootstrap` +
+        ` (id=${serieBootstrapSuspensaId}). Reactivar manualmente:\n` +
+        `UPDATE "SerieDocumento" SET ativo = true WHERE id = '${serieBootstrapSuspensaId}';`,
+      );
     }
+    serieBootstrapSuspensaId = null;
   });
 
   test.beforeEach(({ page }) => {
