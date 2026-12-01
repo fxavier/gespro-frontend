@@ -266,6 +266,8 @@ são afectadas (`COUNT` agregado, nunca lista de clientes) e grava em `Auditoria
 
 ### 7. Modelo comercial: plano com módulos incluídos + módulos adicionais
 
+> **Emendado pelo [ADR-0052](./ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) (2026-12-01):** quatro planos, com o Custom (zero módulos incluídos, só adicionais, nunca o Núcleo grátis); o ERP cria os `Price`. A Fase 1 abaixo mantém-se; a Fase 2 segue o ADR-0052.
+
 - **Fase 1 (sem Stripe novo).** `PlanoModulo` diz que módulos cada plano inclui. A migração inclui **todos** os
   módulos em **todos** os planos de origem: zero mudança de comportamento no deploy. A partir daí o comercial
   reparte-os no `/plataforma` sem deploy. Já entrega o «desligar» ao cliente.
