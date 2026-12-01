@@ -29,7 +29,14 @@ const PROFORMA = 'Factura Pró-forma';
 const ANO_CORRENTE = Number(
   new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Maputo', year: 'numeric' }).format(new Date()),
 );
+const MES_CORRENTE = Number(
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Maputo', month: 'numeric' }).format(new Date()),
+);
+// Em Dezembro o bootstrap já criou PRO/ANO_CORRENTE+1 (tenant-bootstrap.ts:208).
+// O teste trabalha sempre com ANO_CORRENTE+1; em Dezembro suspende a série do
+// bootstrap antes de correr e reactivam-na no afterAll.
 const ANO = ANO_CORRENTE + 1;
+const E_DEZEMBRO = MES_CORRENTE === 12;
 
 /** Prefixo único por corrida: `E2E` + 4 caracteres [A-Z0-9] (7 ≤ 10). */
 const PREFIXO = `E2E${Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0')}`;
@@ -104,6 +111,42 @@ async function confirmarAccao(page: Page, botao: string, prefixo: string, feito:
 // ─── ADMIN ──────────────────────────────────────────────────────────────────
 
 test.describe('Séries de documento — ADMIN', () => {
+  // Em Dezembro o bootstrap já criou PRO/ANO_CORRENTE+1 (tenant-bootstrap.ts:208).
+  // O formulário só aceita [ANO_CORRENTE, ANO_CORRENTE+1] (anosPermitidos). Suspende
+  // a série do bootstrap antes dos testes e reactivam-na no afterAll.
+  let serieBootstrapSuspensaId: string | null = null;
+
+  test.beforeAll(() => {
+    if (!E_DEZEMBRO) return;
+    const raw = psql(
+      `UPDATE "SerieDocumento" SET ativo = false` +
+      ` WHERE "tenantId" = (SELECT id FROM "Tenant" WHERE slug = 'demo')` +
+      ` AND tipo = 'PROFORMA' AND ano = ${ANO} AND ativo = true RETURNING id;`,
+    );
+    // psql -Atc inclui o command tag ("UPDATE 1") mesmo com -t; extrai só a primeira
+    // linha não vazia que não seja um command tag.
+    serieBootstrapSuspensaId =
+      raw.split('\n').map((l) => l.trim()).find((l) => l && !/^UPDATE\b/.test(l)) ?? null;
+  });
+
+  test.afterAll(() => {
+    if (!serieBootstrapSuspensaId) return;
+    const raw = psql(
+      `UPDATE "SerieDocumento" SET ativo = true` +
+      ` WHERE id = '${serieBootstrapSuspensaId}' RETURNING id;`,
+    );
+    const reposto =
+      raw.split('\n').map((l) => l.trim()).find((l) => l && !/^UPDATE\b/.test(l)) ?? null;
+    if (!reposto) {
+      throw new Error(
+        `afterAll: falhou a reactivação da série PROFORMA/${ANO} do bootstrap` +
+        ` (id=${serieBootstrapSuspensaId}). Reactivar manualmente:\n` +
+        `UPDATE "SerieDocumento" SET ativo = true WHERE id = '${serieBootstrapSuspensaId}';`,
+      );
+    }
+    serieBootstrapSuspensaId = null;
+  });
+
   test.beforeEach(({ page }) => {
     // O formulário tem UnsavedChangesGuard: sair com alterações pede confirmação.
     page.on('dialog', (d) => void d.accept());
