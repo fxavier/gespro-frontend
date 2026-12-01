@@ -66,7 +66,7 @@ o histórico).
 | [0031](./ADR-0031-entrada-imediata-registo-publico.md) | **Entrada imediata: o registo público volta a ter palavra-passe** | Proposto | substitui 0013 §4 e §5; 0027, 0029, 0030 |
 | [0049](./ADR-0049-catalogo-planos-administrador-plataforma.md) | **Catálogo de planos na base de dados e administrador de plataforma** | Proposto | emenda 0027 (fonte do catálogo); concretiza 0011 §5; 0009, 0029, 0032 |
 | [0051](./ADR-0051-modulos-por-tenant.md) | **Módulos por tenant: direito, ligação e estado efectivo** | Aceite | emenda 0049 §2 e 0027 §1; concretiza 0011; 0009, 0014, 0024, 0032, 0033, 0034, 0041 |
-| [0052](./ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) | **Modelo comercial: quatro planos, plano Custom e preços na plataforma** | Proposto | reabre 0049 §4 e 0051 §7; mantém 0009 (USD); 0021, 0027 |
+| [0052](./ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) | **Modelo comercial: quatro planos, plano Custom e preços na plataforma** | Aceite | reabre 0049 §4 e 0051 §7; mantém 0009 (USD); 0021, 0027 |
 
 **Operação e capacidade**
 

@@ -1,6 +1,6 @@
 # ADR-0052 — Modelo comercial: quatro planos, plano Custom e preços definidos na plataforma
 
-- **Estado**: Proposto — Q1–Q8 resolvidas no grill de 2026-12-01; aceitar é acto humano
+- **Estado**: Aceite (2026-12-01, por Xavier Francisco) — Q1–Q8 resolvidas no grill de 2026-12-01
 - **Data**: 2026-12-01
 - **Contexto**: Fase 2 da spec 26 (`.kiro/specs/26-modulos-por-tenant/`), suspensa pela decisão comercial de
   2026-11-30 (ADR-0051, grill, Q7)

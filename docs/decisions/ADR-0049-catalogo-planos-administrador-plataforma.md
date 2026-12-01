@@ -143,6 +143,8 @@ cria mais; nada é desactivado. O formulário mostra quantas Assinaturas estão 
 
 ### 4. Stripe: o administrador cola os Price IDs; o preço na tabela é de exibição
 
+> **Substituído pelo [ADR-0052](./ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) (Q1, 2026-12-01):** o ERP cria `Product`/`Price` no Stripe ao gravar o preço no `/plataforma`, e o preço gravado é o cobrado. O resto desta secção fica como histórico.
+
 O ADR-0009 mantém-se: **o Stripe é a fonte de verdade do valor cobrado**. O que muda é de onde vem o
 `Price` a usar num checkout.
 
