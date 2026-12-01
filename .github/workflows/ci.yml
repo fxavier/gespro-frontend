@@ -632,7 +632,8 @@ jobs:
             "$IMAGEM"
           timeout 60 bash -c 'until docker logs erp-smoke 2>&1 | grep -q "A iniciar servidor"; do sleep 1; done'
           docker logs erp-smoke
-          docker logs erp-smoke 2>&1 | grep -q "Sem migrations no arranque"
+          # Sem -q: com pipefail, o grep -q sai no primeiro match e o docker logs morre com SIGPIPE (141).
+          docker logs erp-smoke 2>&1 | grep "Sem migrations no arranque" > /dev/null
           # Nenhuma tabela criada: a base continua vazia.
           n="$(docker exec "${{ job.services.postgres.id }}" psql -U gespro -d gespro -tAc \
             "select count(*) from information_schema.tables where table_schema = 'public'")"

@@ -13,3 +13,6 @@ allowBuilds:
   sharp: true
   ssh2: true
   unrs-resolver: true
+overrides:
+  # SCA (pnpm audit): cross-spawn <7.1.0 — injecção de comandos no Windows; vem por eslint.
+  cross-spawn: ^7.1.2
