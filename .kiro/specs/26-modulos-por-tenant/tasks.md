@@ -3,7 +3,7 @@
 Depende de: ADR-0049 (Plano em BD, `/plataforma`), ADR-0032 (Leitura, `permiteEmLeitura`), ADR-0024 (gates).
 Decisão: **ADR-0051** (Aceite em 2026-11-29). Skills: `domain-modeling`, `prisma-conventions`,
 `api-conventions`, `ui-conventions`, `tdd`, `tracer-bullet-tickets`, `revisao-dois-eixos`, `estado-com-escritor` (definição em CLAUDE.md §Loops e grafos).
-Migrações: **sim** (Fase 1: 2 tabelas + dados; Fase 2: 2 tabelas + enum). Só o orquestrador as gera.
+Migrações: **sim** (Fase 1: 2 tabelas + dados; Fase 2: 2 tabelas + colunas + dados do plano Custom). Só o orquestrador as gera.
 
 Legenda: `[BLOCKING]` bloqueia os seguintes · `[HUMANO]` exige decisão humana · `⚙` migração · `-v` = nó do
 verificador (oráculo escrito por quem não implementa; tem de falhar antes da implementação).
@@ -67,18 +67,36 @@ verificador (oráculo escrito por quem não implementa; tem de falhar antes da i
 - [ ] 1.14 Fecho: k6 com a leitura por pedido (comparar com a linha de base do ADR-0018), handoff,
       `docs/status.md`. Gate: `pnpm check && pnpm gates` · suite de integração inteira · `pnpm e2e` do ficheiro novo
 
-## Fase 2 — Módulos adicionais pagos
+## Fase 2 — Módulos adicionais pagos e plano Custom (ADR-0052)
 
-- [ ] 2.0 `[HUMANO][BLOCKING]` Q7: preços, que módulos saem dos planos de origem, Products/Prices criados no Stripe
-      **Suspensa (2026-11-30):** a repartição pelos planos de origem está decidida (ADR-0051, Q7); os
-      preços e o modelo dos adicionais (plano Custom, moeda à escolha, preços em `/plataforma`) esperam um
-      ADR novo que reabre o ADR-0009 e o ADR-0049 §4. Não avançar com 2.1–2.6 nem criar Products/Prices.
-      (modo teste primeiro)
-- [ ] 2.1 ⚙ `ModuloAdicional`, `AssinaturaModulo`, enum. Gate: `migrate diff` vazio
-- [ ] 2.2-v Webhook: reconciliação de items, idempotência, eventos fora de ordem (#561), Price desconhecido.
-      Gate: falham
-- [ ] 2.3 Webhook + checkout com `line_items` + alteração de items. Gate: 2.2-v verde · Stripe CLI em modo teste
-- [ ] 2.4 Trial com direito a tudo; saída do Trial → adicionais não pagos em LEITURA. Gate: teste do cron
-      `expirar-trials`
-- [ ] 2.5 `/plataforma/modulos-adicionais` + oferta em `/definicoes/modulos` e `/definicoes/faturacao`
-- [ ] 2.6 `[HUMANO]` Fecho: parecer comercial + revisão de segurança do webhook antes de produção
+Reescrita a 2026-12-01 pelo [ADR-0052](../../../docs/decisions/ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md)
+(Aceite): quatro planos com o Custom, o ERP cria os `Price` no Stripe, moeda única USD, preço novo só para
+checkouts novos, adicionais para todos os planos, e o Custom nunca opera o Núcleo de graça (`CUSTOM_SEM_MODULOS`).
+A antiga 2.0 (preços e Products/Prices criados à mão) caiu: os preços entram no `/plataforma`.
+
+- [ ] 2.0 `[HUMANO][BLOCKING]` Conta Stripe em **modo teste**: chave restrita com escrita em `Product`/`Price`
+      (só isso além do que o checkout já usa) e portal do cliente **sem** remoção de itens. Os valores dos preços
+      não bloqueiam a engenharia (introduzem-se depois no ecrã); a cobrança real continua bloqueada pelo ADR-0021 §3
+- [ ] 2.1 ⚙ Schema: `ModuloAdicional` (global; `modulo` único, preço mensal/anual USD `Decimal`, `stripeProductId`,
+      `stripePriceIdMensal/Anual`, `arquivadoEm`), `AssinaturaModulo` (`stripeSubscriptionItemId` único),
+      `Plano.stripeProductId`; migração de dados do plano `CUSTOM` (zero `PlanoModulo`, limites `-1`).
+      Gate: `migrate diff` vazio
+- [ ] 2.2-v Oráculos do escritor de preços, contra um duplo do cliente Stripe: Stripe primeiro e base depois;
+      base falha → `Price` órfão e erro visível; o `Price` antigo só se arquiva depois de a base gravar; mudar
+      preço não toca em assinaturas existentes; Custom com `Price` de 0 USD. Gate: falham
+- [ ] 2.3 Escritor de preços no `/plataforma` (planos e adicionais); saem os campos de Price ID colado; a variável
+      `STRIPE_PRICE_<CODIGO>_<CICLO>` fica só como recurso dos planos de origem; contagem de assinaturas por
+      `Price` antigo no ecrã de edição. Gate: 2.2-v verde · `AuditoriaPlataforma` gravada
+- [ ] 2.4-v Oráculos do checkout e do webhook: fecho de dependências (ADR-0051 §1) no carrinho; incluído no plano
+      nunca oferecido; `CUSTOM_SEM_MODULOS` (carrinho vazio, retirada do último adicional, webhook com Custom sem
+      adicionais → tratado como cancelado); reconciliação de items, idempotência, eventos fora de ordem (#561),
+      `Price` desconhecido. Gate: falham
+- [ ] 2.5 Checkout com `line_items` (plano + adicionais) + alteração de items + webhook escritor de
+      `AssinaturaModulo`. Gate: 2.4-v verde · Stripe CLI em modo teste
+- [ ] 2.6 Registo do Custom pede os módulos (pelo menos um, com fecho de dependências); Trial com direito a tudo
+      e ligados os escolhidos; fim do Trial → checkout pré-seleccionado, sem pagamento → `LEITURA`.
+      Gate: teste do cron `expirar-trials` · E2E do registo Custom
+- [ ] 2.7 `/plataforma/modulos-adicionais` + oferta em `/definicoes/modulos` e `/definicoes/faturacao`; Custom no
+      site e no `/registo` (preços vindos de `GET /api/publico/planos`)
+- [ ] 2.8 `[HUMANO]` Fecho: preços introduzidos no `/plataforma`, respostas do ADR-0021 §2, revisão de segurança
+      do webhook e da chave de escrita antes de produção
