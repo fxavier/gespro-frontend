@@ -4,6 +4,8 @@
  */
 import { notFound } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
+import { SemPermissao } from '@/components/patterns/sem-permissao';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { serializarDecimais } from '@/server/serializar';
 import { preverRegularizacao } from '@/server/services/financas/regularizacao-inventario.service';
@@ -15,6 +17,13 @@ export default async function RegularizarPage({ params }: { params: Promise<{ pe
   const { tenantId, userId } = await exigirSessaoDeTenant();
   const { periodoId } = await params;
   const ctx = { tenantId, userId };
+  if (!(await permissoesDoPedido()).has('financas:fechar_periodo')) {
+    return (
+      <div className="p-6">
+        <SemPermissao />
+      </div>
+    );
+  }
 
   let previsao;
   try {

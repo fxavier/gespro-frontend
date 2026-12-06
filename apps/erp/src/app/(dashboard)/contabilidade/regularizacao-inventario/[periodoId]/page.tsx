@@ -49,9 +49,11 @@ export default async function DetalheRegularizacaoPage({ params }: { params: Pro
           title="Período por regularizar"
           description="Este período não tem uma regularização activa."
           action={
-            <Button asChild size="sm" variant="outline">
-              <Link href={`${base}/${periodoId}/regularizar`}>Regularizar</Link>
-            </Button>
+            podeEstornar ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href={`${base}/${periodoId}/regularizar`}>Regularizar</Link>
+              </Button>
+            ) : undefined
           }
         />
       </div>

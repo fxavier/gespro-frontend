@@ -24,6 +24,8 @@ type Previsao = Serializado<PrevisaoRegularizacao>;
 type Custos = Record<string, string>;
 
 const RE_CUSTO = /^\d+(\.\d{1,6})?$/;
+/** Os produtos já pedidos continuam no ecrã depois de «Recalcular», para o custo se poder corrigir. */
+const juntar = (a: ProdutoEmFalta[], b: ProdutoEmFalta[]) => [...new Map([...a, ...b].map((p) => [p.produtoId, p])).values()];
 const preenchidos = (c: Custos): Custos =>
   Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.trim().replace(',', '.')]).filter(([, v]) => v !== ''));
 
@@ -83,6 +85,8 @@ export function RegularizarForm({ periodoId, previsaoInicial }: { periodoId: str
   const [previsao, setPrevisao] = useState<Previsao>(previsaoInicial);
   const [custosIniciais, setCustosIniciais] = useState<Custos>({});
   const [custosDeclarados, setCustosDeclarados] = useState<Custos>({});
+  const [pedidosIniciais, setPedidosIniciais] = useState(previsaoInicial.inicialEmFalta);
+  const [pedidosSemCusto, setPedidosSemCusto] = useState(previsaoInicial.semCusto);
   const [erro, setErro] = useState<string | null>(null);
   const [aCorrer, iniciar] = useTransition();
   const router = useRouter();
@@ -102,6 +106,8 @@ export function RegularizarForm({ periodoId, previsaoInicial }: { periodoId: str
         return;
       }
       setPrevisao(res.data);
+      setPedidosIniciais((a) => juntar(a, res.data.inicialEmFalta));
+      setPedidosSemCusto((a) => juntar(a, res.data.semCusto));
     });
   }
 
@@ -159,14 +165,14 @@ export function RegularizarForm({ periodoId, previsaoInicial }: { periodoId: str
       <CamposDeCusto
         titulo="Inventário inicial — custo unitário"
         descricao="Produtos com stock no início do período. O preço de compra do catálogo é só uma sugestão."
-        produtos={previsao.inicialEmFalta}
+        produtos={pedidosIniciais}
         valores={custosIniciais}
         onChange={(id, v) => setCustosIniciais((c) => ({ ...c, [id]: v }))}
       />
       <CamposDeCusto
         titulo="Produtos sem custo conhecido"
         descricao="Têm stock no fim do período, mas nem inventário inicial nem compra no período."
-        produtos={previsao.semCusto}
+        produtos={pedidosSemCusto}
         valores={custosDeclarados}
         onChange={(id, v) => setCustosDeclarados((c) => ({ ...c, [id]: v }))}
       />

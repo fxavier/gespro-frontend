@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
+import { SemPermissao } from '@/components/patterns/sem-permissao';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { prismaBase } from '@/server/db/client';
 import { obterRegularizacaoDoPeriodo } from '@/server/services/financas/regularizacao-inventario.service';
@@ -17,6 +19,13 @@ export default async function EstornarRegularizacaoPage({ params }: { params: Pr
   const { tenantId, userId } = await exigirSessaoDeTenant();
   const { periodoId } = await params;
   const ctx = { tenantId, userId };
+  if (!(await permissoesDoPedido()).has('financas:fechar_periodo')) {
+    return (
+      <div className="p-6">
+        <SemPermissao />
+      </div>
+    );
+  }
 
   const periodo = await prismaBase.periodoContabil.findFirst({
     where: { id: periodoId, tenantId: ctx.tenantId },
