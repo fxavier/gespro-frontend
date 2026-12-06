@@ -399,6 +399,7 @@ model PeriodoContabil {
   lancamentos  Lancamento[]
   reaberturasRegistos ReaberturaPeriodo[]
   apuramentosIva      ApuramentoIva[]
+  regularizacoesInventario RegularizacaoInventario[]
 
   @@unique([tenantId, codigo])
   @@index([tenantId, exercicioId, ordem])
@@ -711,6 +712,78 @@ model LinhaApuramentoIva {
   apuramento ApuramentoIva @relation(fields: [apuramentoId], references: [id])
 
   @@index([tenantId, apuramentoId])
+}
+
+// ---------------------------------------------------------------------------
+// REGULARIZAÇÃO DE INVENTÁRIO — sistema periódico (ADR-0042 + adenda 2026-12-06, #764)
+// ---------------------------------------------------------------------------
+
+enum EstadoRegularizacaoInventario {
+  REGULARIZADA
+  ESTORNADA
+}
+
+enum OrigemCustoInventario {
+  MEDIO_PERIODO
+  DECLARADO
+}
+
+/// Regularização mensal do inventário: D 223 / C 211 (compras) e D 6112 / C 223 (CMV = Ei + Compras − Ef).
+/// Append-only: uma errada estorna-se e regulariza-se de novo (nova versão). É o Ei do período seguinte.
+model RegularizacaoInventario {
+  id                          String                        @id @default(cuid())
+  tenantId                    String
+  periodoId                   String
+  versao                      Int
+  estado                      EstadoRegularizacaoInventario @default(REGULARIZADA)
+  /// A primeira do tenant: abre o inventário (Ei declarado) e reconcilia o saldo antigo de 211.
+  inicial                     Boolean
+  lancamentoId                String?                       // FK Lancamento (escalar)
+  valorEi                     Decimal                       @db.Decimal(18, 2)
+  valorCompras                Decimal                       @db.Decimal(18, 2)
+  valorEf                     Decimal                       @db.Decimal(18, 2)
+  cmv                         Decimal                       @db.Decimal(18, 2)
+  /// Só na inicial: saldo de 211 antes do período e o Δ levado a 59 / 6112 (positivo = débito).
+  saldo211Anterior            Decimal                       @default(0) @db.Decimal(18, 2)
+  ajusteResultadosTransitados Decimal                       @default(0) @db.Decimal(18, 2)
+  ajusteCusto                 Decimal                       @default(0) @db.Decimal(18, 2)
+  regularizadoPorId           String                        // FK User (escalar)
+  keycloakSub                 String
+  requestId                   String?
+  estornadoPorId              String?
+  estornadoEm                 DateTime?
+  motivoEstorno               String?
+  createdAt                   DateTime                      @default(now())
+
+  periodo PeriodoContabil                @relation(fields: [periodoId], references: [id])
+  linhas  LinhaRegularizacaoInventario[]
+
+  @@unique([tenantId, periodoId, versao])
+  @@index([tenantId, periodoId])
+  @@index([tenantId, estado])
+}
+
+/// Linha por produto: quantidades e custo à data (o nome do produto pode mudar depois).
+model LinhaRegularizacaoInventario {
+  id                 String                 @id @default(cuid())
+  tenantId           String
+  regularizacaoId    String
+  produtoId          String                 // FK Produto (escalar — outro domínio)
+  produtoSku         String
+  produtoNome        String
+  quantidadeEi       Decimal                @db.Decimal(18, 4)
+  valorEi            Decimal                @db.Decimal(18, 2)
+  quantidadeRecebida Decimal                @db.Decimal(18, 4)
+  valorRecebido      Decimal                @db.Decimal(18, 2)
+  quantidadeEf       Decimal                @db.Decimal(18, 4)
+  custoUnitario      Decimal                @db.Decimal(18, 6)
+  valorEf            Decimal                @db.Decimal(18, 2)
+  origemCusto        OrigemCustoInventario?
+
+  regularizacao RegularizacaoInventario @relation(fields: [regularizacaoId], references: [id])
+
+  @@index([tenantId, regularizacaoId])
+  @@index([tenantId, produtoId])
 }
 
 // ---------------------------------------------------------------------------

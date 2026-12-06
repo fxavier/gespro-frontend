@@ -136,7 +136,7 @@ describe.skipIf(!temDB)('provisionamento — integração com Postgres', () => {
     // é primeiroAcessoEm null até ao primeiro login (ADR-0013 §5-bis).
     expect(user?.keycloakSub).toBe(`kc-integ-${SUFIXO}`);
     expect(user?.primeiroAcessoEm).toBeNull();
-    expect(contas).toBe(503); // 505 entradas no JSON, 2 duplicadas
+    expect(contas).toBe(504); // 506 entradas no JSON (223 acrescentada no #764), 2 duplicadas
     expect(series).toBeGreaterThan(15);
     expect(diarios).toBe(9);
     // Boas-vindas é in-app: o ÚNICO e-mail do registo é o de acções do Keycloak.
