@@ -98,6 +98,8 @@ import { FORA_DE_FECHO_E_ABERTURA, ORIGEM_ABERTURA, SEM_ABERTURA_REAFIRMADA } fr
  * `criarLancamentoAplicacaoResultadoEmTx` / `estornarLancamentoAplicacaoResultadoEmTx` a escrevem.
  */
 export const ORIGEM_APLICACAO_RESULTADO = 'AplicacaoResultado';
+/** `documentoOrigemTipo` do lançamento da regularização de inventário (ADR-0042, #764). */
+export const ORIGEM_REGULARIZACAO_INVENTARIO = 'RegularizacaoInventario';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1110,6 +1112,8 @@ export async function estornarLancamentoEmTx(
   tx: Prisma.TransactionClient,
   input: EstornarLancamentoInput,
   ctx: Ctx,
+  /** Só o serviço da regularização de inventário o passa: é ele que marca a regularização ESTORNADA. */
+  opcoes: { regularizacaoInventario?: boolean } = {},
 ): Promise<Lancamento> {
   const lancamento = await tx.lancamento.findFirst({
     where: { id: input.lancamentoId, tenantId: ctx.tenantId },
@@ -1139,6 +1143,14 @@ export async function estornarLancamentoEmTx(
     throw new BusinessRuleError(
       'LANCAMENTO_DE_APLICACAO',
       'O lançamento da aplicação do resultado só se estorna anulando a aplicação, em Contabilidade › Exercícios.',
+    );
+  }
+  // ADR-0042 (#764): estornar só o lançamento deixava a regularização REGULARIZADA sem custo das
+  // vendas no razão, e o período fechava. Desfaz-se em Regularização de inventário › Estornar.
+  if (lancamento.documentoOrigemTipo === ORIGEM_REGULARIZACAO_INVENTARIO && !opcoes.regularizacaoInventario) {
+    throw new BusinessRuleError(
+      'LANCAMENTO_DE_REGULARIZACAO',
+      'O lançamento da regularização de inventário só se estorna estornando a regularização, em Contabilidade › Regularização de inventário.',
     );
   }
   transitarEstado(lancamento.status as StatusLancamento, 'ESTORNADO');
@@ -2128,6 +2140,41 @@ export async function listarPeriodos(
   }) as unknown as PeriodoContabil[];
 }
 
+/** Impedimento 8 do fecho (ADR-0042 + adenda, #764): o custo das vendas do período está reconhecido? */
+async function impedimentoDeInventario(
+  tx: Prisma.TransactionClient,
+  ctx: Ctx,
+  periodoId: string,
+  periodoFiltro: { gte: Date; lte: Date } | undefined,
+): Promise<string | null> {
+  const cf = await tx.configuracaoFiscal.findFirst({
+    where: { tenantId: ctx.tenantId },
+    select: { sistemaInventario: true },
+  });
+  const sistema = cf?.sistemaInventario ?? 'NAO_APLICAVEL';
+  if (sistema === 'PERIODICO') {
+    const regularizada = await tx.regularizacaoInventario.findFirst({
+      where: { tenantId: ctx.tenantId, periodoId, estado: 'REGULARIZADA' },
+      select: { id: true, createdAt: true },
+    });
+    if (!regularizada) return 'INVENTARIO_NAO_REGULARIZADO';
+    // Uma compra com data no período lançada depois da regularização mexe na 211 que ela zerou.
+    const posteriores = await tx.partidaLancamento.count({
+      where: {
+        tenantId: ctx.tenantId,
+        conta: { codigo: '211' },
+        lancamento: { periodoId, status: FILTRO_LANCAMENTO_MAPA, createdAt: { gt: regularizada.createdAt } },
+      },
+    });
+    return posteriores > 0 ? 'INVENTARIO_REGULARIZACAO_DESACTUALIZADA' : null;
+  }
+  if (sistema !== 'NAO_APLICAVEL' || !periodoFiltro) return null;
+  const movimentos = await tx.movimentoStock.count({
+    where: { tenantId: ctx.tenantId, createdAt: periodoFiltro },
+  });
+  return movimentos > 0 ? 'SISTEMA_INVENTARIO_POR_ESCOLHER' : null;
+}
+
 /**
  * Fecha um período contabilístico após verificar todas as pré-condições (ADR-0033 §6).
  *
@@ -2275,23 +2322,8 @@ export async function fecharPeriodo(
 
       // 8. Custo das vendas (ADR-0042 §5 + adenda, #764): no sistema periódico o período só fecha
       //    regularizado; sem sistema escolhido, só fecha se não houve stock movimentado nele.
-      const cf = await tx.configuracaoFiscal.findFirst({
-        where: { tenantId: ctx.tenantId },
-        select: { sistemaInventario: true },
-      });
-      const sistema = cf?.sistemaInventario ?? 'NAO_APLICAVEL';
-      if (sistema === 'PERIODICO') {
-        const regularizada = await tx.regularizacaoInventario.findFirst({
-          where: { tenantId: ctx.tenantId, periodoId: periodo.id, estado: 'REGULARIZADA' },
-          select: { id: true },
-        });
-        if (!regularizada) impedimentos.push('INVENTARIO_NAO_REGULARIZADO');
-      } else if (sistema === 'NAO_APLICAVEL' && periodoFiltro) {
-        const movimentos = await tx.movimentoStock.count({
-          where: { tenantId: ctx.tenantId, createdAt: periodoFiltro },
-        });
-        if (movimentos > 0) impedimentos.push('SISTEMA_INVENTARIO_POR_ESCOLHER');
-      }
+      const inventario = await impedimentoDeInventario(tx, ctx, periodo.id, periodoFiltro);
+      if (inventario) impedimentos.push(inventario);
     }
 
     if (impedimentos.length > 0) {

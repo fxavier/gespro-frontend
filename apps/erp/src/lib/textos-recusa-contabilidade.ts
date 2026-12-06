@@ -41,15 +41,19 @@ export const TEXTO_IMPEDIMENTO_FECHO: Record<string, string> = {
     'O inventário do período ainda não foi regularizado, e sem isso a DRE não tem o custo das mercadorias vendidas. Regularize em Contabilidade → Regularização de inventário antes de fechar o período.',
   SISTEMA_INVENTARIO_POR_ESCOLHER:
     'Houve movimentos de stock neste período, mas o sistema de inventário ainda não foi escolhido, por isso o custo das vendas não é apurado. Escolha-o em Contabilidade → Regularização de inventário.',
+  INVENTARIO_REGULARIZACAO_DESACTUALIZADA:
+    'Depois da regularização do inventário entraram compras com data neste período. O custo das vendas já não bate certo: estorne a regularização e regularize de novo.',
 };
 
 /** Textos por código de recusa da regularização de inventário (ADR-0042, #764). */
 export const TEXTOS_RECUSA_REGULARIZACAO: Record<string, string> = {
   REGULARIZACAO_PERIODO_ENCERRAMENTO:
     'O período 13 é o do encerramento do exercício e não tem inventário a regularizar.',
-  PERIODO_FECHADO: 'O período está fechado. Só se regulariza um período aberto.',
+  PERIODO_FECHADO: 'O período está fechado. Só se regulariza (ou estorna) num período aberto.',
+  PERIODO_POR_TERMINAR:
+    'O período ainda não terminou. O inventário final só se conhece no fim do mês: regularize depois do último dia.',
   SISTEMA_INVENTARIO_NAO_PERIODICO:
-    'O tenant não está no sistema de inventário periódico. Escolha «Periódico» no topo desta página.',
+    'A empresa não está no sistema de inventário periódico. Escolha «Periódico» no topo desta página.',
   PERIODO_JA_REGULARIZADO:
     'Este período já tem uma regularização activa. Para a corrigir, estorne-a e regularize de novo.',
   REGULARIZACAO_POSTERIOR_ACTIVA:

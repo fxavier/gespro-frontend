@@ -18,6 +18,7 @@ import { getRequestContext } from '@/server/observability/context';
 import type { Ctx } from '@/server/services/types';
 import {
   FILTRO_LANCAMENTO_MAPA,
+  ORIGEM_REGULARIZACAO_INVENTARIO,
   estornarLancamentoEmTx,
   registarLancamentoContabilistico,
 } from './contabilidade.service';
@@ -233,42 +234,122 @@ async function saldo211(
 }
 
 /** Recusas de ordem e de estado; devolve a regularização anterior (o Ei) quando existe. */
+type RegularizacaoActiva = { id: string; periodoId: string; periodo: { dataInicio: Date } };
+
+/** Impedimentos de estado do próprio período e do sistema de inventário. */
+async function impedimentosDeEstado(tx: Tx, ctx: Ctx, periodo: PeriodoLido, activas: RegularizacaoActiva[]): Promise<string[]> {
+  const impedimentos: string[] = [];
+  if (periodo.estado !== 'ABERTO') impedimentos.push('PERIODO_FECHADO');
+  // O Ef é o stock de agora: antes do fim do mês ficariam vendas e compras de fora (revisão G5, M1).
+  if (new Date() <= periodo.dataFim) impedimentos.push('PERIODO_POR_TERMINAR');
+  if ((await obterSistemaInventario(ctx, tx)) !== 'PERIODICO') impedimentos.push('SISTEMA_INVENTARIO_NAO_PERIODICO');
+  if (activas.some((r) => r.periodoId === periodo.id)) impedimentos.push('PERIODO_JA_REGULARIZADO');
+  if (activas.some((r) => r.periodo.dataInicio > periodo.dataInicio)) impedimentos.push('REGULARIZACAO_POSTERIOR_ACTIVA');
+  return impedimentos;
+}
+
+/** A sequência: a anterior tem de ser a do mês imediatamente antes; a primeira, no primeiro período aberto. */
+async function impedimentoDeSequencia(
+  tx: Tx,
+  ctx: Ctx,
+  periodo: PeriodoLido,
+  anterior: RegularizacaoActiva | undefined,
+): Promise<string | null> {
+  const where = anterior
+    ? { tenantId: ctx.tenantId, ordem: { not: 13 }, dataInicio: { lt: periodo.dataInicio } }
+    : { tenantId: ctx.tenantId, ordem: { not: 13 }, estado: 'ABERTO' as const };
+  const vizinho = await tx.periodoContabil.findFirst({
+    where,
+    orderBy: { dataInicio: anterior ? 'desc' : 'asc' },
+    select: { id: true },
+  });
+  if (anterior) return vizinho?.id === anterior.periodoId ? null : 'REGULARIZACAO_ANTERIOR_EM_FALTA';
+  return vizinho?.id === periodo.id ? null : 'PRIMEIRA_REGULARIZACAO_FORA_DO_PRIMEIRO_PERIODO_ABERTO';
+}
+
 async function verificarOrdem(
   tx: Tx,
   ctx: Ctx,
   periodo: PeriodoLido,
 ): Promise<{ impedimentos: string[]; anteriorId: string | null }> {
-  const impedimentos: string[] = [];
   if (periodo.ordem === 13) return { impedimentos: ['REGULARIZACAO_PERIODO_ENCERRAMENTO'], anteriorId: null };
-  if (periodo.estado !== 'ABERTO') impedimentos.push('PERIODO_FECHADO');
-  if ((await obterSistemaInventario(ctx, tx)) !== 'PERIODICO') impedimentos.push('SISTEMA_INVENTARIO_NAO_PERIODICO');
-
   const activas = await tx.regularizacaoInventario.findMany({
     where: { tenantId: ctx.tenantId, estado: 'REGULARIZADA' },
     select: { id: true, periodoId: true, periodo: { select: { dataInicio: true } } },
   });
-  if (activas.some((r) => r.periodoId === periodo.id)) impedimentos.push('PERIODO_JA_REGULARIZADO');
-  if (activas.some((r) => r.periodo.dataInicio > periodo.dataInicio)) impedimentos.push('REGULARIZACAO_POSTERIOR_ACTIVA');
-
-  const anteriores = activas
+  const impedimentos = await impedimentosDeEstado(tx, ctx, periodo, activas);
+  const anterior = activas
     .filter((r) => r.periodo.dataInicio < periodo.dataInicio)
-    .sort((a, b) => b.periodo.dataInicio.getTime() - a.periodo.dataInicio.getTime());
-  if (anteriores.length) {
-    const mensalAnterior = await tx.periodoContabil.findFirst({
-      where: { tenantId: ctx.tenantId, ordem: { not: 13 }, dataInicio: { lt: periodo.dataInicio } },
-      orderBy: { dataInicio: 'desc' },
-      select: { id: true },
-    });
-    if (mensalAnterior?.id !== anteriores[0].periodoId) impedimentos.push('REGULARIZACAO_ANTERIOR_EM_FALTA');
-    return { impedimentos, anteriorId: anteriores[0].id };
-  }
-  const primeiroAberto = await tx.periodoContabil.findFirst({
-    where: { tenantId: ctx.tenantId, ordem: { not: 13 }, estado: 'ABERTO' },
-    orderBy: { dataInicio: 'asc' },
-    select: { id: true },
+    .sort((a, b) => b.periodo.dataInicio.getTime() - a.periodo.dataInicio.getTime())[0];
+  const sequencia = await impedimentoDeSequencia(tx, ctx, periodo, anterior);
+  if (sequencia) impedimentos.push(sequencia);
+  return { impedimentos, anteriorId: anterior?.id ?? null };
+}
+
+type ProdutoLido = { id: string; sku: string; nome: string; precoCompra: Decimal | null };
+
+function produtoEmFalta(porId: Map<string, ProdutoLido>, id: string, q: Decimal): ProdutoEmFalta {
+  const p = porId.get(id) ?? { sku: id, nome: '(produto removido)', precoCompra: null };
+  return { produtoId: id, sku: p.sku, nome: p.nome, quantidade: q.toString(), sugestao: (p.precoCompra ?? ZERO).toString() };
+}
+
+/** Ef da regularização anterior, por produto (vazio na primeira). */
+async function efAnterior(tx: Tx, ctx: Ctx, anteriorId: string | null) {
+  if (!anteriorId) return new Map<string, { quantidadeEf: Decimal; valorEf: Decimal }>();
+  const linhas = await tx.linhaRegularizacaoInventario.findMany({
+    where: { tenantId: ctx.tenantId, regularizacaoId: anteriorId },
+    select: { produtoId: true, quantidadeEf: true, valorEf: true },
   });
-  if (primeiroAberto?.id !== periodo.id) impedimentos.push('PRIMEIRA_REGULARIZACAO_FORA_DO_PRIMEIRO_PERIODO_ABERTO');
-  return { impedimentos, anteriorId: null };
+  return new Map(linhas.map((l) => [l.produtoId, { quantidadeEf: new Prisma.Decimal(l.quantidadeEf), valorEf: new Prisma.Decimal(l.valorEf) }]));
+}
+
+/**
+ * Ei de um produto. Na primeira regularização é o stock no início do período ao custo declarado
+ * (`null` = custo em falta); nas seguintes é o Ef da anterior.
+ */
+function eiDoProduto(
+  inicial: boolean,
+  inicio: Decimal,
+  custoInicial: Decimal | undefined,
+  anterior: { quantidadeEf: Decimal; valorEf: Decimal } | undefined,
+): { quantidade: Decimal; valor: Decimal; emFalta: boolean } {
+  if (!inicial) return { quantidade: anterior?.quantidadeEf ?? ZERO, valor: anterior?.valorEf ?? ZERO, emFalta: false };
+  const quantidade = Prisma.Decimal.max(inicio, ZERO);
+  if (!quantidade.gt(0)) return { quantidade, valor: ZERO, emFalta: false };
+  if (!custoInicial) return { quantidade, valor: ZERO, emFalta: true };
+  return { quantidade, valor: quantidade.times(custoInicial).toDecimalPlaces(2), emFalta: false };
+}
+
+function entradaDoProduto(
+  produtoId: string,
+  ei: { quantidade: Decimal; valor: Decimal },
+  quantidadeEf: Decimal,
+  recepcao: { quantidade: Decimal; valor: Decimal } | undefined,
+): ProdutoParaValorizar {
+  return {
+    produtoId,
+    quantidadeEi: ei.quantidade,
+    valorEi: ei.valor,
+    quantidadeRecebida: recepcao?.quantidade ?? ZERO,
+    valorRecebido: recepcao?.valor ?? ZERO,
+    quantidadeEf,
+  };
+}
+
+function identificacao(porId: Map<string, ProdutoLido>, id: string): { sku: string; nome: string } {
+  const p = porId.get(id);
+  return p ? { sku: p.sku, nome: p.nome } : { sku: id, nome: '' };
+}
+
+/** Saldo de 211 anterior ao período e a parte que vem de exercícios encerrados — só na primeira. */
+async function dadosIniciais(tx: Tx, ctx: Ctx, periodo: PeriodoLido) {
+  return {
+    saldo211Anterior: await saldo211(tx, ctx, { dataInicio: { lt: periodo.dataInicio } }),
+    saldo211ExerciciosEncerrados: await saldo211(tx, ctx, {
+      dataInicio: { lt: periodo.dataInicio },
+      exercicio: { estado: { in: ['ENCERRADO', 'ENCERRADO_PROVISORIO'] } },
+    }),
+  };
 }
 
 async function calcular(
@@ -279,17 +360,11 @@ async function calcular(
 ): Promise<PrevisaoRegularizacao> {
   const { impedimentos, anteriorId } = await verificarOrdem(tx, ctx, periodo);
   const inicial = anteriorId === null;
-  const [quantidades, recepcoes, linhasAnteriores] = await Promise.all([
+  const [quantidades, recepcoes, eiAnterior] = await Promise.all([
     quantidadesNoInstante(tx, ctx, periodo.dataInicio, periodo.dataFim),
     recepcoesDoPeriodo(tx, ctx, periodo),
-    anteriorId
-      ? tx.linhaRegularizacaoInventario.findMany({
-          where: { tenantId: ctx.tenantId, regularizacaoId: anteriorId },
-          select: { produtoId: true, quantidadeEf: true, valorEf: true },
-        })
-      : Promise.resolve([]),
+    efAnterior(tx, ctx, anteriorId),
   ]);
-  const eiAnterior = new Map(linhasAnteriores.map((l) => [l.produtoId, l]));
   const ids = [...new Set([...quantidades.keys(), ...recepcoes.keys(), ...eiAnterior.keys()])];
   const produtos = await tx.produto.findMany({
     where: { tenantId: ctx.tenantId, id: { in: ids } },
@@ -299,64 +374,22 @@ async function calcular(
 
   const custosIniciais = decimais(custos.custosIniciais);
   const inicialEmFalta: ProdutoEmFalta[] = [];
-  const emFalta = (id: string, q: Decimal): ProdutoEmFalta => {
-    const p = porId.get(id);
-    return {
-      produtoId: id,
-      sku: p?.sku ?? id,
-      nome: p?.nome ?? '(produto removido)',
-      quantidade: q.toString(),
-      sugestao: (p?.precoCompra ?? ZERO).toString(),
-    };
-  };
-
   const entradas: ProdutoParaValorizar[] = ids.map((id) => {
     const q = quantidades.get(id) ?? { inicio: ZERO, fim: ZERO };
-    const r = recepcoes.get(id) ?? { quantidade: ZERO, valor: ZERO };
-    let quantidadeEi = ZERO;
-    let valorEi = ZERO;
-    if (inicial) {
-      quantidadeEi = Prisma.Decimal.max(q.inicio, ZERO);
-      if (quantidadeEi.gt(0)) {
-        const custo = custosIniciais.get(id);
-        if (custo) valorEi = quantidadeEi.times(custo).toDecimalPlaces(2);
-        else inicialEmFalta.push(emFalta(id, quantidadeEi));
-      }
-    } else {
-      const a = eiAnterior.get(id);
-      if (a) {
-        quantidadeEi = new Prisma.Decimal(a.quantidadeEf);
-        valorEi = new Prisma.Decimal(a.valorEf);
-      }
-    }
-    return {
-      produtoId: id,
-      quantidadeEi,
-      valorEi,
-      quantidadeRecebida: r.quantidade,
-      valorRecebido: r.valor,
-      quantidadeEf: q.fim,
-    };
+    const ei = eiDoProduto(inicial, q.inicio, custosIniciais.get(id), eiAnterior.get(id));
+    if (ei.emFalta) inicialEmFalta.push(produtoEmFalta(porId, id, ei.quantidade));
+    return entradaDoProduto(id, ei, q.fim, recepcoes.get(id));
   });
 
   const v = valorizarInventario(entradas, decimais(custos.custosDeclarados));
   const semCusto = v.semCusto
     // Quem já está em falta no Ei recebe o custo por aí; não o pedir duas vezes.
     .filter((id) => !inicialEmFalta.some((f) => f.produtoId === id))
-    .map((id) => emFalta(id, quantidades.get(id)?.fim ?? ZERO));
+    .map((id) => produtoEmFalta(porId, id, quantidades.get(id)?.fim ?? ZERO));
 
   const total211 = await saldo211(tx, ctx, { dataInicio: { lte: periodo.dataInicio } });
-  let dadosIniciais: { saldo211Anterior: Decimal; saldo211ExerciciosEncerrados: Decimal } | undefined;
-  if (inicial) {
-    dadosIniciais = {
-      saldo211Anterior: await saldo211(tx, ctx, { dataInicio: { lt: periodo.dataInicio } }),
-      saldo211ExerciciosEncerrados: await saldo211(tx, ctx, {
-        dataInicio: { lt: periodo.dataInicio },
-        exercicio: { estado: { in: ['ENCERRADO', 'ENCERRADO_PROVISORIO'] } },
-      }),
-    };
-  }
-  const r = montarRegularizacao({ valorEi: v.valorEi, valorEf: v.valorEf, saldo211: total211, inicial: dadosIniciais });
+  const iniciais = inicial ? await dadosIniciais(tx, ctx, periodo) : undefined;
+  const r = montarRegularizacao({ valorEi: v.valorEi, valorEf: v.valorEf, saldo211: total211, inicial: iniciais });
 
   return {
     periodo: { id: periodo.id, codigo: periodo.codigo, dataInicio: periodo.dataInicio, dataFim: periodo.dataFim },
@@ -364,12 +397,12 @@ async function calcular(
     impedimentos,
     inicialEmFalta,
     semCusto,
-    linhas: v.linhas.map((l) => ({ ...l, sku: porId.get(l.produtoId)?.sku ?? l.produtoId, nome: porId.get(l.produtoId)?.nome ?? '' })),
+    linhas: v.linhas.map((l) => ({ ...l, ...identificacao(porId, l.produtoId) })),
     valorEi: v.valorEi,
     valorEf: v.valorEf,
     compras: r.compras,
     cmv: r.cmv,
-    saldo211Anterior: dadosIniciais?.saldo211Anterior ?? ZERO,
+    saldo211Anterior: iniciais?.saldo211Anterior ?? ZERO,
     ajusteResultadosTransitados: r.ajusteResultadosTransitados,
     ajusteCusto: r.ajusteCusto,
     partidas: r.partidas,
@@ -381,58 +414,92 @@ export async function preverRegularizacao(input: RegularizarInput, ctx: Ctx): Pr
   return prismaBase.$transaction(async (tx) => calcular(tx, ctx, await lerPeriodo(tx, input.periodoId, ctx, false), input));
 }
 
+/** Recusa com o primeiro impedimento (todos nos detalhes) ou com os custos em falta. */
+function exigirRegularizavel(p: PrevisaoRegularizacao): void {
+  if (p.impedimentos.length) {
+    throw new BusinessRuleError(p.impedimentos[0], `Regularização recusada: ${p.impedimentos.join(', ')}`, {
+      impedimentos: p.impedimentos,
+    });
+  }
+  const nomes = [...p.inicialEmFalta, ...p.semCusto].map((x) => x.sku);
+  if (!nomes.length) return;
+  throw new BusinessRuleError(
+    p.inicialEmFalta.length ? 'INVENTARIO_INICIAL_EM_FALTA' : 'PRODUTO_SEM_CUSTO',
+    `Falta o custo unitário de ${nomes.length} produto(s): ${nomes.slice(0, 10).join(', ')}` +
+      (nomes.length > 10 ? ` e mais ${nomes.length - 10}.` : '.'),
+    { inicialEmFalta: p.inicialEmFalta, semCusto: p.semCusto },
+  );
+}
+
+async function lancarRegularizacao(tx: Tx, ctx: Ctx, periodo: PeriodoLido, partidas: PartidaRegularizacao[]) {
+  if (!partidas.length) return null;
+  return registarLancamentoContabilistico(
+    tx,
+    {
+      data: periodo.dataFim,
+      diarioTipo: 'OPERACOES',
+      origem: 'AJUSTE',
+      documentoOrigemId: periodo.id,
+      documentoOrigemTipo: ORIGEM_REGULARIZACAO_INVENTARIO,
+      historico: `Regularização de inventário ${periodo.codigo}`,
+      partidas: partidas.map((x) => ({ ...x, valor: x.valor.toString() })),
+    },
+    ctx,
+  );
+}
+
+/** Próxima versão do período e quem regulariza (sub do Keycloak para o trilho). */
+async function versaoEAutor(tx: Tx, ctx: Ctx, periodoId: string) {
+  const ultima = await tx.regularizacaoInventario.findFirst({
+    where: { tenantId: ctx.tenantId, periodoId },
+    orderBy: { versao: 'desc' },
+    select: { versao: true },
+  });
+  const utilizador = await tx.user.findFirst({
+    where: { id: ctx.userId, tenantId: ctx.tenantId },
+    select: { keycloakSub: true },
+  });
+  return { versao: (ultima?.versao ?? 0) + 1, keycloakSub: utilizador?.keycloakSub ?? ctx.userId };
+}
+
+/** Grava as linhas com movimento (as que estão a zero em tudo não dizem nada). */
+async function gravarLinhas(tx: Tx, ctx: Ctx, regularizacaoId: string, linhas: LinhaPrevisao[]) {
+  const comMovimento = linhas.filter(
+    (l) => !(l.quantidadeEi.isZero() && l.quantidadeRecebida.isZero() && l.quantidadeEf.isZero() && l.valorRecebido.isZero()),
+  );
+  if (!comMovimento.length) return;
+  await tx.linhaRegularizacaoInventario.createMany({
+    data: comMovimento.map((l) => ({
+      tenantId: ctx.tenantId,
+      regularizacaoId,
+      produtoId: l.produtoId,
+      produtoSku: l.sku,
+      produtoNome: l.nome,
+      quantidadeEi: l.quantidadeEi,
+      valorEi: l.valorEi,
+      quantidadeRecebida: l.quantidadeRecebida,
+      valorRecebido: l.valorRecebido,
+      quantidadeEf: l.quantidadeEf,
+      custoUnitario: l.custoUnitario,
+      valorEf: l.valorEf,
+      origemCusto: l.origemCusto,
+    })),
+  });
+}
+
 export async function regularizarInventario(input: RegularizarInput, ctx: Ctx) {
   return prismaBase.$transaction(async (tx) => {
     await trancarTenant(tx, ctx);
     const periodo = await lerPeriodo(tx, input.periodoId, ctx, true);
     const p = await calcular(tx, ctx, periodo, input);
-    if (p.impedimentos.length) {
-      throw new BusinessRuleError(p.impedimentos[0], `Regularização recusada: ${p.impedimentos.join(', ')}`, {
-        impedimentos: p.impedimentos,
-      });
-    }
-    if (p.inicialEmFalta.length || p.semCusto.length) {
-      const codigo = p.inicialEmFalta.length ? 'INVENTARIO_INICIAL_EM_FALTA' : 'PRODUTO_SEM_CUSTO';
-      const nomes = [...p.inicialEmFalta, ...p.semCusto].map((x) => x.sku);
-      throw new BusinessRuleError(
-        codigo,
-        `Falta o custo unitário de ${nomes.length} produto(s): ${nomes.slice(0, 10).join(', ')}` +
-          (nomes.length > 10 ? ` e mais ${nomes.length - 10}.` : '.'),
-        { inicialEmFalta: p.inicialEmFalta, semCusto: p.semCusto },
-      );
-    }
-
-    const { partidas } = p;
-    const lancamento = partidas.length
-      ? await registarLancamentoContabilistico(
-          tx,
-          {
-            data: periodo.dataFim,
-            diarioTipo: 'OPERACOES',
-            origem: 'AJUSTE',
-            documentoOrigemId: periodo.id,
-            documentoOrigemTipo: 'RegularizacaoInventario',
-            historico: `Regularização de inventário ${periodo.codigo}`,
-            partidas: partidas.map((x) => ({ ...x, valor: x.valor.toString() })),
-          },
-          ctx,
-        )
-      : null;
-
-    const ultima = await tx.regularizacaoInventario.findFirst({
-      where: { tenantId: ctx.tenantId, periodoId: periodo.id },
-      orderBy: { versao: 'desc' },
-      select: { versao: true },
-    });
-    const utilizador = await tx.user.findFirst({
-      where: { id: ctx.userId, tenantId: ctx.tenantId },
-      select: { keycloakSub: true },
-    });
+    exigirRegularizavel(p);
+    const lancamento = await lancarRegularizacao(tx, ctx, periodo, p.partidas);
+    const { versao, keycloakSub } = await versaoEAutor(tx, ctx, periodo.id);
     const reg = await tx.regularizacaoInventario.create({
       data: {
         tenantId: ctx.tenantId,
         periodoId: periodo.id,
-        versao: (ultima?.versao ?? 0) + 1,
+        versao,
         inicial: p.inicial,
         lancamentoId: lancamento?.id ?? null,
         valorEi: p.valorEi,
@@ -443,32 +510,11 @@ export async function regularizarInventario(input: RegularizarInput, ctx: Ctx) {
         ajusteResultadosTransitados: p.ajusteResultadosTransitados,
         ajusteCusto: p.ajusteCusto,
         regularizadoPorId: ctx.userId,
-        keycloakSub: utilizador?.keycloakSub ?? ctx.userId,
+        keycloakSub,
         requestId: getRequestContext()?.requestId ?? null,
       },
     });
-    const linhas = p.linhas.filter(
-      (l) => !(l.quantidadeEi.isZero() && l.quantidadeRecebida.isZero() && l.quantidadeEf.isZero() && l.valorRecebido.isZero()),
-    );
-    if (linhas.length) {
-      await tx.linhaRegularizacaoInventario.createMany({
-        data: linhas.map((l) => ({
-          tenantId: ctx.tenantId,
-          regularizacaoId: reg.id,
-          produtoId: l.produtoId,
-          produtoSku: l.sku,
-          produtoNome: l.nome,
-          quantidadeEi: l.quantidadeEi,
-          valorEi: l.valorEi,
-          quantidadeRecebida: l.quantidadeRecebida,
-          valorRecebido: l.valorRecebido,
-          quantidadeEf: l.quantidadeEf,
-          custoUnitario: l.custoUnitario,
-          valorEf: l.valorEf,
-          origemCusto: l.origemCusto,
-        })),
-      });
-    }
+    await gravarLinhas(tx, ctx, reg.id, p.linhas);
     return reg;
   });
 }
@@ -478,9 +524,14 @@ export async function estornarRegularizacaoInventario(input: EstornarRegularizac
     await trancarTenant(tx, ctx);
     const reg = await tx.regularizacaoInventario.findFirst({
       where: { id: input.regularizacaoId, tenantId: ctx.tenantId },
-      select: { id: true, estado: true, lancamentoId: true, periodo: { select: { dataInicio: true, dataFim: true } } },
+      select: { id: true, estado: true, lancamentoId: true, periodoId: true, periodo: { select: { dataInicio: true, dataFim: true } } },
     });
     if (!reg) throw new NotFoundError('Regularização não encontrada');
+    // Sem lançamento, nada mais travaria o estorno num período já fechado (revisão G5, m1).
+    const periodo = await lerPeriodo(tx, reg.periodoId, ctx, true);
+    if (periodo.estado !== 'ABERTO') {
+      throw new BusinessRuleError('PERIODO_FECHADO', `O período ${periodo.codigo} está fechado; reabra-o para estornar a regularização.`);
+    }
     if (reg.estado !== 'REGULARIZADA') {
       throw new BusinessRuleError('TRANSICAO_INVALIDA', 'Transição inválida de regularização: já está estornada.');
     }
@@ -494,7 +545,12 @@ export async function estornarRegularizacaoInventario(input: EstornarRegularizac
       );
     }
     if (reg.lancamentoId) {
-      await estornarLancamentoEmTx(tx, { lancamentoId: reg.lancamentoId, motivo: input.motivo, data: reg.periodo.dataFim }, ctx);
+      await estornarLancamentoEmTx(
+        tx,
+        { lancamentoId: reg.lancamentoId, motivo: input.motivo, data: reg.periodo.dataFim },
+        ctx,
+        { regularizacaoInventario: true },
+      );
     }
     const { count } = await tx.regularizacaoInventario.updateMany({
       where: { id: reg.id, tenantId: ctx.tenantId, estado: 'REGULARIZADA' },

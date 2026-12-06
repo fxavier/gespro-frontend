@@ -289,4 +289,158 @@ describe.skipIf(skip)('#764 — regularização de inventário (ADR-0042) — DB
     );
     expect(nova.versao).toBe(2);
   });
+  it('sistema de inventário: recusa o permanente e sair do periódico com regularizações activas; a previsão não escreve', async () => {
+    const permanente = await capturarErro(() => noCtx(() => reg.definirSistemaInventario({ sistema: 'PERMANENTE' }, ctx)));
+    expect(permanente?.code).toBe('SISTEMA_INVENTARIO_INDISPONIVEL');
+    const sair = await capturarErro(() => noCtx(() => reg.definirSistemaInventario({ sistema: 'NAO_APLICAVEL' }, ctx)));
+    expect(sair?.code).toBe('SISTEMA_COM_REGULARIZACOES');
+
+    const antes = await db.regularizacaoInventario.count({ where: { tenantId: TENANT } });
+    const abrilId = (await periodo('2026-04')).id;
+    const previsao = await noCtx(() => reg.preverRegularizacao({ periodoId: abrilId }, ctx));
+    expect(previsao.impedimentos).toContain('PERIODO_JA_REGULARIZADO');
+    expect(await db.regularizacaoInventario.count({ where: { tenantId: TENANT } })).toBe(antes);
+  });
+
+  // -------------------------------------------------------------------------
+  // Revisão G5 (B1, M1a, M1b, m1) — oráculos do verificador, escritos a partir das regras e não
+  // do código. Estado à entrada: Abril regularizado (versão 2), Maio por regularizar, sistema
+  // PERIODICO, Janeiro–Março fechados. Razão: 211 = 0 · 223 = 1 560 · 6112 = 2 540.
+  // -------------------------------------------------------------------------
+
+  const activaDe = async (codigo: string) =>
+    db.regularizacaoInventario.findFirst({
+      where: { tenantId: TENANT, periodoId: (await periodo(codigo)).id, estado: 'REGULARIZADA' },
+    });
+
+  const INVENTARIO = ['INVENTARIO_NAO_REGULARIZADO', 'INVENTARIO_REGULARIZACAO_DESACTUALIZADA', 'SISTEMA_INVENTARIO_POR_ESCOLHER'];
+  const impedimentosDeInventario = async (codigo: string) =>
+    (await impedimentosDoFecho(codigo)).filter((i) => INVENTARIO.includes(i));
+
+  it('B1 — TEM de lançar: o lançamento da regularização não se estorna pelo estorno genérico; a regularização e o razão ficam como estavam', async () => {
+    const abril = await activaDe('2026-04');
+    expect(abril.lancamentoId, 'pré-condição: a regularização de Abril tem lançamento').toBeTruthy();
+
+    const generico = await capturarErro(() =>
+      noCtx(() => conta.estornarLancamento({ lancamentoId: abril.lancamentoId, motivo: 'Estorno pelo razão' }, ctx)),
+    );
+    expect(generico?.code).toBe('LANCAMENTO_DE_REGULARIZACAO');
+
+    // O núcleo em tx, sem a opção que só o serviço da regularização passa, recusa igual.
+    const emTx = await capturarErro(() =>
+      noCtx(() =>
+        db.$transaction((tx: any) =>
+          conta.estornarLancamentoEmTx(tx, { lancamentoId: abril.lancamentoId, motivo: 'Estorno em tx alheia' }, ctx),
+        ),
+      ),
+    );
+    expect(emTx?.code).toBe('LANCAMENTO_DE_REGULARIZACAO');
+
+    const depois = await db.regularizacaoInventario.findFirst({ where: { id: abril.id } });
+    expect(depois.estado).toBe('REGULARIZADA');
+    expect(depois.estornadoEm).toBeNull();
+    expect((await db.lancamento.findFirst({ where: { id: abril.lancamentoId } })).status).toBe('LANCADO');
+    expect(await saldo('211')).toBe('0.00');
+    expect(await saldo('223')).toBe('1560.00');
+    expect(await saldo('6112')).toBe('2540.00');
+    expect(await impedimentosDeInventario('2026-04')).toEqual([]);
+  });
+
+  it('M1b — a 211 mexida no período depois de regularizar desactualiza a regularização; estornar e regularizar de novo repõe', async () => {
+    // Acabada de fazer, a regularização não se desactualiza a si própria (o lançamento dela credita a 211).
+    expect(await impedimentosDeInventario('2026-04')).toEqual([]);
+
+    // Um lançamento do período que não toca na 211 não a desactualiza.
+    await noCtx(() =>
+      db.$transaction((tx: any) =>
+        conta.registarLancamentoContabilistico(
+          tx,
+          {
+            data: new Date('2026-04-24T10:00:00Z'),
+            diarioTipo: 'OPERACOES',
+            origem: 'AJUSTE',
+            documentoOrigemId: 'teste-g5-sem-211',
+            documentoOrigemTipo: 'Teste',
+            historico: 'Rendimento de Abril lançado tarde (teste)',
+            partidas: [
+              { contaCodigo: '121', tipo: 'DEBITO', valor: '100' },
+              { contaCodigo: '711', tipo: 'CREDITO', valor: '100' },
+            ],
+          },
+          ctx,
+        ),
+      ),
+    );
+    expect(await impedimentosDeInventario('2026-04')).toEqual([]);
+
+    // Uma compra com data de Abril, lançada agora: a 211 que a regularização zerou volta a ter saldo.
+    await compra211('300', '2026-04-25T10:00:00Z');
+    expect(await saldo('211')).toBe('300.00');
+    expect(await impedimentosDeInventario('2026-04')).toEqual(['INVENTARIO_REGULARIZACAO_DESACTUALIZADA']);
+    // Maio não tem regularização nenhuma: continua «por regularizar», não «desactualizada».
+    expect(await impedimentosDeInventario('2026-05')).toEqual(['INVENTARIO_NAO_REGULARIZADO']);
+
+    // Sai-se pelo caminho normal: estornar a regularização e regularizar de novo.
+    const antiga = await activaDe('2026-04');
+    await noCtx(() => reg.estornarRegularizacaoInventario({ regularizacaoId: antiga.id, motivo: 'Compra lançada depois' }, ctx));
+    expect(await impedimentosDeInventario('2026-04')).toEqual(['INVENTARIO_NAO_REGULARIZADO']);
+    const nova: any = await noCtx(() =>
+      reg.regularizarInventario(
+        { periodoId: antiga.periodoId, custosIniciais: { [produtoA]: '100' }, custosDeclarados: { [produtoB]: '40' } },
+        ctx,
+      ),
+    );
+    expect(nova.versao).toBe(3);
+    expect(await saldo('211')).toBe('0.00');
+    expect(await impedimentosDeInventario('2026-04')).toEqual([]);
+  });
+
+  it('m1 — TEM de lançar: regularização de um período fechado não se estorna (mesmo sem lançamento); reaberto, estorna', async () => {
+    const maioId = (await periodo('2026-05')).id;
+    const junhoId = (await periodo('2026-06')).id;
+    await noCtx(() => reg.regularizarInventario({ periodoId: maioId }, ctx));
+    const junho: any = await noCtx(() => reg.regularizarInventario({ periodoId: junhoId }, ctx));
+    // Junho não tem compras nem saídas: Ei = Ef, sem partidas. É o caso que nenhum lançamento protege.
+    expect(junho.cmv.toString()).toBe('0');
+    expect(junho.lancamentoId, 'pré-condição: a regularização de Junho não tem lançamento').toBeNull();
+
+    await db.periodoContabil.updateMany({ where: { tenantId: TENANT, codigo: '2026-06' }, data: { estado: 'FECHADO' } });
+    const erro = await capturarErro(() =>
+      noCtx(() => reg.estornarRegularizacaoInventario({ regularizacaoId: junho.id, motivo: 'Depois do fecho' }, ctx)),
+    );
+    expect(erro?.code).toBe('PERIODO_FECHADO');
+    const intacta = await db.regularizacaoInventario.findFirst({ where: { id: junho.id } });
+    expect(intacta.estado).toBe('REGULARIZADA');
+    expect(intacta.estornadoEm).toBeNull();
+
+    await db.periodoContabil.updateMany({ where: { tenantId: TENANT, codigo: '2026-06' }, data: { estado: 'ABERTO' } });
+    const estornada: any = await noCtx(() =>
+      reg.estornarRegularizacaoInventario({ regularizacaoId: junho.id, motivo: 'Período reaberto' }, ctx),
+    );
+    expect(estornada.estado).toBe('ESTORNADA');
+  });
+
+  it('M1a — TEM de lançar: o período que contém hoje ainda não terminou e não se regulariza; um período terminado não leva esse impedimento', async () => {
+    const agora = new Date();
+    const corrente: { id: string; codigo: string } = await noCtx(() =>
+      db.$transaction((tx: any) => conta.resolverPeriodo(tx, agora, TENANT, USER), { timeout: 60_000 }),
+    );
+    expect(corrente.codigo).toBe(conta.periodoFiscalDe(agora));
+    const antes = await db.regularizacaoInventario.count({ where: { tenantId: TENANT } });
+    const lancamentosAntes = await db.lancamento.count({ where: { tenantId: TENANT } });
+
+    const previsao = await noCtx(() => reg.preverRegularizacao({ periodoId: corrente.id }, ctx));
+    expect(previsao.impedimentos).toContain('PERIODO_POR_TERMINAR');
+
+    const erro = await capturarErro(() => noCtx(() => reg.regularizarInventario({ periodoId: corrente.id }, ctx)));
+    expect(erro, 'regularizar o período corrente tem de lançar').toBeDefined();
+    expect(erro.details?.impedimentos).toContain('PERIODO_POR_TERMINAR');
+    expect(await db.regularizacaoInventario.count({ where: { tenantId: TENANT } })).toBe(antes);
+    expect(await db.lancamento.count({ where: { tenantId: TENANT } })).toBe(lancamentosAntes);
+
+    // Junho terminou há muito (e ficou sem regularização activa no caso anterior): o impedimento não aparece.
+    const junhoId = (await periodo('2026-06')).id;
+    const junho = await noCtx(() => reg.preverRegularizacao({ periodoId: junhoId }, ctx));
+    expect(junho.impedimentos).toEqual([]);
+  });
 });
