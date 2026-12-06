@@ -16,8 +16,8 @@ a marca partilhada em `packages/brand` (tokens, logótipos, `cores.json`); confi
 **`wt/` são 30 worktrees, e a maioria é PRÉ-monorepo** — cada uma tem o ERP em `<worktree>/src/`, não em
 `apps/erp/src/`. Estão no `.gitignore`, por isso `git grep` e o `rg` por omissão não lhes tocam; **`grep -r`,
 `find` e `ls` a partir da raiz tocam**, e devolvem o ficheiro certo no sítio errado: as Server Actions reais
-são **22** em `apps/erp/src/server/actions/`, e um `find` da raiz por `*/src/server/actions/*.ts` devolve
-**629** — quase todas fantasmas de um layout que já não existe. Editar um deles não dá erro
+são **30** em `apps/erp/src/server/actions/`, e um `find` da raiz por `*/src/server/actions/*.ts` devolve
+**mais de 700** — quase todas fantasmas de um layout que já não existe. Editar um deles não dá erro
 nenhum: dá uma alteração que nunca chega ao produto. Prefere `git grep`/`rg`, ou arranca a busca de
 `apps/erp/`. (`src/` na raiz é só `.DS_Store` e é ignorado.)
 
@@ -517,6 +517,11 @@ client-safe, e a leitura é do `plano.service.ts` (server-only). `Assinatura.pla
 (`arquivadoEm` preenchido). Escolher um plano inexistente ou arquivado (registo, mudança de plano, checkout)
 dá `PLANO_INDISPONIVEL`. O Price ID do Stripe vem da coluna da tabela e, se vazia, da variável
 `STRIPE_PRICE_<CODIGO>_<CICLO>` (`resolverPriceId`); sem nenhum, `PRICE_NAO_CONFIGURADO`.
+**O [ADR-0052](docs/decisions/ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) (Aceite, ainda por
+implementar — Fase 2 da spec 26) substitui isto**: o ERP passa a criar `Product`/`Price` no Stripe ao gravar o preço no
+`/plataforma` (deixa de haver Price ID colado), moeda única USD, preço novo só para checkouts novos, e nasce o plano
+`CUSTOM` (zero módulos incluídos, só adicionais, limites `-1`; nunca opera o Núcleo sem pelo menos um adicional —
+`CUSTOM_SEM_MODULOS`). Código novo de faturação segue o ADR-0052, não o §4 do ADR-0049.
 
 **Administrador de plataforma (ADR-0049 §5)** — é o papel de realm Keycloak `plataforma-admin` (local:
 `plataforma@gespro.mz` / `demo1234`), não um papel de tenant: a sessão é **sem `tenantId`** (`Session.user.tenantId` é
