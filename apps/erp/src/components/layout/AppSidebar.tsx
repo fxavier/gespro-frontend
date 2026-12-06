@@ -12,7 +12,7 @@ import {
   Clock, Wallet, Ticket, UserCog, Calendar,
   Award, GraduationCap, Factory, FileBarChart2, PackageSearch, LineChart,
   RotateCcw, FilePlus2, AlertCircle, BookMarked as JournalIcon, CreditCard,
-  PanelLeftClose, PanelLeftOpen, Settings, PercentCircle, ListOrdered, Scale,
+  PanelLeftClose, PanelLeftOpen, Settings, PercentCircle, Boxes, ListOrdered, Scale,
   Target,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -126,6 +126,7 @@ const menuItems: MenuItem[] = [
       { title: 'Reconciliação', href: '/contabilidade/reconciliacao', icon: Landmark },
       { title: 'Exercícios', href: '/contabilidade/exercicios', icon: Calendar },
       { title: 'Apuramento de IVA', href: '/contabilidade/iva', icon: PercentCircle },
+      { title: 'Regularização de inventário', href: '/contabilidade/regularizacao-inventario', icon: Boxes },
       { title: 'Faturação', href: '/faturacao/dashboard', icon: Receipt },
       // #149 — numeração dos documentos; quem só lê vê a lista sem acções.
       { title: 'Séries de documento', href: '/faturacao/series', icon: ListOrdered },
