@@ -37,6 +37,31 @@ export const TEXTO_IMPEDIMENTO_FECHO: Record<string, string> = {
     'O período anterior ainda está aberto. O fecho tem de ser feito por ordem: feche o mês anterior primeiro.',
   IVA_NAO_APURADO:
     'O apuramento do IVA do período ainda não foi executado. Apure o IVA em Contabilidade → Apuramento de IVA antes de fechar o período.',
+  INVENTARIO_NAO_REGULARIZADO:
+    'O inventário do período ainda não foi regularizado, e sem isso a DRE não tem o custo das mercadorias vendidas. Regularize em Contabilidade → Regularização de inventário antes de fechar o período.',
+  SISTEMA_INVENTARIO_POR_ESCOLHER:
+    'Houve movimentos de stock neste período, mas o sistema de inventário ainda não foi escolhido, por isso o custo das vendas não é apurado. Escolha-o em Contabilidade → Regularização de inventário.',
+};
+
+/** Textos por código de recusa da regularização de inventário (ADR-0042, #764). */
+export const TEXTOS_RECUSA_REGULARIZACAO: Record<string, string> = {
+  REGULARIZACAO_PERIODO_ENCERRAMENTO:
+    'O período 13 é o do encerramento do exercício e não tem inventário a regularizar.',
+  PERIODO_FECHADO: 'O período está fechado. Só se regulariza um período aberto.',
+  SISTEMA_INVENTARIO_NAO_PERIODICO:
+    'O tenant não está no sistema de inventário periódico. Escolha «Periódico» no topo desta página.',
+  PERIODO_JA_REGULARIZADO:
+    'Este período já tem uma regularização activa. Para a corrigir, estorne-a e regularize de novo.',
+  REGULARIZACAO_POSTERIOR_ACTIVA:
+    'Há um período posterior já regularizado. Estorne primeiro as regularizações mais recentes, da última para trás.',
+  REGULARIZACAO_ANTERIOR_EM_FALTA:
+    'O período mensal anterior não está regularizado. As regularizações fazem-se por ordem: o inventário final de um mês é o inicial do seguinte.',
+  PRIMEIRA_REGULARIZACAO_FORA_DO_PRIMEIRO_PERIODO_ABERTO:
+    'A primeira regularização faz-se no primeiro período aberto, que é onde o inventário inicial é declarado.',
+  INVENTARIO_INICIAL_EM_FALTA:
+    'Declare o custo unitário de cada produto que tinha stock no início do período. Sem ele, o primeiro custo das vendas ficaria errado.',
+  PRODUTO_SEM_CUSTO:
+    'Há produtos com stock no fim do período sem custo conhecido (nem inventário inicial, nem compra no período). Declare o custo unitário de cada um.',
 };
 
 /** Textos por código de recusa do apuramento de IVA. */

@@ -2143,6 +2143,8 @@ export async function listarPeriodos(
  * 6. PERIODO_ANTERIOR_ABERTO   — o período anterior está fechado (ordem estrita)
  *
  * 7. IVA_NAO_APURADO — o apuramento do IVA do período está feito (ADR-0034)
+ * 8. INVENTARIO_NAO_REGULARIZADO (sistema periódico) / SISTEMA_INVENTARIO_POR_ESCOLHER (sem
+ *    sistema e com stock movimentado no período) — ADR-0042 §5, #764
  *
  * Período 13 (encerramento): só 1, 5 e 6 — sem operações nem IVA (ADR-0035 §2/§7, #138).
  */
@@ -2186,6 +2188,7 @@ export async function fecharPeriodo(
     // o seu instante cai dentro do período 12, que já carregou as verificações por
     // datas e o apuramento. Saltam-se 2, 3, 4 e 7; ficam 1, 5 e 6.
     const encerramento = periodo.ordem === 13;
+    let periodoFiltro: { gte: Date; lte: Date } | undefined; // limites do período (2, 4 e 8)
 
     if (!encerramento) {
       // 2. Nenhuma sessão de caixa aberta com abertura no período
@@ -2217,7 +2220,7 @@ export async function fecharPeriodo(
       }
 
       // 4. Todo documento fiscal emitido (Fatura, NotaCredito, NotaDebito) tem lancamentoId
-      const periodoFiltro = perDb ? { gte: perDb.data_inicio, lte: perDb.data_fim } : undefined;
+      periodoFiltro = perDb ? { gte: perDb.data_inicio, lte: perDb.data_fim } : undefined;
       const [faturasSL, ncSL, ndSL] = await Promise.all([
         tx.fatura.count({
           where: { tenantId: ctx.tenantId, status: { in: ['EMITIDA', 'PAGA', 'PARCIALMENTE_PAGA', 'VENCIDA'] }, lancamentoId: null, dataEmissao: periodoFiltro },
@@ -2269,6 +2272,26 @@ export async function fecharPeriodo(
         select: { id: true },
       });
       if (!ivaApurado) impedimentos.push('IVA_NAO_APURADO');
+
+      // 8. Custo das vendas (ADR-0042 §5 + adenda, #764): no sistema periódico o período só fecha
+      //    regularizado; sem sistema escolhido, só fecha se não houve stock movimentado nele.
+      const cf = await tx.configuracaoFiscal.findFirst({
+        where: { tenantId: ctx.tenantId },
+        select: { sistemaInventario: true },
+      });
+      const sistema = cf?.sistemaInventario ?? 'NAO_APLICAVEL';
+      if (sistema === 'PERIODICO') {
+        const regularizada = await tx.regularizacaoInventario.findFirst({
+          where: { tenantId: ctx.tenantId, periodoId: periodo.id, estado: 'REGULARIZADA' },
+          select: { id: true },
+        });
+        if (!regularizada) impedimentos.push('INVENTARIO_NAO_REGULARIZADO');
+      } else if (sistema === 'NAO_APLICAVEL' && periodoFiltro) {
+        const movimentos = await tx.movimentoStock.count({
+          where: { tenantId: ctx.tenantId, createdAt: periodoFiltro },
+        });
+        if (movimentos > 0) impedimentos.push('SISTEMA_INVENTARIO_POR_ESCOLHER');
+      }
     }
 
     if (impedimentos.length > 0) {

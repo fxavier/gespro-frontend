@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   userFindFirst:    vi.fn(),
   reaberturaPeriodoCreate: vi.fn(),
   apuramentoIvaFindFirst: vi.fn(),
+  configuracaoFiscalFindFirst: vi.fn(), // #764
+  movimentoStockCount: vi.fn(),         // #764
+  regularizacaoInventarioFindFirst: vi.fn(), // #764 (verificador)
   transaction:      vi.fn(),
   queryRaw:         vi.fn(),
 }));
@@ -42,6 +45,9 @@ vi.mock('@/server/db/client', () => {
     user:               { findFirst: mocks.userFindFirst },
     reaberturaPeriodo:  { create: mocks.reaberturaPeriodoCreate },
     apuramentoIva:      { findFirst: mocks.apuramentoIvaFindFirst },
+    configuracaoFiscal: { findFirst: mocks.configuracaoFiscalFindFirst },
+    movimentoStock:     { count: mocks.movimentoStockCount },
+    regularizacaoInventario: { findFirst: mocks.regularizacaoInventarioFindFirst },
     $queryRaw:          mocks.queryRaw,
   };
   return {
@@ -78,6 +84,9 @@ beforeEach(() => {
   mocks.notaCreditoCount.mockResolvedValue(0);      // default: no NC without lancamento
   mocks.notaDebitoCount.mockResolvedValue(0);       // default: no ND without lancamento
   mocks.apuramentoIvaFindFirst.mockResolvedValue(null); // default: sem apuramento
+  mocks.configuracaoFiscalFindFirst.mockResolvedValue(null); // #764: sem sistema de inventário escolhido…
+  mocks.movimentoStockCount.mockResolvedValue(0);           // …e sem stock movimentado: o impedimento 8 cala-se
+  mocks.regularizacaoInventarioFindFirst.mockResolvedValue(null); // #764: sem regularização (só pesa em PERIODICO)
   mocks.transaction.mockImplementation((cb: (tx: unknown) => Promise<unknown>) =>
     cb({
       periodoContabil:    { findFirst: mocks.periodoFindFirst, upsert: mocks.periodoUpsert, update: mocks.periodoUpdate },
@@ -92,6 +101,9 @@ beforeEach(() => {
       user:               { findFirst: mocks.userFindFirst },
       reaberturaPeriodo:  { create: mocks.reaberturaPeriodoCreate },
       apuramentoIva:      { findFirst: mocks.apuramentoIvaFindFirst },
+      configuracaoFiscal: { findFirst: mocks.configuracaoFiscalFindFirst },
+      movimentoStock:     { count: mocks.movimentoStockCount },
+      regularizacaoInventario: { findFirst: mocks.regularizacaoInventarioFindFirst },
       $queryRaw:          mocks.queryRaw,
     }),
   );
@@ -311,6 +323,177 @@ describe('fecharPeriodo — sucesso', () => {
         data: expect.objectContaining({ estado: 'FECHADO' }),
       }),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// fecharPeriodo — pré-condição 8: custo das vendas (ADR-0042 §5 + adenda 2026-12-06, #764)
+//
+// Oráculo escrito pelo verificador, a partir do ADR e não da implementação:
+//  - PERIODICO  ⇒ o período só fecha com uma regularização REGULARIZADA dele
+//                 (uma ESTORNADA não conta) — INVENTARIO_NAO_REGULARIZADO;
+//  - NAO_APLICAVEL (ou tenant sem ConfiguracaoFiscal) ⇒ só fecha se não houve
+//                 stock movimentado no período — SISTEMA_INVENTARIO_POR_ESCOLHER;
+//  - período 13 (encerramento): só 1, 5 e 6 (ADR-0035 §2/§7) — o 8 não se aplica;
+//  - vem com os outros em impedimentos[], nunca sozinho à frente deles.
+// ---------------------------------------------------------------------------
+
+const INICIO_JUNHO = new Date('2026-05-31T22:00:00Z');
+const FIM_JUNHO = new Date('2026-06-30T21:59:59.999Z');
+
+function sistemaInventario(sistema: 'NAO_APLICAVEL' | 'PERIODICO' | null) {
+  mocks.configuracaoFiscalFindFirst.mockResolvedValue(sistema ? { sistemaInventario: sistema } : null);
+}
+
+/**
+ * O fecho do período 13: FOR UPDATE, estado do exercício, período anterior — as datas não se leem
+ * (ADR-0035 §2/§7: sem verificações por datas). A fila tem de ser exacta: o `clearAllMocks` não
+ * esvazia os `Once` por consumir e um a mais vaza para o teste seguinte.
+ */
+function setupFechoPeriodo13() {
+  setupFechoOk({ ivaApurado: false });
+  mocks.queryRaw.mockReset();
+  mocks.queryRaw
+    .mockResolvedValueOnce([{
+      id: 'per-13', codigo: '2026-13', estado: 'ABERTO',
+      exercicioId: 'exc-1', ordem: 13, tenantId: CTX.tenantId,
+    }])
+    .mockResolvedValueOnce([{ estado: 'ABERTO' }])
+    .mockResolvedValueOnce([{ estado: 'FECHADO' }]);
+  mocks.periodoUpdate.mockResolvedValue({ id: 'per-13', codigo: '2026-13', estado: 'FECHADO' });
+}
+
+describe('fecharPeriodo — pré-condição 8: INVENTARIO_NAO_REGULARIZADO (sistema PERIODICO)', () => {
+  it('impedimento quando o tenant é PERIODICO e o período não tem regularização', async () => {
+    setupFechoOk();
+    sistemaInventario('PERIODICO');
+    mocks.regularizacaoInventarioFindFirst.mockResolvedValue(null);
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.impedimentos).toEqual(['INVENTARIO_NAO_REGULARIZADO']);
+    expect(mocks.periodoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('fecha quando o tenant é PERIODICO e o período está regularizado', async () => {
+    setupFechoOk();
+    sistemaInventario('PERIODICO');
+    mocks.regularizacaoInventarioFindFirst.mockResolvedValue({ id: 'reg-1' });
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(true);
+    expect(mocks.periodoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('procura a regularização DESTE tenant, DESTE período e só REGULARIZADA (a estornada não conta)', async () => {
+    setupFechoOk();
+    sistemaInventario('PERIODICO');
+    await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(mocks.regularizacaoInventarioFindFirst).toHaveBeenCalledTimes(1);
+    expect(mocks.regularizacaoInventarioFindFirst.mock.calls[0][0].where).toEqual({
+      tenantId: CTX.tenantId,
+      periodoId: 'per-1',
+      estado: 'REGULARIZADA',
+    });
+  });
+
+  it('em PERIODICO o stock movimentado não acrescenta SISTEMA_INVENTARIO_POR_ESCOLHER (o sistema está escolhido)', async () => {
+    setupFechoOk();
+    sistemaInventario('PERIODICO');
+    mocks.movimentoStockCount.mockResolvedValue(7);
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.impedimentos).toEqual(['INVENTARIO_NAO_REGULARIZADO']);
+  });
+
+  it('vem com os outros impedimentos, não em vez deles', async () => {
+    setupFechoOk({ rascunhos: 1, estadoAnterior: 'ABERTO', ivaApurado: false });
+    sistemaInventario('PERIODICO');
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect([...r.impedimentos].sort()).toEqual(
+        ['INVENTARIO_NAO_REGULARIZADO', 'IVA_NAO_APURADO', 'PERIODO_ANTERIOR_ABERTO', 'RASCUNHOS_NO_PERIODO'],
+      );
+    }
+  });
+
+  it('período 13 (encerramento): fecha sem regularização, mesmo em PERIODICO', async () => {
+    setupFechoPeriodo13();
+    sistemaInventario('PERIODICO');
+    mocks.regularizacaoInventarioFindFirst.mockResolvedValue(null);
+    const r = await fecharPeriodo({ id: 'per-13' }, CTX);
+    expect(r).toMatchObject({ ok: true });
+  });
+});
+
+describe('fecharPeriodo — pré-condição 8: SISTEMA_INVENTARIO_POR_ESCOLHER (sem sistema)', () => {
+  it('impedimento quando o tenant é NAO_APLICAVEL e houve stock movimentado no período', async () => {
+    setupFechoOk();
+    sistemaInventario('NAO_APLICAVEL');
+    mocks.movimentoStockCount.mockResolvedValue(1);
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.impedimentos).toEqual(['SISTEMA_INVENTARIO_POR_ESCOLHER']);
+    expect(mocks.periodoUpdate).not.toHaveBeenCalled();
+  });
+
+  it('fecha quando o tenant é NAO_APLICAVEL e não houve stock movimentado no período', async () => {
+    setupFechoOk();
+    sistemaInventario('NAO_APLICAVEL');
+    mocks.movimentoStockCount.mockResolvedValue(0);
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(true);
+    expect(mocks.periodoUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('tenant sem ConfiguracaoFiscal conta como NAO_APLICAVEL: stock movimentado impede o fecho', async () => {
+    setupFechoOk();
+    sistemaInventario(null);
+    mocks.movimentoStockCount.mockResolvedValue(3);
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.impedimentos).toEqual(['SISTEMA_INVENTARIO_POR_ESCOLHER']);
+  });
+
+  it('conta o stock DESTE tenant e só dentro dos limites do período (instantes de Maputo)', async () => {
+    setupFechoOk();
+    sistemaInventario('NAO_APLICAVEL');
+    await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(mocks.movimentoStockCount).toHaveBeenCalledTimes(1);
+    expect(mocks.movimentoStockCount.mock.calls[0][0].where).toEqual({
+      tenantId: CTX.tenantId,
+      createdAt: { gte: INICIO_JUNHO, lte: FIM_JUNHO },
+    });
+  });
+
+  it('em NAO_APLICAVEL uma regularização em falta não acrescenta INVENTARIO_NAO_REGULARIZADO', async () => {
+    setupFechoOk();
+    sistemaInventario('NAO_APLICAVEL');
+    mocks.movimentoStockCount.mockResolvedValue(2);
+    mocks.regularizacaoInventarioFindFirst.mockResolvedValue(null);
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.impedimentos).not.toContain('INVENTARIO_NAO_REGULARIZADO');
+  });
+
+  it('vem com os outros impedimentos, não em vez deles', async () => {
+    setupFechoOk({ faturasSem: 1, debitos: '1000', creditos: '500' });
+    sistemaInventario('NAO_APLICAVEL');
+    mocks.movimentoStockCount.mockResolvedValue(4);
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect([...r.impedimentos].sort()).toEqual(
+        ['BALANCETE_DESEQUILIBRADO', 'DOCUMENTO_SEM_LANCAMENTO', 'SISTEMA_INVENTARIO_POR_ESCOLHER'],
+      );
+    }
+  });
+
+  it('período 13 (encerramento): fecha com stock movimentado e sem sistema escolhido', async () => {
+    setupFechoPeriodo13();
+    sistemaInventario('NAO_APLICAVEL');
+    mocks.movimentoStockCount.mockResolvedValue(9);
+    const r = await fecharPeriodo({ id: 'per-13' }, CTX);
+    expect(r).toMatchObject({ ok: true });
   });
 });
 
