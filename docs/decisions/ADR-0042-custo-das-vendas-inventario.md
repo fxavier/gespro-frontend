@@ -275,3 +275,25 @@ aceitar é acto humano. O utilizador decidiu construir o passo 1 com estas respo
   `financas:ver`. Nenhuma permissão nova.
 - **Ordem.** Cada regularização exige a do período mensal anterior (salvo a primeira) e só se estorna a
   mais recente.
+- **Frescura (revisão G5).** Só se regulariza depois do último dia do período (`PERIODO_POR_TERMINAR`):
+  o `Ef` é o stock no instante da regularização. E uma regularização deixa de valer para o fecho se depois
+  dela entrar uma partida em `211` com data no período (`INVENTARIO_REGULARIZACAO_DESACTUALIZADA`) —
+  estorna-se e regulariza-se de novo.
+- **O lançamento da regularização não se estorna sozinho.** O estorno genérico recusa-o
+  (`LANCAMENTO_DE_REGULARIZACAO`); desfaz-se estornando a regularização, que marca a versão `ESTORNADA`.
+
+**Riscos e pendentes conhecidos (passo 1):**
+- **Quantidade e valor da mesma recepção podem cair em períodos diferentes** (§3 à letra): a quantidade
+  conta pela data do `MovimentoStock` (o instante do registo) e o valor pela `RecebimentoCompra.data`. Uma
+  recepção registada a 2/12 com data 29/11 põe os 2 600 nas compras de Novembro e as unidades no stock de
+  Dezembro — o CMV de Novembro sobe, o de Dezembro desce o mesmo. Por decidir: reconstruir as entradas de
+  compra pela data da recepção, ou avisar na pré-visualização.
+- **Stock que entra sem compra** (carga inicial, ajustes, produção) não tem valor em `211`: aparece no
+  `Ef` com custo declarado e o CMV do período sai negativo (o ecrã avisa).
+- **Falta prova** de: recepção pelo `registarRecebimento` real (o teste monta-a à mão), devolução no
+  golden, leitura da DRE e da DFC depois de regularizar, o ramo Δ → `59` contra um exercício encerrado
+  real, e a corrida (duplo clique em regularizar/estornar, regularizar contra fechar).
+- **Por fazer**: exportação do mapa da regularização; histórico das versões `ESTORNADA` no ecrã;
+  `AuditLog` da mudança de sistema de inventário (escrita por `prismaBase`); unicidade «uma `REGULARIZADA`
+  por período» na base (hoje só pela advisory lock); o formulário de custos sem `react-hook-form` (os
+  custos são um mapa dinâmico por produto, validado no servidor pelo mesmo schema).
