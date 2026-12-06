@@ -268,8 +268,12 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   (`registarPagamento`, ecrã `/faturacao/[id]/pagamento`) lança D conta do meio / C 411 (origem `PAGAMENTO`,
   `documentoOrigemTipo 'Fatura'`, meio por `resolverContaMeioPagamento`; numerário também `RECEBIMENTO` na caixa) —
   logo uma factura tem **vários** lançamentos com o seu id como origem: o da emissão lê-se por `Fatura.lancamentoId`,
-  nunca por `documentoOrigemId`. Continua a **não** lançar o **custo das vendas** (a baixa de stock não
-  faz D 61 / C 32 — ADR-0041 §9). As vendas POS anteriores ao ADR-0041 não têm documento nem lançamento.
+  nunca por `documentoOrigemId`. A baixa de stock **não** lança o custo das vendas (ADR-0041 §9): ele nasce
+  da **regularização de inventário** mensal (ADR-0042 passo 1, #764, ecrã `/contabilidade/regularizacao-inventario`):
+  D 223 / C 211 (compras do período) e D 6112 / C 223 (CMV = Ei + Compras − Ef, custo médio do período). É «C 22x»,
+  nunca «C 32» (32 é imobilizado no PGC-NIRF). Com `ConfiguracaoFiscal.sistemaInventario = PERIODICO` o período só
+  fecha regularizado (`INVENTARIO_NAO_REGULARIZADO`); `NAO_APLICAVEL` com stock movimentado no período também não
+  fecha (`SISTEMA_INVENTARIO_POR_ESCOLHER`). As vendas POS anteriores ao ADR-0041 não têm documento nem lançamento.
 - **Venda POS — armadilhas (ADR-0041)**:
   - Σ pagamentos = total ao cêntimo, verificado no início de `vendaService.criar` (`PAGAMENTOS_NAO_BATEM_TOTAL`);
     o total vem de `calcularTotaisVendaPOS` (`lib/vendas-totais.ts`), o **mesmo** que o terminal usa — não recalcules

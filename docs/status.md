@@ -60,7 +60,7 @@ no código, as lacunas A #82, #83 e #84 (issues por fechar no merge). S9 ([#313]
 
 **Dívida declarada** (detalhe em [`sistema/08-lacunas-conhecidas.md`](sistema/08-lacunas-conhecidas.md)):
 [#317](https://github.com/fxavier/gespro-frontend/issues/317) (crédito a cliente suspenso/inactivo pela API), [#318](https://github.com/fxavier/gespro-frontend/issues/318) (limite de crédito não aplicado),
-[#322](https://github.com/fxavier/gespro-frontend/issues/322) (anular venda a crédito/mista), custo das vendas por lançar (ADR-0041 §9), `processarDevolucao` e
+[#322](https://github.com/fxavier/gespro-frontend/issues/322) (anular venda a crédito/mista), custo das vendas por inventário periódico desde o #764 (ADR-0042 passo 1, ainda `Proposto`; o permanente, passo 2, por fazer), `processarDevolucao` e
 `criarTroca` sem ecrã, número de troca inventado (`TRC-<timestamp>`), vendas POS anteriores ao ADR-0041 sem documento ([#335](https://github.com/fxavier/gespro-frontend/issues/335)). Outros follow-ups da run: #325–#334, #336, #337 ([HUMANO] confirmação legal).
 
 **Desempenho por medir** ([#338](https://github.com/fxavier/gespro-frontend/issues/338)): o k6 `pos-venda` antes/depois (critério da #313) **não correu** — os utilizadores de carga
