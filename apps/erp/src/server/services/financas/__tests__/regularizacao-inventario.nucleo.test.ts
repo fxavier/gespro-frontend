@@ -77,6 +77,13 @@ describe('valorizarInventario — custo médio ponderado do período', () => {
     expect(r.linhas[0].origemCusto).toBe('MEDIO_PERIODO');
   });
 
+  it('uma só unidade de base (Ei + recebido = 1) já dá custo médio', () => {
+    const v = valorizarInventario([produto({ produtoId: 'U', quantidadeRecebida: D(1), valorRecebido: D('12.5'), quantidadeEf: D(1) })], new Map());
+    expect(v.semCusto).toEqual([]);
+    expect(v.linhas[0].origemCusto).toBe('MEDIO_PERIODO');
+    expect(v.valorEf.toString()).toBe('12.5');
+  });
+
   it('devolve TODOS os produtos sem custo de uma vez', () => {
     const r = valorizarInventario(
       [produto({ produtoId: 'X', quantidadeEf: D(1) }), produto({ produtoId: 'Y', quantidadeEf: D(5) })],
@@ -141,6 +148,17 @@ describe('montarRegularizacao — lançamento do período', () => {
     expect(liquido(r.partidas, PGC_INVENTARIO.armazem).toString()).toBe('1560'); // Ef
     expect(liquido(r.partidas, PGC_INVENTARIO.cmv).toString()).toBe('2490'); // 2290 + 200
     expect(liquido(r.partidas, PGC_INVENTARIO.resultadosTransitados).toString()).toBe('300');
+  });
+
+  it('primeira regularização com Δ de cêntimos vai a 59 até aos encerrados e o resto a 6112', () => {
+    const r = montarRegularizacao({
+      valorEi: D('999.5'),
+      valorEf: D(0),
+      saldo211: D(1000),
+      inicial: { saldo211Anterior: D(1000), saldo211ExerciciosEncerrados: D('0.2') },
+    });
+    expect(r.ajusteResultadosTransitados.toString()).toBe('0.2');
+    expect(r.ajusteCusto.toString()).toBe('0.3');
   });
 
   it('primeira regularização com Ei acima das compras lançadas credita 59', () => {
