@@ -382,6 +382,36 @@ genérico; enquanto activa, o exercício não reabre.
 Conta de nível 2 do PGC-NIRF (dois dígitos, ex.: `11` Caixa, `12` Bancos). O filtro «ver apenas
 contas de razão» do balancete mostra só este nível.
 
+### Sistema de inventário
+Como o Tenant apura o custo das mercadorias vendidas: `NAO_APLICAVEL` (sem mercadorias),
+`PERIODICO` (no fim de cada período, pela Regularização de inventário) ou `PERMANENTE` (por
+movimento — reservado, ainda não existe). ADR-0042.
+
+**Não é:** o método de custeio (o custo é sempre o médio ponderado); nem uma propriedade do
+produto.
+
+### Regularização de inventário
+O lançamento mensal do sistema periódico que transfere as compras do período (`211`) para
+`223 Mercadorias em armazém` e reconhece o custo das mercadorias vendidas
+`CMV = Ei + Compras − Ef` em `6112`. Uma por período, append-only; corrige-se por estorno.
+
+**Não é:** a contagem de stock (que acerta quantidades e não lança nada); nem o apuramento do IVA;
+nem o lançamento do custo em cada venda (isso é o inventário permanente).
+
+### Inventário inicial (Ei)
+O valor do inventário no início do período regularizado: o `Ef` da regularização anterior ou, na
+primeira, a quantidade em stock nesse instante × o custo unitário **declarado** pelo utilizador.
+Na primeira, reconcilia-se com o saldo antigo de `211`: a diferença é custo das vendas
+(`6112`), ou `59 Resultados transitados` na parte que vem de exercícios encerrados.
+
+**Não é:** o `Produto.precoCompra` (é só a sugestão do formulário); nem o diário de abertura (AB).
+
+### Inventário final (Ef)
+Quantidade em stock no fim do período (reconstruída dos movimentos) × custo médio ponderado do
+período: `(valor Ei + valor recebido) / (quantidade Ei + quantidade recebida)`, por produto.
+
+**Não é:** o `SaldoStock` de hoje (é o do instante do fim do período); nem um valor de venda.
+
 
 ## Contabilidade orçamental e financiamentos
 

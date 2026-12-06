@@ -246,3 +246,32 @@ corrente → compras a 22x → custo na venda → devoluções/trocas → contag
 5. **Variantes e unidades.** O custo é por produto; se as variantes de um produto tiverem custos muito
    diferentes (tamanhos, embalagens), o custo médio mistura-os. Aceite no passo 1; o passo 2 decide se o
    custo passa à variante.
+
+## Adenda (2026-12-06) — decisões humanas para o passo 1 (#764)
+
+Continua **Proposto**: a Questão 1 (admissibilidade legal do sistema periódico) segue por responder, e
+aceitar é acto humano. O utilizador decidiu construir o passo 1 com estas respostas:
+
+- **Q2 — conta de armazém: `223 Mercadorias em armazém`**, folha sob `22`, natureza `DEVEDORA`,
+  rubrica `OP-03`. Mantém o pressuposto «só as folhas recebem partidas» (ADR-0040).
+- **Q3/Q4 — inventário inicial declarado e reconciliado com 211.** A literal do §5 contava duas vezes
+  as mercadorias compradas antes do primeiro período (estão no `Ei` declarado **e** no saldo antigo de
+  `211`, que o §5 levava às compras do período). Fica assim:
+  - A primeira regularização de um tenant faz-se no **primeiro período aberto** (nenhum período fechado
+    se reabre). As quantidades do `Ei` são as do stock nesse instante, reconstruídas dos movimentos; o
+    utilizador declara só o **custo unitário** de cada produto (`precoCompra` como sugestão).
+  - O mesmo lançamento leva a abertura: D `223` pelo `Ei` / C `211` pelo saldo anterior ao período (`B`).
+    A diferença `Δ = B − Ei` é custo das vendas nunca reconhecido: vai a `59 Resultados transitados` até
+    ao saldo de `211` que vem de exercícios `ENCERRADO`/`ENCERRADO_PROVISORIO` (o resultado desses já não
+    se toca), e o resto a `6112`. Com `Δ < 0` (stock que entrou sem compra lançada) a diferença credita
+    `59` — é património anterior, não proveito do período.
+  - As compras do período são então só o movimento de `211` no período; `211` fica a zero e `223` com `Ef`.
+- **Riscos (a) e IVA no 211 já não se aplicam**: desde o #567 cada recepção lança D 211 base **sem IVA**
+  / D 44311 / C 421, parcial ou total.
+- **Escolha do sistema.** Em vez de «o primeiro produto com stock pede a escolha», o `fecharPeriodo`
+  ganha também `SISTEMA_INVENTARIO_POR_ESCOLHER` quando o tenant está `NAO_APLICAVEL` e houve movimento
+  de stock no período; a escolha faz-se no ecrã da regularização.
+- **Permissões.** Regularizar e estornar usam `financas:fechar_periodo` (é um passo do fecho); ler usa
+  `financas:ver`. Nenhuma permissão nova.
+- **Ordem.** Cada regularização exige a do período mensal anterior (salvo a primeira) e só se estorna a
+  mais recente.
