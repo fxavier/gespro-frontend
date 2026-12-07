@@ -84,7 +84,7 @@ export const GET = withApi(
 
     return gerarMapaDeclaracao(apuramento, periodo.codigo);
   },
-  { permission: 'financas:iva:mapas', limitarExportacao: true },
+  { rota: '/api/financas/iva/mapas/[periodo]', permission: 'financas:iva:mapas', limitarExportacao: true },
 );
 
 // ---------------------------------------------------------------------------

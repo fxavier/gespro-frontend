@@ -33,5 +33,5 @@ export const GET = withApi(
       },
     });
   },
-  { permission: 'faturacao:leitura', limitarExportacao: true },
+  { rota: '/api/faturacao/[id]/pdf', permission: 'faturacao:leitura', limitarExportacao: true },
 );

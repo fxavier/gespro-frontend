@@ -109,5 +109,5 @@ export const GET = withApi(
       },
     });
   },
-  { permission: 'rh:payroll:read', limitarExportacao: true },
+  { rota: '/api/rh/payroll/[id]/recibo', permission: 'rh:payroll:read', limitarExportacao: true },
 );
