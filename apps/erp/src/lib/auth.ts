@@ -112,8 +112,7 @@ async function acessoDoTenant(tenantId: string, tenantApagado: boolean): Promise
     where: { tenantId },
     select: { estado: true },
   });
-  if (!assinatura) return tenantApagado ? 'fechado' : 'aberto';
-  return estadoDeAcesso(assinatura.estado as EstadoAssinatura, tenantApagado);
+  return estadoDeAcesso((assinatura?.estado ?? null) as EstadoAssinatura | null, tenantApagado);
 }
 
 /** Quem pode entrar com a Assinatura FECHADA (`prisma/seed/rbac.ts`). */

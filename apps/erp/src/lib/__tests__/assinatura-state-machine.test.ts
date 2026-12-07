@@ -127,6 +127,29 @@ describe('estadoDeAcesso — tabela completa (ADR-0032 §4, issue #99)', () => {
       }),
     );
   });
+
+  // Issue #35: `null` = tenant sem Assinatura (anterior ao modelo comercial). Nada comercial
+  // o fecha; só a decisão da GestPro. Antes, este ramo vivia à parte em `auth.ts`.
+  const acessoN = estadoDeAcesso as unknown as (e: EstadoAssinatura | null, gestpro: boolean) => string;
+
+  it('sem Assinatura (`null`) e vivo → aberto (issue #35)', () => {
+    expect(acessoN(null, false)).toBe('aberto');
+  });
+
+  it('sem Assinatura (`null`) e fechado pela GestPro → fechado (issue #35)', () => {
+    expect(acessoN(null, true)).toBe('fechado');
+  });
+
+  it('a tabela inteira, `null` incluído: só a GestPro fecha um tenant sem Assinatura', () => {
+    fc.assert(
+      fc.property(fc.option(arbEstado, { nil: null }), fc.boolean(), (e, gestpro) => {
+        const r = acessoN(e, gestpro);
+        if (gestpro) expect(r).toBe('fechado');
+        else if (e === null) expect(r).toBe('aberto');
+        else expect(r).toBe(acesso(e, false));
+      }),
+    );
+  });
 });
 
 // O catálogo de planos saiu da constante `PLANOS` para a tabela `Plano` (issue #524, ADR-0049).
