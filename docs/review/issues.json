@@ -1,0 +1,892 @@
+[
+  {
+    "id": "CMP-08",
+    "title": "[CMP-08] A cobrança está «fechada» pelo ADR-0021 só por disciplina; falta o documento fiscal da subscrição",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Alta\n- **Confiança:** Média (estado das chaves em produção não verificado)\n- **Esforço estimado:** S (guarda) / M (documento)\n- **Evidência:**\n  - ADR-0021: «Não se cobra o primeiro cliente antes de as cinco questões terem resposta escrita» (`:72-76`).\n  - `DocumentoSubscricao` e `src/lib/fiscalidade-saas.ts` não existem.\n  - `apps/erp/src/server/billing/stripe-client.ts:23-25`: a única condição é `Boolean(process.env.STRIPE_SECRET_KEY)`.\n- **Problema:** basta configurar uma chave live para cobrar sem documento fiscal e sem decisão sobre IVA.\n- **Impacto:** risco fiscal da GestPro; o cliente fica sem documento dedutível.\n- **Recomendação:** uma flag `COBRANCA_AUTORIZADA` (por omissão `false`) exigida pelo checkout, e recusa de `sk_live_` enquanto estiver desligada. Implementar `DocumentoSubscricao` quando houver parecer.\n- **Critérios de aceitação:**\n  - [ ] Checkout com chave live e flag desligada devolve um erro explícito (teste).\n  - [ ] O ADR-0021 passa a `Aceite` antes de a flag mudar (acto humano).\n- **Referências:** ADR-0009; ADR-0021 §1-§3; ADR-0052 §2\n- **Labels:** `compliance`, `fiscal`, `billing`, `humano`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-08), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:alta",
+      "humano"
+    ]
+  },
+  {
+    "id": "PERF-03",
+    "title": "[PERF-03] KPIs de páginas calculados com `findMany({ take: 1000 })` em vez de `aggregate`/`count`, e errados acima de 1 000 registos",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/app/(dashboard)/faturacao/page.tsx:32-46`: 3× `listarFaturas({take:1000})`, cada uma com `linhas` (`faturacao.service.ts:1137-1140`), só para somar `total`.\n  - `faturacao/dashboard/page.tsx:32-45`: 4×.\n  - `fornecedores/lista/page.tsx:68-76`: dois em sequência, com o comentário «pode ser implementado com countQuery».\n  - Há 10 ficheiros no total (`git grep \"take: 1000\" -- 'src/app/**/page.tsx'`).\n- **Problema:** cada visita transfere até 4 × 1 001 documentos mais as suas linhas, e ocupa 4–8 ligações do pool. Os KPIs ficam **errados** acima de 1 000 documentos, porque somam só a primeira página.\n- **Impacto:** a página de entrada das finanças fica lenta e mostra números errados. Algumas visitas concorrentes esgotam o pool e arrastam o POS.\n- **Recomendação:** serviços `kpis*` com `groupBy`/`_sum`/`_count`, e as cascatas sequenciais passam a `Promise.all`.\n- **Critérios de aceitação:**\n  - [ ] Nenhum `take: 1000` em `page.tsx`, com gate ou lint.\n  - [ ] Teste com mais de 1 000 facturas: os KPIs batem com `SUM`/`COUNT` em SQL.\n- **Referências:** CLAUDE.md «Acima de uma página de registos…»; handoff D6\n- **Labels:** `performance`, `bug`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-03), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "SEC-01",
+    "title": "[SEC-01] GESTOR pode tomar a conta de um ADMIN: a reposição de palavra-passe e a gestão de papéis não verificam o privilégio do alvo",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/prisma/seed/rbac.ts:517-541`: o GESTOR fica com `admin:gerir_utilizadores` e `admin:gerir_roles`, porque nenhuma das duas está na lista `restricted`.\n  - `apps/erp/src/server/actions/plataforma.actions.ts:115-127`: `reporPalavraPasse` só pede `admin:gerir_utilizadores` e devolve a palavra-passe temporária ao chamador.\n  - `apps/erp/src/server/services/plataforma/user-admin.service.ts:477-491`: `reporPalavraPasse` faz só `findUser`. Não chama `exigirPermissoesDelegaveis` nem compara as permissões do alvo com as do actor.\n  - `user-admin.service.ts:563-596`: `atribuirRoles` só valida os papéis **concedidos**. Retirar o ADMIN a outro administrador passa, desde que não seja o último.\n  - `user-admin.service.ts:643-671`: `actualizarRole` não recusa `isSystem`. Um GESTOR pode reescrever as permissões do papel `ADMIN` para um subconjunto das suas.\n  - `user-admin.service.ts:522-551`: `desactivarUtilizador` também actua sobre um ADMIN.\n- **Problema:** a regra #181 («só delega o que tem») cobre apenas a concessão. Não cobre as acções sobre utilizadores ou papéis com mais privilégio do que o actor.\n- **Impacto:** escalada vertical dentro do tenant.\n  1. O GESTOR repõe a palavra-passe de um ADMIN e recebe a temporária.\n  2. Usa-a em `/auth/mudar-palavra-passe` (o estado «conta por activar» é aceite).\n  3. Entra como ADMIN, com todas as permissões, incluindo encerrar o exercício e configurar módulos.\n  4. Em alternativa, rebaixa todos os ADMIN editando o papel de sistema.\n- **Recomendação:**\n  - Criar `exigirAlvoDominado(alvo, actor)`: as permissões efectivas do alvo têm de estar contidas nas do actor. Aplicá-la em `reporPalavraPasse`, `actualizarUtilizador`, `desactivarUtilizador`, `reactivarUtilizador` e `atribuirRoles`, nas versões antes e depois.\n  - Em `actualizarRole`/`removerRole`, recusar papéis `isSystem` (ou pelo menos o `ADMIN`) a quem não seja ADMIN.\n- **Critérios de aceitação:**\n  - [ ] Teste de integração: um GESTOR a chamar `reporPalavraPasse` sobre um ADMIN recebe `PERMISSAO_NAO_DELEGAVEL` (ou 404), e o Keycloak não é chamado.\n  - [ ] Teste: um GESTOR a chamar `actualizarRole` sobre o papel ADMIN é recusado.\n  - [ ] Teste: um GESTOR a chamar `atribuirRoles` para retirar o ADMIN a outro administrador é recusado.\n  - [ ] Teste: um ADMIN continua a conseguir todas as operações acima.\n- **Referências:** ASVS 4.0 V4.1.3, V4.2.1; OWASP A01:2021; issue #181.\n- **Labels:** security, authz, privilege-escalation, ready-for-agent\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-01), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "ARQ-01",
+    "title": "[ARQ-01] A fronteira entre domínios e o trilho de auditoria não têm gate: o ADR-0024 ficou por executar",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `scripts/gates.mjs:26-33` corre só 6 gates: dialog, use-client, data-imports, leitura, periodo e modulos. Não há `gate-dominios.mjs` nem `gate-auditoria.mjs` em `scripts/`.\n  - `docs/decisions/ADR-0024-gates-arquitectura.md:37-45` define a regra. Só se pode importar `index.ts` ou `*.interface.ts` de outro domínio. A lista branca fecha-se em `stock.service`, `caixa.service`, `faturacao.service` e `contabilidade.service`. O ADR-0024 continua `Proposto` (`docs/decisions/README.md:101`).\n  - Violações hoje, medidas com `git grep` dos imports cruzados em `src/server/services/*` (sem `__tests__`):\n    - `financas/meio-pagamento.service` é importado por comercial, compras e pessoas-projetos.\n    - `comercial/cliente.service` é importado por `plataforma/documentos.service.ts:11` e `plataforma/export.service.ts:12`.\n    - `pessoas-projetos/producao.service` é importado por `plataforma/export.service.ts:13`.\n    - `../financas/fora-de-fecho-e-abertura` é importado por `reconciliacao/importacao.service.ts:7` e `reconciliacao/reconciliacao.service.ts:7`.\n    - `comercial/sessao-pos-caixa` é importado por `financas/caixa.service.ts:28`.\n    - `comercial/historico-transacao` é importado por `financas/faturacao.service.ts:26`.\n  - Os pontos 4 e 5 do mesmo ADR também não estão feitos. `typescript: \"^5\"` continua sem fixar em `apps/erp/package.json:135` e `apps/site/package.json:43`. O tecto de avisos de lint (`docs/handoff/w8-lint.md`) não existe, e o `lint` é `eslint .` sem `--max-warnings`.\n  - Auditoria (ADR-0015/0024 §2): `src/server/db/audit-extension.ts:11-47` não inclui `Fatura`, `NotaDebito`, `MovimentoCaixa`, `SessaoCaixa`, `PeriodoContabil` nem `ApuramentoIva` (estão em `prisma/schema/financas.prisma:299,328,384,659,801,925`). Em `:55` há um comentário que ainda diz «Serão adicionados na Wave 2: 'LancamentoContabil', 'Fatura', 'MovimentoCaixa'». Existem 84 `prismaBase.$transaction` em `src/server`, e a extensão não vê essas escritas.\n- **Problema:** a invariante central do monólito modular só se mantém por disciplina. Já há pelo menos 7 imports fora da lista branca que o próprio ADR aprovou. Os documentos fiscais emitidos (factura, nota de débito) não deixam linha nenhuma no `AuditLog`.\n- **Impacto:** o acoplamento vai crescendo sem que se veja, e a separação de domínios fica cada vez mais cara (ver ARQ-04). O trilho de auditoria fiscal tem lacunas nos documentos que mais importam.\n- **Recomendação:** implementar `gate-dominios.mjs` com a lista branca do ADR e uma lista de excepções declaradas para as 7 violações actuais (ou publicá-las no `index.ts` do domínio). Implementar `gate-auditoria.mjs`. Fixar a versão do TypeScript. Introduzir o tecto de avisos. Decidir o estado do ADR-0024 (acto humano).\n- **Critérios de aceitação:**\n  - [ ] `pnpm gates` corre `dominios` e `auditoria`.\n  - [ ] Um import de `*/x.service.ts` de outro domínio fora da lista branca faz o gate falhar (teste do próprio gate).\n  - [ ] `Fatura`, `NotaDebito`, `MovimentoCaixa` e `SessaoCaixa` estão em `AUDIT_MODELS`, ou o serviço escreve o trilho explicitamente.\n  - [ ] `typescript` com versão exacta nas duas apps.\n- **Referências:** ADR-0024 §1-5, ADR-0015, CLAUDE.md («Arquitectura — monólito modular»)\n- **Labels:** architecture, tech-debt, ci-gates, audit\n- **Deduplicação:** A parte do trilho de auditoria (gate-auditoria em falta) está tratada no CMP-01; aqui fica só a fronteira entre domínios.\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-01), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "CMP-01",
+    "title": "[CMP-01] O trilho de auditoria não cobre facturas, caixa, payroll nem colaboradores, e o gate do ADR-0015 não existe",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `docs/decisions/ADR-0015-auditoria-documentos-financeiros.md:49-58` exige auditoria síncrona de `Fatura`, `LinhaFatura`, `NotaDebito`, `SessaoCaixa`, `MovimentoCaixa`, `TabelaINSS`, `EscalaoIRPS`, `FolhaPagamento`, `LinhaPayroll` e `Payroll`.\n  - `apps/erp/src/server/db/audit-extension.ts:11-48` (`AUDIT_MODELS`) não inclui nenhum destes modelos, nem `Colaborador` (salário, NIB, BI). Em `:55` ainda se lê «Serão adicionados na Wave 2: 'LancamentoContabil', 'Fatura', 'MovimentoCaixa'».\n  - Os serviços escrevem nesses modelos sem trilho: `faturacao.service.ts` (9 escritas, ex.: `:1254`), `caixa.service.ts` (8), `payroll.service.ts` (17), `rh.service.ts` (4).\n  - O `gate-auditoria.mjs` do ADR-0015 §2 (`:68-77`) não existe; `apps/erp/scripts/gates.mjs:27-32` tem seis gates.\n  - Dois documentos afirmam o contrário: `.kiro/specs/25-saf-t-mz/requirements.md:87` («Auditoria de documentos — Síncrona e transaccional») e a Política de Privacidade publicada (`apps/site/content/legal/privacidade.mdx:74`).\n- **Problema:** emitir, anular ou pagar uma factura, abrir ou fechar caixa, processar a folha e alterar o salário ou o NIB de um colaborador não deixam registo de quem o fez.\n- **Impacto:**\n  - Numa inspecção ou num litígio não há prova de autoria.\n  - A spec 25 parte de uma premissa falsa.\n  - A Política de Privacidade publicada faz uma afirmação inexacta.\n- **Recomendação:**\n  - Acrescentar ao `AUDIT_MODELS`/`CRITICAL_ENTITIES` os modelos do ADR-0015 §1 e `Colaborador`.\n  - Nas escritas por `prismaBase` ou em lote, gravar o `AuditLog` explicitamente na mesma tx.\n  - Criar o `gate-auditoria`.\n  - Corrigir a spec 25.\n- **Critérios de aceitação:**\n  - [ ] Emitir, anular e pagar uma factura geram `AuditLog` na mesma tx (teste de integração).\n  - [ ] Caixa, folha e edição de salário geram `AuditLog`.\n  - [ ] `pnpm gates` falha com um modelo monetário novo fora do `AUDIT_MODELS`.\n- **Referências:** ADR-0015 §1-§2; spec 25; Política de Privacidade §8\n- **Labels:** `compliance`, `auditoria`, `fiscal`, `p1`\n- **Deduplicação:** Inclui a falta do gate-auditoria apontada pelo ARQ-01.\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-01), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "CMP-04",
+    "title": "[CMP-04] Os Termos prometem exportação total e pelo menos 60 dias de acesso; o produto dá 3 datasets e 30 dias",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M (produto) / S (texto)\n- **Evidência:**\n  - `apps/site/content/legal/termos.mdx:48-49`: «exportar a totalidade dos seus dados, em formatos abertos, a qualquer momento». `:31-32`: «pelo menos, 60 (sessenta) dias».\n  - `apps/erp/src/server/services/plataforma/export.service.ts:120-124`: o `EXPORT_REGISTRY` tem só `clientes`, `producao-ordens` e `cliente-historico`. As restantes exportações são mapas e PDFs avulsos.\n  - `apps/erp/src/lib/state-machines.ts:340`: `LEITURA_DIAS = 30`; `:323`: `FECHADA → 'pagamento'`. O ADR-0027 §6 fixa 30 dias.\n- **Problema:** o contrato público promete uma portabilidade e um prazo que o produto não cumpre.\n- **Impacto:** incumprimento contratual. Um cliente em `FECHADA` perde o acesso aos seus registos fiscais, que tem obrigação de conservar.\n- **Recomendação:**\n  - Alinhar o prazo, nos Termos ou no código (decisão humana).\n  - Criar uma exportação integral do tenant (ZIP por domínio + documentos), acessível também em `FECHADA`.\n- **Critérios de aceitação:**\n  - [ ] Os Termos e `LEITURA_DIAS` dizem o mesmo prazo.\n  - [ ] Existe uma exportação integral, com um teste que cobre cada modelo com `tenantId`.\n  - [ ] A exportação é acessível em `LEITURA` e `FECHADA`.\n- **Referências:** ADR-0027 §6-§7; ADR-0032; Termos §3 e §5\n- **Labels:** `compliance`, `legal`, `portabilidade`, `humano`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-04), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:alta",
+      "humano"
+    ]
+  },
+  {
+    "id": "FUN-02",
+    "title": "[FUN-02] IRPS retido sem considerar dependentes; o handoff promete suporte que o código não tem",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Alta\n- **Confiança:** Média (o código está confirmado; a forma legal da tabela de retenção não foi conferida)\n- **Esforço estimado:** M\n- **Evidência:**\n  - `src/server/services/pessoas-projetos/payroll.service.ts:261-266`: `escalaoIRPS.findMany({ where: { …, numeroDependentes: 0 } })` está fixo.\n  - O `Colaborador` não tem campo de dependentes (só `estadoCivil`, `prisma/schema/pessoas-projetos.prisma:395`).\n  - `payroll-calculo.ts:128-142`: `calcularIRPS` não recebe dependentes.\n  - O seed usa o art. 54 anual a dividir por 12 (`prisma/seed/payroll.ts:12-19`, `:43-49`).\n  - `docs/handoff/feat-06-payroll.md:102-105` afirma que `EscalaoIRPS.numeroDependentes` já suporta tabelas por dependentes «zero código». É falso: o serviço ignora qualquer linha com `numeroDependentes > 0`.\n- **Problema:**\n  - A spec 06 R3.2 e a skill `fiscalidade-mz` (`SKILL.md:30-31`) pedem que a situação familiar e os dependentes sejam considerados.\n  - A retenção na fonte de trabalho dependente em Moçambique usa tabelas por número de dependentes.\n  - O sistema não as consegue aplicar, nem carregando-as como dados.\n- **Impacto:** retenção errada (a mais) para trabalhadores com dependentes. Mapa de IRPS entregue à AT e recibos errados, ou seja, incumprimento fiscal. Hoje está escondido porque o seed só carrega a coluna 0.\n- **Recomendação:**\n  - Acrescentar `Colaborador.numeroDependentes`.\n  - Escolher a tabela pelo `min(n, máximo carregado)`.\n  - Validar a tabela de retenção vigente no Boletim da República (acto `[HUMANO]`, como a #64).\n  - Corrigir o handoff.\n- **Critérios de aceitação:**\n  - [ ] Teste de propriedade em `payroll-calculo.test.ts`: para a mesma base, a retenção não cresce com o número de dependentes.\n  - [ ] Teste de integração: folha com colaborador de 2 dependentes usa a tabela `numeroDependentes=2`.\n  - [ ] Recibo e mapa IRPS reflectem o valor.\n  - [ ] Fonte legal registada na `descricao` do escalão.\n- **Referências:** spec 06 R3.2; skill `fiscalidade-mz`; `docs/handoff/feat-06-payroll.md`.\n- **Labels:** `area:payroll`, `fiscal`, `needs-info`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-02), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "PERF-01",
+    "title": "[PERF-01] Faltam os índices de FK que as cargas de relação do Prisma usam (I2–I4 nunca aplicados; 116 relações no mesmo padrão)",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `perf/sql/proposed-indexes.sql:23-47` propõe `ItemVenda(vendaId)`, `PagamentoVenda(vendaId)` e `LinhaFatura(faturaId, ordemLinha)`. Nenhuma migração os contém.\n  - Os modelos só têm índices que começam por `tenantId`: `apps/erp/prisma/schema/comercial.prisma:416,433`; `financas.prisma:861`; `financas.prisma:647` (`PartidaLancamento @@index([tenantId, lancamentoId])`).\n  - Medição: `perf/explain/q08-itemvenda-por-venda-antes.txt:3` mostra um Seq Scan de 614 ms. No `q10`, `LinhaFatura` dá 556 ms a frio; com o índice, 0,11–0,17 ms.\n  - Caminhos quentes:\n    - `src/server/services/comercial/venda.service.ts:549` (`include: { itens, pagamentos }` dentro da tx do POS);\n    - `faturacao.service.ts:1138` (listagem de facturas);\n    - `contabilidade.service.ts:1026,1414` (partidas).\n  - Varrimento do schema: 116 `@relation(fields:[fk])` sem nenhum índice que comece pela FK.\n- **Problema:** o `include` faz `WHERE fk IN (...)` sem `tenantId`, e o índice `(tenantId, fk)` não serve (o PG17 não tem skip scan). O resultado é um Seq Scan sobre a tabela de todos os tenants.\n- **Impacto:** acontece em cada venda POS (dentro da tx que tranca a série), em cada página de facturas e no diário. O custo cresce com o volume **global**, não com o do tenant.\n- **Recomendação:**\n  - Acrescentar `@@index([vendaId])`, `@@index([faturaId, ordemLinha])`, `@@index([lancamentoId])`, etc., começando pelas linhas de documento e pelas partidas.\n  - Migrações com `CREATE INDEX CONCURRENTLY` escritas à mão.\n  - Um gate que recuse `@relation(fields:[x])` sem índice que comece por `x`.\n- **Critérios de aceitação:**\n  - [ ] Migração com I2, I3, I4 e `PartidaLancamento(lancamentoId)`; `migrate diff` vazio.\n  - [ ] `EXPLAIN (ANALYZE, BUFFERS)` de Q08–Q10 abaixo de 1 ms, guardado em `perf/explain/*-depois.txt`.\n  - [ ] Gate com as excepções a zero ou justificadas.\n- **Referências:** ADR-0018 §5; `docs/handoff/w8-desempenho.md` §4–§5\n- **Labels:** `performance`, `database`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-01), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "PERF-02",
+    "title": "[PERF-02] A paginação por cursor com `orderBy` não-único devolve a tabela inteira (D4), e falta o índice I1 do MovimentoStock",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/server/db/paginate.ts:18-29` usa `cursor:{id}` + `skip:1` sem desempate.\n  - Cerca de 45 chamadores ordenam por uma coluna não-única, por exemplo `stock.service.ts:395`, `contabilidade.service.ts:1422`, `faturacao.service.ts:2368` e `compras/fornecedor.service.ts:208`.\n  - `perf/explain/q06-stock-pagina-funda-capturada-antes.txt:3` mostra `rows=204088` numa página de 51.\n  - `prisma/schema/inventario.prisma:263-268` não tem `(tenantId, createdAt)`.\n  - Na fase A, a listagem deu 6 919 ms p95 e a página funda 13 252 ms, contra um SLO de 800 ms.\n- **Problema:** o Prisma emite SQL sem `LIMIT` efectivo e aplica o `take` em memória.\n- **Impacto:** a listagem de movimentos de stock falha hoje o SLO em 8× a 16×. O export genérico herda o mesmo custo. Cresce linearmente com o histórico do tenant.\n- **Recomendação:** o `paginate` passa a acrescentar sempre `{ id }` ao `orderBy` (ou keyset explícito), e cria-se o I1 `MovimentoStock(tenantId, createdAt, id)`.\n- **Critérios de aceitação:**\n  - [ ] Teste: a página N devolve no máximo `take+1` linhas, medido pelo log de queries.\n  - [ ] `EXPLAIN` de Q05/Q07 abaixo de 1 ms.\n  - [ ] k6 `movimentos-stock.js` com p95 abaixo de 800 ms.\n- **Referências:** handoff w8-desempenho D4, Q05–Q07\n- **Labels:** `performance`, `database`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-02), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "PERF-06",
+    "title": "[PERF-06] CPU síncrona no pedido: PDF do balancete até 3 000 linhas (~11 s de event loop) e XLSX em memória, sem limite global",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Alta\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/lib/documents/balancete-paginas.ts:15-17`: `MAX_LINHAS_PDF_BALANCETE = 3000` a ~3,7 ms/linha.\n  - `pdf/balancete-pdf.tsx:302` usa `renderToBuffer`.\n  - `src/lib/reporting/xlsx.ts:66` usa `XLSX.write` síncrono.\n  - `src/lib/api/with-api.ts:214-216`: o limite de exportação é por utilizador e rota, não global.\n- **Problema:** um PDF grande congela o processo durante segundos. POS, webhooks e `/api/health` ficam parados.\n- **Impacto:** dois contabilistas a exportar no fecho do mês param o ERP inteiro com 2 réplicas, e a sonda pode reciclar a instância a meio.\n- **Recomendação:**\n  - Baixar o tecto interactivo para ~150 linhas, ou gerar o PDF num `worker_thread` com semáforo.\n  - XLSX em streaming (`exceljs` `WorkbookWriter`).\n  - Métrica de event-loop lag.\n- **Critérios de aceitação:**\n  - [ ] A métrica de event-loop lag existe.\n  - [ ] Um PDF de 3 000 linhas em paralelo com k6 POS degrada o p95 do POS no máximo 20 %.\n- **Referências:** CLAUDE.md (`@react-pdf` síncrono); `perf/README.md`\n- **Labels:** `performance`, `resiliencia`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-06), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "RES-01",
+    "title": "[RES-01] A imagem standalone não corre o hook de instrumentação: além do OTel (#692), perdem-se a guarda de arranque do #552 e as sondas",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Alta\n- **Confiança:** Média. O build local inspeccionado é de 23/09; o defeito coincide com o diagnóstico da #692.\n- **Esforço estimado:** M\n- **Evidência:**\n  - Num build local, `apps/erp/.next/server/instrumentation.js` existe. Em `apps/erp/.next/standalone/apps/erp/.next/server/` não existe, e falta também `.next/standalone/node_modules/@opentelemetry`. É o mesmo build: `BUILD_ID` coincide.\n  - `apps/erp/instrumentation-node.ts:17-18` corre `verificarDriverRateLimit()`, a guarda do #552. `:22-24` arranca `startProbes()`.\n  - O smoke da imagem passa `-e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1` (`.github/workflows/ci.yml:628`), por isso nunca prova que a guarda corre na imagem.\n- **Problema:** sem `instrumentation.js` no standalone, o `register()` não corre de todo. A guarda que devia recusar produção sem Valkey não actua, e os gauges `keycloak_available`/`valkey_available` nunca são actualizados.\n- **Impacto:** se `RATE_LIMIT_DRIVER` desaparecer da configuração, cada réplica passa a contar sozinha e o limite efectivo multiplica-se pelo número de réplicas. Os gauges de dependências em `/api/metrics` ficam vazios.\n- **Recomendação:** corrigir na raiz da #692 (rastreio do standalone e inclusão do hook). No job `image` do CI: arrancar sem `RATE_LIMIT_*` e afirmar 500 em `/api/health`; e afirmar a linha `[instrumentation]` no log.\n- **Critérios de aceitação:**\n  - [ ] `docker run` da imagem sem `RATE_LIMIT_DRIVER` responde 500 em `/api/health`.\n  - [ ] Com o Valkey configurado, `/api/metrics` expõe `valkey_available 1` ao fim de 30 s.\n  - [ ] O job `image` do CI cobre os dois casos.\n- **Referências:** #692, #552, ADR-0014, ADR-0019\n- **Labels:** `resiliencia`, `observabilidade`, `ci`, `bug`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-01), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "RES-02",
+    "title": "[RES-02] Em produção não há alertas nem SLOs: métricas não recolhidas, regras só locais, monitor externo por montar",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - As regras e o alertmanager existem só em `infra/local/observabilidade/alerts/{rules,alertmanager}.yaml`.\n  - `.railway/railway.ts:128-132`: o OTLP está em `preserve()` «até haver destino».\n  - `docs/runbooks/deploy-railway.md:318-320`: BD, login e cron sem cobertura no Railway. `:330-342`: os monitores são todos [HUMANO]. `:359`: o alerta sintético está «(pendente)».\n  - `.railway/railway.ts:68-71`: a sonda só actua no deploy.\n- **Problema:** em produção não se detectam taxa de 5xx, latência p95 nem `/api/ready` a 503. Um processo vivo mas pendurado nunca é reiniciado.\n- **Impacto:** uma falha da BD, do Keycloak ou de um cron só é notada quando um cliente reclama. O SLO de 99,5 % (ADR-0019) não é medido.\n- **Recomendação:** antes de abrir a clientes, montar um monitor externo (`/api/ready`, `.well-known` e heartbeats dos 5 crons) e o webhook `Failed`/`Crashed`. Escolher um destino OTLP gerido e portar as regras de 5xx e p95.\n- **Critérios de aceitação:**\n  - [ ] O ensaio sintético de `deploy-railway.md:359` está registado, com T1−T0 ≤ 10 min.\n  - [ ] Existe um alerta de 5xx > 1 % em 5 min, provado por disparo.\n  - [ ] Os 5 heartbeats têm `CRON_HEARTBEAT_URL`.\n- **Referências:** ADR-0019, ADR-0050 §D4/D5, #576, #693\n- **Labels:** `resiliencia`, `observabilidade`, `humano`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-02), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:alta",
+      "humano"
+    ]
+  },
+  {
+    "id": "RES-03",
+    "title": "[RES-03] Recuperação de dados não garantida: PITR manual, restauro nunca ensaiado, nenhuma cópia fora do Railway, e um `apply` pode apagar bases",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Alta. Passa a Crítica no dia em que houver dados de clientes.\n- **Confiança:** Média. A semântica de apagamento do `apply` vem da documentação interna e não foi verificada no Railway.\n- **Esforço estimado:** M\n- **Evidência:**\n  - `.railway/railway.ts:8-9`: «o que ele omitir é APAGADO no `apply`». `:39-41`: o PITR «liga-se à mão».\n  - `docs/runbooks/deploy-railway.md:106` (o passo 6 é [HUMANO]); `:282` (a troca para a base restaurada faz-se por `apply`); `:298` (ensaio PITR «(pendente)»).\n  - `docs/runbooks/ensaio-restauro.md:69` diz «pendente, sem produção».\n  - ADR-0050 §D3: a janela de PITR, o RPO de 5 min e os 35 dias estão por confirmar.\n  - ADR-0020 deixou a exportação lógica para S3 «como evolução».\n  - `infra/README.md:12`: o bucket de documentos nunca foi aplicado.\n- **Problema:** a única cópia da BD está no mesmo fornecedor e no mesmo projecto, depende de um clique manual e nunca foi restaurada. A troca para a base restaurada é feita por um `apply` que apaga o que não estiver declarado.\n- **Impacto:** perda de dados fiscais possível por erro de operação ou incidente do fornecedor. O RPO e o RTO não estão medidos.\n- **Recomendação:**\n  - Confirmar D3 e activar o PITR nas duas bases.\n  - Acrescentar um `pg_dump` lógico diário, cifrado, para o bucket S3 com Object Lock, com um restauro provado.\n  - Exigir que o `railway config plan` seja revisto em PR, com recusa automática se o plano apagar um `postgres()`.\n  - Fazer o ensaio PITR antes do primeiro cliente.\n- **Critérios de aceitação:**\n  - [ ] O ensaio PITR tem RPO e RTO medidos.\n  - [ ] Existe um dump diário fora do Railway, com restauro provado.\n  - [ ] Um script bloqueia um plano que apague `erp-db` ou `keycloak-db`.\n- **Referências:** ADR-0020, ADR-0050 §5/§6, `docs/runbooks/restauro-bd.md`\n- **Labels:** `resiliencia`, `dados`, `backup`, `humano`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-03), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:alta",
+      "humano"
+    ]
+  },
+  {
+    "id": "SEC-02",
+    "title": "[SEC-02] A autorização das páginas vive só nos `layout.tsx` e pode ser contornada pelo partial rendering do App Router",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Alta\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/lib/auth.ts:489-536`: `exigirPermissaoPagina` está documentada para ser chamada «no `layout.tsx` de cada módulo».\n  - Há 32 layouts com essa guarda. Só 49 das 434 `page.tsx` verificam permissão (`exigirPermissaoPagina`, `permissoesDoPedido` ou `exigirPlataformaAdmin`).\n  - Exemplos:\n    - `src/app/(dashboard)/core-tenancy/auditoria/layout.tsx` guarda com `admin:ver_auditoria`; a `page.tsx:115-116` só chama `exigirSessaoDeTenant()` e depois `auditService.listar` (linha 52).\n    - `core-tenancy/utilizadores/page.tsx:94` e `:51` seguem o mesmo padrão.\n    - `rh/payroll/[id]/page.tsx:31-40` chama `PayrollService.obterRecibo` sem verificar permissão.\n  - Os serviços recebem só `{tenantId,userId}` e não verificam permissões.\n  - O próprio código reconhece o risco em `plataforma/planos/page.tsx:15-16`: «a guarda repete-se aqui: o layout e a página renderizam em paralelo».\n- **Problema:** o Next renderiza layouts e páginas em paralelo, e numa navegação RSC só renderiza os segmentos que o `Next-Router-State-Tree` do cliente diz faltarem. Um pedido RSC forjado que declare o layout já presente faz o servidor renderizar só a página, e a guarda não corre. Quando a guarda devolve `<SemPermissao/>` em vez de lançar, o segmento da página pode ir na mesma no payload.\n- **Impacto:**\n  - Qualquer utilizador autenticado do tenant lê dados de ecrãs a que o papel ou o módulo não lhe dão acesso. Exemplo: o OPERADOR, que não tem `admin:ver_auditoria` nem `admin:ver_utilizadores`, vê o trilho de auditoria e a lista de utilizadores com e-mails.\n  - Também se lêem dados de módulos DESLIGADOS (ADR-0051).\n  - O isolamento entre tenants mantém-se.\n- **Recomendação:**\n  - Mover a verificação para a página, ou para o serviço de leitura, com `exigirPermissaoPagina(rota)` (ou `permissoesDoPedido()`) no topo de cada `page.tsx` antes de qualquer leitura.\n  - Acrescentar um gate em `scripts/gate-*.mjs` que recuse uma `page.tsx` sob uma rota de `permissoes-rotas.ts` que não chame a guarda.\n- **Critérios de aceitação:**\n  - [ ] Gate novo verde, com zero páginas protegidas só pelo layout.\n  - [ ] E2E (ou teste com `fetch` RSC): uma sessão OPERADOR pede `/core-tenancy/auditoria` com `RSC: 1` e um `Next-Router-State-Tree` que inclui o layout. O payload não contém linhas de `AuditLog`.\n  - [ ] O mesmo teste para uma página de um módulo DESLIGADO.\n- **Referências:** ASVS V4.1.1, V4.1.5; OWASP A01:2021; documentação do Next.js («Authentication → Layouts and auth checks»).\n- **Labels:** security, authz, nextjs, ready-for-agent\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-02), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "TST-01",
+    "title": "[TST-01] As golden fixtures de DFC, projecção e balancete nunca correm no CI",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/server/services/financas/__tests__/projecao.golden.test.ts:28-33` define `const noCI = Boolean(process.env.CI)`, com o comentário «No CI … a fixture nunca bate». `:68` usa `describe.skipIf(!hasDB || noCI)`.\n  - O mesmo padrão repete-se em `dfc.golden.test.ts:50,60`, `balancete-verificacao.golden.test.ts:34,129`, `dfc-golden-sentinela.autoteste.test.ts:28,114` e `dfc.impedimentos-isolamento.test.ts:89,118`.\n  - O job `test` (`.github/workflows/ci.yml:150-205`) corre com `CI=true`.\n- **Problema:** os oráculos externos da spec 22 e do ADR-0040 dependem do dia em que o seed correu e de a base local não ter resíduos. Por isso só correm localmente, onde falham por resíduos e acabam ignorados.\n- **Impacto:** uma regressão na DFC, na projecção ou no balancete de verificação passa todos os gates de merge. O verificador que a doutrina agentic declara «externo» não trava nada.\n- **Recomendação:** tornar as fixtures independentes da data, com relógio congelado ou data-âncora num tenant próprio dentro do Testcontainers (molde: `test/integration/tesouraria-tenant-sintetico.test.ts`). Depois movê-las para `test/integration/` e retirar o `noCI`.\n- **Critérios de aceitação:**\n  - [ ] `rg \"noCI\" apps/erp/src` não devolve nada.\n  - [ ] O job `integration` executa os cinco oráculos, sem os saltar.\n  - [ ] Uma alteração deliberada numa rubrica da DFC deixa o job vermelho.\n- **Referências:** #237, spec 22, ADR-0036/0037/0040\n- **Labels:** `testes`, `ci`, `financas`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-01), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "TST-02",
+    "title": "[TST-02] O «teste de isolamento multi-tenant» não exercita a extensão de tenant",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/test/integration/tenant-isolation.test.ts:37-41` cria um `PrismaClient` cru. Em `:96-99` diz «a extensão multi-tenant … não está aqui» e testa um `WHERE` escrito à mão. Em `:53-58` afirma `count >= 0`, que é sempre verdade.\n  - Nenhum teste referencia `tenantExtension`, `TENANT_MODELS` ou `INJECT_WHERE` (`src/server/db/tenant-extension.ts:45-102`).\n- **Problema:** o mecanismo central de isolamento não tem testes directos:\n  - injecção em `create*`, `find*`, `*Many`, `count`, `aggregate` e `groupBy`;\n  - o filtro `deletedAt`;\n  - as excepções a essa injecção;\n  - as operações que deliberadamente não injectam.\n\n  A cobertura que existe é indirecta: há 404 cross-tenant em cerca de 50 testes de serviços.\n- **Impacto:** uma alteração à extensão passa despercebida em qualquer modelo sem caso 404 próprio, por exemplo remover `groupBy` de `INJECT_WHERE`. O nome do ficheiro dá uma falsa garantia.\n- **Recomendação:** reescrever o teste contra o `prisma` estendido, com dois tenants e uma tabela de operação × modelo. Cobrir também `SEM_CONTEXTO_TENANT` e as quatro operações que não injectam, documentadas como contrato. Juntar um teste que derive `TENANT_MODELS` do dmmf e o compare com uma lista aprovada.\n- **Critérios de aceitação:**\n  - [ ] Os testes usam `prisma` de `@/server/db/client` dentro de `runWithTenantContext`.\n  - [ ] Cobrem `findMany`, `findFirst`, `count`, `aggregate`, `groupBy`, `updateMany`, `deleteMany`, `create`, `createMany` e o filtro `deletedAt`.\n  - [ ] Remover `groupBy` de `INJECT_WHERE` deixa o teste vermelho.\n- **Referências:** CLAUDE.md «Multi-tenancy»; spec 17\n- **Labels:** `testes`, `security`, `multi-tenant`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-02), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "TST-03",
+    "title": "[TST-03] A permissão declarada em cada action não tem oráculo; acções fiscais críticas não têm teste negativo",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Alta\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - Por ficheiro de actions, contando os testes que importam o módulo:\n    - com 0 testes: `financas-iva.actions` (4 actions), `fluxo-caixa.actions` (9), `reconciliacao.actions` (16), `tesouraria.actions` (6), `transporte.actions` (30), `modulos.actions` e `verificacao-email.actions`;\n    - `faturacao.actions` (38 actions) só é importado por 2 testes.\n  - Nenhum teste nega a um papel sem permissão `emitirFatura` (`apps/erp/src/server/actions/faturacao.actions.ts:80`), `emitirNotaCredito` (`:119`), `emitirNotaDebito` (`:168`) ou `fecharPeriodo` (`contabilidade.actions.ts:296`).\n  - O pipeline genérico está testado (`safe-action-leitura.test.ts:99-117`, `modulos-pipeline-26`).\n- **Problema:** o par action → código de permissão nunca é verificado. Uma `permission: 'faturacao:ver'` copiada para uma action de emissão compila e passa nos gates e em toda a suite.\n- **Impacto:** escalada de privilégio dentro do tenant: OPERADOR ou LEITURA a emitir documentos fiscais, fechar períodos ou apurar IVA. O #41 é um precedente.\n- **Recomendação:**\n  - Expor a `permission` como metadado do `createSafeAction`.\n  - Criar um teste tabular que compare todas as actions exportadas com um snapshot action→permissão aprovado; o diff do snapshot revê-se como RBAC.\n  - Juntar testes de integração negativos para as acções fiscais críticas.\n- **Critérios de aceitação:**\n  - [ ] O snapshot cobre 100 % das actions exportadas.\n  - [ ] Trocar a permissão de `emitirFatura` faz o teste falhar.\n  - [ ] Há FORBIDDEN de integração para `emitirFatura`, `emitirNotaCredito`, `fecharPeriodo`, `apurarIva` e a venda POS.\n- **Referências:** `prisma/seed/rbac.ts`; #41; ADR-0051\n- **Labels:** `testes`, `security`, `rbac`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-03), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "CMP-07",
+    "title": "[CMP-07] Spec 25: a comunicação mensal de facturas está «em vigor desde Maio de 2025» e o GestPro não a produz; não há assinatura nem imutabilidade na base",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Alta. Sobe a Crítica se houver clientes sujeitos passivos de IVA em produção.\n- **Confiança:** Alta (quanto à divergência da spec)\n- **Esforço estimado:** L\n- **Evidência:**\n  - `.kiro/specs/25-saf-t-mz/requirements.md:30-46`: comunicação mensal (CIVA art. 27.º n.º 10), em vigor desde Maio de 2025. `:89`: «Exportação para a AT — Nenhuma». A spec só tem `requirements.md`.\n  - `faturacao.service.ts:922`: o hash é SHA-256 sem chave, e o encadeamento ordena por `numero` em texto (`:935`).\n  - `qrCode: null` (`:1047`).\n  - Não há trigger de imutabilidade (R5.1).\n- **Problema:** os clientes sujeitos passivos não conseguem cumprir uma obrigação que o próprio repositório dá como em vigor. Cada documento emitido sem assinatura aumenta o passivo de migração (R4.6).\n- **Impacto:** penalidades para os clientes; risco de o produto não ser certificável.\n- **Recomendação:** primeiro o WS-0 (diligência junto da AT, humano), depois o WS-1 (ficheiro mensal) e o WS-2 (assinatura + trigger). Até lá, declarar a limitação aos clientes.\n- **Critérios de aceitação:**\n  - [ ] Ficheiro mensal gerável e reconciliado.\n  - [ ] Fatura, NC e ND assinadas.\n  - [ ] Um trigger recusa `UPDATE` de campos assinados.\n  - [ ] `verificarCadeia` corre diariamente.\n- **Referências:** spec 25 R1-R5, RNF4\n- **Labels:** `compliance`, `fiscal`, `saf-t`, `humano`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-07), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:alta",
+      "humano"
+    ]
+  },
+  {
+    "id": "TST-04",
+    "title": "[TST-04] As trancas de concorrência estão provadas de forma desigual: há testes por sorte e transições sem teste",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Alta\n- **Confiança:** Alta\n- **Esforço estimado:** L\n- **Evidência:**\n  - Seguem o molde determinista com `pg_stat_activity` 11 ficheiros, entre eles `caixa-fecho-tranca-558`, `venda-transitar-tranca-559`, `ordem-producao-tranca-557`, `periodo-trancamento` e `nc-accoes`.\n  - Usam `Promise.allSettled` sem forçar a sobreposição, ou seja, por sorte:\n    - `apps/erp/test/integration/conta-pagar-pagamento-concorrente-554.test.ts:110`;\n    - `folha-pagamento-concorrente-555.test.ts:122,140,158`;\n    - `lancamento-estorno-concorrente.test.ts:165`;\n    - `series-documento.test.ts:132`.\n  - Têm tranca no código mas nenhum teste de corrida contra PG:\n    - `registarPagamento` da factura (`faturacao.service.ts:1173`);\n    - abertura de sessão POS (`sessao-pos-caixa.ts:25`);\n    - devolução (`devolucao.service.ts:289`);\n    - aplicação de resultado (`aplicacao-resultado.service.ts:119`);\n    - abertura de reconciliação (`reconciliacao.service.ts:123`).\n  - A numeração sem lacunas sob concorrência só é afirmada de forma indirecta (`hash-documento-336.test.ts:312-316`).\n- **Problema:** já houve cinco defeitos de corrida reais (#554, #555, #557, #558, #559). Um teste por sorte passa mesmo que a tranca seja removida.\n- **Impacto:** pagamentos duplicados, folha paga duas vezes, `totalPago` perdido, buracos ou duplicados na numeração fiscal.\n- **Recomendação:**\n  - Converter #554, #555 e o estorno para o molde `caixa-fecho-tranca-558`.\n  - Acrescentar testes deterministas para as cinco transições sem teste.\n  - Acrescentar um teste de N emissões concorrentes que afirme a sequência `{1..N}`.\n- **Critérios de aceitação:**\n  - [ ] Remover o `FOR UPDATE` de cada serviço listado deixa o teste vermelho em 10 de 10 corridas.\n  - [ ] Existe um teste de N≥8 emissões que afirma uma sequência contígua.\n- **Referências:** CLAUDE.md «Trancas nas transições»; #253; #554–#559\n- **Labels:** `testes`, `concorrencia`, `financas`, `p1`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-04), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:alta"
+    ]
+  },
+  {
+    "id": "ARQ-07",
+    "title": "[ARQ-07] Totais de documento: o mesmo cálculo está copiado 5 vezes, o dinheiro passa por `number` no Zod, e o núcleo confia no chamador",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/server/services/financas/faturacao.service.ts` tem o mesmo laço `subtotal/ivaTotal` em `:146-153` (`calcularTotaisLinhas`), `:1386-1391` (NC), `:1981-1986` (ND), `:2217-2222` (proforma) e `:2386-2391` (cotação). Só a primeira cópia está numa função.\n  - `src/lib/validations/faturacao.ts:100-102` calcula a linha em `Decimal` e devolve `subtotal.toNumber()`, `ivaItem.toNumber()` e `total.toNumber()`. O serviço reconverte com `new Prisma.Decimal(l.ivaItem.toFixed(2))`.\n  - `comercial/encomenda.service.ts:247-255,263-280` passa a `emitirDocumentoEmTx` um `subtotal/ivaItem/total` calculado pelo chamador. O núcleo soma-os sem recalcular.\n- **Problema:**\n  - Uma regra fiscal (arredondamento por linha e soma) vive em 5 cópias.\n  - O cálculo monetário fica na camada de validação e atravessa `number`, contra a regra «dinheiro sempre Decimal».\n  - O núcleo partilhado por POS, encomendas e trocas aceita totais que não verifica.\n- **Impacto:** uma correcção de arredondamento (como a #570) tem de acertar em 5 sítios. Um chamador novo do núcleo pode emitir uma factura cujo total não bate com as linhas, e o documento é append-only.\n- **Recomendação:** extrair `somarLinhas(linhas): {subtotal, ivaTotal, total}` em `Decimal` e usá-la nos 5 pontos. Fazer o transform do Zod devolver strings ou Decimal. Em `emitirDocumentoEmTx`, recalcular as linhas com `arredondarLinha` (`lib/vendas-totais.ts:45`) e recusar a divergência (`TOTAIS_NAO_BATEM`).\n- **Critérios de aceitação:**\n  - [ ] `git grep -n \"ivaTotal = ivaTotal.plus\" -- src/server` devolve 1 ocorrência.\n  - [ ] Property test: para linhas aleatórias, o total gravado é igual à Σ de `arredondarLinha`.\n  - [ ] Teste: `emitirDocumentoEmTx` com `subtotal` adulterado lança erro.\n- **Referências:** ADR-0041, #570, CLAUDE.md «Dinheiro e documentos»\n- **Labels:** domain-logic, money, duplication\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-07), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-09",
+    "title": "[ARQ-09] Cerca de 7,9 mil linhas de código morto de protótipo, incluindo um AuthProvider com tenant falso montado em toda a app",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/lib/storage/*-storage.ts` (7 ficheiros, todos com `localStorage`) não tem nenhum importador. A única referência é um comentário em `comercial/cliente.service.ts:4`.\n  - `src/data/*.ts` tem 8 ficheiros de mocks. O único importador é `system-modules`, usado pelo `Dashboard.tsx` morto.\n  - `src/components/auth/{AuthPage,LoginForm,RegisterForm}.tsx`, `src/components/configuracoes/*Tab.tsx` (4) e `src/components/dashboard/Dashboard.tsx` não têm importadores (`git grep -w`).\n  - Total com `wc -l`: 7 930 linhas.\n  - `src/lib/auth-context.tsx:72-91` constrói um `Tenant` fictício (`planoAssinatura: 'profissional'`, `statusAtivo: true`, `taxaIvaDefault: 16`) e está montado globalmente em `src/components/providers.tsx:5,20`. Os únicos consumidores de `useAuth()` são os componentes mortos acima.\n  - `src/types/tenant.ts:14` (`'basico' | 'profissional' | 'empresarial'`) e `RegisterForm.tsx:26-31` reintroduzem um catálogo de planos constante, que o ADR-0049 proíbe.\n  - O CLAUDE.md está desactualizado: aponta `projetos/lista/{novo,[id]/editar}` como protótipos com `localStorage`, mas hoje usam o serviço real (`novo/page.tsx:7` é só um comentário). Os `localStorage` reais são os ficheiros mortos acima.\n- **Problema:** há código morto que parece real, e dados falsos de tenant e plano estão disponíveis em contexto global.\n- **Impacto:** o próximo programador ou agente pode consumir `useAuth().tenant` e mostrar um plano ou IVA inventados. Inflaciona a superfície de revisão e a busca. A doutrina do CLAUDE.md fica errada.\n- **Recomendação:** apagar os ficheiros listados, o `AuthProvider` e `src/types/tenant.ts`, ou reduzir o tipo ao que for usado. Acrescentar `knip` (ou equivalente) ao CI. Corrigir o parágrafo «Páginas-protótipo» do CLAUDE.md.\n- **Critérios de aceitação:**\n  - [ ] `git grep -l \"localStorage\\.\" -- src` devolve 0 resultados fora de testes e preferências de UI.\n  - [ ] `knip` sem ficheiros não usados em `src/components` e `src/lib`.\n  - [ ] `pnpm check`, `pnpm build` e `pnpm e2e` verdes.\n- **Referências:** ADR-0049, CLAUDE.md «Páginas-protótipo que parecem reais»\n- **Labels:** dead-code, tech-debt, docs\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-09), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-10",
+    "title": "[ARQ-10] `ConfiguracaoFiscal.statusAtivo` não está morto: é uma segunda fonte de verdade do estado do tenant",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - O CLAUDE.md diz «`ConfiguracaoFiscal.statusAtivo` está morto: não é lido nem escrito por ninguém».\n  - Na realidade é escrito em `src/server/services/plataforma/tenant-admin.service.ts:352-355` (desactivar → `false`), `:367-370` (reactivar → `true`), `tenant-provisioning.service.ts:213` e `prisma/seed/plataforma.ts:28`.\n  - É lido em `tenant-admin.service.ts:123-127`, como filtro da listagem de plataforma, e em `:35` (`mapCfg`). Também está em `src/lib/validations/plataforma.ts:80`.\n  - A coluna está em `prisma/schema/plataforma.prisma:34`.\n- **Problema:** o filtro «activo/inactivo» da plataforma lê uma cópia de `Tenant.deletedAt`, mantida em paralelo, em vez do dono declarado (`estadoDeAcesso()`, `Tenant.deletedAt`). A documentação afirma o contrário.\n- **Impacto:** se alguém passar a escrever `deletedAt` por outro caminho (uma compensação de provisionamento, um script), a listagem de plataforma diverge do acesso real. O próximo agente confia no CLAUDE.md e remove a coluna, partindo o filtro.\n- **Recomendação:** fazer o filtro `statusAtivo` derivar de `Tenant.deletedAt` (ou de `estadoDeAcesso`). Deixar de escrever a coluna e removê-la com uma migração (o ticket #38 já prevê). Corrigir o CLAUDE.md.\n- **Critérios de aceitação:**\n  - [ ] `git grep -n statusAtivo -- src prisma/seed` devolve 0 resultados fora de testes de regressão.\n  - [ ] Teste de integração: tenant desactivado aparece como inactivo na listagem.\n  - [ ] `migrate diff` vazio.\n- **Referências:** ADR-0027 §6, ADR-0032, CLAUDE.md «Modo de leitura»\n- **Labels:** data-model, dead-code, docs\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-10), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "CMP-05",
+    "title": "[CMP-05] A Política de Privacidade publicada diverge do sistema em conservação, isolamento e auditoria",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/site/content/legal/privacidade.mdx:67-68` diz «60 dias após a cessação». O ADR-0027 §7 diz «nada se apaga por temporizador», e não há serviço de eliminação a pedido (o único `tenant.delete` é o expurgo de registos nunca activados, `expurgo.service.ts:98`).\n  - `privacidade.mdx:73` fala de «isolamento ao nível da base de dados», mas o isolamento é aplicacional, sem RLS.\n  - `privacidade.mdx:74` promete auditoria (ver CMP-01).\n- **Problema:** o aviso aos titulares descreve um sistema que não existe.\n- **Impacto:** declarações inexactas num documento legal.\n- **Recomendação:** reescrever §7 e §8. Documentar e implementar a eliminação a pedido do cliente.\n- **Critérios de aceitação:**\n  - [ ] Cada afirmação de §7-§8 tem correspondência num ADR ou no código, revista por um humano.\n  - [ ] Existe um runbook de eliminação de tenant.\n- **Referências:** ADR-0027 §7; ADR-0017\n- **Labels:** `compliance`, `legal`, `protecao-dados`, `humano`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-05), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:media",
+      "humano"
+    ]
+  },
+  {
+    "id": "CMP-09",
+    "title": "[CMP-09] O registo público não prova a aceitação dos Termos e não há acordo de subcontratação (DPA)",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/app/registo/registo-form.tsx:377-380` mostra «Ao criar a conta aceita os termos do serviço», sem link, sem checkbox e sem gravar a versão nem a data.\n  - A Política (`privacidade.mdx:19-21`) apresenta a GestPro como subcontratante, mas não há DPA.\n- **Problema:** não há prova de qual versão foi aceite, nem instrumento das instruções do responsável pelo tratamento.\n- **Impacto:** prova contratual fraca em litígio.\n- **Recomendação:** links visíveis no formulário; gravar `termosVersao`/`termosAceitesEm`; DPA como anexo dos Termos (humano).\n- **Critérios de aceitação:**\n  - [ ] Cada registo concluído grava a aceitação, com versão e data.\n  - [ ] O formulário liga a `/termos` e `/privacidade`.\n  - [ ] DPA publicado.\n- **Referências:** Termos; Política §1; ADR-0031\n- **Labels:** `compliance`, `legal`, `registo`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-09), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "CMP-10",
+    "title": "[CMP-10] Subprocessadores, transferências internacionais e registo de tratamentos não documentados",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `privacidade.mdx:55-63` descreve os subcontratantes de forma genérica.\n  - Os subprocessadores reais são Railway (UE), AWS S3 (UE), Stripe e Cloudflare Turnstile (EUA), Plausible, SMTP e um destino OTLP por decidir.\n  - ADR-0050 D1 (`:271-279`): «risco declarado, não conformidade verificada»; parecer #55 pendente.\n  - Não existe registo de actividades de tratamento.\n- **Problema/Impacto:** clientes e titulares não sabem onde ficam os dados; há transferência para os EUA sem salvaguarda declarada.\n- **Recomendação:** publicar a lista de subprocessadores (país e finalidade), criar um registo de tratamentos em `docs/` e incluir a localização no parecer #55.\n- **Critérios de aceitação:**\n  - [ ] Página de subprocessadores ligada a partir da Política.\n  - [ ] Registo de tratamentos versionado.\n  - [ ] D1 resolvido com parecer.\n- **Referências:** ADR-0050 D1/D4; ADR-0008\n- **Labels:** `compliance`, `protecao-dados`, `humano`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-10), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:media",
+      "humano"
+    ]
+  },
+  {
+    "id": "CMP-11",
+    "title": "[CMP-11] O apuramento e a declaração de IVA estão disponíveis com a base legal por confirmar (ADR-0034 Proposto, #64)",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `docs/decisions/ADR-0034-apuramento-iva.md:3`: «Proposto — a parte legal requer confirmação contra o Boletim da República»; `:57-66` apoia-se em análises de consultoras.\n  - `docs/status.md:118-120`: #64 em `needs-info`.\n  - As páginas `/contabilidade/iva/[periodoId]/{apurar,declarar}` estão activas e não mostram aviso.\n- **Problema/Impacto:** o cliente pode declarar IVA com regras não conferidas, sem saber.\n- **Recomendação:** mostrar um aviso nas páginas de IVA, ou travar a declaração, até o ADR-0034 passar a `Aceite`.\n- **Critérios de aceitação:**\n  - [ ] Aviso visível ou funcionalidade travada.\n- **Referências:** ADR-0034; #64\n- **Labels:** `compliance`, `fiscal`, `iva`, `p2`\n- **Deduplicação:** Absorve o FUN-13 (ADR-0033/0034/0035/0041 ainda «Proposto»: aceitar é acto humano).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-11), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:media",
+      "humano"
+    ]
+  },
+  {
+    "id": "FUN-01",
+    "title": "[FUN-01] Venda POS não volta a verificar a sessão POS nem a sessão de caixa no momento da venda",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/lib/validations/vendas.ts:126-136`: só exige que `sessaoPOSId` e `sessaoCaixaId` existam no pedido.\n  - `src/server/services/comercial/venda.service.ts:485-597` (`_criarEmTx`): nunca lê `SessaoPOS` nem `SessaoCaixa`.\n  - `venda.service.ts:587`: a única verificação indirecta é `registarMovimentoCaixa`, e só corre `if (input.sessaoCaixaId && dinheiro.greaterThan(0))`.\n  - `caixa.service.ts:335` (`exigirSessaoCaixaAbertaDoUtilizador`) só é chamado na abertura.\n  - O ADR-0041 §6 (`docs/decisions/ADR-0041…:90-94`) põe o travão do e-mail e o da sessão na abertura e assume que a sessão continua válida.\n  - Nenhum teste em `test/integration/venda-pos*.ts` ou `pos-*.ts` cobre uma venda numa sessão FECHADA ou SUSPENSA.\n- **Problema:** uma venda paga só por cartão, M-Pesa ou crédito é aceite sobre uma `SessaoPOS` já FECHADA ou SUSPENSA. Isto inclui as sessões que o fecho de caixa fecha (`sessao-pos-caixa.ts:39-42`). Também é aceite sobre a sessão de outro utilizador, ou com um `sessaoCaixaId` que não é o da `SessaoPOS`.\n- **Impacto:**\n  - Um terminal deixado aberto noutro separador emite Factura-Recibo depois do fecho do caixa. A venda fica pendurada numa sessão fechada e foge ao resumo do fecho.\n  - Um utilizador com o e-mail por confirmar pode emitir com o id da sessão de um colega, contornando o travão da spec 21 R4.\n- **Recomendação:** dentro da tx de `_criarEmTx`, antes do número de série:\n  - `SELECT … FROM \"SessaoPOS\" WHERE id=… AND \"tenantId\"=… FOR SHARE`;\n  - exigir `status='ABERTA'`, `sessaoCaixaId` igual ao do pedido e caixa ABERTA do `ctx.userId`;\n  - respeitar a ordem de trancas `SessaoPOS → SessaoCaixa`.\n- **Critérios de aceitação:**\n  - [ ] Teste de integração: venda só a cartão numa SessaoPOS FECHADA → `SESSAO_POS_FECHADA` e nenhum documento, stock ou número consumido.\n  - [ ] O mesmo com uma SessaoPOS de outro utilizador e com um `sessaoCaixaId` diferente.\n  - [ ] Corrida determinista entre o fecho de caixa e uma venda a cartão (molde `caixa-fecho-tranca-558.test.ts`).\n- **Referências:** ADR-0041 §6; spec 21 R4; `sessao-pos-caixa.ts:20`.\n- **Labels:** `area:vendas-pos`, `fiscal`, `ready-for-agent`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-01), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "FUN-06",
+    "title": "[FUN-06] Documentos fiscais podem ter data anterior à do documento anterior da mesma série, e o POS aceita `dataVenda` do cliente",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Média\n- **Confiança:** Baixa (não encontrei requisito escrito; falta confirmação legal)\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/lib/validations/common.ts:205-214`: `dataDocumento` só limita o ano.\n  - `faturacao.service.ts` `numerarDocumento` (~`:425-431`): usa a data só para o ano da série.\n  - `src/lib/validations/vendas.ts:118`: `dataVenda: z.coerce.date().optional()` no `criarVenda`, chamado pelo terminal.\n  - `venda.service.ts:327`.\n- **Problema:** o número n+1 pode ter data anterior ao número n, porque o hash encadeado (#336) não verifica a ordem.\n- **Impacto:** risco de não conformidade com as regras de faturação e com o SAF-T (spec 25).\n- **O que falta verificar:** se o regulamento moçambicano exige ordem cronológica dentro da série.\n- **Recomendação:** recusar `DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE` com a série trancada, e não aceitar `dataVenda` em origem POS.\n- **Critérios de aceitação:**\n  - [ ] Integração: emitir com data anterior à do último documento da série → recusa, sem número consumido.\n  - [ ] POS ignora `dataVenda`.\n- **Referências:** spec 25; #336.\n- **Labels:** `fiscal`, `needs-info`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-06), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "FUN-07",
+    "title": "[FUN-07] «Já usado» do módulo é marcado em fire-and-forget e pode perder-se",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/server/safe-action.ts:215-221`: `void marcarModuloUsado(...).catch(log.warn)`.\n  - `src/server/modulos/estado.ts:63-67`: o estado lê `primeiraActivacaoEm`.\n  - `src/lib/modulos.ts:509-513`: sem esse campo, a perda de direito dá `INDISPONIVEL` em vez de `LEITURA`.\n- **Problema:** se a escrita falhar, ou o processo terminar antes dela, um módulo com dados passa a INDISPONIVEL na descida de plano. O cliente deixa de ver os seus dados.\n- **Impacto:** viola a spec 26 R6.1 e R2.5 («a primeira escrita bem-sucedida… SHALL preenchê-la»).\n- **Recomendação:** marcar dentro da tx do handler, ou com `after()` mais reconciliação periódica: módulo com linhas de dados e sem `primeiraActivacaoEm` passa a usado.\n- **Critérios de aceitação:**\n  - [ ] Teste com `marcarModuloUsado` a falhar → reconciliação marca o módulo.\n  - [ ] Descida de plano dá LEITURA.\n- **Referências:** ADR-0051 §3. **Já documentado** (`docs/status.md:16`).\n- **Labels:** `area:modulos`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-07), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "RES-04",
+    "title": "[RES-04] Chamadas a Keycloak, SMTP e S3 sem timeout: uma dependência lenta pendura pedidos",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - Os `fetch` sem `signal` estão em:\n    - `apps/erp/src/server/auth/keycloak.ts:119`, `:144` (refresh), `:191`, `:219`;\n    - `apps/erp/src/server/auth/direct-grant.ts:155` (login);\n    - `apps/erp/src/server/auth/reconciliacao.ts:73,87`.\n  - O refresh corre no callback JWT (`apps/erp/src/lib/auth.ts:383`).\n  - `apps/erp/src/server/email/smtp.ts:44-49`: o nodemailer não tem `connectionTimeout`/`socketTimeout`.\n  - `apps/erp/src/lib/storage/objeto/s3.ts:37-41`: o `S3Client` não tem timeouts no `requestHandler`.\n  - Contraste: `captcha.ts:57`, `plausible.ts:232` e `probes.ts` já usam `AbortSignal.timeout`.\n- **Problema:** o desenho «Keycloak indisponível → mantém a sessão» só funciona se o erro for rápido. Com um Keycloak lento, cada pedido que precisa de renovar a sessão fica preso até ao timeout do undici (300 s). O mesmo acontece ao login.\n- **Impacto:** pedidos acumulam e as réplicas saturam. Uma dependência periférica provoca 500 em cascata.\n- **Recomendação:** um helper `fetchComTecto(url, init, ms)` (3 s para OIDC, 5 s para a Admin API), em que um abort conta como `indisponivel`. No nodemailer: `connectionTimeout`/`greetingTimeout` 10 s e `socketTimeout` 30 s. No S3: `NodeHttpHandler({ connectionTimeout, requestTimeout })`.\n- **Critérios de aceitação:**\n  - [ ] Teste: com um `fetch` que nunca resolve, `renovarTokens` devolve `indisponivel` em ≤ 3 s.\n  - [ ] `git grep \"fetch(\" -- src/server/auth` só encontra chamadas com `signal`.\n  - [ ] As opções de SMTP e S3 têm timeouts explícitos.\n- **Referências:** ADR-0010, ADR-0014 §4\n- **Labels:** `resiliencia`, `integracoes`, `p2`\n- **Deduplicação:** Absorve o PERF-07 (chamadas externas sem timeout vistas pelo lado da latência).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-04), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "RES-05",
+    "title": "[RES-05] Postgres sem tectos de tempo: pool sem `connectionTimeoutMillis`, sem `statement_timeout`, migrações sem `lock_timeout`",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/server/db/client.ts:7`: `new PrismaPg({ connectionString })`, sem `max` nem `connectionTimeoutMillis`.\n  - `git grep -i \"lock_timeout\\|statement_timeout\"` em `apps/erp/prisma`, `apps/erp/src` e `infra` não encontra nada.\n  - `.railway/railway.ts:76`: `preDeployTimeoutSeconds: 900`.\n  - `apps/erp/src/app/api/ready/route.ts:19`: `SELECT 1` sem tecto.\n- **Problema:** com o pool esgotado ou a BD lenta, os pedidos (incluindo `/api/ready`) esperam indefinidamente. Um `ALTER TABLE` à espera de lock bloqueia a tabela durante até 15 min, enquanto a versão anterior continua a servir.\n- **Impacto:** indisponibilidade durante deploys com DDL; falhas difíceis de diagnosticar.\n- **Recomendação:**\n  - `PrismaPg({ connectionString, max, connectionTimeoutMillis: 5000 })`, dimensionado por réplica.\n  - `statement_timeout` de 30 s no URL da app.\n  - `SET lock_timeout = '5s'` nas migrações com DDL, imposto por gate.\n  - `/api/ready` com tecto de 2 s.\n- **Critérios de aceitação:**\n  - [ ] Com a BD parada, `/api/ready` devolve 503 em ≤ 3 s.\n  - [ ] Um gate recusa uma migração com `ALTER TABLE` sem `lock_timeout`.\n  - [ ] O dimensionamento do pool está documentado.\n- **Referências:** ADR-0050 §5, #574\n- **Labels:** `resiliencia`, `base-de-dados`, `p2`\n- **Deduplicação:** Absorve o PERF-04 (auditoria fora da tx a pedir uma segunda ligação ao pool).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-05), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "RES-06",
+    "title": "[RES-06] Omissões silenciosas em produção: `EMAIL_PROVIDER` cai em `noop` e `STORAGE_DRIVER` em `local`, sem validação de ambiente no arranque",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/server/email/index.ts:12`: `EMAIL_PROVIDER ?? 'noop'`, e `notificacao.service.ts:174-177` marca a notificação `ENVIADO` mesmo no `noop`.\n  - `apps/erp/src/lib/storage/objeto/index.ts:19`: `STORAGE_DRIVER ?? 'local'`, isto é, o disco efémero e não partilhado do contentor.\n  - Não há schema de ambiente. O padrão certo já existe em `captcha.ts:33-36`, que recusa `none` em produção.\n- **Problema:** hoje o `.railway/railway.ts:115,123` está correcto, mas se uma variável desaparecer não há erro nenhum.\n- **Impacto:** documentos carregados perdem-se no redeploy ou ficam numa só réplica. E-mails de verificação e de subscrição ficam marcados como enviados sem nunca terem saído.\n- **Recomendação:** um schema Zod de ambiente, validado no arranque e no `migrar` quando `NODE_ENV=production`. Deve exigir `EMAIL_PROVIDER=smtp`, `STORAGE_DRIVER=s3`, `S3_*`, `AUTH_SECRET`, `KEYCLOAK_*`, `CRON_SECRET`, `STRIPE_*` e `RATE_LIMIT_DRIVER`. Depende do RES-01.\n- **Critérios de aceitação:**\n  - [ ] A imagem com `NODE_ENV=production` e sem `STORAGE_DRIVER` falha e nomeia a variável.\n  - [ ] Há um teste unitário por variável em falta.\n- **Referências:** ADR-0022 §4, #552\n- **Labels:** `resiliencia`, `configuracao`, `p2`\n- **Deduplicação:** Ver também SEC-13 (o driver local de armazenamento é o destino da omissão silenciosa).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-06), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "RES-08",
+    "title": "[RES-08] Crons sem tranca, com o `curl` a repetir em timeout, e a paridade crontab↔Railway fora do CI",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `infra/railway/cron/chamar.sh:28-29`: `--max-time 1800 --retry 2 --retry-delay 30`. O `curl` repete depois de um timeout, enquanto o servidor ainda processa a primeira chamada.\n  - `apps/erp/src/lib/api/with-cron.ts:14` não tem `pg_try_advisory_lock`, e `docs/runbooks/agendador.md:87` confirma que a tranca ainda não existe.\n  - `infra/railway/cron/verificar-horarios.sh` não é chamado no `.github/workflows/ci.yml`.\n- **Problema:** `abrir-exercicio` e `reconciliar-identidades` podem correr em duplicado. Uma rota nova pode entrar no crontab local e nunca correr em produção.\n- **Impacto:** trabalho duplicado, colisões únicas e corridas «Failed» espúrias; deriva do agendador.\n- **Recomendação:** `pg_try_advisory_lock(hashtext('cron:'||rota))` no `withCron`, que devolve 409 se a rota já estiver a correr. Tirar a nova tentativa em timeout. Correr `verificar-horarios.sh` no CI.\n- **Critérios de aceitação:**\n  - [ ] Duas chamadas concorrentes dão 200 + 409.\n  - [ ] O CI falha se o `ROTAS_CRON` divergir do crontab.\n- **Referências:** #572, ADR-0032\n- **Labels:** `resiliencia`, `cron`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-08), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "SEC-03",
+    "title": "[SEC-03] A gestão de utilizadores, papéis e palavras-passe não fica no trilho de auditoria",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/server/db/audit-extension.ts:11-12`: `User`, `Role`, `UserRole` e `RolePermission` estão em `AUDIT_MODELS`, e `User`/`Role` em `CRITICAL_ENTITIES`. Mas a extensão só vê o cliente estendido.\n  - `user-admin.service.ts` escreve tudo por `prismaBase`, nas linhas 435, 517, 548, 589-590, 626-630, 654-665 e 698.\n  - `reporPalavraPasse` (477-491) só escreve no Keycloak.\n  - Não há nenhuma chamada a `auditLog` no ficheiro.\n- **Problema:** concessão e retirada de papéis, alteração de permissões de papéis, reposições de palavra-passe e (des)activações não deixam `AuditLog`.\n- **Impacto:** uma escalada como a do SEC-01, ou um abuso interno, não deixa rasto forense. Contraria o ADR-0015 e a promessa do próprio `AUDIT_MODELS`.\n- **Recomendação:** escrever `AuditLog` explicitamente, na mesma tx, em cada operação, como faz `encerramento-exercicio.service.ts`. A reposição de palavra-passe regista a acção e o alvo, nunca o valor.\n- **Critérios de aceitação:**\n  - [ ] Teste de integração: `atribuirRoles`, `actualizarRole`, `removerRole`, `reporPalavraPasse` e `desactivarUtilizador` criam cada um uma linha `AuditLog` com actor, alvo e antes/depois.\n  - [ ] Teste: a palavra-passe temporária não aparece em `AuditLog.data`.\n- **Referências:** ASVS V7.1.3, V7.2.2; OWASP A09:2021; ADR-0015.\n- **Labels:** security, audit, ready-for-agent\n- **Deduplicação:** Absorve o CMP-02 (alterações de papéis e permissões sem trilho, vistas pela dimensão Compliance).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-03), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "SEC-04",
+    "title": "[SEC-04] Força bruta: o ecrã de mudança de palavra-passe é um oráculo de credenciais sem limite por IP, e o limite por conta permite bloquear contas alheias",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/app/(auth)/auth/mudar-palavra-passe/actions.ts:38-46` e `:57-59`:\n    - a chave é só `${email}::mudanca`, sem chave por IP;\n    - a chamada é `autenticarPorPalavraPasse(email, actual)`;\n    - a resposta distingue «actual incorrecta», «conta desactivada» e «convite por concluir».\n  - `apps/erp/src/lib/auth.ts:255-262` e `src/server/security/rate-limiter.ts:233-237`: 10 falhas em 15 minutos por identificador. Qualquer pessoa pode bloquear o login de uma vítima conhecida.\n  - `infra/railway/keycloak-borda/Caddyfile`, bloco `@realm`, publica `/realms/gespro/*`, incluindo o formulário de login e a consola de conta do Keycloak. Ali o limitador do ERP não actua: só fica a `bruteForceProtected` do realm (`infra/keycloak/realm-gespro.json`, sem `failureFactor`, logo o valor por omissão).\n- **Problema:** password spraying (uma palavra-passe contra muitos e-mails) passa pelo `/auth/mudar-palavra-passe` sem limite por IP. As chaves `::mudanca` e `::login` são independentes, o que duplica as tentativas por conta. O bloqueio por conta é um vector de negação de serviço.\n- **Impacto:** compromisso de contas com palavras-passe fracas, e bloqueio dirigido de utilizadores (por exemplo, o ADMIN no fecho do mês).\n- **Recomendação:**\n  - Aplicar a chave por IP (`${ip}::login`) e contar falhas no mesmo balde que o login.\n  - Responder de forma uniforme às recusas.\n  - Considerar backoff progressivo em vez de bloqueio duro por conta, ou CAPTCHA depois de N falhas.\n  - Na borda, restringir `/realms/gespro/` ao estritamente necessário (por exemplo, excluir `/account` e `/protocol/openid-connect/auth` se não forem usados), ou definir `failureFactor` e `permanentLockout: false` explicitamente.\n- **Critérios de aceitação:**\n  - [ ] Teste unitário: 11 pedidos ao `mudarPalavraPasse` a partir do mesmo IP, com e-mails diferentes, dão recusa por limite.\n  - [ ] Teste: falhas em `::mudanca` contam para o mesmo balde de `::login`.\n  - [ ] Caddyfile revisto com teste de que `/realms/gespro/account` responde 404, se essa for a decisão.\n- **Referências:** ASVS V2.2.1, V2.2.2; OWASP A07:2021; ADR-0029 §4.\n- **Labels:** security, authn, rate-limit, ready-for-agent\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-04), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "SEC-05",
+    "title": "[SEC-05] A CSP está em report-only em produção e sem destino de relatórios, por isso não tem efeito nenhum",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/proxy.ts:125` e `src/lib/security/headers.ts:63-66`: o enforcement só acontece com `CSP_ENFORCE=true`.\n  - `.railway/railway.ts:89-131` (env do ERP) não define `CSP_ENFORCE`.\n  - `buildCspPolicy` (`headers.ts:38-54`) não tem `report-uri` nem `report-to`.\n- **Problema:** em produção o browser não aplica a política e ninguém recebe as violações.\n- **Impacto:** perde-se a defesa em profundidade contra XSS. Qualquer XSS futuro (por exemplo, o vector do SEC-13 com o driver local) não encontra barreira.\n- **Recomendação:** acrescentar `report-to` (ou um endpoint interno) já, correr o smoke previsto e pôr `CSP_ENFORCE=true` no Railway. A excepção `/registo` mantém-se.\n- **Critérios de aceitação:**\n  - [ ] `railway.ts` define `CSP_ENFORCE: \"true\"`.\n  - [ ] Teste de `headers.ts`: em produção o cabeçalho é `Content-Security-Policy` e inclui directiva de relatório.\n  - [ ] E2E/a11y verde com a CSP aplicada.\n- **Referências:** ASVS V14.4.3; OWASP A05:2021.\n- **Labels:** security, headers, config\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-05), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "SEC-06",
+    "title": "[SEC-06] Cadeia de fornecimento do CI: `GITHUB_TOKEN` sem `permissions` e actions fixadas por tag, não por SHA",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `.github/workflows/ci.yml` e `.github/workflows/perf.yml` não têm nenhum bloco `permissions:`.\n  - Todas as `uses:` estão por tag móvel: `actions/checkout@v7`, `pnpm/action-setup@v6`, `actions/setup-node@v7`, `actions/cache@v6`, `actions/upload-artifact@v7`, `grafana/setup-k6-action@v1`, `hashicorp/setup-terraform@v4`.\n  - Os jobs usam `secrets.AUTH_SECRET` (`ci.yml:170,269,364`).\n  - Contraste: o `Dockerfile:28` fixa a imagem Node por digest, o que está bem.\n- **Problema:** uma tag reescrita numa action de terceiros (o precedente do tj-actions) corre com o token por omissão do repositório, eventualmente de escrita, e com os segredos do CI.\n- **Impacto:** compromisso do repositório e fuga de segredos do CI.\n- **Recomendação:** `permissions: contents: read` no topo, alargando por job se for preciso. Fixar cada action por SHA completo, com comentário da versão, e ligar o Dependabot para `github-actions`.\n- **Critérios de aceitação:**\n  - [ ] As duas workflows declaram `permissions` mínimas.\n  - [ ] `grep -E 'uses: [^@]+@v[0-9]' .github/workflows/*.yml` não devolve nada.\n  - [ ] `.github/dependabot.yml` inclui o ecossistema `github-actions`.\n- **Referências:** ASVS V14.2.4; OWASP A08:2021; guia de hardening do GitHub Actions.\n- **Labels:** security, supply-chain, ci\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-06), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "TST-05",
+    "title": "[TST-05] O webhook Stripe nunca é testado com uma assinatura nem com um payload reais",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/app/api/webhooks/__tests__/stripe-handler.test.ts:21-24` dobra `verificarAssinaturaWebhook`.\n  - `assinatura.service.test.ts:34,81,609-620` dobra `constructEvent`.\n  - `test/integration/stripe-ordem-eventos-561.test.ts:69-80` monta eventos mínimos à mão.\n  - Não há `generateTestHeaderString` nem fixtures de eventos Stripe.\n- **Problema:** a integração é verificada contra objectos inventados. Ficam por provar o HMAC real, a tolerância de timestamp e os campos lidos nas formas reais dos eventos.\n- **Impacto:** uma actualização do SDK (`^22.3.2`) ou da versão da API pode mudar a forma dos eventos sem aviso, com assinaturas que não activam, Leitura indevida ou acesso grátis. A Fase 2 do ADR-0052 vai mexer neste webhook.\n- **Recomendação:** acrescentar fixtures JSON capturadas pelo Stripe CLI e um teste do Route Handler assinado com `generateTestHeaderString`.\n- **Critérios de aceitação:**\n  - [ ] Há 5 ou mais fixtures reais versionadas.\n  - [ ] `POST /api/webhooks/stripe` com assinatura real afirma a transição na base.\n  - [ ] Um timestamp fora da tolerância dá 400.\n- **Referências:** ADR-0009; ADR-0021; ADR-0052; #561\n- **Labels:** `testes`, `billing`, `contrato`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-05), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "TST-07",
+    "title": "[TST-07] Dois testes testam uma cópia local da lógica, não o código de produção",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/hooks/usePermissions.test.ts:21-28` define `buildCanFns` localmente e nunca importa o hook. Já está declarado como dívida em `docs/status.md:19`.\n  - `src/server/services/comercial/__tests__/comissao-calculo.test.ts:39-60` reimplementa `calcularComissaoPura`. A lógica real está inline em `comissao.service.ts:289-296`; são 331 linhas de property tests sobre uma cópia.\n- **Problema:** os testes passam qualquer que seja o comportamento do produto.\n- **Impacto:** o cálculo de comissões, que alimenta o payroll, não tem oráculo real.\n- **Recomendação:** extrair do serviço uma função pura exportada e apontar os testes para ela. Testar `usePermissions` com `renderHook`.\n- **Critérios de aceitação:**\n  - [ ] Os dois testes importam o código de produção.\n  - [ ] Mudar o bónus de 10 % para 11 % no serviço deixa o teste vermelho.\n- **Referências:** `docs/status.md:19`\n- **Labels:** `testes`, `comercial`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-07), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "TST-08",
+    "title": "[TST-08] Limiares de cobertura parados desde Julho e sem a suite de integração",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/vitest.config.ts:40-49` fixa `lines: 18, functions: 14, branches: 13, statements: 18`, com o comentário «DEVE subir ~5pp por trimestre». Não muda desde `c36dfedd` (2026-07-20).\n  - O job `integration` (`ci.yml:253`) corre sem `--coverage`.\n- **Problema/Impacto:** os serviços críticos são exercitados sobretudo pela integração, que fica fora da medição. Um serviço novo sem teste nenhum não mexe o limiar.\n- **Recomendação:**\n  - Medir também a integração e fundir os relatórios.\n  - Subir os limiares para a baseline − 1pp.\n  - Acrescentar limiares por directório (`services/financas`, `comercial`, `server/db`).\n- **Critérios de aceitação:**\n  - [ ] O relatório do CI inclui a integração.\n  - [ ] Os limiares ficam ≥ baseline − 1pp.\n  - [ ] Há limiares por pasta.\n- **Referências:** spec 15\n- **Labels:** `testes`, `ci`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-08), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-02",
+    "title": "[ARQ-02] Comercial e finanças dependem um do outro, e plataforma depende dos domínios",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - Comercial depende de finanças: `src/server/services/comercial/index.ts:18-19` importa `caixaService` e `faturacaoService`. `comercial/encomenda.service.ts:27` e `regularizacao-encomenda.service.ts:39-40` fazem o mesmo.\n  - Finanças depende de comercial: `financas/caixa.service.ts:28` importa `fecharSessoesPOSDoCaixaEmTx` e `financas/faturacao.service.ts:26` importa `registarHistoricoTransacaoEmTx`.\n  - Plataforma, que é uma camada de fundação, importa de domínios em `plataforma/export.service.ts:12-13`, `documentos.service.ts:10-12`, `analytics.service.ts:6` e `relatorios.service.ts:13`.\n- **Problema:** há um ciclo de módulos entre comercial e finanças. Os dois ficheiros de comercial que finanças importa são contratos publicados, mas o sentido ficou invertido: finanças passou a conhecer o POS. A plataforma (exportação e documentos) agrega domínios por import directo em vez de usar uma porta.\n- **Impacto:** não é possível extrair nem testar finanças sem comercial. Também é a fonte de ordens de import frágeis e de grafos de dependência difíceis de raciocinar.\n- **Recomendação:** inverter as duas dependências de finanças para comercial com um hook injectado ou um callback de «ao fechar caixa» registado pela composição em `comercial/index.ts`, que já faz DI. Para a plataforma, criar um registo de exportadores/documentos por domínio.\n- **Critérios de aceitação:**\n  - [ ] `git grep \"services/comercial\" -- src/server/services/financas` devolve 0 resultados.\n  - [ ] O `gate-dominios` (ARQ-01) proíbe `financas → comercial`.\n  - [ ] Os testes de integração `caixa-fecho-tranca-558` e venda POS continuam verdes.\n- **Referências:** ADR-0024, ADR-0041 (fluxo POS)\n- **Labels:** architecture, coupling\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-02), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-03",
+    "title": "[ARQ-03] `@relation` entre domínios: ContaBancaria (finanças) e os modelos da reconciliação",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - Em `prisma/schema/financas.prisma:756-761`, `ContaBancaria` declara `MovimentoBancario[]`, `MovimentoContabilistico[]`, `ImportacaoExtracto[]`, `CorrespondenciaBancaria[]` e `PeriodoReconciliacao[]`.\n  - Em `prisma/schema/reconciliacao.prisma:88,134,171,215,299` há `contaBancaria ContaBancaria @relation(...)`.\n  - Foi a única relação cross-domínio encontrada fora da fundação `tenant`/`auth`, com um script sobre os 11 ficheiros do schema.\n- **Problema:** a casa proíbe `@relation` a modelos de outro workstream (CLAUDE.md: «FKs cross-domínio são escalares… nunca `@relation`»). Aqui a relação é bidireccional, por isso `financas.prisma` deixa de ser auto-contido.\n- **Impacto:** a regra fica com uma excepção que ninguém declarou, e o próximo domínio vai copiá-la. Qualquer alteração à reconciliação obriga a mexer no schema de finanças, que tem 49 KB.\n- **Recomendação:** passar a `contaBancariaId String` com índice e retirar os campos inversos de `ContaBancaria`. Em alternativa, registar a excepção num ADR (adenda ao ADR-0038) e no gate.\n- **Critérios de aceitação:**\n  - [ ] Um script ou gate que liste `@relation` entre ficheiros de domínio diferentes devolve 0 resultados, ou só excepções declaradas.\n  - [ ] `migrate diff` vazio depois da mudança.\n- **Referências:** CLAUDE.md «Integração entre domínios», ADR-0038\n- **Labels:** architecture, prisma\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-03), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-05",
+    "title": "[ARQ-05] 37 páginas e componentes lêem o Prisma directamente, saltando a camada de serviços",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `git grep -l \"from '@/server/db/client'\"` em `src/app/(dashboard)` e `src/components` dá 37 ficheiros: rh 13, produção 11, projectos 6, transporte 5, inventário 1, mais `components/onboarding/checklist-onboarding.tsx`.\n  - Exemplos: `src/app/(dashboard)/rh/page.tsx:18,36-45,76` (`prisma.colaborador.count/findMany`), `rh/ferias/page.tsx:12,46`, `producao/custos/page.tsx:10,35-36,71` (`prisma.ordemProducao.aggregate`).\n  - As actions abrem a transacção com o cliente cru: `src/server/actions/producao.actions.ts:164,179,190,200,210,261` (`prismaBase.$transaction(...)`). Em `inventario.actions.ts:146,154` acontece o mesmo, com `_tx as never`.\n- **Problema:** contradiz o fluxo normativo do CLAUDE.md («Server Component chama o serviço directamente»). As regras de leitura (estados que contam como «activo», exclusões, `deletedAt`) ficam espalhadas pelas páginas, e a fronteira de transacção sobe até à camada de actions.\n- **Impacto:** regras de agregação duplicadas e divergentes (KPIs da página ≠ serviço ≠ exportação). Nenhum teste de serviço cobre estas leituras. O filtro de tenant depende da extensão estar aplicada (`prisma`) e não de um contrato.\n- **Recomendação:** mover as leituras para funções `listar*`/`kpi*` nos serviços dos domínios, e mover a abertura da `$transaction` para o serviço. Acrescentar um gate que recuse `@/server/db/client` em `src/app/(dashboard)` e em `src/components`.\n- **Critérios de aceitação:**\n  - [ ] `git grep -l \"@/server/db/client\" -- 'src/app/(dashboard)' src/components` devolve 0 resultados.\n  - [ ] Nenhuma action chama `prismaBase.$transaction`.\n  - [ ] O gate novo está em `pnpm gates`.\n- **Referências:** CLAUDE.md «Fluxo de dados», skill `api-conventions`\n- **Labels:** architecture, layering\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-05), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-08",
+    "title": "[ARQ-08] Dois formulários e duas rotas para emitir a mesma factura, e Zod local em 68 ficheiros de UI",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - Há duas rotas para a mesma emissão: `src/app/(dashboard)/faturacao/nova/_components/nova-fatura-form.tsx` (362 linhas) e `src/app/(dashboard)/vendas/faturas/nova/_components/nova-fatura-form.tsx` (382 linhas). As duas chamam `emitirFatura`, mas o primeiro declara um `FormSchema` local (`:36-53`) e o segundo usa `EmitirFaturaSchema` (`:72`).\n  - Os pontos de entrada também estão duplicados: `faturacao/page.tsx:136`, `faturacao/dashboard/page.tsx:185` vs `vendas/faturas/page.tsx:165` e `src/app/dashboard/page.tsx:147`. O padrão repete-se para notas de crédito (`faturacao/nota-credito/nova` vs `vendas/notas-credito/nova`).\n  - `git grep -l 'z\\.object(' -- src/app` dá 68 ficheiros e 77 schemas locais.\n  - A taxa `0.16` está escrita à mão em cerca de 10 formulários, por exemplo `vendas/faturas/nova/_components/nova-fatura-form.tsx:63,343,351`, `vendas/notas-debito/nova/...:96,358,435,440` e `vendas/pedidos/_components/nova-encomenda-form.tsx:71`. Existe `src/lib/iva.ts:3` (`TAXAS_IVA`, `TAXA_IVA_NORMAL`), que um dos formulários já usa.\n  - Há 399 `z.string().cuid()` em produção (por exemplo `src/lib/validations/contabilidade.ts:187,201,276`), contra a regra `idEntidade()` (`src/lib/validations/common.ts:164`). Hoje não encontrei nenhum aplicado a ids uuid (contas e rubricas já usam `idEntidade`), mas o bootstrap gera uuid (`src/server/provisioning/tenant-bootstrap.ts:43,382`).\n- **Problema:** contradiz a regra «mesmo schema de `lib/validations`» e a de não duplicar UI. As validações do cliente divergem por rota, e a taxa legal está espalhada por literais.\n- **Impacto:** uma mudança na taxa de IVA ou no formulário de emissão tem de ser feita em N sítios, e o utilizador vê comportamentos diferentes conforme o menu por onde entrou. Basta uma geração de id passar a uuid (como aconteceu ao PGC) para os `.cuid()` recusarem registos reais.\n- **Recomendação:** escolher uma rota canónica para emissão e notas e redireccionar a outra. Usar `TAXA_IVA_NORMAL` em todos os formulários. Substituir `.cuid()` por `idEntidade()` com um codemod. Acrescentar um lint `no-restricted-syntax` para `.cuid()` e para o literal `0.16` em `src/app`.\n- **Critérios de aceitação:**\n  - [ ] Há uma única `nova-fatura-form.tsx`.\n  - [ ] `git grep -n \"0\\.16\" -- 'src/app/**/*.tsx'` devolve 0 resultados.\n  - [ ] `git grep -c \"\\.cuid()\" -- src` devolve 0 resultados fora de testes.\n  - [ ] Os E2E de emissão estão verdes.\n- **Referências:** CLAUDE.md «Formulários», «Identificadores em Zod», skill `ui-conventions`, ADR-0024 (unificação de formulários)\n- **Labels:** duplication, forms, validation\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-08), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-11",
+    "title": "[ARQ-11] Fugas ao sistema de tipos: 223 `as unknown as` e 137 `as never` em produção",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - Contagem com `git grep`, sem `__tests__` nem `*.test.*`.\n  - `as unknown as`: `financas/faturacao.service.ts` 42 (por exemplo `:601,621,646,662` `as unknown as SerieDocumento`, `:1111,1121,1145` `as unknown as FaturaCompleta`), `contabilidade.service.ts` 38, `compras/compras.service.ts` 16 (`:506,795,1016,1119,1395` `tx as unknown as Prisma.TransactionClient`).\n  - `as never`: `inventario/ativos.service.ts` 13 (`:177,187,225,250`, enums), `manutencao.service.ts` 12, `tenant-bootstrap.ts` 11, `server/safe-action.ts:201,275` (`input as never`).\n  - Em contraste, há 0 `@ts-ignore`/`@ts-expect-error` e 1 `any`.\n- **Problema:** as interfaces de domínio (`*.interface.ts`) declaram tipos à mão que não derivam do Prisma, e as diferenças entre o cliente estendido e o `TransactionClient` resolvem-se por cast. O compilador deixa de detectar quando um enum ou um modelo muda.\n- **Impacto:** o `pnpm check` dá uma falsa segurança. Uma mudança de schema (renomear um enum, retirar um campo) compila e só rebenta em runtime ou na serialização para o cliente.\n- **Recomendação:** derivar os tipos de retorno com `Prisma.XGetPayload<typeof include>`. Usar um tipo `TxClient` único compatível com os dois clientes (`services/types.ts`). Usar os enums do `@prisma/client` em vez de string mais cast. Fixar um tecto de contagem no CI que só pode descer.\n- **Critérios de aceitação:**\n  - [ ] O gate de contagem (`as unknown as` + `as never`) está no CI com o tecto actual.\n  - [ ] `faturacao.service.ts` e `contabilidade.service.ts` têm menos de 5 casts cada.\n  - [ ] `tsc` verde.\n- **Referências:** ADR-0024 §4 (tecto)\n- **Labels:** type-safety, tech-debt\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-11), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "CMP-03",
+    "title": "[CMP-03] O AuditLog não tem correlação nem redacção, e a base não o protege contra alterações",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - O ADR-0015 §3 exige `requestId`, `keycloakSub` e redacção.\n  - As colunas existem (`apps/erp/prisma/schema/auth.prisma:89-92`), mas a extensão não as preenche (`audit-extension.ts:89-98`, `:128-136`). Grava `before`/`after` em bruto, sem `redactObject`.\n  - Nenhuma migração tem trigger ou `REVOKE` sobre `AuditLog`.\n  - A escrita «crítica» usa `base.auditLog.create` fora da tx (`:89`, `:100-101`): se a tx fizer rollback, o log fica.\n- **Problema:** o trilho não se correlaciona com o Keycloak nem com os logs, copia PII sem filtro e pode ser alterado.\n- **Impacto:** a prova vale pouco numa investigação, e há PII duplicada com retenção longa.\n- **Recomendação:**\n  - Preencher `requestId`/`keycloakSub`.\n  - Aplicar `redactObject`, com chaves alargadas.\n  - Gravar o log pelo `tx`.\n  - Trigger `BEFORE UPDATE OR DELETE`, ou `REVOKE` ao role da app.\n- **Critérios de aceitação:**\n  - [ ] Um log com sessão tem `requestId` e `keycloakSub`.\n  - [ ] O `before`/`after` de `Colaborador` não contém NIB nem BI em claro.\n  - [ ] `UPDATE \"AuditLog\"` falha na base.\n  - [ ] Depois de um rollback da tx há 0 linhas de log.\n- **Referências:** ADR-0015 §3-§4\n- **Labels:** `compliance`, `auditoria`, `protecao-dados`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-03), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "CMP-06",
+    "title": "[CMP-06] Direitos dos titulares sem ferramenta para o cliente: documentos de colaborador sem remoção, candidatos sem eliminação, Object Lock de 10 anos sobre documentos pessoais",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - `DocumentoColaborador` (`apps/erp/prisma/schema/pessoas-projetos.prisma:517-528`) continua com `url`, sem `storageKey`/`deletedAt`; o ADR-0017 §3 está por fazer.\n  - `rh.service.ts:291-316` só cria e lista documentos; não há remoção.\n  - `Colaborador` é só soft-delete (`rh.service.ts:208`).\n  - `Candidato` (`pessoas-projetos.prisma:1467-1484`: BI, NUIT, CV) não tem `deletedAt` nem eliminação.\n  - Não há anonimização em lado nenhum (`git grep -i anonimiz` vazio).\n  - `infra/modules/storage/main.tf:139-153`: Object Lock GOVERNANCE de 10 anos sobre todo o bucket.\n  - Não existe a reconciliação de órfãos do ADR-0017 §2.\n- **Problema:** o cliente não consegue apagar ou anonimizar um candidato rejeitado, um ex-colaborador ou um documento de identificação.\n- **Impacto:** retenção indefinida de dados pessoais de terceiros (BI, CV, NIB).\n- **Recomendação:**\n  - Concluir o ADR-0017 §3.\n  - Criar a eliminação de candidatos e de documentos de colaborador.\n  - Anonimizar ex-colaboradores depois do prazo legal (decisão humana).\n  - Escrever um runbook de purga sob Object Lock, ou usar um bucket separado para documentos pessoais.\n- **Critérios de aceitação:**\n  - [ ] `DocumentoColaborador` tem `storageKey`/`deletedAt` e uma acção de remoção que apaga o objecto.\n  - [ ] O candidato é eliminável ou anonimizável, com teste.\n  - [ ] Existe o runbook de purga.\n- **Referências:** ADR-0017 §2-§3; ADR-0050 §2\n- **Labels:** `compliance`, `protecao-dados`, `rh`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-06), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "FUN-03",
+    "title": "[FUN-03] O ciclo de vida da comissão não acompanha a venda: perde-se em silêncio, sobrevive à anulação e ignora devoluções",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `venda.service.ts:393-410`: a comissão é registada depois do commit, «best-effort». Uma falha fica só no log e não há reprocessamento.\n  - `venda.service.ts:746-749` e `:972-975`: a anulação e a transição só cancelam comissões `PENDENTE`.\n  - `comissao.interface.ts:52-54`: `APROVADA → PAGA`.\n  - `payroll.service.ts:501-506`: a folha soma todas as comissões `APROVADA` do mês, sem olhar ao estado da venda.\n  - `devolucao.service.ts` e `troca.service.ts` não têm nenhuma referência a comissão.\n- **Problema:**\n  - Uma venda anulada depois de a comissão ser aprovada continua a pagar comissão na folha.\n  - Uma devolução parcial não reduz a comissão.\n  - Uma venda pode ficar sem comissão sem ninguém saber.\n- **Impacto:** salários pagos a mais ou a menos, com lançamento contabilístico de gasto com pessoal errado.\n- **Recomendação:**\n  - Registar a comissão na tx da venda, ou numa tabela de pendentes com reprocessamento.\n  - Na anulação, cancelar também as `APROVADA` ainda não pagas e gerar um acerto negativo nas `PAGA`.\n  - A devolução gera um acerto proporcional.\n- **Critérios de aceitação:**\n  - [ ] Integração: venda → aprovar comissão → anular venda → a folha do mês não inclui a comissão.\n  - [ ] Devolução de 50% → comissão efectiva reduzida a metade.\n  - [ ] Falha injectada no `registarComissao` → a venda falha ou a comissão fica pendente e visível.\n- **Referências:** spec 10 R4.2; spec 06 R2.3; `docs/handoff/feat-06-payroll.md:114-117`.\n- **Labels:** `area:vendas`, `area:payroll`, `ready-for-agent`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-03), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "FUN-04",
+    "title": "[FUN-04] O fecho de período não grava a fotografia do balancete nem a correlação (ADR-0033 §8.2/§8.4)",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `prisma/schema/financas.prisma:384-406`: `PeriodoContabil` não tem fotografia, `requestId` nem `keycloakSub`.\n  - `contabilidade.service.ts:2276-2283`: o fecho grava só `estado`, `fechadoEm` e `fechadoPorId`.\n  - `ADR-0033…:211-217` diz que o fecho grava o balancete tal como estava.\n  - O `EncerramentoExercicio` já tem fotografia (`financas.prisma:444-448`).\n- **Problema:** com `ContaPGC` mutável, um balancete recalculado mais tarde mostra outras etiquetas. O fecho não é reproduzível como evidência.\n- **Impacto:** auditabilidade fiscal. O próprio `status.md` diz «impeditivo do primeiro fecho real».\n- **Recomendação:** coluna `fotografia Json` + `keycloakSub` + `requestId` em `PeriodoContabil`, preenchidas no `fecharPeriodo`. Reutilizar o formato do encerramento.\n- **Critérios de aceitação:**\n  - [ ] Fechar um período grava a fotografia com código e nome à data.\n  - [ ] Renomear a conta depois mantém a fotografia.\n  - [ ] Teste em `periodo-trancamento.test.ts`.\n- **Referências:** ADR-0033 §8. **Já documentado** em `docs/status.md` («Ciclo contabilístico», dívida 1).\n- **Labels:** `area:contabilidade`, `auditoria`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-04), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "FUN-11",
+    "title": "[FUN-11] Vendas sem documento fiscal herdadas continuam por regularizar",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Média\n- **Confiança:** Média (o estado da base não foi verificado)\n- **Esforço estimado:** M\n- **Evidência:**\n  - `docs/status.md:24-29`: o `scripts/regularizar-vendas-encomenda.ts --aplicar` está «por fazer»; o dry-run no `demo` lista 12 vendas.\n  - `docs/status.md:63`: #335, as vendas POS anteriores ao ADR-0041 não têm documento.\n- **Impacto:** receitas sem factura nem lançamento. A DRE e o IVA ficam incompletos nos períodos afectados.\n- **Recomendação:** correr o dry-run por tenant, aplicar e decidir a #335.\n- **Critérios de aceitação:**\n  - [ ] Consulta «vendas CONCLUIDA/FATURADA sem `faturaId`» devolve 0 por tenant, ou as excepções ficam registadas.\n- **Referências:** ADR-0041 §9 (adenda); #612; #335. **Já documentado.**\n- **Labels:** `fiscal`, `ready-for-human`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-11), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "PERF-05",
+    "title": "[PERF-05] A venda POS tranca a série no início da tx e serializa todas as vendas do tenant",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/server/services/comercial/venda.service.ts:485-496`: `proximoNumeroSerie('VENDA')` é o primeiro passo da tx, seguido de `include` (`:549`), baixas de stock (`:563`), emissão (`:675`) e lançamento.\n  - `contabilidade.service.ts:488-490` tranca o `Diario`.\n  - Na fase A, Q15 mediu 20,4 ms de espera média de lock.\n- **Problema:** a série fica trancada durante toda a tx, incluindo os seq scans do PERF-01. O débito por tenant fica limitado a 1/(duração da tx).\n- **Impacto:** aceitável com 1–3 caixas. Com 10× terminais na mesma série, as tx entram em fila e esbarram no `timeout` de 5 s.\n- **Recomendação:**\n  - Medir primeiro (k6 com N terminais no mesmo tenant).\n  - Mover a numeração para o fim da tx.\n  - Ordenar as baixas por `(produtoId, localizacao)`.\n  - Avaliar séries por terminal.\n- **Critérios de aceitação:**\n  - [ ] k6 com 10 VUs no mesmo tenant: p95 abaixo de 1 500 ms e 0 deadlocks.\n  - [ ] A numeração continua sem lacunas.\n- **Referências:** CLAUDE.md (ordem de trancas); ADR-0041\n- **Labels:** `performance`, `concorrencia`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-05), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "PERF-08",
+    "title": "[PERF-08] O cron `transporte-alertas` faz O(alertas × utilizadores × ~6 consultas) e envia e-mails sem limite, para todos os tenants num só pedido",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/app/api/cron/transporte-alertas/route.ts:79-100`: dois `for` encaixados com `await notificacaoService.emitir`.\n  - `notificacao.service.ts:63-147`: cada `emitir` faz `estadoDoTenant` (3 consultas), 3 `findFirst`, `create` e um `void` de e-mail.\n  - `route.ts:121`: um `for` sequencial sobre todos os tenants.\n- **Problema/Impacto:** com 100 tenants × 20 alertas × 5 utilizadores são ~70 000 consultas sequenciais, acima dos 30 min do `--max-time`. Isso dispara o retry do `curl` (RES-08) e milhares de envios SMTP concorrentes.\n- **Recomendação:**\n  - Ler o estado dos módulos e as preferências uma vez por tenant.\n  - Gravar com `createManyAndReturn` e despachar com concorrência limitada.\n  - Processar os tenants em lotes.\n- **Critérios de aceitação:**\n  - [ ] Teste com 3 tenants × 10 alertas × 5 utilizadores: o número de consultas é O(tenants).\n  - [ ] No máximo N envios SMTP concorrentes.\n- **Referências:** `docs/runbooks/agendador.md`; CLAUDE.md «Notificações»\n- **Labels:** `performance`, `cron`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-08), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "PERF-09",
+    "title": "[PERF-09] Pesquisas `contains`/`insensitive` (71 usos) sem índice trigram, incluindo pesquisa por JOIN sobre MovimentoStock",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - 71 `mode: 'insensitive'` em `apps/erp/src/server/services`; 0 `pg_trgm` em `prisma/`.\n  - `stock.service.ts:367-386` pesquisa `produto.nome/sku` e `motivo` sobre MovimentoStock.\n- **Problema/Impacto:** `ILIKE '%x%'` percorre todas as linhas do tenant. Nas tabelas de histórico cresce linearmente.\n- **Recomendação:** `pg_trgm` com índices GIN nas colunas pesquisadas das tabelas grandes. No histórico, filtrar por `produtoId`.\n- **Critérios de aceitação:**\n  - [ ] `EXPLAIN` da pesquisa de movimentos abaixo de 100 ms na BD de volume.\n- **Referências:** ADR-0018\n- **Labels:** `performance`, `database`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-09), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "PERF-12",
+    "title": "[PERF-12] A linha de base de desempenho está por fechar: a fase B nunca correu e o gate de CI é permissivo",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `perf/baseline.json` não existe, e o `perf/README.md` diz que o comparador está em «modo permissivo».\n  - `docs/handoff/w8-desempenho.md` §1: as tasks 3.4, 3.5 e 3.9 (tenants por instância) estão por fechar.\n- **Problema/Impacto:** as regressões entram sem sinal e a capacidade de produção é desconhecida.\n- **Recomendação:** aplicar PERF-01/02, correr a fase B e versionar a baseline. O job `perf` passa a bloqueante.\n- **Critérios de aceitação:**\n  - [ ] `perf/baseline.json` versionado; o job falha com mais de 20 % de degradação.\n  - [ ] O número de tenants por instância fica registado.\n- **Referências:** ADR-0018; `.github/workflows/perf.yml`\n- **Labels:** `performance`, `humano`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-12), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:media",
+      "humano"
+    ]
+  },
+  {
+    "id": "RES-07",
+    "title": "[RES-07] Envio de e-mail «dispara e esquece» sem nova tentativa: uma falha transitória de SMTP ou um deploy perdem a notificação",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/server/services/plataforma/notificacao.service.ts:147`: `void enviarEmailNotificacao(...)`.\n  - `:180-185`: qualquer erro passa a `FALHA`, que é terminal.\n  - Não há varredor de `PENDENTE`, e o `ROTAS_CRON` (`infra/railway/servicos.ts:35-41`) não tem nenhuma rota de notificações.\n- **Problema:** falta o lado consumidor do «persistir-depois-enviar». Um SIGTERM a meio deixa a notificação `PENDENTE` para sempre, e um erro temporário do SMTP vira `FALHA` definitiva.\n- **Impacto:** avisos de fim de trial e de pré-fecho de Leitura (ADR-0032) podem nunca chegar ao cliente.\n- **Recomendação:** um cron `/api/cron/despachar-notificacoes` que reprocessa `PENDENTE` antigas e `FALHA` com `tentativas < N`, com backoff e `FOR UPDATE SKIP LOCKED`. Entra nos dois sítios do agendador.\n- **Critérios de aceitação:**\n  - [ ] Teste de integração: o SMTP falha uma vez e o e-mail sai na corrida seguinte.\n  - [ ] Uma notificação `PENDENTE` com mais de 10 min é reprocessada.\n  - [ ] A rota consta do crontab, do `ROTAS_CRON` e do runbook.\n- **Referências:** ADR-0032, CLAUDE.md §Notificações\n- **Labels:** `resiliencia`, `notificacoes`, `p2`\n- **Deduplicação:** Absorve o ARQ-06 (o mesmo «void» do despacho de e-mail, visto pela dimensão Arquitetura).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-07), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "RES-09",
+    "title": "[RES-09] Migrações sem garantia de expand/contract nem reversão com 2 réplicas a servir",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/docker-entrypoint.sh:24-26`: o expand/contract é só uma regra escrita, sem gate.\n  - Exemplos de contract no mesmo release que o expand:\n    - `apps/erp/prisma/migrations/20261013150000_catalogo_planos/migration.sql:60` (`DROP COLUMN`);\n    - `20260914094238_renomear_conta_pai_para_conta_mae` (RENAME);\n    - `20260919014129_exercicio_e_periodo_contabilistico/migration.sql:159` (`SET NOT NULL`).\n  - `.railway/railway.ts:67`: o `preDeploy` migra enquanto a versão anterior serve.\n  - Não há migrações *down*.\n- **Problema:** durante a troca, as réplicas antigas servem sobre o schema novo. Uma coluna removida ou renomeada dá 500 até a troca acabar. A única reversão é o restauro.\n- **Impacto:** erros visíveis em cada deploy com DDL destrutivo; uma reversão custa o RTO (4 h).\n- **Recomendação:** um `gate-migracoes.mjs` que recuse `DROP COLUMN`/`RENAME`/`SET NOT NULL` sem um marcador `-- contract: <PR de expand>`. No runbook, um passo para anotar o timestamp de PITR antes do `migrar`, e roll-forward como opção por omissão.\n- **Critérios de aceitação:**\n  - [ ] O gate falha uma migração com `DROP COLUMN` sem marcador.\n  - [ ] O runbook tem um procedimento de reversão.\n- **Referências:** #574, ADR-0050 §5, ADR-0022 §6\n- **Labels:** `resiliencia`, `migracoes`, `gates`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-09), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "RES-10",
+    "title": "[RES-10] Não há ambiente de pré-produção: o `main` publica directamente em produção, contra o ADR-0022 §1",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `.railway/railway.ts:32,47`: `RAMO = \"main\"`, com um único ambiente.\n  - ADR-0022:49-65: «`dev` primeiro, sempre».\n  - `docs/runbooks/deploy-railway.md:347` manda ensaiar «num ambiente de ensaio», que não existe.\n- **Problema:** cada merge verde no `main` migra e publica em produção sem ensaio contra Keycloak, Valkey e S3 reais.\n- **Impacto:** defeitos de integração e de migração chegam directamente aos clientes.\n- **Recomendação:** um ambiente `staging` no mesmo `railway.ts`, parametrizado por `ctx.environment`, com deploy automático a partir do `main` e promoção manual para produção.\n- **Critérios de aceitação:**\n  - [ ] Existe `staging` no IaC.\n  - [ ] Produção só faz deploy depois de verde em staging.\n- **Referências:** ADR-0022, ADR-0050\n- **Labels:** `resiliencia`, `entrega`, `humano`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-10), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:media",
+      "humano"
+    ]
+  },
+  {
+    "id": "SEC-07",
+    "title": "[SEC-07] Dependências com vulnerabilidades conhecidas (pnpm audit)",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Média\n- **Confiança:** Média\n- **Esforço estimado:** M\n- **Evidência:**\n  - `docs/review/.sinais/audit-prod.txt`: 86 vulnerabilidades em produção (36 high, 44 moderate).\n  - `audit-all.txt`: 161 no total (76 high, 1 critical). O sumário não identifica a crítica.\n  - Highs de produção mais relevantes:\n    - `fast-uri <3.1.7` (SSRF/host confusion), via `@hookform/resolvers>ajv`;\n    - `lodash <=4.17.23` (`_.template`), via `recharts`;\n    - `brace-expansion` e `minimatch` (ReDoS/DoS), via `exceljs>archiver`;\n    - `effect <=3.22.0` (ReDoS), via `@hookform/resolvers`;\n    - `mysql2 <3.22.0` e `deepmerge-ts`, via `prisma`;\n    - `browserslist` e `source-map-js`, via o `next` do site.\n- **Problema:** dependências transitivas desactualizadas. Nenhuma prova de caminho explorável foi encontrada: os globs não são controlados pelo utilizador, e `mysql2` não é usado em runtime.\n- **Impacto:** risco latente de DoS ou SSRF se um caminho ficar alcançável. Ruído que esconde avisos reais.\n- **Recomendação:** `pnpm update` dirigido e `pnpm.overrides` para `fast-uri>=3.1.7`, `lodash>=4.17.24`, `brace-expansion`, `minimatch` e `effect`. Ligar `pnpm audit --prod --audit-level high` como gate no CI e identificar a vulnerabilidade crítica de `audit-all`.\n- **Critérios de aceitação:**\n  - [ ] `pnpm audit --prod --audit-level high` sai com 0.\n  - [ ] Gate no `ci.yml`.\n  - [ ] `pnpm check` e `pnpm build` verdes.\n- **Referências:** ASVS V14.2.1; OWASP A06:2021.\n- **Labels:** security, dependencies\n- **Deduplicação:** Absorve a parte de SCA do RES-13 (o gate só bloqueia «critical»).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-07), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "TST-06",
+    "title": "[TST-06] Testes de IVA e de estorno fabricam lançamentos por INSERT directo e com número inventado",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/test/integration/apuramento-iva-estorno-concorrente.test.ts:73-96`: `db.lancamento.create({ numero: '000001', … })` seguido de `partidaLancamento.createMany`.\n  - O mesmo acontece em `apuramento-iva-estorno-periodo-fechado.test.ts:57,73`, `apuramento-iva-prorata-isentas.test.ts:82,98,137`, `apuramento-iva-reproducibilidade.test.ts:157,195,385,400`, `lancamento-estorno-concorrente.test.ts:47,63` e `abertura-leitores-por-datas.test.ts:154,174,555,572`.\n  - Ao todo são 13 escritas de lançamento e 8 de partidas em 8 ficheiros.\n  - `scripts/gate-periodo.mjs:52,69,92` exclui os testes.\n- **Problema:** o estado de partida não passa por `criarLancamento`/`registarLancamentoContabilistico`, contra a regra «o número nunca se inventa».\n- **Impacto:** se o escritor real mudar a forma do lançamento, os testes do apurador ficam verdes enquanto o produto falha.\n- **Recomendação:** um helper de teste que semeie pelos escritores reais. Estender o `gate-periodo` a `test/`, com excepções justificadas.\n- **Critérios de aceitação:**\n  - [ ] `rg \"\\.lancamento\\.create\\(\" test/integration` devolve 0 resultados ou só excepções comentadas.\n  - [ ] Nenhum teste escreve `numero:` literal em `Lancamento`.\n- **Referências:** CLAUDE.md «Exercício e período contabilístico», «Séries de documento»\n- **Labels:** `testes`, `contabilidade`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-06), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "TST-09",
+    "title": "[TST-09] No CI, os E2E retentam em silêncio e correm contra `next dev`, não contra o build de produção",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/playwright.config.ts:28-29`: o comentário «Não retentar em CI» é seguido de `retries: process.env.CI ? 1 : 0`.\n  - `:87-91`: `webServer.command: 'pnpm dev'`.\n  - O job `build` (`ci.yml:528-572`) não corre E2E contra `next start`.\n- **Problema:** um teste instável passa à segunda tentativa. Defeitos que só aparecem em produção, que o CLAUDE.md documenta (interceptor `novo`, proxy fora de `src/`, Suspense no prerender), nunca são exercitados.\n- **Impacto:** instabilidade e regressões de routing chegam ao `main`.\n- **Recomendação:** `retries: 0`, ou falhar o job se houver testes `flaky`. Correr um subconjunto smoke (login, `novo` dos painéis, POS, emissão) contra `next build && next start`.\n- **Critérios de aceitação:**\n  - [ ] O comentário e a configuração dizem o mesmo.\n  - [ ] Um teste flaky faz o job falhar.\n  - [ ] Há um job E2E contra `next start` que cobre `/<lista>/novo`.\n- **Referências:** CLAUDE.md «Golden standard», «Build de produção»; #530/#540\n- **Labels:** `testes`, `e2e`, `ci`, `p2`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-09), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "FUN-05",
+    "title": "[FUN-05] O custo das vendas não é lançado (D 61 / C 32)",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Média\n- **Confiança:** Alta\n- **Esforço estimado:** L\n- **Evidência:**\n  - `docs/decisions/ADR-0041…:121-125` põe-no fora de âmbito.\n  - `venda.service.ts:551-563`: `baixarStock` sem lançamento.\n  - O `CLAUDE.md` confirma o mesmo.\n- **Problema e impacto:** a DRE mostra a margem igual à receita, e o inventário contabilístico não desce com as vendas. Isto distorce o balanço, a DFC (variação de inventários) e a estimativa de imposto no encerramento (ADR-0035).\n- **Recomendação:** custo médio ponderado em `MovimentoStock` e lançamento na mesma tx, com período resolvido.\n- **Critérios de aceitação:**\n  - [ ] Golden de uma venda: D 61x / C 32x ao custo médio.\n  - [ ] A DRE passa a mostrar a margem.\n  - [ ] Teste da DFC continua a articular.\n- **Referências:** ADR-0041 §9. **Já documentado** (`docs/status.md`, «Dívida declarada» do ADR-0041).\n- **Labels:** `area:contabilidade`, `area:inventario`, `needs-triage`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-05), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:media"
+    ]
+  },
+  {
+    "id": "ARQ-13",
+    "title": "[ARQ-13] Serviços acoplados a `next/cache` com tags globais, quatro delas nunca invalidadas",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/server/services/plataforma/analytics.service.ts:2,451-475` e `relatorios.service.ts:10,136,142` usam `unstable_cache`. As tags são globais, não incluem o tenant (`analytics.interface.ts:23-37`).\n  - `safe-action.ts:210` chama `updateTag(t)`. Contagem de `revalidate.tags` nas actions: `vendas` 7, `stock` 3, `compras`/`financas`/`rh`/`operacoes` 0.\n  - O contrato escrito em `analytics.interface.ts:18-20` («as actions … DEVEM incluir a tag relevante») não é cumprido.\n- **Problema:** a lógica de domínio depende do framework, e a invalidação está metade por ligar. Uma escrita de um tenant invalida a cache de todos.\n- **Impacto:** os KPIs de compras, finanças, RH e operações ficam até 60 s desactualizados depois de uma escrita, e a invalidação global multiplica o trabalho com mais tenants. Os serviços não correm fora do Next (seed, scripts, workers).\n- **Recomendação:** mover a cache para a camada de página ou action, ou para uma porta de cache injectável. Usar tags por tenant (`vendas:${tenantId}`). Ligar as tags em falta, ou retirar a promessa da interface.\n- **Critérios de aceitação:**\n  - [ ] `git grep \"next/cache\" -- src/server/services` devolve 0 resultados.\n  - [ ] Cada `ANALYTICS_TAGS` é invalidada por pelo menos uma action (teste estático).\n- **Referências:** CLAUDE.md «Camadas backend» (serviços puros)\n- **Labels:** caching, coupling\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-13), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "ARQ-14",
+    "title": "[ARQ-14] Contrato de API: envelope de erro próprio (não RFC 9457) e `/api/publico` sem versão nem esquema partilhado entre apps",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/lib/api/with-api.ts:249-259` responde `{ error: { code, message } }` com `err.status`. O mesmo formato aparece à mão em `src/app/api/webhooks/stripe/route.ts:41,49,70,88,135`. Não há `application/problem+json` em `src`.\n  - `src/app/api/publico/planos/route.ts:22-30` não tem versão no caminho nem em cabeçalho.\n  - O consumidor `apps/site/src/lib/planos.ts:25-68` redefine o esquema em Zod, sem pacote partilhado (`packages/` só tem brand, eslint-config e tsconfig).\n- **Problema:** o formato é consistente dentro do ERP (27 das 29 rotas passam por `withApi`), mas é proprietário. O contrato entre o ERP e o site está duplicado e sem versão.\n- **Impacto:** uma alteração ao payload de planos parte o site sem que o tipo acuse. O ADR-0052 vai mexer nesse payload. Clientes externos futuros não têm um formato normalizado.\n- **Recomendação:** extrair o esquema de `/api/publico/planos` para um `packages/contratos` consumido pelas duas apps. Prefixar a API pública com `/api/publico/v1` ou um cabeçalho de versão. Decidir num ADR se o envelope adopta RFC 9457 (`type`, `title`, `status`, `detail`, `code`).\n- **Critérios de aceitação:**\n  - [ ] Um único schema Zod importado pelo ERP (resposta) e pelo site (parse).\n  - [ ] Teste de contrato no CI.\n  - [ ] ADR com a decisão sobre o formato de erro.\n- **Referências:** spec 19, ADR-0009, ADR-0052\n- **Labels:** api, contracts\n- **Deduplicação:** Absorve o TST-13 (contrato ERP↔site sem schema partilhado nem teste de contrato).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-14), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "CMP-12",
+    "title": "[CMP-12] Licenças: uma dependência transitiva sem licença; não há copyleft forte",
+    "body": "- **Categoria:** Compliance\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `pnpm licenses list --prod` em `apps/erp` e `apps/site`: os «Unknown» do pnpm 12 foram verificados à mão e são MIT/Apache/BSD/ISC.\n  - `buffers@0.1.1` não tem licença; chega por `exceljs@4.4.0 → unzipper@0.10.14 → binary@0.3.0`.\n  - `jszip` tem licença dupla (escolhe-se MIT).\n  - Não há GPL, AGPL nem SSPL exclusivas.\n- **Problema/Impacto:** baixo (o SaaS não distribui o código), mas é ruído em due diligence.\n- **Recomendação:** registar a excepção ou substituir a cadeia do `exceljs`; acrescentar ao CI um gate de licenças com allowlist.\n- **Critérios de aceitação:**\n  - [ ] Gate de licenças no CI.\n- **Referências:** `apps/erp/package.json`\n- **Labels:** `compliance`, `licencas`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, CMP-12), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "compliance",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "FUN-08",
+    "title": "[FUN-08] Os limites do plano verificam-se fora da transacção: pedidos concorrentes ultrapassam-nos",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/server/billing/limites-plano.ts:73-81`: conta e depois decide.\n  - `user-admin.service.ts:122-126` (com `prismaBase`, fora de tx; chamado em `:335`, antes da tx de `:426`).\n  - `stock.service.ts:105-114`.\n- **Problema e impacto:** dois convites em paralelo no limite criam N+1 utilizadores ou armazéns. É fuga de receita de baixa gravidade.\n- **Recomendação:** `pg_advisory_xact_lock(hashtext('limite:'||tenantId||recurso))` na tx de criação, com a contagem lá dentro.\n- **Critérios de aceitação:**\n  - [ ] Teste determinista de corrida (molde `caixa-fecho-tranca-558`) em `limites-plano-98.test.ts`: só um passa.\n- **Referências:** ADR-0027 §3; #98.\n- **Labels:** `area:billing`, `ready-for-agent`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-08), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "FUN-09",
+    "title": "[FUN-09] O motivo de ligar ou desligar um módulo não é recolhido nem gravado",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/server/actions/modulos.actions.ts:14-17`: o schema não tem `motivo`.\n  - `modulos.service.ts:119` e `:195`: `_motivo` não é usado.\n  - O AuditLog vem só da extensão (`audit-extension.ts:47`), sem motivo.\n- **Problema:** a spec 26 R4.5 pede autor, módulo, antes e depois, e **motivo opcional**.\n- **Recomendação:** campo opcional na rota de confirmação, persistido num `AuditLog` explícito.\n- **Critérios de aceitação:**\n  - [ ] Desligar com motivo → o `AuditLog` contém o motivo.\n  - [ ] Teste em `modulos-servico-26.test.ts`.\n- **Referências:** spec 26 R4.5.\n- **Labels:** `area:modulos`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-09), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "FUN-10",
+    "title": "[FUN-10] Filtro «Vencida» das contas a pagar lê um estado sem escritor; `actualizarVencidas` e `expirarCotacoesVencidas` são código morto",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/app/(dashboard)/fornecedores/contas-pagar/page.tsx:135`: opção `{ value: 'VENCIDA' }`.\n  - `conta-pagar.service.ts:338`: filtra `status` literal.\n  - `conta-pagar.service.ts:405-415` (`actualizarVencidas`) e `compras.service.ts:937-947` não são chamados em produção. Por decisão da #79 não há cron (`test/integration/conta-pagar-vencidas-79.test.ts:11`).\n- **Problema:** o filtro devolve sempre uma lista vazia. Uma conta vencida aparece em «Aberta». O KPI está certo porque usa `vencidas: true`.\n- **Recomendação:** o filtro «Vencida» deve usar `vencidas: true`. Apagar os dois escritores mortos ou ligá-los a um cron.\n- **Critérios de aceitação:**\n  - [ ] Integração: conta vencida aparece no filtro «Vencida».\n- **Referências:** #79; regra «estado com escritor» do `CLAUDE.md`.\n- **Labels:** `area:compras`, `ready-for-agent`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-10), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "FUN-12",
+    "title": "[FUN-12] «Marcar como declarado à AT» recolhe dados num AlertDialog",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `src/app/(dashboard)/contabilidade/iva/[periodoId]/_components/marcar-declarado-alert-dialog.tsx:116-160`: `FormField` de data e de referência dentro do `AlertDialog`.\n  - A rota dedicada `declarar/page.tsx:20-21` só faz `redirect`.\n- **Problema:** viola a regra «um campo de texto é formulário, logo é rota» do `CLAUDE.md`. A acção é irreversível e tranca a reabertura do período.\n- **Recomendação:** formulário em `/contabilidade/iva/[periodoId]/declarar`. O AlertDialog fica só para confirmar.\n- **Critérios de aceitação:**\n  - [ ] Rota com formulário e E2E a declarar.\n  - [ ] Nenhum `Input` dentro de `AlertDialog` (gate opcional).\n- **Referências:** `CLAUDE.md`, UI; skill `ui-conventions`.\n- **Labels:** `area:ui`, `area:iva`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-12), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "FUN-14",
+    "title": "[FUN-14] `docs/status.md` declara dívida que já foi paga",
+    "body": "- **Categoria:** Funcional\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `docs/status.md:63`: «`processarDevolucao` e `criarTroca` sem ecrã, número de troca inventado». Desmentido por `src/app/(dashboard)/vendas/trocas/nova/page.tsx` e `troca.service.ts:326-329` mais `tenant-bootstrap.ts:183` (série TRC).\n  - `docs/status.md`, ciclo contabilístico: «sétima pré-condição ausente». Desmentido por `contabilidade.service.ts:2259-2272`.\n  - `docs/status.md`, DFC: «`CommandPalette` sem filtro por permissão». Desmentido por `src/components/layout/CommandPalette.tsx:148-151`.\n- **Impacto:** a triagem trabalha sobre dívida fantasma e a dívida real perde peso.\n- **Recomendação:** rever as secções «Dívida declarada».\n- **Critérios de aceitação:**\n  - [ ] Cada item tem uma issue aberta ou um commit que o fecha.\n- **Labels:** `docs`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, FUN-14), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "funcional",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "PERF-10",
+    "title": "[PERF-10] `contextoModulos`: 2 round-trips sequenciais por action e handler, sem memoização fora de RSC",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Baixa\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:** `apps/erp/src/server/modulos/estado.ts:36-50` faz `Promise.all` seguido de `planoModulo.findMany`. O `React.cache` em `:76-79` só memoiza em RSC. Já é dívida declarada em `docs/status.md:18-19`.\n- **Problema/Impacto:** 3 consultas fixas em 100 % das mutações. A cache entre pedidos está proibida pelo ADR-0051.\n- **Recomendação:** uma única consulta com JOIN.\n- **Critérios de aceitação:**\n  - [ ] `lerEntradasEstado` faz 1 ida à base.\n  - [ ] `modulos-pipeline-26` continua verde.\n- **Referências:** ADR-0051\n- **Labels:** `performance`, `tech-debt`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-10), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "PERF-11",
+    "title": "[PERF-11] Analytics: KPI de stock hidrata todos os `SaldoStock`, cache por instância e tags globais",
+    "body": "- **Categoria:** Performance\n- **Severidade:** Baixa\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/server/services/plataforma/analytics.service.ts:121-124`: `findMany` sem `take`, com a soma feita em JS.\n  - `:449-497`: `unstable_cache` com tags iguais para todos os tenants.\n- **Problema/Impacto:** a agregação em JS escala com N tenants × réplicas por minuto (limitada pelo `revalidate: 60`).\n- **Recomendação:** `SUM`/`COUNT(DISTINCT)` em SQL, e tags com `tenantId` (ver ARQ-13).\n- **Critérios de aceitação:**\n  - [ ] Uma consulta agregada por métrica.\n- **Referências:** ADR-0014\n- **Labels:** `performance`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, PERF-11), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "performance",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "RES-11",
+    "title": "[RES-11] Encerramento: o SIGTERM do OTel corre contra o `process.exit` do Next, e crons mais longos que o drenar são cortados",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Baixa\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/instrumentation-node.ts:90-92`: `sdk.shutdown()` é lançado sem que ninguém espere por ele.\n  - O Next faz `process.exit(143)` depois do `server.close()`.\n  - `.railway/railway.ts:80` tem `drainingSeconds: 30`, contra `chamar.sh:29` com `--max-time 1800`.\n- **Problema/Impacto:** os últimos spans perdem-se em cada deploy, e as corridas de cron em curso são cortadas e ficam «Failed».\n- **Recomendação:** `NEXT_MANUAL_SIG_HANDLE=1` com um handler único: `close`, depois `sdk.shutdown()` com espera, depois `$disconnect()`, e só então `exit`. Alinhar o drenar com a janela dos crons.\n- **Critérios de aceitação:**\n  - [ ] Um SIGTERM durante um pedido de 10 s deixa o pedido terminar com 200 e exporta um span.\n- **Referências:** #692, ADR-0050\n- **Labels:** `resiliencia`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-11), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "RES-12",
+    "title": "[RES-12] Runbooks e CLAUDE.md contradizem o código em pontos operacionais",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `docs/runbooks/deploy-railway.md:307` fala de um «circuit breaker» que não existe: `rate-limiter-valkey.ts:109-119` faz fail-open por pedido, com `commandTimeout` de 500 ms.\n  - `deploy-railway.md:416` diz `0.0.0.0`, mas o `Dockerfile:109` tem `HOSTNAME=\"::\"`.\n  - O CLAUDE.md promete 500 sem Valkey, o que não se verifica (RES-01).\n- **Problema/Impacto:** em incidente decide-se com base em comportamento que não existe.\n- **Recomendação:** corrigir os três textos. Ponderar um breaker simples para evitar os 500 ms extra por pedido com o Valkey pendurado.\n- **Critérios de aceitação:**\n  - [ ] Os textos batem com o código.\n- **Referências:** ADR-0014 §4\n- **Labels:** `documentacao`, `resiliencia`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-12), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "RES-13",
+    "title": "[RES-13] Entrega: o SCA só bloqueia «critical», não há scan da imagem nem de segredos, e o `.railway/railway.ts` não é verificado no CI",
+    "body": "- **Categoria:** Resiliência\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `.github/workflows/ci.yml:142`: `pnpm audit --prod --audit-level=critical`.\n  - Não há trivy, grype, gitleaks nem CodeQL nos workflows.\n  - `deploy-railway.md:66-68`: o pacote `railway` não é dependência, por isso o `.railway/railway.ts` nunca é compilado no CI.\n  - `perf.yml:8`: «MODO PERMISSIVO».\n- **Problema/Impacto:** vulnerabilidades *high* e CVEs da imagem passam; um erro de tipos no IaC só aparece no `plan` manual.\n- **Recomendação:**\n  - Subir o audit para `--audit-level=high`, com allowlist.\n  - Trivy no job `image` e gitleaks no CI.\n  - `tsc` do `.railway/`.\n  - Perf bloqueante depois de fixada a linha de base.\n- **Critérios de aceitação:**\n  - [ ] Os jobs novos são *required checks*.\n  - [ ] O CI compila o `.railway/railway.ts`.\n- **Referências:** spec 15, spec 17, ADR-0024\n- **Labels:** `ci`, `seguranca`, `entrega`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, RES-13), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "resiliencia",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-08",
+    "title": "[SEC-08] Os tokens do Keycloak são lidos sem verificar assinatura, `iss`, `aud` nem `exp`, e o canal interno é HTTP",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/server/auth/direct-grant.ts:64-80`: `payloadDoToken` decodifica base64 «sem verificar assinatura».\n  - `sub`, `email_verified` e `realm_access.roles` (`plataforma-admin`) saem daí (linhas 82-114). A renovação faz o mesmo em `auth.ts:399-402`.\n  - `infra/railway/servicos.ts:167`: `KEYCLOAK_ISSUER_INTERNO = http://…:8080`.\n- **Problema:** a confiança assenta só no canal de rede. O papel de administrador de plataforma, o mais poderoso, é decidido por um claim não verificado.\n- **Impacto:** quem conseguir interpor-se na rede privada, ou um `KEYCLOAK_ISSUER_INTERNO` mal configurado, injecta identidade e o papel `plataforma-admin`.\n- **Recomendação:** verificar o access token com `jose` e o JWKS do realm (`iss` = issuer público, `azp`/`aud` = `gespro-erp`, `exp`) antes de ler os claims. A cache do JWKS mantém o custo baixo.\n- **Critérios de aceitação:**\n  - [ ] Teste unitário: um token com assinatura inválida, outro `iss` ou `exp` passado dá `indisponivel`/recusa, e `plataformaAdmin` fica `false`.\n- **Referências:** ASVS V3.5.3, V51.4 (OIDC); RFC 7519 §7.2.\n- **Labels:** security, authn, oidc\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-08), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-10",
+    "title": "[SEC-10] PII nos logs: identificadores de login e e-mails sem redacção",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `direct-grant.ts:137` e `:190`: `logger.info({ identificador, … })` em cada recusa.\n  - `lib/auth.ts:264-267`: `{ ip, identificador }`.\n  - `mudar-palavra-passe/actions.ts:80`: `{ email }`.\n  - `observability/logger.ts:25-42`: as listas de redacção não incluem `email` nem `identificador`.\n- **Problema:** e-mails ficam nos logs (e no OTLP) sem pseudonimização. Uma palavra-passe escrita por engano no campo do e-mail também vai parar ao log.\n- **Impacto:** exposição de dados pessoais e eventualmente de credenciais nos logs.\n- **Recomendação:** registar um hash HMAC do identificador (suficiente para correlacionar campanhas) e acrescentar `email` e `identificador` à redacção, ou mascarar o domínio.\n- **Critérios de aceitação:**\n  - [ ] Teste do logger: `{identificador:'a@b.mz'}` não sai em claro.\n  - [ ] Os logs de recusa de login mantêm uma chave estável para correlação.\n- **Referências:** ASVS V7.1.1, V8.3.4.\n- **Labels:** security, privacy, logging\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-10), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-11",
+    "title": "[SEC-11] O download de documentos redirecciona para qualquer URL http(s) guardado pelo utilizador",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/app/api/documentos/[id]/download/route.ts:120-125`: `if (/^https?:\\/\\//i.test(doc.url)) return NextResponse.redirect(doc.url, 302)`.\n  - O `url` aceita qualquer URL: `lib/validations/fornecedores.ts:58`, `inventario-ativos.ts:174`, `transporte.ts:165,289` (`z.string().url()`).\n- **Problema:** open redirect a partir do domínio do ERP.\n- **Impacto:** um utilizador com escrita cria um «documento» que, ao ser descarregado por um colega, o leva a um site de phishing com a origem legítima no histórico.\n- **Recomendação:** aceitar no esquema só `gestpro-storage:` (e as URLs legadas existentes por migração). No download, mostrar uma página intermédia de aviso, ou recusar URLs externas.\n- **Critérios de aceitação:**\n  - [ ] Teste do esquema: `https://evil` é recusado nos campos `url`/`anexo` novos.\n  - [ ] Teste da rota: um documento com URL externa não devolve 302 directo.\n- **Referências:** ASVS V5.1.5; CWE-601.\n- **Labels:** security, open-redirect\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-11), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-12",
+    "title": "[SEC-12] IDs estrangeiros aceites sem verificação de tenant na criação e edição de encomendas",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/server/services/comercial/encomenda.service.ts:336-349` (`criar`) e `:429-431` (`atualizar`) gravam `clienteId`, `vendedorId` e `enderecoEntregaId` do input sem os ler com `tenantId`.\n  - O padrão correcto existe noutros serviços: `venda.service.ts:286-292` e `faturacao.service.ts:996, 1971, 2212`.\n- **Problema:** as FKs são escalares sem `@relation`. Nada impede referenciar o id de um cliente ou endereço de outro tenant. As leituras de nomes estão scoped (`cliente.service.ts:290`), por isso não se encontrou fuga de dados, mas a integridade é violada. A conversão em venda (linha 604) falha mais tarde com 404.\n- **Impacto:** dados cruzados entre tenants e erros tardios. Pode tornar-se uma fuga se um leitor futuro fizer `findUnique` por id.\n- **Recomendação:** validar, dentro da tx, a pertença ao tenant de cada FK vinda do cliente. Fazer varrimento nos outros serviços que gravam FKs escalares do input.\n- **Critérios de aceitação:**\n  - [ ] Teste de integração: criar uma encomenda com o `clienteId` de outro tenant dá `NotFoundError`.\n- **Referências:** ASVS V4.2.1; OWASP A01:2021 (IDOR).\n- **Labels:** security, multi-tenant, integrity\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-12), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-13",
+    "title": "[SEC-13] O driver de armazenamento local por omissão serve o Content-Type que o utilizador declarou, na origem da app",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/lib/storage/objeto/index.ts:19`: `STORAGE_DRIVER ?? 'local'`, ou seja, falha aberta.\n  - `src/app/api/documentos/local/[...key]/route.ts:81`: o `contentType` vem do cabeçalho do PUT sem passar por `CONTENT_TYPES_PERMITIDOS`.\n  - `:86-97`: o GET devolve esse `Content-Type`, sem `Content-Disposition: attachment` e sem verificar a permissão de leitura do recurso. Só verifica o prefixo do tenant.\n  - Em produção vale `STORAGE_DRIVER: \"s3\"` (`.railway/railway.ts:123`).\n- **Problema:** com o driver local, um utilizador com permissão de upload grava `text/html` e consegue XSS guardado em `/api/documentos/local/...`. A CSP é report-only (SEC-05).\n- **Impacto:** em dev, CI e qualquer deploy sem a variável, XSS guardado e leitura de documentos sem a permissão do recurso.\n- **Recomendação:**\n  - Em `NODE_ENV=production`, sem `STORAGE_DRIVER` explícito, lançar erro.\n  - Validar o `content-type` do PUT contra a allowlist.\n  - No GET, servir com `Content-Disposition: attachment` e `X-Content-Type-Options: nosniff`, e verificar `PERMISSAO_LEITURA_POR_RECURSO`.\n- **Critérios de aceitação:**\n  - [ ] Teste: um PUT `text/html` dá 422.\n  - [ ] Teste: o GET tem `Content-Disposition: attachment`.\n  - [ ] Teste: produção sem `STORAGE_DRIVER` lança.\n- **Referências:** ASVS V12.5.2, V14.4.2.\n- **Labels:** security, storage, xss\n- **Deduplicação:** Ver também RES-06 (o `STORAGE_DRIVER` cai em `local` sem aviso).\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-13), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-14",
+    "title": "[SEC-14] Cron: o segredo é comparado sem tempo constante e sem limite de pedidos",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/src/lib/api/with-cron.ts` (ficheiro com `export function withCron`): `token !== esperado`, com `.replace('Bearer ', '')`.\n  - As rotas `/api/cron/` estão em `PUBLIC_PATHS` (`src/proxy.ts:45`).\n  - Contraste: `/api/metrics` já usa `timingSafeEqual` (`metrics/route.ts:50-56`).\n- **Problema:** a comparação não é constante e não há rate limit numa superfície pública.\n- **Impacto:** baixo, porque o segredo tem 32 bytes aleatórios, mas é inconsistente com o resto.\n- **Recomendação:** reutilizar o padrão hash + `timingSafeEqual` de `metrics` e aplicar o `webhookLimiter` por IP.\n- **Critérios de aceitação:**\n  - [ ] Teste unitário de `withCron`: token errado dá 401.\n  - [ ] A implementação usa `timingSafeEqual`.\n- **Referências:** ASVS V2.9.x, V11.1.4.\n- **Labels:** security, hygiene\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-14), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-15",
+    "title": "[SEC-15] O realm Keycloak não tem `passwordPolicy`, e o Keycloak exposto na borda permite contornar o mínimo do ERP",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `infra/keycloak/realm-gespro.json`: `passwordPolicy` ausente. `realm-producao.jq` não o acrescenta.\n  - O mínimo de 10 caracteres só existe no ERP (`src/server/auth/palavra-passe.ts:26`).\n  - `infra/railway/keycloak-borda/Caddyfile` publica `/realms/gespro/*`: consola de conta e o fluxo de reposição por e-mail (`resetPasswordAllowed: true`).\n- **Problema:** palavras-passe definidas pelas páginas do Keycloak (link de `UPDATE_PASSWORD` da recuperação, consola de conta) não têm política nenhuma.\n- **Impacto:** palavras-passe fracas aceites.\n- **Recomendação:** definir `passwordPolicy` no realm (`length(10) and notUsername and notEmail and passwordHistory(3)`, eventualmente `hashIterations`) e aplicá-la pela Admin API ao realm de produção já importado.\n- **Critérios de aceitação:**\n  - [ ] O `jq` de produção falha o build se `passwordPolicy` estiver vazio.\n  - [ ] Ensaio: a reposição pelo e-mail recusa uma palavra-passe de 5 caracteres.\n- **Referências:** ASVS V2.1.1, V2.1.7.\n- **Labels:** security, keycloak, ready-for-human\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-15), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-16",
+    "title": "[SEC-16] IaC: chave IAM estática de longa duração, guardada no estado, e bucket sem política `aws:SecureTransport`",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:**\n  - `infra/storage-prod/main.tf:144-165`: `aws_iam_user.app` + `aws_iam_access_key.app`. Rotação manual (comentário na linha 162). O segredo fica no estado (`backend.tf:4-12`, cifrado e com lockfile, o que é correcto).\n  - `infra/modules/storage/main.tf`: não há `aws_s3_bucket_policy` com `Deny` para `aws:SecureTransport=false`.\n  - Bloqueio público, SSE, versioning e Object Lock estão bem.\n- **Problema:** credencial estática sem expiração. Pedidos HTTP ao bucket não são recusados por política.\n- **Impacto:** uma fuga da chave dá acesso aos documentos fiscais até rotação manual.\n- **Recomendação:** política de bucket que negue transporte sem TLS. Rotação agendada da chave (runbook com data). Avaliar OIDC/STS quando o Railway o suportar.\n- **Critérios de aceitação:**\n  - [ ] `tftest` novo afirma a existência do `Deny` `aws:SecureTransport`.\n  - [ ] Runbook com cadência de rotação.\n- **Referências:** ASVS V6.4.1, V9.1.1; CIS AWS 2.1.\n- **Labels:** security, iac, aws\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-16), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "TST-10",
+    "title": "[TST-10] E2E que saltam em silêncio quando falta um dado do seed",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** S\n- **Evidência:** `apps/erp/e2e/42-payroll-pagar-96.spec.ts:39`, `e2e/43-stock-saldos-80.spec.ts:113,146`, `e2e/47-utilizador-papeis-176.spec.ts:210` e `e2e/41-fatura-vencida.spec.ts:65` fazem `test.skip` condicionado a dados do tenant `demo`.\n- **Problema/Impacto:** um resíduo ou uma mudança no seed transforma o teste em «skipped» e o job continua verde.\n- **Recomendação:** cada spec cria o seu próprio pré-requisito. O CI falha se a contagem de testes skipped subir.\n- **Critérios de aceitação:**\n  - [ ] Nenhum `test.skip` condicionado a dados do `demo`.\n  - [ ] O CI verifica a contagem de skipped.\n- **Referências:** `e2e/helpers/db.ts`\n- **Labels:** `testes`, `e2e`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-10), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "TST-11",
+    "title": "[TST-11] O duplo global de módulos não é tipado e põe tudo ACTIVO",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Baixa\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - `apps/erp/test/setup-unit-modulos.ts:21-40` faz `vi.mock` de `@/server/modulos/estado` e de `modulos.service` (só `marcarModuloUsado`), sem `satisfies typeof import(...)`.\n  - O módulo real exporta mais: `modulos.service.ts:56,101,119,195`.\n- **Problema/Impacto:** a assinatura do duplo pode divergir do real sem erro. Nenhum teste unitário vê `DESLIGADO` ou `LEITURA`.\n- **Recomendação:** tipar as fábricas e oferecer um helper `comModulos({ VENDAS: 'DESLIGADO' })`.\n- **Critérios de aceitação:**\n  - [ ] Mudar a assinatura de `contextoModulos` parte o `tsc` do setup.\n  - [ ] Pelo menos um teste de menu ou KPI usa `DESLIGADO`.\n- **Referências:** ADR-0051; spec 26\n- **Labels:** `testes`, `modulos`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-11), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "TST-12",
+    "title": "[TST-12] Integração dependente do relógio real, sem corrida nas fronteiras de ano",
+    "body": "- **Categoria:** Testes\n- **Severidade:** Baixa\n- **Confiança:** Média\n- **Esforço estimado:** S\n- **Evidência:**\n  - Sete testes de integração derivam o ano do relógio real, por exemplo `apps/erp/test/integration/series-documento.test.ts:27-29` e `troca-serie-nc-tranca-331.test.ts:34`.\n  - `tenant-bootstrap.ts:187-195` muda de comportamento em Dezembro.\n  - Precedente: #699 (`6a9377ec`).\n- **Problema/Impacto:** bombas-relógio que rebentam em todos os branches ao mesmo tempo, sem alteração de código.\n- **Recomendação:** um workflow agendado com o relógio deslocado para 31/12 23:30, 01/01 00:30 (Maputo) e 28/29 de Fevereiro.\n- **Critérios de aceitação:**\n  - [ ] Workflow agendado com 3 datas-fronteira.\n  - [ ] As falhas abrem issue automaticamente.\n- **Referências:** #699; CLAUDE.md «Datas»\n- **Labels:** `testes`, `ci`, `p3`\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, TST-12), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "testes",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "SEC-09",
+    "title": "[SEC-09] A sessão sobrevive até 15 minutos ao logout, à desactivação e à retirada de papéis",
+    "body": "- **Categoria:** Segurança\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** M\n- **Evidência:**\n  - `apps/erp/src/lib/auth.ts:373-375`: dentro de `resolverEm` não há consulta nenhuma.\n  - `auth.ts:471-475`: o `signOut` só revoga o refresh token.\n  - `safe-action.ts:139-146` e `with-api.ts:157-158` usam as permissões do JWT.\n- **Problema:** um cookie roubado, ou o de um utilizador desactivado ou rebaixado, continua válido até à re-resolução. É risco aceite no ADR-0011, mas combina com o SEC-01 e com o despedimento de um funcionário.\n- **Impacto:** janela de 15 minutos de acesso indevido.\n- **Recomendação:** guardar uma versão de sessão por utilizador (`User.sessaoVersao`, ou um conjunto no Valkey), incrementada na desactivação, na mudança de papéis e no logout, e comparada nos dois pipelines. Ou forçar re-resolução quando a escrita é sensível.\n- **Critérios de aceitação:**\n  - [ ] Teste de integração: depois de `desactivarUtilizador`, a action seguinte do alvo devolve `NAO_AUTENTICADO` sem esperar 15 minutos.\n- **Referências:** ASVS V3.3.1, V3.3.4; ADR-0011.\n- **Labels:** security, session, ready-for-human\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, SEC-09), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "seguranca",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "ARQ-04",
+    "title": "[ARQ-04] ADR-0025 (separar pessoas-projetos) por executar: o domínio continua monolítico",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** L\n- **Evidência:**\n  - `prisma/schema/pessoas-projetos.prisma` tem 55,6 KB, o maior ficheiro do schema. `src/server/services/pessoas-projetos/` junta RH, payroll, recrutamento, benefícios, projectos e produção (17 ficheiros).\n  - O ADR-0025 está `Proposto` (`docs/decisions/README.md:102`) e depende do ADR-0024, também por fazer.\n  - Ligação real entre áreas: `producao.service.ts` usa `proximoNumeroSerie` e `stock.interface`. `payroll.service.ts:25` usa `registarMovimentoCaixa`.\n- **Problema:** o ponto de conflito de merges que o ADR identificou continua lá. A produção, que conversa sobretudo com o inventário, vive no mesmo módulo que o RH.\n- **Impacto:** serializa trabalho paralelo e complica a fronteira de módulos comerciais do ADR-0051 (RH e produção são módulos distintos sobre o mesmo domínio técnico).\n- **Recomendação:** executar primeiro o ARQ-01, porque o gate protege a separação. Depois separar em `pessoas`, `projetos` e `producao`, como o ADR propõe, ou declarar o ADR rejeitado.\n- **Critérios de aceitação:**\n  - [ ] Existem três ficheiros de schema e três pastas de serviços.\n  - [ ] O `gate-dominios` está verde.\n  - [ ] O ADR-0025 tem um estado decidido.\n- **Referências:** ADR-0025, ADR-0024\n- **Labels:** architecture, tech-debt\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-04), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:baixa"
+    ]
+  },
+  {
+    "id": "ARQ-12",
+    "title": "[ARQ-12] Serviços-deus de 1 000 a 3 300 linhas no núcleo fiscal",
+    "body": "- **Categoria:** Arquitetura\n- **Severidade:** Baixa\n- **Confiança:** Alta\n- **Esforço estimado:** L\n- **Evidência:**\n  - `wc -l`: `financas/contabilidade.service.ts` 3 279, `financas/faturacao.service.ts` 2 616, `compras/compras.service.ts` 1 512, `pessoas-projetos/payroll.service.ts` 1 398, `comercial/venda.service.ts` 1 227, `plataforma/assinatura.service.ts` 1 180, `financas/projecao.service.ts` 1 142, `pessoas-projetos/producao.service.ts` 1 015.\n  - `faturacao.service.ts` junta séries, factura, NC, ND, proforma, cotação e pagamentos, e é ao mesmo tempo o ponto de entrada de contratos (`proximoNumeroSerie`) para 6 domínios.\n- **Problema:** o ponto de entrada dos contratos (D) é também o maior ficheiro de implementação. Qualquer alteração a proformas toca no ficheiro que todos os domínios importam.\n- **Impacto:** conflitos de merge, revisão difícil, e é aqui que se concentram os casts (ARQ-11) e as duplicações (ARQ-07).\n- **Recomendação:** partir por agregado (`series.service`, `fatura.service`, `nota-credito.service`, `nota-debito.service`, `proforma-cotacao.service`), mantendo `financas/index.ts` como fachada estável. Fazer o mesmo à contabilidade (lançamentos, períodos, mapas).\n- **Critérios de aceitação:**\n  - [ ] Nenhum `*.service.ts` acima de 1 200 linhas.\n  - [ ] Os imports cruzados passam a ir para `financas/index.ts`.\n  - [ ] Suites unitária e de integração verdes.\n- **Referências:** ADR-0024\n- **Labels:** maintainability, refactor\n\n---\nOrigem: revisão técnica de 2026-12-06 (`docs/review/ISSUES.md`, ARQ-12), commit `d7a2b3a7`.\n",
+    "labels": [
+      "revisao-tecnica",
+      "arquitetura",
+      "sev:baixa"
+    ]
+  }
+]
