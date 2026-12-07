@@ -1,5 +1,6 @@
 import 'server-only';
 import { BusinessRuleError } from '@/lib/errors';
+import { prismaBase } from '@/server/db/client';
 
 /**
  * Limites do plano (ADR-0027 §2–§4, issue #98).
@@ -85,4 +86,42 @@ export async function exigirLugarNoPlano(
       'Para acrescentar mais, mude de plano em Definições › Subscrição (/definicoes/faturacao)' +
       (recurso === 'utilizadores' ? ' ou desactive um utilizador.' : ' ou desactive um armazém.'),
   );
+}
+
+/**
+ * As contagens do ADR-0027 §2 — uma por recurso, partilhadas pelos pontos de verificação
+ * (`user-admin`, `stock`) e pelo aviso de Excedido (#39), para não divergirem.
+ */
+export const CONTAR_ACTIVOS: Record<RecursoLimitado, (tenantId: string) => Promise<number>> = {
+  utilizadores: (tenantId) => prismaBase.user.count({ where: { tenantId, ativo: true } }),
+  armazens: (tenantId) =>
+    prismaBase.localizacao.count({
+      where: { tenantId, tipo: 'ARMAZEM', ativa: true, deletedAt: null },
+    }),
+};
+
+export interface Excesso {
+  recurso: RecursoLimitado;
+  planoNome: string;
+  limite: number;
+  activos: number;
+  /** Quantos acima do limite (sempre > 0). */
+  acima: number;
+}
+
+/**
+ * Excedido (ADR-0027 §4, #39): os recursos em que o tenant tem mais activos do que o plano
+ * permite — por descida de plano ou por um limite baixado no catálogo. Só lê; nunca desactiva.
+ */
+export async function excessosDoPlano(tenantId: string): Promise<Excesso[]> {
+  const excessos: Excesso[] = [];
+  for (const recurso of ['utilizadores', 'armazens'] as const) {
+    const l = await limiteDoPlano(prismaBase, tenantId, recurso);
+    if (!l) continue;
+    const activos = await CONTAR_ACTIVOS[recurso](tenantId);
+    if (activos > l.limite) {
+      excessos.push({ recurso, planoNome: l.planoNome, limite: l.limite, activos, acima: activos - l.limite });
+    }
+  }
+  return excessos;
 }
