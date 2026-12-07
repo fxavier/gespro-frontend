@@ -96,6 +96,7 @@ import {
   verificarAssinaturaWebhook,
 } from '../assinatura.service';
 import { prismaBase } from '@/server/db/client';
+import { TRANSICOES_ASSINATURA, type EstadoAssinatura } from '@/lib/state-machines';
 
 const CTX = { tenantId: 'tenant-1', userId: 'user-1' };
 
@@ -233,12 +234,51 @@ describe('statusAtivo deixou de ter dono (ADR-0032 §4)', () => {
     // escreviam o mesmo booleano, e quem escrevesse por último ganhava — na
     // prática, um tenant suspenso por abuso era reactivado pelo pagamento
     // seguinte. Agora o estado comercial vive só na Assinatura.
-    await aplicarTransicao(
-      mocks.tx as never,
-      { id: 'ass-1', tenantId: 'tenant-1', estado: 'TRIAL' },
-      'LEITURA',
-      { leituraFim: new Date('2026-09-01') },
+    //
+    // Oráculo: um `tx` que regista TODA a chamada, a qualquer modelo. Em todas as transições
+    // válidas do mapa, a única escrita é na `Assinatura` — nenhuma em `Tenant` nem em
+    // `ConfiguracaoFiscal` — e o `data` não leva `statusAtivo` nem `deletedAt`.
+    const chamadas: Array<{ modelo: string; metodo: string; args: unknown }> = [];
+    const txGravador = new Proxy(
+      {},
+      {
+        get: (_t, modelo: string) =>
+          new Proxy(
+            {},
+            {
+              get: (_m, metodo: string) => async (args: unknown) => {
+                chamadas.push({ modelo, metodo, args });
+                return { count: 1 };
+              },
+            },
+          ),
+      },
     );
+    const LEITURA_SO = /^(find|count|aggregate|groupBy)/;
+    let transicoes = 0;
+    for (const [de, alvos] of Object.entries(TRANSICOES_ASSINATURA)) {
+      for (const para of alvos as EstadoAssinatura[]) {
+        transicoes++;
+        const ok = await aplicarTransicao(
+          txGravador as never,
+          { id: 'ass-1', tenantId: 'tenant-1', estado: de },
+          para,
+          { leituraFim: new Date('2026-09-01'), dataAtivacao: new Date('2026-08-01') },
+        );
+        expect(ok, `${de} → ${para}`).toBe(true);
+      }
+    }
+    expect(transicoes).toBeGreaterThan(0);
+
+    const escritas = chamadas.filter((c) => !LEITURA_SO.test(c.metodo));
+    expect(escritas.length).toBe(transicoes);
+    for (const e of escritas) {
+      expect(`${e.modelo}.${e.metodo}`).toBe('assinatura.updateMany');
+      const data = (e.args as { data?: Record<string, unknown> }).data ?? {};
+      expect(data).not.toHaveProperty('statusAtivo');
+      expect(data).not.toHaveProperty('deletedAt');
+    }
+    expect(chamadas.some((c) => c.modelo === 'tenant' || c.modelo === 'configuracaoFiscal')).toBe(false);
   });
 });
 

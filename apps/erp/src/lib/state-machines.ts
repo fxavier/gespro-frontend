@@ -314,10 +314,12 @@ export type EstadoAcesso = 'aberto' | 'leitura' | 'pagamento' | 'fechado';
  * sem base de dados.
  */
 export function estadoDeAcesso(
-  estado: EstadoAssinatura,
+  /** `null` = tenant sem Assinatura (anterior ao modelo comercial): nada comercial o fecha. */
+  estado: EstadoAssinatura | null,
   fechadoPelaGestPro: boolean,
 ): EstadoAcesso {
   if (fechadoPelaGestPro) return 'fechado';
+  if (estado === null) return 'aberto';
   if (estado === 'TRIAL' || estado === 'ATIVA') return 'aberto';
   if (estado === 'LEITURA') return 'leitura';
   if (estado === 'FECHADA') return 'pagamento';
