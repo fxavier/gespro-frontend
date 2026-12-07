@@ -15,6 +15,7 @@ import {
 import { assinaturaCancelavel } from '@/lib/state-machines';
 import { efeitoDaMudancaDePlano, type CodigoModulo } from '@/lib/modulos';
 import { lerEntradasEstado } from '@/server/modulos/estado';
+import { excessosDoPlano, type Excesso } from '@/server/billing/limites-plano';
 import { FaturacaoAcoes } from './faturacao-acoes';
 
 /**
@@ -56,6 +57,21 @@ function Aviso({
   );
 }
 
+const RECURSO: Record<Excesso['recurso'], { plural: string; saida: string }> = {
+  utilizadores: { plural: 'utilizadores activos', saida: 'desactivar utilizadores em Utilizadores (/core-tenancy/utilizadores)' },
+  armazens: { plural: 'armazéns activos', saida: 'desactivar armazéns' },
+};
+
+/** Excedido (ADR-0027 §4, #39): quanto está acima, de que limite, e as duas saídas. */
+function textoExcesso(e: Excesso): string {
+  const r = RECURSO[e.recurso];
+  return (
+    `O plano ${e.planoNome} permite até ${e.limite} ${r.plural} e tem ${e.activos} — ${e.acima} acima do limite. ` +
+    `Continua a usar tudo o que já tem, mas não pode acrescentar mais. Para voltar a poder, ` +
+    `suba de plano abaixo ou ${r.saida} até ficar no limite.`
+  );
+}
+
 function SubscricaoSkeleton() {
   return (
     <div className="space-y-4">
@@ -89,9 +105,10 @@ async function Subscricao({ tenantId, userId }: { tenantId: string; userId: stri
   // O plano actual pode estar arquivado (mantém-se para quem o tem); a escolha só mostra os
   // não arquivados (ADR-0049 §3). O actual arquivado vai à parte, para ser mostrado marcado e
   // sem botão (#527). Os planos chegam à folha cliente por props.
-  const [plano, planos] = await Promise.all([
+  const [plano, planos, excessos] = await Promise.all([
     obterPlano(assinatura.planoAssinatura),
     listarPlanosPublicos(),
+    excessosDoPlano(tenantId),
   ]);
   const planoActualArquivado = plano?.arquivadoEm ? paraPublico(plano) : null;
   const dataFmt = new Intl.DateTimeFormat('pt-PT', { dateStyle: 'long' });
@@ -140,6 +157,15 @@ async function Subscricao({ tenantId, userId }: { tenantId: string; userId: stri
           icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
         />
       </div>
+
+      {excessos.map((e) => (
+        <Aviso
+          key={e.recurso}
+          tom="alerta"
+          titulo={e.recurso === 'utilizadores' ? 'Acima do limite de utilizadores' : 'Acima do limite de armazéns'}
+          texto={textoExcesso(e)}
+        />
+      ))}
 
       {assinatura.estado === 'TRIAL' && (
         <Aviso

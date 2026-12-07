@@ -42,6 +42,9 @@ vi.mock('@/server/db/tenant-extension', () => ({
   runWithTenantContext: (_ctx: unknown, fn: () => unknown) => fn(),
 }));
 
+// #39: a página lê os excessos do plano (importa o client do Prisma) — aqui, nenhum.
+vi.mock('@/server/billing/limites-plano', () => ({ excessosDoPlano: vi.fn(async () => []) }));
+
 vi.mock('@/server/services/plataforma/assinatura.service', () => {
   const obterOuNulo = vi.fn(async () => h.assinatura);
   const obter = vi.fn(async () => h.assinatura);

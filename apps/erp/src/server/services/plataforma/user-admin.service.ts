@@ -12,7 +12,7 @@ import { gerarPalavraPasseInicial } from '@/server/auth/palavra-passe';
 import { NotFoundError, BusinessRuleError } from '@/lib/errors';
 import { inviteLimiter } from '@/server/security/rate-limiter';
 import { paginate } from '@/server/db/paginate';
-import { exigirLugarNoPlano } from '@/server/billing/limites-plano';
+import { CONTAR_ACTIVOS, exigirLugarNoPlano } from '@/server/billing/limites-plano';
 import type { Ctx } from '@/server/services/types';
 import type {
   CreateUserInput,
@@ -121,7 +121,7 @@ const ROLE_INCLUDE = {
  */
 function exigirLugarDeUtilizador(tenantId: string): Promise<void> {
   return exigirLugarNoPlano(prismaBase, tenantId, 'utilizadores', () =>
-    prismaBase.user.count({ where: { tenantId, ativo: true } }), // contagem do ADR-0027 §2
+    CONTAR_ACTIVOS.utilizadores(tenantId),
   );
 }
 

@@ -6,7 +6,7 @@ import { prisma } from '@/server/db/client';
 import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
-import { exigirLugarNoPlano } from '@/server/billing/limites-plano';
+import { CONTAR_ACTIVOS, exigirLugarNoPlano } from '@/server/billing/limites-plano';
 import type {
   BaixaStockInput,
   EntradaStockInput,
@@ -104,9 +104,7 @@ export async function obterLocalizacao(id: string, ctx: Ctx): Promise<Localizaca
  */
 function exigirLugarDeArmazem(ctx: Ctx): Promise<void> {
   return exigirLugarNoPlano(prisma, ctx.tenantId, 'armazens', () =>
-    prisma.localizacao.count({
-      where: { tenantId: ctx.tenantId, tipo: 'ARMAZEM', ativa: true, deletedAt: null },
-    }),
+    CONTAR_ACTIVOS.armazens(ctx.tenantId),
   );
 }
 
