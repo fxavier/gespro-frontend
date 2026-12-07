@@ -293,6 +293,11 @@ const STATUS_MAP: Record<string, StatusVariant> = {
   // voltar. Fechada é que é o fim da linha (ADR-0032 §1).
   LEITURA: 'warning',
   FECHADA: 'destructive',
+  // Acesso efectivo do tenant (`estadoDeAcesso`, #35) — chaves em minúsculas, como o tipo.
+  aberto: 'success',
+  leitura: 'warning',
+  pagamento: 'warning',
+  fechado: 'destructive',
   EXPIRADO: 'destructive',
   MENSAL: 'secondary',
   ANUAL: 'secondary',
@@ -610,6 +615,10 @@ export const STATUS_LABELS: Record<string, string> = {
   EM_PRODUCAO: 'Em Produção',
   PUBLICADO: 'Publicado',
   INATIVA: 'Inactiva',
+  aberto: 'Acesso total',
+  leitura: 'Só leitura',
+  pagamento: 'Só para pagar',
+  fechado: 'Sem acesso',
   OCUPADO: 'Ocupado',
   OFFLINE: 'Offline',
   ALTO: 'Alto',

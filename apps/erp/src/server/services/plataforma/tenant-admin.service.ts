@@ -4,6 +4,7 @@ import { prisma, prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { NotFoundError, BusinessRuleError } from '@/lib/errors';
 import { TRIAL_DIAS } from '@/lib/planos';
+import { estadoDeAcesso, type EstadoAcesso, type EstadoAssinatura } from '@/lib/state-machines';
 import type { Page } from '@/server/db/paginate';
 import { exigirPlanoDisponivel } from './plano.service';
 import type { PlataformaCtx } from './plano-admin.service';
@@ -372,3 +373,47 @@ export const tenantAdminService: ITenantAdminService = {
     });
   },
 };
+
+/** Uma linha da administração de tenants: os dois motivos de falta de acesso, separados (#35). */
+export interface TenantPlataformaRow {
+  id: string;
+  nome: string;
+  slug: string;
+  nuit: string;
+  /** Motivo comercial — da `Assinatura` e de mais nada. `null` = tenant sem Assinatura. */
+  estadoAssinatura: EstadoAssinatura | null;
+  plano: string | null;
+  /** Decisão da GestPro — `Tenant.deletedAt`, que só a administração escreve. */
+  desactivadoPelaGestProEm: Date | null;
+  /** O que os dois dão juntos, pela única função que os combina. */
+  acesso: EstadoAcesso;
+}
+
+/**
+ * Todos os tenants, os desactivados pela GestPro incluídos — senão nunca se reactivavam daqui.
+ * ponytail: sem paginação; a plataforma tem dezenas de tenants. Paginar quando passar de umas centenas.
+ */
+export async function listarTenantsPlataforma(): Promise<TenantPlataformaRow[]> {
+  const [tenants, assinaturas] = await Promise.all([
+    prismaBase.tenant.findMany({
+      orderBy: { nome: 'asc' },
+      select: { id: true, nome: true, slug: true, nuit: true, deletedAt: true },
+    }),
+    prismaBase.assinatura.findMany({ select: { tenantId: true, estado: true, planoAssinatura: true } }),
+  ]);
+  const porTenant = new Map(assinaturas.map((a) => [a.tenantId, a]));
+  return tenants.map((t) => {
+    const a = porTenant.get(t.id);
+    const estadoAssinatura = (a?.estado ?? null) as EstadoAssinatura | null;
+    return {
+      id: t.id,
+      nome: t.nome,
+      slug: t.slug,
+      nuit: t.nuit,
+      estadoAssinatura,
+      plano: a?.planoAssinatura ?? null,
+      desactivadoPelaGestProEm: t.deletedAt,
+      acesso: estadoDeAcesso(estadoAssinatura, t.deletedAt !== null),
+    };
+  });
+}

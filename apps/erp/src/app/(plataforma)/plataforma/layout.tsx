@@ -30,6 +30,12 @@ export default async function PlataformaLayout({ children }: { children: React.R
             >
               Planos
             </Link>
+            <Link
+              href="/plataforma/tenants"
+              className="text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Empresas
+            </Link>
           </nav>
           <div className="ml-auto flex items-center gap-3">
             <span className="hidden max-w-[220px] truncate text-sm text-muted-foreground sm:block">
