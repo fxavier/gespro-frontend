@@ -81,7 +81,7 @@ export const PUT = withApi(async (req: NextRequest, ctx) => {
   const contentType = req.headers.get('content-type') ?? 'application/octet-stream';
   await guardarObjetoLocal(key, bytes, contentType);
   return new NextResponse(null, { status: 200 });
-});
+}, { rota: '/api/documentos/local/[...key]' });
 
 export const GET = withApi(async (_req: NextRequest, ctx) => {
   garantirLocal();
@@ -95,4 +95,4 @@ export const GET = withApi(async (_req: NextRequest, ctx) => {
       'Cache-Control': 'no-store',
     },
   });
-});
+}, { rota: '/api/documentos/local/[...key]' });

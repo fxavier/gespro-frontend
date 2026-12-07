@@ -70,6 +70,13 @@ interface WithApiOptions<Q, P> {
    * não corre. O resultado chega em `ctx.query`.
    */
   query?: z.ZodType<Q, unknown>;
+  /**
+   * Molde da rota, igual ao caminho do ficheiro (ex.: `/api/faturacao/[id]/pdf`) — etiqueta
+   * `route` das métricas e chave do limite de exportação (#46). Obrigatório nas rotas
+   * dinâmicas: procurar o valor do parâmetro no caminho troca o segmento errado quando um
+   * estático lhe é igual (`/api/export/export` → `/api/[modulo]/export`).
+   */
+  rota?: string;
   /** Schema Zod dos parâmetros de rota (issue #188); resultado em `ctx.params`. */
   params?: z.ZodType<P, unknown>;
 }
@@ -138,7 +145,7 @@ export function withApi<Q = undefined, P = ParamsBrutos>(
       const params = segment?.params ? await segment.params : {};
 
       // Rota normalizada: substitui valores concretos de params pelos placeholders (B2/B-N1 fix)
-      route = normalizeRoute(rawUrl, params);
+      route = opts?.rota ?? normalizeRoute(rawUrl, params);
 
       let perms = new Set<string>();
 

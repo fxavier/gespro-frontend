@@ -143,4 +143,4 @@ export const GET = withApi(async (req: NextRequest, ctx) => {
   log.info({ documentoId: id }, 'download de documento (presigned)');
 
   return NextResponse.redirect(destino, 302);
-});
+}, { rota: '/api/documentos/[id]/download' });

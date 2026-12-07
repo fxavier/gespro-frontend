@@ -53,5 +53,5 @@ export const GET = withApi(
       formato,
     );
   },
-  { permission: 'financas:banca:reconciliacao', limitarExportacao: true },
+  { rota: '/api/reconciliacao/periodos/[id]/export', permission: 'financas:banca:reconciliacao', limitarExportacao: true },
 );
