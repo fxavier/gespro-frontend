@@ -13,7 +13,7 @@
   ],
   "tenant": "demo",
   "sentinelasDoSeed": {
-    "$nota": "Pré-condições sobre TUDO aquilo de que os números dependem: movimento LANCADO+ESTORNADO por período (por data do lançamento, como os mapas filtram), nada antes do exercício, um só exercício sem anterior (N-1 = null), 13 períodos ABERTO (provisorio = true) e o mapeamento semeado. Resíduos conhecidos e ALHEIOS a esta fixture: o compromisso manual «Pagamento da Internet» (compromissos não são lançamentos — a DFC não os lê) e os lançamentos MANUAL de 2026-10 (123/6981, fora de todos os intervalos da fixture) e os RASCUNHO (fora do FILTRO_LANCAMENTO_MAPA).",
+    "$nota": "Pré-condições sobre TUDO aquilo de que os números dependem: movimento LANCADO+ESTORNADO por período (por data do lançamento, como os mapas filtram), nada antes do exercício, um só exercício sem anterior (N-1 = null), 13 períodos ABERTO (provisorio = true) e o mapeamento semeado. Resíduos conhecidos e ALHEIOS a esta fixture: o compromisso manual «Pagamento da Internet» (compromissos não são lançamentos — a DFC não os lê) e os lançamentos MANUAL de 2026-10 (123/6981, fora de todos os intervalos da fixture) e os RASCUNHO (fora do FILTRO_LANCAMENTO_MAPA). Revisão 2026-12-06 (#764, ADR-0042): `mapeamento.mapeamentos` 440 → 441, derivado à mão de prisma/seed/data — o plano ganhou a folha 223 «Mercadorias em armazém» (506 entradas, 504 códigos distintos, 441 folhas com aceitaLancamento) e rubricas-fluxo-caixa.json mapeia-a em OP-03 (441 mapeamentos, um por folha). O seed demo não movimenta a 223 nem cria regularizações: nenhum valor, conta com movimento ou rubrica das contas com movimento muda.",
     "exercicios": [{ "codigo": "2026", "temAnterior": false }],
     "periodos": 13,
     "periodosAbertos": 13,
@@ -47,7 +47,7 @@
     },
     "mapeamento": {
       "rubricasVivas": 19,
-      "mapeamentos": 440,
+      "mapeamentos": 441,
       "contasCaixa": ["111", "121", "122", "123"],
       "rubricaDasContasComMovimento": {
         "121": "CX-01",

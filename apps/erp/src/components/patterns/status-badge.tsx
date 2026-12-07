@@ -93,6 +93,10 @@ const STATUS_MAP: Record<string, StatusVariant> = {
   APURADO: 'success',
   DECLARADO: 'info',   // diferente de APURADO: declarado à AT é informativo, não terminal
 
+  // Regularização de inventário (EstadoRegularizacaoInventario — ADR-0042, #764)
+  REGULARIZADA: 'success',
+  ESTORNADA: 'secondary',
+
   // Exercício contabilístico (EstadoExercicio — ADR-0033 §1)
   // ABERTO e FECHADO já existem acima (Tickets) com variantes compatíveis.
   EM_ENCERRAMENTO: 'info',
@@ -369,6 +373,9 @@ export const STATUS_LABELS: Record<string, string> = {
   // Apuramento de IVA (ADR-0034)
   APURADO: 'Apurado',
   DECLARADO: 'Declarado à AT',
+  // Regularização de inventário (ADR-0042)
+  REGULARIZADA: 'Regularizada',
+  ESTORNADA: 'Estornada',
   // Exercício contabilístico (ADR-0033)
   EM_ENCERRAMENTO: 'Em Encerramento',
   ENCERRADO_PROVISORIO: 'Encerrado (Provisório)',

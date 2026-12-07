@@ -34,6 +34,7 @@ import {
   Calendar,
   Settings,
   PercentCircle,
+  Boxes,
   ListOrdered,
   Scale,
 } from 'lucide-react';
@@ -79,6 +80,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Demonstração de Fluxos de Caixa', href: '/contabilidade/dfc', icon: BarChart3, group: 'Finanças' },
   { label: 'Exercícios Contabilísticos', href: '/contabilidade/exercicios', icon: Calendar, group: 'Finanças' },
   { label: 'Apuramento de IVA', href: '/contabilidade/iva', icon: PercentCircle, group: 'Finanças' },
+  { label: 'Regularização de inventário', href: '/contabilidade/regularizacao-inventario', icon: Boxes, group: 'Finanças' },
   { label: 'Configurações de Contabilidade', href: '/contabilidade/configuracoes', icon: Settings, group: 'Finanças' },
   { label: 'Caixa', href: '/caixa', icon: Receipt, group: 'Finanças' },
   { label: 'Tesouraria — Projecção', href: '/tesouraria', icon: BarChart3, group: 'Finanças' },

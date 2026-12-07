@@ -270,6 +270,16 @@
     "natureza": "DEVEDORA"
   },
   {
+    "codigo": "223",
+    "codigoOriginal": "2.2.3",
+    "nome": "Mercadorias em armazém",
+    "classe": 2,
+    "nivel": 3,
+    "contaMaeCodigo": "22",
+    "aceitaLancamento": true,
+    "natureza": "DEVEDORA"
+  },
+  {
     "codigo": "23",
     "codigoOriginal": "2.3",
     "nome": "Produtos acabados e intermédios",

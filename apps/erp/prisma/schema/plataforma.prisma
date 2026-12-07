@@ -14,6 +14,13 @@
 // o que evita tocar em ficheiros partilhados. A query de serviço filtra sempre por
 // { where: { tenantId: ctx.tenantId } } explicitamente.
 
+/// Sistema de inventário do tenant (ADR-0042 §5). PERMANENTE é reservado ao passo 2.
+enum SistemaInventario {
+  NAO_APLICAVEL
+  PERIODICO
+  PERMANENTE
+}
+
 enum RegimeIva {
   NORMAL
   SIMPLIFICADO
@@ -48,6 +55,8 @@ model ConfiguracaoFiscal {
 
   // --- Fiscal ---
   regimeIva         RegimeIva @default(NORMAL)
+  /// Como se apura o custo das vendas (ADR-0042 §5, #764).
+  sistemaInventario SistemaInventario @default(NAO_APLICAVEL)
   /// Taxa de IVA por defeito como FRACÇÃO decimal. Ex.: 0.160000 = 16 %.
   /// Consistente com todos os WS (A/B/C/D usam fracção, nunca percentagem). ADR-0003 §4.
   taxaIvaDefault    Decimal   @default(0.160000) @db.Decimal(9, 6)

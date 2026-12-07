@@ -237,6 +237,11 @@
       "rubrica": "OP-03"
     },
     {
+      "conta": "223",
+      "nome": "Mercadorias em armazém",
+      "rubrica": "OP-03"
+    },
+    {
       "conta": "231",
       "nome": "Produtos acabados em poder de terceiros",
       "rubrica": "OP-03"

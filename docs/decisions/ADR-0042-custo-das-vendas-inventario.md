@@ -246,3 +246,54 @@ corrente → compras a 22x → custo na venda → devoluções/trocas → contag
 5. **Variantes e unidades.** O custo é por produto; se as variantes de um produto tiverem custos muito
    diferentes (tamanhos, embalagens), o custo médio mistura-os. Aceite no passo 1; o passo 2 decide se o
    custo passa à variante.
+
+## Adenda (2026-12-06) — decisões humanas para o passo 1 (#764)
+
+Continua **Proposto**: a Questão 1 (admissibilidade legal do sistema periódico) segue por responder, e
+aceitar é acto humano. O utilizador decidiu construir o passo 1 com estas respostas:
+
+- **Q2 — conta de armazém: `223 Mercadorias em armazém`**, folha sob `22`, natureza `DEVEDORA`,
+  rubrica `OP-03`. Mantém o pressuposto «só as folhas recebem partidas» (ADR-0040).
+- **Q3/Q4 — inventário inicial declarado e reconciliado com 211.** A literal do §5 contava duas vezes
+  as mercadorias compradas antes do primeiro período (estão no `Ei` declarado **e** no saldo antigo de
+  `211`, que o §5 levava às compras do período). Fica assim:
+  - A primeira regularização de um tenant faz-se no **primeiro período aberto** (nenhum período fechado
+    se reabre). As quantidades do `Ei` são as do stock nesse instante, reconstruídas dos movimentos; o
+    utilizador declara só o **custo unitário** de cada produto (`precoCompra` como sugestão).
+  - O mesmo lançamento leva a abertura: D `223` pelo `Ei` / C `211` pelo saldo anterior ao período (`B`).
+    A diferença `Δ = B − Ei` é custo das vendas nunca reconhecido: vai a `59 Resultados transitados` até
+    ao saldo de `211` que vem de exercícios `ENCERRADO`/`ENCERRADO_PROVISORIO` (o resultado desses já não
+    se toca), e o resto a `6112`. Com `Δ < 0` (stock que entrou sem compra lançada) a diferença credita
+    `59` — é património anterior, não proveito do período.
+  - As compras do período são então só o movimento de `211` no período; `211` fica a zero e `223` com `Ef`.
+- **Riscos (a) e IVA no 211 já não se aplicam**: desde o #567 cada recepção lança D 211 base **sem IVA**
+  / D 44311 / C 421, parcial ou total.
+- **Escolha do sistema.** Em vez de «o primeiro produto com stock pede a escolha», o `fecharPeriodo`
+  ganha também `SISTEMA_INVENTARIO_POR_ESCOLHER` quando o tenant está `NAO_APLICAVEL` e houve movimento
+  de stock no período; a escolha faz-se no ecrã da regularização.
+- **Permissões.** Regularizar e estornar usam `financas:fechar_periodo` (é um passo do fecho); ler usa
+  `financas:ver`. Nenhuma permissão nova.
+- **Ordem.** Cada regularização exige a do período mensal anterior (salvo a primeira) e só se estorna a
+  mais recente.
+- **Frescura (revisão G5).** Só se regulariza depois do último dia do período (`PERIODO_POR_TERMINAR`):
+  o `Ef` é o stock no instante da regularização. E uma regularização deixa de valer para o fecho se depois
+  dela entrar uma partida em `211` com data no período (`INVENTARIO_REGULARIZACAO_DESACTUALIZADA`) —
+  estorna-se e regulariza-se de novo.
+- **O lançamento da regularização não se estorna sozinho.** O estorno genérico recusa-o
+  (`LANCAMENTO_DE_REGULARIZACAO`); desfaz-se estornando a regularização, que marca a versão `ESTORNADA`.
+
+**Riscos e pendentes conhecidos (passo 1):**
+- **Quantidade e valor da mesma recepção podem cair em períodos diferentes** (§3 à letra): a quantidade
+  conta pela data do `MovimentoStock` (o instante do registo) e o valor pela `RecebimentoCompra.data`. Uma
+  recepção registada a 2/12 com data 29/11 põe os 2 600 nas compras de Novembro e as unidades no stock de
+  Dezembro — o CMV de Novembro sobe, o de Dezembro desce o mesmo. Por decidir: reconstruir as entradas de
+  compra pela data da recepção, ou avisar na pré-visualização.
+- **Stock que entra sem compra** (carga inicial, ajustes, produção) não tem valor em `211`: aparece no
+  `Ef` com custo declarado e o CMV do período sai negativo (o ecrã avisa).
+- **Falta prova** de: recepção pelo `registarRecebimento` real (o teste monta-a à mão), devolução no
+  golden, leitura da DRE e da DFC depois de regularizar, o ramo Δ → `59` contra um exercício encerrado
+  real, e a corrida (duplo clique em regularizar/estornar, regularizar contra fechar).
+- **Por fazer**: exportação do mapa da regularização; histórico das versões `ESTORNADA` no ecrã;
+  `AuditLog` da mudança de sistema de inventário (escrita por `prismaBase`); unicidade «uma `REGULARIZADA`
+  por período» na base (hoje só pela advisory lock); o formulário de custos sem `react-hook-form` (os
+  custos são um mapa dinâmico por produto, validado no servidor pelo mesmo schema).

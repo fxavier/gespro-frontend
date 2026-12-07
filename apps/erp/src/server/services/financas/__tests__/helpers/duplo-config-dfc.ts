@@ -115,6 +115,7 @@ export const ESQUEMA: Readonly<Record<Modelo, Esquema>> = {
       lancamentos: { alvo: null, lista: true, local: 'id', remoto: 'periodoId' },
       reaberturasRegistos: { alvo: null, lista: true, local: 'id', remoto: 'periodoId' },
       apuramentosIva: { alvo: null, lista: true, local: 'id', remoto: 'periodoId' },
+      regularizacoesInventario: { alvo: null, lista: true, local: 'id', remoto: 'periodoId' },
     },
   },
   exercicioContabil: {
