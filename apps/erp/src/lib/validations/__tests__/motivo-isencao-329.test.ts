@@ -38,9 +38,10 @@ describe('LinhaDocumentoSchema.motivoIsencao (#329)', () => {
 
   it('os cálculos da linha não mudam por causa do motivo', () => {
     const r = LinhaDocumentoSchema.parse({ ...linhaIsenta, motivoIsencao: MOTIVO });
-    expect(r.subtotal).toBe(1000);
-    expect(r.ivaItem).toBe(0);
-    expect(r.total).toBe(1000);
+    // #723: string a 2 casas (tipo); o valor é o de sempre.
+    expect(r.subtotal).toBe('1000.00');
+    expect(r.ivaItem).toBe('0.00');
+    expect(r.total).toBe('1000.00');
   });
 });
 

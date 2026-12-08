@@ -80,7 +80,15 @@ describe('calcularLinha — propriedades', () => {
       fc.property(linhaArb, (l) => {
         const gravado = LinhaDocumentoSchema.parse({ descricao: 'x', ordemLinha: 0, ...l });
         const mostrado = calcularLinha(l);
-        expect(mostrado).toEqual({ base: gravado.subtotal, iva: gravado.ivaItem, total: gravado.total });
+        // #723: o gravado é string a 2 casas (tipo); o valor tem de coincidir exactamente, em Decimal.
+        for (const [m, g] of [
+          [mostrado.base, gravado.subtotal],
+          [mostrado.iva, gravado.ivaItem],
+          [mostrado.total, gravado.total],
+        ] as const) {
+          expect(g).toMatch(/^-?\d+\.\d{2}$/);
+          expect(new Prisma.Decimal(String(m)).equals(g), `mostrado ${m} ≠ gravado ${g}`).toBe(true);
+        }
       }),
       { numRuns: NUM_RUNS },
     );
