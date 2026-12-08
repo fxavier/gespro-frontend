@@ -26,6 +26,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -141,11 +142,11 @@ describe.skipIf(skip)('Aprovar/rejeitar ausências (#94) — DB efémera (Testco
     payroll = await import('@/server/services/pessoas-projetos/payroll.service');
     actions = (await import('@/server/actions/rh.actions')) as unknown as typeof actions;
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `aus-94-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `aus-94-outro-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `aus-94-${sufixo}`],
+      [OUTRO_TENANT, `aus-94-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `aus-94-${sufixo}@test.mz`, nome: 'Gestor RH', keycloakSub: `kc-aus-94-${sufixo}` },

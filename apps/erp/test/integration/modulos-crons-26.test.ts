@@ -33,6 +33,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { nuitUnico } from './helpers/nuit';
 
 vi.hoisted(() => {
   process.env.RATE_LIMIT_DRIVER = 'memory';
@@ -149,7 +150,7 @@ describe.skipIf(skip)('Spec 26 — crons e notificações por módulo (DB eféme
         id: tenantId,
         nome: `C26 ${rotulo} ${seq}`,
         slug: `c26-${rotulo}-${sufixo}-${seq}`.toLowerCase(),
-        nuit: `${sufixo + seq * 37}`.slice(-9),
+        nuit: await nuitUnico(db),
       },
     });
     await db.user.create({

@@ -33,6 +33,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 vi.hoisted(() => {
   process.env.RATE_LIMIT_DRIVER = 'memory';
@@ -170,7 +171,7 @@ describe.skipIf(skip)('#525 — sessão do administrador de plataforma (DB efém
         id: tenantId,
         nome: `Tenant ${sufixo}`,
         slug: sufixo,
-        nuit: `${Date.now()}`.slice(-9),
+        nuit: await nuitUnico(db),
       },
     });
     const papel = await db.role.create({ data: { tenantId, nome: 'ADMIN' } });

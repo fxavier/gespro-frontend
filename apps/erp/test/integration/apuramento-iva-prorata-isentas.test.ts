@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
 
@@ -201,7 +202,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     db = new PrismaClient({ adapter });
 
     await db.tenant.create({
-      data: { id: TENANT_ID, nome: 'Tenant Prorata Isentas', slug: `prorata-${TS}`, nuit: '400765432' },
+      data: { id: TENANT_ID, nome: 'Tenant Prorata Isentas', slug: `prorata-${TS}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

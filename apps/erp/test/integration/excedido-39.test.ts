@@ -24,6 +24,7 @@
  * Requer: Docker em execução + @testcontainers/postgresql. SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -139,7 +140,7 @@ describe.skipIf(skip)('#39 — Excedido: tolerado e visível — DB efémera', (
     const userId = `user-x39-${rotulo}-${sufixo}-${seq}`;
     const slug = `x39-${rotulo}-${sufixo}-${seq}`;
     await db.tenant.create({
-      data: { id: tenantId, nome: `X39 ${s6} ${rotulo} ${seq}`, slug, nuit: `${sufixo + seq * 11}`.slice(-9) },
+      data: { id: tenantId, nome: `X39 ${s6} ${rotulo} ${seq}`, slug, nuit: await nuitUnico(db) },
     });
     await db.configuracaoFiscal.create({ data: { tenantId } });
     if (plano) {

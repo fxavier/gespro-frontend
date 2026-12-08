@@ -19,6 +19,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
 
@@ -76,7 +77,7 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
     db = new PrismaClient({ adapter });
 
     await db.tenant.create({
-      data: { id: TENANT_ID, nome: 'Tenant Estorno Lançamento', slug: `lanc-estorno-conc-${TS}`, nuit: '400123459' },
+      data: { id: TENANT_ID, nome: 'Tenant Estorno Lançamento', slug: `lanc-estorno-conc-${TS}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

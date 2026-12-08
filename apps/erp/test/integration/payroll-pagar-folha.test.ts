@@ -38,6 +38,7 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { MarcarPagaSchema } from '@/lib/validations/payroll';
 import { FORMAS_PAGAMENTO } from '@/lib/meios-pagamento';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -360,11 +361,11 @@ describe.skipIf(skip)('PayrollService.marcarPaga com meio de pagamento — DB ef
     const caixa = await import('@/server/services/financas/caixa.service');
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `pay-pag-${sufixo}`, `${sufixo}`.slice(-9)],
-      [TENANT_B, `pay-pag-b-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `pay-pag-${sufixo}`],
+      [TENANT_B, `pay-pag-b-${sufixo}`],
     ]) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     for (const [id, tenantId, nome] of [
       [USER, TENANT, 'RH com caixa'],

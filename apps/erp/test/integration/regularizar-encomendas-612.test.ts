@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -184,7 +185,7 @@ describe.skipIf(skip)('regularizar vendas de encomenda sem documento fiscal (#61
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant regularizar #612', slug: `reg-enc-612-${sufixo}`, nuit: `6${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant regularizar #612', slug: `reg-enc-612-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

@@ -40,6 +40,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -192,11 +193,11 @@ describe.skipIf(skip)('Tickets — cancelar pela máquina, SLA derivado na leitu
     actions = (await import('@/server/actions/tickets.actions')) as unknown as typeof actions;
     const { bootstrapSeriesDocumento } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `tkt-173-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `tkt-173-outro-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `tkt-173-${sufixo}`],
+      [OUTRO_TENANT, `tkt-173-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
       await bootstrapSeriesDocumento(db, id);
     }
     for (const [id, tenantId, nome] of [
@@ -301,7 +302,7 @@ describe.skipIf(skip)('Tickets — cancelar pela máquina, SLA derivado na leitu
       if (montado) return;
       const { bootstrapSeriesDocumento } = await import('@/server/provisioning/tenant-bootstrap');
       await db.tenant.create({
-        data: { id: TENANT_K, nome: `Tenant kpi 173 ${sufixo}`, slug: `tkt-173-kpi-${sufixo}`, nuit: `${sufixo + 2}`.slice(-9) },
+        data: { id: TENANT_K, nome: `Tenant kpi 173 ${sufixo}`, slug: `tkt-173-kpi-${sufixo}`, nuit: await nuitUnico(db) },
       });
       await bootstrapSeriesDocumento(db, TENANT_K);
       for (const [id, nome] of [

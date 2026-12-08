@@ -27,6 +27,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 vi.mock('next/cache', () => ({
   unstable_cache: <T>(fn: T) => fn,
@@ -93,7 +94,7 @@ describe.skipIf(skip)('#397/#398 — KPI do dashboard: caixa aberta e contas a p
     const tenantId = `tenant-acp397-${rotulo}-${sufixo}-${seq}`;
     const slug = `acp397-${rotulo}-${sufixo}-${seq}`;
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: `${sufixo + seq}`.slice(-9) },
+      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) },
     });
     if (comContabilidade) {
       const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');

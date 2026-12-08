@@ -20,6 +20,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
 
@@ -58,7 +59,7 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
     tenants.push(tenantId);
 
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant P13 ${seq}`, slug: `p13-${TS}-${seq}`, nuit: `4001381${String(seq).padStart(2, '0')}` },
+      data: { id: tenantId, nome: `Tenant P13 ${seq}`, slug: `p13-${TS}-${seq}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

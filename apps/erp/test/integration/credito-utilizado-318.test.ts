@@ -33,6 +33,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -240,7 +241,7 @@ describe.skipIf(skip)('#318 crédito utilizado derivado das facturas + aviso de 
       });
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant crédito utilizado #318', slug: `cred-util-318-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant crédito utilizado #318', slug: `cred-util-318-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `cred-util-318-${sufixo}@test.mz`, nome: 'Utilizador #318', keycloakSub: `kc-cred-util-318-${sufixo}` },

@@ -46,6 +46,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 vi.hoisted(() => {
   process.env.RATE_LIMIT_DRIVER = 'memory';
@@ -188,7 +189,7 @@ describe.skipIf(skip)('Spec 26 — módulos nos pipelines, páginas e trancas (D
         id: tenantId,
         nome: `P26 ${rotulo} ${seq}`,
         slug: `p26-${rotulo}-${sufixo}-${seq}`.toLowerCase(),
-        nuit: `${sufixo + seq * 23}`.slice(-9),
+        nuit: await nuitUnico(db),
       },
     });
     await db.user.create({

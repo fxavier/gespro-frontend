@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -29,7 +30,7 @@ describe.skipIf(skip)('Lista de serviços — pesquisa e filtro por tipo (DB ef�
     ({ servicoService: servicos } = await import('@/server/services/compras/servico.service'));
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant filtros', slug: `srv-filtros-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant filtros', slug: `srv-filtros-${sufixo}`, nuit: await nuitUnico(db) },
     });
     const base = { tenantId: TENANT, preco: '1000', taxaIva: '0.16', duracaoEstimada: 60 };
     await db.servico.createMany({

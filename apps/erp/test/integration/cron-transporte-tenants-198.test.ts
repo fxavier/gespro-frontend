@@ -28,6 +28,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 // O provider de e-mail usa `require('./noop')`, que não resolve no vitest ESM. Dobra-se só
 // o envio — o que se prova é o conjunto de tenants processados, não o correio.
@@ -58,7 +59,7 @@ describe.skipIf(skip)('#198 — cron transporte-alertas filtra tenants sem acess
         id,
         nome: `Tenant ${nome}`,
         slug: `${nome}-${sufixo}`,
-        nuit: `9${String(Date.now()).slice(-6)}${String(seqNuit).padStart(2, '0')}`,
+        nuit: await nuitUnico(db),
         deletedAt: opcoes.apagado ? new Date() : null,
       },
     });

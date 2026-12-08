@@ -26,6 +26,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -92,10 +93,10 @@ describe.skipIf(skip)('contaMaeId validado no servidor (#347) — DB efémera (T
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT_A, nome: 'Tenant A #347', slug: `mae347-a-${sufixo}`, nuit: `1${`${sufixo}`.slice(-8)}` },
+      data: { id: TENANT_A, nome: 'Tenant A #347', slug: `mae347-a-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.tenant.create({
-      data: { id: TENANT_B, nome: 'Tenant B #347', slug: `mae347-b-${sufixo}`, nuit: `2${`${sufixo}`.slice(-8)}` },
+      data: { id: TENANT_B, nome: 'Tenant B #347', slug: `mae347-b-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

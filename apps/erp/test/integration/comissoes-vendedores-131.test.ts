@@ -46,6 +46,7 @@
  * Degrada graciosamente: SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -133,7 +134,7 @@ describe.skipIf(skip)('#131/#135 — comissões e vendedores pela UI — DB efé
     const slug = `cv131-${rotulo}-${sufixo}-${seq}`;
     tenants.push(tenantId);
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: `${sufixo + seq * 11}`.slice(-9) },
+      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) },
     });
     const userId = novoId('u');
     await db.user.create({

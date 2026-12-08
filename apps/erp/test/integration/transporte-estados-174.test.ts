@@ -38,6 +38,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -166,7 +167,7 @@ describe.skipIf(skip)('#174 — estados de transporte coerentes e calculados na 
         id: TENANT,
         nome: 'Tenant 174',
         slug: sufixo,
-        nuit: `8${String(Date.now()).slice(-8)}`,
+        nuit: await nuitUnico(db),
       },
     });
   });

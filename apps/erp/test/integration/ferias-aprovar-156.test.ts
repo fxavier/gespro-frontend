@@ -33,6 +33,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -154,11 +155,11 @@ describe.skipIf(skip)('Férias: aprovar, rejeitar, cancelar e iniciar período (
     rh = await import('@/server/services/pessoas-projetos/rh.service');
     actions = (await import('@/server/actions/rh.actions')) as unknown as typeof actions;
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `fer-156-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `fer-156-outro-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `fer-156-${sufixo}`],
+      [OUTRO_TENANT, `fer-156-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     for (const [id, tenantId, tag] of [
       [GESTOR, TENANT, 'gestor'],

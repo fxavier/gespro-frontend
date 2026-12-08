@@ -19,6 +19,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type Stripe from 'stripe';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -48,7 +49,7 @@ describe.skipIf(skip)('#561 — webhook Stripe respeita a ordem dos eventos (DB 
         id,
         nome: `Tenant 561 ${n}`,
         slug: `${sufixo}-${n}`,
-        nuit: `${Date.now()}${n}`.slice(-9),
+        nuit: await nuitUnico(db),
       },
     });
     tenants.push(id);

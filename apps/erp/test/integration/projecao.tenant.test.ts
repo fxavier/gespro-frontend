@@ -34,6 +34,7 @@ import {
   FiltroCompromissoSchema,
   type CriarCompromissoInput,
 } from '@/lib/validations/tesouraria';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -119,7 +120,7 @@ describe.skipIf(skip)('spec 22 · I4 — CRUD de compromissos é isolado por ten
       {
         empresa: {
           nome: `Tenant ${rotulo.toUpperCase()} do I4, Lda`,
-          nuit: String(410_000_000 + ordinal * 1_000_000 + (marca % 999_983)),
+          nuit: await nuitUnico(db),
         },
         admin: { nome: `Admin ${rotulo.toUpperCase()}`, email },
         senha: 'isolamento-i4-verde',

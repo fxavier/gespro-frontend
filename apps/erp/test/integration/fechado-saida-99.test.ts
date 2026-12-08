@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 // O `next-auth` não resolve `next/server` fora do runtime do Next (ESM sem
 // extensão). Dobra-se SÓ a fábrica do Auth.js — o que se exercita é a
@@ -58,7 +59,7 @@ describe.skipIf(skip)('#99 — FECHADA tem saída pelo produto (DB efémera)', (
         id,
         nome: `Tenant ${nome}`,
         slug: `${nome}-${sufixo}`,
-        nuit: `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9),
+        nuit: await nuitUnico(db),
         deletedAt: opcoes.apagado ? new Date() : null,
       },
     });

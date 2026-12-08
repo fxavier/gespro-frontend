@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -54,7 +55,7 @@ describe.skipIf(skip)('Consumidor Final é um cliente técnico protegido — DB 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant CF protegido', slug: `cf-protegido-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant CF protegido', slug: `cf-protegido-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `cf-protegido-${sufixo}@test.mz`, nome: 'Gestor', keycloakSub: `kc-cf-protegido-${sufixo}` },

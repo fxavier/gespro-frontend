@@ -13,6 +13,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -49,7 +50,7 @@ describe.skipIf(skip)('Factura-Recibo nasce PAGA pela série — DB efémera (Te
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant FR paga', slug: `fr-paga-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant FR paga', slug: `fr-paga-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `fr-paga-${sufixo}@test.mz`, nome: 'Emissor', keycloakSub: `kc-fr-paga-${sufixo}` },

@@ -48,6 +48,7 @@ import { Prisma } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { formatNumero } from '@/lib/format-currency';
 import { compactar, garantirExtractor, textoCompacto } from '@/app/api/contabilidade/dfc/export/__tests__/pdf-texto';
+import { nuitUnico } from './helpers/nuit';
 
 const mocks = vi.hoisted(() => {
   // Armazenamento local num directório próprio, antes de qualquer módulo o ler.
@@ -187,7 +188,7 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
     const slug = `bal-${TS}-${seq}`;
     const nome = `Tenant ${slug}`;
     await db.tenant.create({
-      data: { id: tenantId, nome, slug, nuit: `${String(TS).slice(-7)}${String(seq).padStart(2, '0')}` },
+      data: { id: tenantId, nome, slug, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },

@@ -21,6 +21,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Client } from 'pg';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -94,7 +95,7 @@ describe.skipIf(skip)('Acções sobre notas de crédito — DB efémera (Testcon
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant NC Acções', slug: `nc-accoes-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant NC Acções', slug: `nc-accoes-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

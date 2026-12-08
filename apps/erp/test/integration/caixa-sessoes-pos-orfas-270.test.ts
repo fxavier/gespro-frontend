@@ -30,6 +30,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -164,11 +165,11 @@ describe.skipIf(skip)('#270 — fechar/cancelar o caixa não deixa SessaoPOS ór
     ({ BusinessRuleError } = await import('@/lib/errors'));
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuitSufixo] of [
-      [TENANT, `cx-pos-270-${sufixo}`, '3'],
-      [OUTRO_TENANT, `cx-pos-270-outro-${sufixo}`, '4'],
+    for (const [id, slug] of [
+      [TENANT, `cx-pos-270-${sufixo}`],
+      [OUTRO_TENANT, `cx-pos-270-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant caixa/POS 270 ${slug}`, slug, nuit: `${nuitSufixo}${String(sufixo).slice(-8)}` } });
+      await db.tenant.create({ data: { id, nome: `Tenant caixa/POS 270 ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.$transaction((tx: any) => bootstrapContabilidade(tx, id), { timeout: 60_000 });
     }
   });

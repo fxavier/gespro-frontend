@@ -46,6 +46,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -161,7 +162,7 @@ describe.skipIf(skip)('Movimentação e amortização mensal de activos (#118) �
 
     for (const [id, tag] of [[TENANT, 'a'], [OUTRO_TENANT, 'b']] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant act #118 ${tag}`, slug: `act-118-${tag}-${sufixo}`, nuit: `${sufixo}${tag === 'a' ? 3 : 4}`.slice(-9) },
+        data: { id, nome: `Tenant act #118 ${tag}`, slug: `act-118-${tag}-${sufixo}`, nuit: await nuitUnico(db) },
       });
     }
     for (const [id, tenantId, tag] of [[USER, TENANT, 'a'], [USER2, TENANT, 'b'], [USER_OUTRO, OUTRO_TENANT, 'c']] as const) {

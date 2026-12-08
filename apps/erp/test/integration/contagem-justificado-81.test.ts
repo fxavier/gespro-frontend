@@ -29,6 +29,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -158,7 +159,7 @@ describe.skipIf(skip)('Reconciliação de contagem (#81) — DB efémera (Testco
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant contagem #81', slug: `ctg-81-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant contagem #81', slug: `ctg-81-${sufixo}`, nuit: await nuitUnico(db) },
     });
     for (const [id, tag] of [[USER, 'a'], [OUTRO_USER, 'b']] as const) {
       await db.user.create({

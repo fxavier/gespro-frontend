@@ -35,6 +35,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -234,11 +235,11 @@ describe.skipIf(skip)('KPIs por count (#104) — DB efémera (Testcontainers)', 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
     const svcContagem = await import('@/server/services/inventario/contagem-stock.service');
 
-    for (const [t, u, slug, nuit] of [
-      [TENANT, USER, `kpi-104-${sufixo}`, `${sufixo}`.slice(-8) + '1'],
-      [TENANT_B, USER_B, `kpi-104-b-${sufixo}`, `${sufixo}`.slice(-8) + '2'],
+    for (const [t, u, slug] of [
+      [TENANT, USER, `kpi-104-${sufixo}`],
+      [TENANT_B, USER_B, `kpi-104-b-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.user.create({ data: { id: u, tenantId: t, email: `${slug}@test.mz`, nome: 'Admin', keycloakSub: `kc-${slug}` } });
       await db.$transaction((tx: any) => bootstrapContabilidade(tx, t), { timeout: 60_000 });
     }
