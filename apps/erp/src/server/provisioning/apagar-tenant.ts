@@ -36,9 +36,11 @@ export async function apagarTenantEmTx(
   );
 
   const tabelas = await tx.$queryRaw<{ table_name: string }[]>`
-    SELECT table_name FROM information_schema.columns
-     WHERE table_schema = current_schema() AND column_name = 'tenantId'
-     ORDER BY table_name`;
+    SELECT c.table_name FROM information_schema.columns c
+      JOIN information_schema.tables t
+        ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+     WHERE c.table_schema = current_schema() AND c.column_name = 'tenantId'
+     ORDER BY c.table_name`;
   let pendentes = tabelas.map((t) => t.table_name);
 
   while (pendentes.length > 0) {
@@ -69,14 +71,10 @@ export async function apagarTenantEmTx(
   return apagadas;
 }
 
-/** 23503 (foreign_key_violation): P2003, ou o código do Postgres no `meta` de um P2010 (raw). */
+/** 23503 (foreign_key_violation). Forma real (Prisma 7 + adapter-pg, raw): P2010 com
+ *  `meta.driverAdapterError.cause.originalCode = '23503'` — provado em expurgo-tenant-42. */
 function violacaoDeFk(e: unknown): boolean {
-  const err = e as { code?: string; meta?: { code?: string; driverAdapterError?: { cause?: { originalCode?: string; kind?: string } } } };
-  const causa = err?.meta?.driverAdapterError?.cause;
-  return (
-    err?.code === 'P2003' ||
-    err?.meta?.code === '23503' ||
-    causa?.originalCode === '23503' ||
-    causa?.kind === 'ForeignKeyConstraintViolation'
-  );
+  const causa = (e as { meta?: { driverAdapterError?: { cause?: { originalCode?: string } } } })?.meta
+    ?.driverAdapterError?.cause;
+  return causa?.originalCode === '23503';
 }

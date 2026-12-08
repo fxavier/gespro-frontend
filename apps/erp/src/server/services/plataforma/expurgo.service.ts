@@ -85,7 +85,8 @@ export async function expurgarRegistosNaoVerificados(): Promise<ResultadoExpurgo
       subs = await prismaBase.$transaction(
         async (tx) => {
           // Tranca e re-confirma: entre a leitura e aqui alguém pode ter entrado.
-          await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenant.id} FOR UPDATE`;
+          const trancado = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Tenant" WHERE id = ${tenant.id} FOR UPDATE`;
+          if (trancado.length === 0) return null; // já expurgado por outra corrida
           const utilizadores = await tx.user.findMany({
             where: { tenantId: tenant.id },
             select: { keycloakSub: true, primeiroAcessoEm: true },
@@ -93,7 +94,6 @@ export async function expurgarRegistosNaoVerificados(): Promise<ResultadoExpurgo
           if (utilizadores.some((u) => u.primeiroAcessoEm !== null)) return null; // alguém entrou entretanto
 
           const linhas = await apagarTenantEmTx(tx, tenant.id);
-          if (!linhas.Tenant) return null; // já expurgado por outra corrida
           await tx.auditoriaPlataforma.create({
             data: {
               keycloakSub: SISTEMA_EXPURGO,
