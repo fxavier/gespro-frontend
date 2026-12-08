@@ -132,7 +132,7 @@
     "tailwindcss": "^4",
     "testcontainers": "^10.21.0",
     "tsx": "^4.23.15",
-    "typescript": "^5",
+    "typescript": "^7",
     "vitest": "^4.1.10",
     "xlsx": "^0.18.5"
   }
