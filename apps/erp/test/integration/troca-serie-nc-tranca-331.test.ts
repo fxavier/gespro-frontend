@@ -22,6 +22,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -244,7 +245,7 @@ describe.skipIf(skip)('#331 — NC reutilizada trancada, NC_JA_LIQUIDADA ≠ NC_
     ({ bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap'));
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Troca 331', slug: `troca331-${sufixo}`, nuit: `6${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant Troca 331', slug: `troca331-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
 
@@ -462,7 +463,7 @@ describe.skipIf(skip)('#331 — NC reutilizada trancada, NC_JA_LIQUIDADA ≠ NC_
       // Tenant «antigo»: sem bootstrap, logo sem série nenhuma; e o tenant do teste, já com TROCA.
       const ANTIGO = `tenant-troca331-antigo-${sufixo}`;
       await db.tenant.create({
-        data: { id: ANTIGO, nome: 'Tenant antigo 331', slug: `troca331-antigo-${sufixo}`, nuit: `7${String(sufixo).slice(-8)}` },
+        data: { id: ANTIGO, nome: 'Tenant antigo 331', slug: `troca331-antigo-${sufixo}`, nuit: await nuitUnico(db) },
       });
       const doTeste = await serieTroca();
       expect(doTeste, 'pré-condição: o tenant do teste já tem TROCA pelo bootstrap').not.toBeNull();

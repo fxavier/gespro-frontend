@@ -20,6 +20,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 // O provider de e-mail usa `require('./noop')`, que não resolve no vitest ESM. Dobra-se só o envio.
 vi.mock('@/server/email', () => ({ emailProvider: { enviar: async () => {} } }));
@@ -43,7 +44,7 @@ describe.skipIf(skip)('#186/#201 — transporte-alertas no withApi, com motorist
         id: tenantId,
         nome: 'Tenant crons-withapi-186-201',
         slug: `ativa-${sufixo}`,
-        nuit: `8${String(Date.now()).slice(-8)}`,
+        nuit: await nuitUnico(db),
       },
     });
     await db.assinatura.create({

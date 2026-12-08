@@ -21,6 +21,7 @@
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -142,7 +143,7 @@ describe.skipIf(skip)('#241 — devolução/troca emitem NC sem série pedida a 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Série NC #241', slug: `serie-nc-241-${sufixo}`, nuit: `6${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant Série NC #241', slug: `serie-nc-241-${sufixo}`, nuit: await nuitUnico(db) },
     });
 
     // Congela o relógio em Junho para o ramo de Dezembro (tenant-bootstrap.ts:208)

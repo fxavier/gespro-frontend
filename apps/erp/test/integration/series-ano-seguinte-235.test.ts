@@ -29,6 +29,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -92,7 +93,7 @@ describe.skipIf(skip)('Criar séries do ano seguinte pela UI (#235) — DB efém
     seqTenant += 1;
     const id = `tenant-series-235-${tag}-${sufixo}`;
     await db.tenant.create({
-      data: { id, nome: `Tenant #235 ${tag}`, slug: `series-235-${tag}-${sufixo}`, nuit: `${sufixo + seqTenant}`.slice(-9) },
+      data: { id, nome: `Tenant #235 ${tag}`, slug: `series-235-${tag}-${sufixo}`, nuit: await nuitUnico(db) },
     });
     tenants.push(id);
     return id;
@@ -124,7 +125,7 @@ describe.skipIf(skip)('Criar séries do ano seguinte pela UI (#235) — DB efém
     accao = actions['criarSeriesAnoSeguinte'];
 
     await db.tenant.create({
-      data: { id: TENANT_FIXTURE, nome: 'Tenant #235 fixture', slug: `series-235-fixture-${sufixo}`, nuit: `${sufixo - 1}`.slice(-9) },
+      data: { id: TENANT_FIXTURE, nome: 'Tenant #235 fixture', slug: `series-235-fixture-${sufixo}`, nuit: await nuitUnico(db) },
     });
     tenants.push(TENANT_FIXTURE);
     await db.user.create({

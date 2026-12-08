@@ -25,6 +25,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -127,7 +128,7 @@ describe.skipIf(skip)('Editar colaborador — schema de edição = o que o actua
     chavesDoSchema = Object.keys(rh.UpdateColaboradorSchema?.shape ?? {});
 
     await db.tenant.create({
-      data: { id: TENANT, nome: `Tenant colab-ed-272-${sufixo}`, slug: `colab-ed-272-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: `Tenant colab-ed-272-${sufixo}`, slug: `colab-ed-272-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `gestor-ed-272-${sufixo}@test.mz`, nome: 'Gestor RH', keycloakSub: `kc-${USER}` },

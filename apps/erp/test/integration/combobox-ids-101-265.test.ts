@@ -47,6 +47,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -264,11 +265,11 @@ describe.skipIf(skip)('Pesquisas para as combobox dos formul√°rios (#101/#265) ‚
     mods.rh = (await import('@/server/actions/rh.actions')) as unknown as Modulo;
     mods.projetos = (await import('@/server/actions/projetos.actions')) as unknown as Modulo;
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `cbx-265-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO, `cbx-265-o-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `cbx-265-${sufixo}`],
+      [OUTRO, `cbx-265-o-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     await db.user.create({ data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'Utilizador', keycloakSub: `kc-${USER}` } });
     await db.user.create({

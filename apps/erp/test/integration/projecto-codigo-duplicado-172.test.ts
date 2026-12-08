@@ -30,6 +30,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -120,11 +121,11 @@ describe.skipIf(skip)('Novo projecto — código duplicado (#172) — DB efémer
     const actions = (await import('@/server/actions/projetos.actions')) as unknown as Record<string, any>;
     criar = actions.criarProjetoAction;
 
-    for (const [t, u, slug, nuit] of [
-      [TENANT, USER, `proj-dup-172-${sufixo}`, `7${s9}`.slice(0, 9)],
-      [OUTRO_TENANT, USER_B, `proj-dup-172-b-${sufixo}`, `8${s9}`.slice(0, 9)],
+    for (const [t, u, slug] of [
+      [TENANT, USER, `proj-dup-172-${sufixo}`],
+      [OUTRO_TENANT, USER_B, `proj-dup-172-b-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.user.create({
         data: { id: u, tenantId: t, email: `gestor-${slug}@test.mz`, nome: 'Gestor Projectos', keycloakSub: `kc-${u}` },
       });

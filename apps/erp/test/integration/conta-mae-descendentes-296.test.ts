@@ -25,6 +25,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -86,10 +87,10 @@ describe.skipIf(skip)('Mães oferecidas excluem descendentes (#296) — DB efém
     contab = await import('@/server/services/financas/contabilidade.service');
 
     await db.tenant.create({
-      data: { id: TENANT_A, nome: 'Tenant A #296', slug: `mae296-a-${sufixo}`, nuit: `3${`${sufixo}`.slice(-8)}` },
+      data: { id: TENANT_A, nome: 'Tenant A #296', slug: `mae296-a-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.tenant.create({
-      data: { id: TENANT_B, nome: 'Tenant B #296', slug: `mae296-b-${sufixo}`, nuit: `4${`${sufixo}`.slice(-8)}` },
+      data: { id: TENANT_B, nome: 'Tenant B #296', slug: `mae296-b-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

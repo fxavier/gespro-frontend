@@ -59,6 +59,7 @@
  * ESTADO ESPERADO antes da implementação: RED.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -582,7 +583,7 @@ describe.skipIf(skip)('#526 — gestão de planos pelo administrador de platafor
       const tenantId = `tenant-tgp526-arq-${sufixo}-${seq}`;
       const userId = `user-tgp526-arq-${sufixo}-${seq}`;
       await db.tenant.create({
-        data: { id: tenantId, nome: `TGP526 ${s6} ${seq}`, slug: `tgp526-${sufixo}-${seq}`, nuit: `${sufixo + seq * 17}`.slice(-9) },
+        data: { id: tenantId, nome: `TGP526 ${s6} ${seq}`, slug: `tgp526-${sufixo}-${seq}`, nuit: await nuitUnico(db) },
       });
       await db.configuracaoFiscal.create({ data: { tenantId } });
       await db.assinatura.create({

@@ -14,6 +14,7 @@
  * Requer Docker. Com `SKIP_INTEGRATION=true` todos os casos saltam.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -119,7 +120,7 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
   /** Regista um tenant pelo caminho real e enche-o: lançamentos, 2.º utilizador, AuditLog, Assinatura. */
   async function tenantRegistado(opts: { recuar?: boolean } = {}): Promise<Cenario> {
     seq += 1;
-    const nuit = String(500_000_000 + ((TS + seq) % 99_999_999)).slice(0, 9);
+    const nuit = await nuitUnico(db);
     const email = `expurgo-42.${TS}.${seq}@exemplo.mz`;
     const nomeAdmin = `Admin Quarenta-e-Dois ${seq}`;
     const r = await registarTenant(

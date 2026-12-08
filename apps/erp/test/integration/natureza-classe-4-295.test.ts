@@ -23,6 +23,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -85,7 +86,7 @@ describe.skipIf(skip)('Natureza da classe 4 conta a conta (#295) — DB efémera
       [ANTIGO, 1],
     ] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant natureza 295 ${n}`, slug: `nat295-${n}-${sufixo}`, nuit: `${sufixo + n}`.slice(-9) },
+        data: { id, nome: `Tenant natureza 295 ${n}`, slug: `nat295-${n}-${sufixo}`, nuit: await nuitUnico(db) },
       });
       await db.$transaction((tx: any) => bootstrap.bootstrapContabilidade(tx, id), { timeout: 60_000 });
     }

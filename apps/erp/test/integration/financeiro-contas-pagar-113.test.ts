@@ -28,6 +28,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -109,7 +110,7 @@ describe.skipIf(skip)('#113 — FINANCEIRO gere contas a pagar — DB efémera (
       [PERSONALIZADO, 2],
     ] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant fcp 113 ${n}`, slug: `fcp113-${n}-${sufixo}`, nuit: `${sufixo + n}`.slice(-9) },
+        data: { id, nome: `Tenant fcp 113 ${n}`, slug: `fcp113-${n}-${sufixo}`, nuit: await nuitUnico(db) },
       });
     }
     await db.$transaction((tx: any) => bootstrap.bootstrapRbac(tx, NOVO), { timeout: 60_000 });

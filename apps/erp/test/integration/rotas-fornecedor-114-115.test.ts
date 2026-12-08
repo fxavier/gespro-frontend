@@ -27,6 +27,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -137,7 +138,7 @@ describe.skipIf(skip)('Arquivar/reactivar fornecedor (#115) — DB efémera (Tes
       [TENANT_B, 'Tenant fornecedores 115 B', 1],
     ] as const) {
       await db.tenant.create({
-        data: { id, nome, slug: `forn-115-${n}-${sufixo}`, nuit: `${sufixo + n}`.slice(-9) },
+        data: { id, nome, slug: `forn-115-${n}-${sufixo}`, nuit: await nuitUnico(db) },
       });
     }
     await db.user.create({

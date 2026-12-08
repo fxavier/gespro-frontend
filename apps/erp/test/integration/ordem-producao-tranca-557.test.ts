@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -134,7 +135,7 @@ describe.skipIf(skip)('Produção: transições concorrentes da ordem trancadas 
     ({ entradaStock } = (await import('@/server/services/inventario/stock.service')) as any);
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    await db.tenant.create({ data: { id: TENANT, nome: `Tenant 557`, slug: `po-557-${sufixo}`, nuit: `${sufixo}`.slice(-9) } });
+    await db.tenant.create({ data: { id: TENANT, nome: `Tenant 557`, slug: `po-557-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: GESTOR, tenantId: TENANT, email: `po-557-${sufixo}@test.mz`, nome: 'Gestor', keycloakSub: `kc-po-557-${sufixo}` },
     });

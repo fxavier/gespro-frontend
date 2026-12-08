@@ -27,6 +27,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -82,7 +83,7 @@ describe.skipIf(skip)('Reposição de stock — nomes em vez de ids (#126) — D
 
     for (const [id, tag] of [[TENANT, 'a'], [OUTRO, 'b']] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant rep #126 ${tag}`, slug: `rep-126-${tag}-${sufixo}`, nuit: `${sufixo}${tag === 'a' ? 1 : 2}`.slice(-9) },
+        data: { id, nome: `Tenant rep #126 ${tag}`, slug: `rep-126-${tag}-${sufixo}`, nuit: await nuitUnico(db) },
       });
     }
     for (const [id, tenantId, tag] of [[USER, TENANT, 'a'], [USER_B, OUTRO, 'b']] as const) {

@@ -16,6 +16,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -127,7 +128,7 @@ describe.skipIf(skip)('#622 — documento a 0 % em período com IVA apurado — 
     val = await import('@/lib/validations/faturacao');
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant IVA 622', slug: `iva-622-${sufixo}`, nuit: `${sufixo}`.slice(-9) } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant IVA 622', slug: `iva-622-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `iva-622-${sufixo}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${USER}` },
     });

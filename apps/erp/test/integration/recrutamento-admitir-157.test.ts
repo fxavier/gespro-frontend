@@ -29,6 +29,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -174,11 +175,11 @@ describe.skipIf(skip)('Admitir a partir de CONTRATADO sem colaborador (#157) —
     admitir = actions.admitirAction;
     moverEtapa = actions.moverEtapaAction;
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `rec-157-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `rec-157-outro-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `rec-157-${sufixo}`],
+      [OUTRO_TENANT, `rec-157-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `gestor-rec-157-${sufixo}@test.mz`, nome: 'Gestor RH', keycloakSub: `kc-${USER}` },

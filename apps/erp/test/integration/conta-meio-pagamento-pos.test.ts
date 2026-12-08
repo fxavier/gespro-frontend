@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -149,7 +150,7 @@ describe.skipIf(skip)('ContaMeioPagamentoPOS — configuração e débito da ven
     const caixa = await import('@/server/services/financas/caixa.service');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant POS meios', slug: `pos-mp-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant POS meios', slug: `pos-mp-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `pos-mp-${sufixo}@test.mz`, nome: 'Vendedor POS', keycloakSub: `kc-pos-mp-${sufixo}` },
@@ -158,7 +159,7 @@ describe.skipIf(skip)('ContaMeioPagamentoPOS — configuração e débito da ven
 
     // Tenant B: só o necessário para ter uma ContaBancaria que não é do tenant A.
     await db.tenant.create({
-      data: { id: TENANT_B, nome: 'Tenant POS meios B', slug: `pos-mp-b-${sufixo}`, nuit: `${sufixo + 1}`.slice(-9) },
+      data: { id: TENANT_B, nome: 'Tenant POS meios B', slug: `pos-mp-b-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.contaPGC.create({
       data: {

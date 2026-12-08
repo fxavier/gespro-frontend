@@ -38,6 +38,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -194,7 +195,7 @@ describe.skipIf(skip)('Razão geral por períodos e com saldo anterior — DB ef
       [TENANT, USER, `razao-p-${sufixo}`],
       [TENANT_B, USER_B, `razao-p-b-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit: `${sufixo}`.slice(-8) + (t === TENANT ? "1" : "2") } });
+      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.user.create({ data: { id: u, tenantId: t, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` } });
       await db.$transaction((tx: any) => bootstrapContabilidade(tx, t), { timeout: 60_000 });
     }

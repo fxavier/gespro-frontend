@@ -22,6 +22,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -145,7 +146,7 @@ describe.skipIf(skip)('Venda POS idempotente — conteúdo fiscal completo da ch
     const ctx = { tenantId, userId };
 
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant POS idempotência ${tag}`, slug: `pos-idemc-${tag}-${sufixo}`, nuit: `${tag === 'a' ? 1 : 2}${`${sufixo}`.slice(-8)}` },
+      data: { id: tenantId, nome: `Tenant POS idempotência ${tag}`, slug: `pos-idemc-${tag}-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: userId, tenantId, email: `pos-idemc-${tag}-${sufixo}@test.mz`, nome: 'Vendedor POS', keycloakSub: `kc-pos-idemc-${tag}-${sufixo}` },

@@ -21,6 +21,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -117,7 +118,7 @@ describe.skipIf(skip)('#558 — fecho de caixa com tranca (DB efémera, Testcont
 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
     await db.tenant.create({
-      data: { id: TENANT, nome: `Tenant caixa 558 ${sufixo}`, slug: `cx-tranca-558-${sufixo}`, nuit: `7${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: `Tenant caixa 558 ${sufixo}`, slug: `cx-tranca-558-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
   });

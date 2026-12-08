@@ -26,6 +26,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Client } from 'pg';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -87,7 +88,7 @@ describe.skipIf(skip)('Trancamento de período — DB efémera (Testcontainers)'
 
     // Tenant mínimo
     await db.tenant.create({
-      data: { id: TENANT_ID, nome: 'Tenant Trancamento', slug: `trancamento-${Date.now()}`, nuit: '123456789' },
+      data: { id: TENANT_ID, nome: 'Tenant Trancamento', slug: `trancamento-${Date.now()}`, nuit: await nuitUnico(db) },
     });
 
     // Exercício e período de base

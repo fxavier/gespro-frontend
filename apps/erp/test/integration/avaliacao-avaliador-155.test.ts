@@ -28,6 +28,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -129,11 +130,11 @@ describe.skipIf(skip)('Criar avaliação resolve o avaliador pelo utilizador da 
     const actions = (await import('@/server/actions/rh.actions')) as unknown as Record<string, any>;
     criar = actions.criarAvaliacaoAction;
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `av-155-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `av-155-outro-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `av-155-${sufixo}`],
+      [OUTRO_TENANT, `av-155-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     for (const [id, email, nome] of [
       [USER_COM_COLAB, EMAIL_COM, 'Gestor RH'],

@@ -48,6 +48,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -206,11 +207,11 @@ describe.skipIf(skip)('Projectos — transições, tarefas, timesheets e marcos 
     svc = await import('@/server/services/pessoas-projetos/projetos.service');
     actions = (await import('@/server/actions/projetos.actions')) as unknown as typeof actions;
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `proj-167-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `proj-167-outro-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `proj-167-${sufixo}`],
+      [OUTRO_TENANT, `proj-167-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `proj-167-${sufixo}@test.mz`, nome: 'Gestor de Projectos', keycloakSub: `kc-proj-167-${sufixo}` },

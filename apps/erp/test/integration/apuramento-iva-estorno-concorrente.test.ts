@@ -29,6 +29,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
 
@@ -109,7 +110,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
     db = new PrismaClient({ adapter });
 
     await db.tenant.create({
-      data: { id: TENANT_ID, nome: 'Tenant Estorno IVA', slug: `estorno-conc-${TS}`, nuit: '400123458' },
+      data: { id: TENANT_ID, nome: 'Tenant Estorno IVA', slug: `estorno-conc-${TS}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

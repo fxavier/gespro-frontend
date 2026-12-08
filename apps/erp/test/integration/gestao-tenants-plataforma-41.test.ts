@@ -15,6 +15,7 @@
  * Requer: Docker + @testcontainers/postgresql. SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -81,10 +82,10 @@ describe.skipIf(skip)('#41 — gestão de tenants só pelo administrador de plat
     };
   };
 
-  const novoTenant = (slug: string, n: string) => ({
+  const novoTenant = async (slug: string) => ({
     nome: `Tenant ${slug}`,
     slug,
-    nuit: `${n}${s8}`,
+    nuit: await nuitUnico(db),
     planoAssinatura: 'BASICO',
   });
 
@@ -96,7 +97,7 @@ describe.skipIf(skip)('#41 — gestão de tenants só pelo administrador de plat
       [TENANT_A, '1'],
       [TENANT_B, '2'],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${id}`, slug: `g41-${id}`, nuit: `${n}${s8}` } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${id}`, slug: `g41-${id}`, nuit: await nuitUnico(db) } });
       await db.configuracaoFiscal.create({ data: { tenantId: id, regimeIva: 'NORMAL', taxaIvaDefault: 0.16 } });
       await db.assinatura.create({
         data: {
@@ -161,7 +162,7 @@ describe.skipIf(skip)('#41 — gestão de tenants só pelo administrador de plat
       it('criarTenant → NAO_ENCONTRADO e nada criado', async () => {
         entrar();
         const slug = entrar === sessaoDuplo ? SLUGS_CRIADOS[1] : SLUGS_CRIADOS[0];
-        const r = await actions.criarTenant(novoTenant(slug, entrar === sessaoDuplo ? '4' : '3'));
+        const r = await actions.criarTenant(await novoTenant(slug));
         expect(r.ok, JSON.stringify(r)).toBe(false);
         expect(r.error?.code).toBe('NAO_ENCONTRADO');
         expect(await db.tenant.findFirst({ where: { slug } })).toBeNull();
@@ -195,7 +196,7 @@ describe.skipIf(skip)('#41 — gestão de tenants só pelo administrador de plat
     it('cria um tenant, com linha CRIAR no trilho', async () => {
       sessaoPlataforma();
       const slug = SLUGS_CRIADOS[2];
-      const r = await actions.criarTenant(novoTenant(slug, '5'));
+      const r = await actions.criarTenant(await novoTenant(slug));
       expect(r.ok, JSON.stringify(r)).toBe(true);
       expect(await db.tenant.findFirst({ where: { slug } })).not.toBeNull();
       const linha = await db.auditoriaPlataforma.findFirst({

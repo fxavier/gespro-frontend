@@ -42,6 +42,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -181,14 +182,14 @@ describe.skipIf(skip)('Circuitos editáveis/desactiváveis e decisão do pedido 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     const tenants = [
-      [TENANT_W, `wf-445-w-${sufixo}`, `${sufixo}`.slice(-9)],
-      [TENANT_O, `wf-445-o-${sufixo}`, `${sufixo + 1}`.slice(-9)],
-      [TENANT_K, `wf-445-k-${sufixo}`, `${sufixo + 2}`.slice(-9)],
-      [TENANT_K2, `wf-445-k2-${sufixo}`, `${sufixo + 3}`.slice(-9)],
-      [TENANT_P, `wf-445-p-${sufixo}`, `${sufixo + 4}`.slice(-9)],
+      [TENANT_W, `wf-445-w-${sufixo}`],
+      [TENANT_O, `wf-445-o-${sufixo}`],
+      [TENANT_K, `wf-445-k-${sufixo}`],
+      [TENANT_K2, `wf-445-k2-${sufixo}`],
+      [TENANT_P, `wf-445-p-${sufixo}`],
     ] as const;
-    for (const [id, slug, nuit] of tenants) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+    for (const [id, slug] of tenants) {
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     const users: Array<[string, string]> = [
       [ADMIN_W, TENANT_W], [OUTRO_W, TENANT_W], [ADMIN_O, TENANT_O], [ADMIN_K, TENANT_K], [ADMIN_K2, TENANT_K2],

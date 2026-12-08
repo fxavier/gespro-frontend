@@ -33,6 +33,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -197,7 +198,7 @@ describe.skipIf(skip)('#95 — benefícios na folha de pagamento — DB efémera
       [TENANT_B, USER_B, 1],
     ] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant payroll benef ${n}`, slug: `pay-ben-${n}-${sufixo}`, nuit: `${sufixo + n}`.slice(-9) },
+        data: { id, nome: `Tenant payroll benef ${n}`, slug: `pay-ben-${n}-${sufixo}`, nuit: await nuitUnico(db) },
       });
       await db.user.create({
         data: {

@@ -24,6 +24,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -70,7 +71,7 @@ describe.skipIf(skip)('editar encomenda em RASCUNHO — DB efémera (Testcontain
         id: tenantId,
         nome: `Tenant encomenda editar ${marca}`,
         slug: `enc-editar-${marca}-${sufixo}`,
-        nuit: `${marca === 'a' ? 1 : 2}${String(sufixo).slice(-8)}`,
+        nuit: await nuitUnico(db),
       },
     });
     await db.user.create({

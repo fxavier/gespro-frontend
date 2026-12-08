@@ -47,6 +47,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -210,7 +211,7 @@ describe.skipIf(skip)('POS ponta-a-ponta: apuramento do IVA, balancete e DFC —
     const caixa = await import('@/server/services/financas/caixa.service');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant POS ponta-a-ponta', slug: `pos-e2e-${sufixo}`, nuit: `5${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant POS ponta-a-ponta', slug: `pos-e2e-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `pos-e2e-${sufixo}@test.mz`, nome: 'Vendedor POS', keycloakSub: `kc-pos-e2e-${sufixo}` },

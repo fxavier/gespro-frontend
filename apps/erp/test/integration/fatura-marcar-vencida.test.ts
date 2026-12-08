@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -144,11 +145,11 @@ describe.skipIf(skip)('marcarVencida — só a partir do dia seguinte ao vencime
     ({ BusinessRuleError, NotFoundError } = await import('@/lib/errors'));
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `fat-venc-${sufixo}`, `${sufixo + 7}`.slice(-9)],
-      [TENANT_B, `fat-venc-b-${sufixo}`, `${sufixo + 8}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `fat-venc-${sufixo}`],
+      [TENANT_B, `fat-venc-b-${sufixo}`],
     ]) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'Gestor', keycloakSub: `kc-${USER}` },

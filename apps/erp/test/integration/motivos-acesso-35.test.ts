@@ -24,6 +24,7 @@
  * Escrito pelo verificador; um agente de implementação que o altere é BLOCKER.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -74,7 +75,7 @@ describe.skipIf(skip)('#35 — motivo comercial e decisão da GestPro, separados
           id: idDe(c.nome),
           nome: `Tenant 35 ${c.nome}`,
           slug: `t35-${c.nome}-${s8}`,
-          nuit: `${String(n).padStart(2, '0')}${s8}`.slice(0, 9).padEnd(9, '0'),
+          nuit: await nuitUnico(db),
           deletedAt: c.desactivado ? DESACTIVADO_EM : null,
         },
       });

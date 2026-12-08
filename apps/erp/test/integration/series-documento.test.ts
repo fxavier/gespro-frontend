@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -61,10 +62,10 @@ describe.skipIf(skip)('Séries de documento — DB efémera (Testcontainers)', (
     fat = await import('@/server/services/financas/faturacao.service');
 
     await db.tenant.create({
-      data: { id: TENANT_A, nome: 'Tenant Séries A', slug: `series-a-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT_A, nome: 'Tenant Séries A', slug: `series-a-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.tenant.create({
-      data: { id: TENANT_B, nome: 'Tenant Séries B', slug: `series-b-${sufixo}`, nuit: `${sufixo + 1}`.slice(-9) },
+      data: { id: TENANT_B, nome: 'Tenant Séries B', slug: `series-b-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER_ID, tenantId: TENANT_A, nome: 'Utilizador Séries', email: `user-series-${sufixo}@test.mz`, keycloakSub: `kc-user-series-${sufixo}` },

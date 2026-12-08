@@ -39,6 +39,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Client } from 'pg';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -88,7 +89,7 @@ describe.skipIf(skip)('#429 — tenants sem Assinatura recebem ATIVA/EMPRESARIAL
         id,
         nome: `Tenant ${nome}`,
         slug: `${nome}-${sufixo}`,
-        nuit: `8${String(Date.now()).slice(-6)}${String(seqNuit).padStart(2, '0')}`,
+        nuit: await nuitUnico(db),
         deletedAt: opcoes.apagado ? new Date() : null,
       },
     });

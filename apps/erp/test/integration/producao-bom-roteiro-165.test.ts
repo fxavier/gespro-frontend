@@ -40,6 +40,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -181,11 +182,11 @@ describe.skipIf(skip)('Produção: activar BOM/roteiro e gerir centros de trabal
     ({ prismaBase: db } = await import('@/server/db/client'));
     actions = (await import('@/server/actions/producao.actions')) as unknown as typeof actions;
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `pbr-165-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `pbr-165-o-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `pbr-165-${sufixo}`],
+      [OUTRO_TENANT, `pbr-165-o-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     for (const [id, tenantId, tag] of [
       [GESTOR, TENANT, 'gestor'],

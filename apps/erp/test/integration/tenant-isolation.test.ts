@@ -29,6 +29,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -183,8 +184,8 @@ describe.skipIf(skip)('Extensão de tenant real — DB efémera (Testcontainers)
     ({ prisma, prismaBase: base } = await import('@/server/db/client'));
     ({ runWithTenantContext } = await import('@/server/db/tenant-extension'));
 
-    await base.tenant.create({ data: { id: A, nome: 'Isolamento A', slug: `iso-a-${sufixo}`, nuit: String(NUIT_BASE) } });
-    await base.tenant.create({ data: { id: B, nome: 'Isolamento B', slug: `iso-b-${sufixo}`, nuit: String(NUIT_BASE + 1) } });
+    await base.tenant.create({ data: { id: A, nome: 'Isolamento A', slug: `iso-a-${sufixo}`, nuit: await nuitUnico(base) } });
+    await base.tenant.create({ data: { id: B, nome: 'Isolamento B', slug: `iso-b-${sufixo}`, nuit: await nuitUnico(base) } });
 
     for (const m of MODELOS) {
       const a = await semear(m, A, 2);

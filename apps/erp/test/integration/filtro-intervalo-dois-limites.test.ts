@@ -30,6 +30,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -66,7 +67,7 @@ describe.skipIf(skip)('Filtro por intervalo com os dois limites — o início n�
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     const slug = `dois-limites-${sufixo}`;
-    await db.tenant.create({ data: { id: TENANT, nome: `Tenant ${slug}`, slug, nuit: `${sufixo}`.slice(-9) } });
+    await db.tenant.create({ data: { id: TENANT, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${slug}@test.mz`, nome: 'Gestor', keycloakSub: `kc-${slug}` },
     });

@@ -30,6 +30,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -153,7 +154,7 @@ describe.skipIf(skip)('Novo colaborador — NUIT/BI/email/código duplicados (#1
       [TENANT, USER, `colab-dup-160-${sufixo}`],
       [OUTRO_TENANT, USER_B, `colab-dup-160-b-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit: (t === TENANT ? `7${s9}` : `8${s9}`).slice(0, 9) } });
+      await db.tenant.create({ data: { id: t, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.user.create({
         data: { id: u, tenantId: t, email: `gestor-${slug}@test.mz`, nome: 'Gestor RH', keycloakSub: `kc-${u}` },
       });

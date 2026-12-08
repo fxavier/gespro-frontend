@@ -19,6 +19,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -99,7 +100,7 @@ describe.skipIf(skip)('encomenda: converter em venda emite o documento fiscal (#
     ({ bootstrapContabilidade: bootstrap } = await import('@/server/provisioning/tenant-bootstrap'));
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant encomenda factura #563', slug: `enc-fat-563-${sufixo}`, nuit: `5${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant encomenda factura #563', slug: `enc-fat-563-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

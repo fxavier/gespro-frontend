@@ -36,6 +36,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -100,7 +101,7 @@ describe.skipIf(skip)('#79 — contas a pagar vencidas pelo dia de Maputo — DB
     const tenantId = `tenant-cpv79-${rotulo}-${sufixo}-${seq}`;
     const userId = `user-cpv79-${rotulo}-${sufixo}-${seq}`;
     const slug = `cpv79-${rotulo}-${sufixo}-${seq}`;
-    await db.tenant.create({ data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: `${sufixo + seq}`.slice(-9) } });
+    await db.tenant.create({ data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: userId, tenantId, email: `${userId}@test.mz`, nome: 'Financeiro', keycloakSub: `kc-${userId}` },
     });

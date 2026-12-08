@@ -20,6 +20,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -170,11 +171,11 @@ describe.skipIf(skip)('Recepção parcial: dívida, lançamento e fecho em falta
     fornecedoresActions = (await import('@/server/actions/fornecedores.actions')) as unknown as typeof fornecedoresActions;
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `rp-567-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO, `rp-567-o-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `rp-567-${sufixo}`],
+      [OUTRO, `rp-567-o-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     await db.user.create({ data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'Compras', keycloakSub: `kc-${USER}` } });
     await db.user.create({ data: { id: USER_OUTRO, tenantId: OUTRO, email: `${USER_OUTRO}@test.mz`, nome: 'Outro', keycloakSub: `kc-${USER_OUTRO}` } });

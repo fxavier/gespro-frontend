@@ -35,6 +35,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -118,7 +119,7 @@ describe.skipIf(skip)('Devoluções e trocas pela UI (#130) — DB efémera (Tes
 
   async function montarTenant(tenantId: string, userId: string, marca: string) {
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant devoluções ${marca}`, slug: `dev130-${marca}-${sufixo}`, nuit: `${marca === 'a' ? 6 : 7}${String(sufixo).slice(-8)}` },
+      data: { id: tenantId, nome: `Tenant devoluções ${marca}`, slug: `dev130-${marca}-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: userId, tenantId, email: `dev130-${marca}-${sufixo}@test.mz`, nome: `Operador ${marca}`, keycloakSub: `kc-dev130-${marca}-${sufixo}` },
