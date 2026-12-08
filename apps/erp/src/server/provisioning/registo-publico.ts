@@ -2,6 +2,7 @@ import 'server-only';
 import { registoLimiter } from '@/server/security/rate-limiter';
 import { verificarCaptcha } from '@/server/security/captcha';
 import { RegistoTenantSchema } from '@/lib/validations/onboarding';
+import { TERMOS_VERSAO } from '@/lib/termos';
 import { AppError } from '@/lib/errors';
 import { logger } from '@/server/observability/logger';
 import { type PlanoId } from '@/lib/planos';
@@ -319,6 +320,7 @@ export async function registarTenant(
       keycloakSub: sub,
       planoId: dados.planoId as PlanoId,
       provincia: dados.provincia,
+      termosVersao: TERMOS_VERSAO,
     });
   } catch (e) {
     await falharChave(chave);

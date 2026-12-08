@@ -70,7 +70,8 @@ Body:
   "confirmacao": "string",                  # tem de coincidir com `senha`
   "planoId": "string",                      # código de um plano não arquivado do §1
   "provincia": "string",                    # lista MZ validada server-side
-  "captchaToken": "string"                  # hCaptcha/Turnstile
+  "captchaToken": "string",                 # hCaptcha/Turnstile
+  "aceitaTermos": true                      # obrigatório (#727); a versão e a data gravam-se no servidor
 }
 
 201 Created
