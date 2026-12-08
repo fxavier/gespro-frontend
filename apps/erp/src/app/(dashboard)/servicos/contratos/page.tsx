@@ -40,41 +40,28 @@ const FILTROS_DEFAULT: FiltroContratoUrl = {
 
 async function ContratosKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const [todos, ativos, pausados, expirandoBreve] = await Promise.all([
-    runWithTenantContext(ctx, () =>
-      servicoService.listarContratos({ take: 1000, orderBy: 'dataFim', orderDir: 'asc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      servicoService.listarContratos({ status: 'ATIVO', take: 1000, orderBy: 'dataFim', orderDir: 'asc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      servicoService.listarContratos({ status: 'PAUSADO', take: 1000, orderBy: 'dataFim', orderDir: 'asc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      servicoService.listarContratos({ expirandoEm: 30, take: 1000, orderBy: 'dataFim', orderDir: 'asc' }, ctx)
-    ),
-  ]);
+  const kpis = await runWithTenantContext(ctx, () => servicoService.kpisContratos(30, ctx));
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard
         title="Total de contratos"
-        value={String(todos.items.length)}
+        value={String(kpis.total)}
         icon={<FileText className="h-5 w-5" />}
       />
       <KpiCard
         title="Activos"
-        value={String(ativos.items.length)}
+        value={String(kpis.ativos)}
         icon={<CheckCircle className="h-5 w-5" />}
       />
       <KpiCard
         title="Pausados"
-        value={String(pausados.items.length)}
+        value={String(kpis.pausados)}
         icon={<Clock className="h-5 w-5" />}
       />
       <KpiCard
         title="A expirar (30 dias)"
-        value={String(expirandoBreve.items.length)}
+        value={String(kpis.aExpirar)}
         icon={<AlertCircle className="h-5 w-5" />}
       />
     </div>

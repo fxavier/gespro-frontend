@@ -56,53 +56,30 @@ async function AgendamentosKpis({
   userId: string;
 }) {
   const ctx = { tenantId, userId };
-  const [todos, pendentes, confirmados, concluidos] = await Promise.all([
-    runWithTenantContext(ctx, () =>
-      servicoService.listarAgendamentos(
-        { take: 1000, orderBy: 'dataAgendamento', orderDir: 'asc' },
-        ctx,
-      )
-    ),
-    runWithTenantContext(ctx, () =>
-      servicoService.listarAgendamentos(
-        { status: 'PENDENTE', take: 1000, orderBy: 'dataAgendamento', orderDir: 'asc' },
-        ctx,
-      )
-    ),
-    runWithTenantContext(ctx, () =>
-      servicoService.listarAgendamentos(
-        { status: 'CONFIRMADO', take: 1000, orderBy: 'dataAgendamento', orderDir: 'asc' },
-        ctx,
-      )
-    ),
-    runWithTenantContext(ctx, () =>
-      servicoService.listarAgendamentos(
-        { status: 'CONCLUIDO', take: 1000, orderBy: 'dataAgendamento', orderDir: 'asc' },
-        ctx,
-      )
-    ),
-  ]);
+  const { total, porStatus } = await runWithTenantContext(ctx, () =>
+    servicoService.contarAgendamentosPorStatus(ctx)
+  );
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard
         title="Total de Agendamentos"
-        value={String(todos.items.length)}
+        value={String(total)}
         icon={<Calendar className="h-5 w-5" />}
       />
       <KpiCard
         title="Pendentes"
-        value={String(pendentes.items.length)}
+        value={String(porStatus.PENDENTE ?? 0)}
         icon={<AlertCircle className="h-5 w-5" />}
       />
       <KpiCard
         title="Confirmados"
-        value={String(confirmados.items.length)}
+        value={String(porStatus.CONFIRMADO ?? 0)}
         icon={<Clock className="h-5 w-5" />}
       />
       <KpiCard
         title="Concluídos"
-        value={String(concluidos.items.length)}
+        value={String(porStatus.CONCLUIDO ?? 0)}
         icon={<CheckCircle className="h-5 w-5" />}
       />
     </div>
