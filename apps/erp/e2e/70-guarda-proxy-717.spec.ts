@@ -13,6 +13,9 @@
  *        de outro utilizador.
  *   03 — ADMIN com o módulo TICKETS DESLIGADO pede /tickets/lista assim: nenhum ticket no
  *        payload, e o ecrã «módulo não activo».
+ *   04 — /stock (ceded0aa: `inventario:ver`, módulo INVENTARIO): o ADMIN com INVENTARIO DESLIGADO
+ *        pede /stock/reposicao assim — sem a página, com «módulo não activo». O OPERADOR tem
+ *        `inventario:ver` (rbac), por isso o caso de papel fica nos unitários.
  * Cada caso tem um CONTROLO positivo (o mesmo pedido forjado, por quem pode, traz os dados) —
  * sem ele, um payload vazio por outro motivo passaria por protecção.
  *
@@ -90,18 +93,31 @@ async function numerosTickets(tenantId: string): Promise<string[]> {
   });
 }
 
-/** Estado original da linha de TICKETS (null = sem linha). */
+/** Estado original das linhas de TICKETS e INVENTARIO (null = sem linha). */
 let ticketsOriginal: boolean | null | undefined;
+let inventarioOriginal: boolean | null | undefined;
 
-async function definirTickets(tenantId: string, ligado: boolean): Promise<void> {
+async function definirModulo(tenantId: string, modulo: string, ligado: boolean): Promise<void> {
   await comBaseDados(async (c) => {
     const r = await c.query(
-      `UPDATE "ModuloTenant" SET ligado = $2, "updatedAt" = NOW() WHERE "tenantId" = $1 AND modulo = 'TICKETS'`,
-      [tenantId, ligado],
+      `UPDATE "ModuloTenant" SET ligado = $3, "updatedAt" = NOW() WHERE "tenantId" = $1 AND modulo = $2`,
+      [tenantId, modulo, ligado],
     );
-    if (r.rowCount === 0) throw new Error('STOP: sem linha ModuloTenant TICKETS no tenant demo');
+    if (r.rowCount === 0) throw new Error(`STOP: sem linha ModuloTenant ${modulo} no tenant demo`);
   });
 }
+
+async function lerModulo(tenantId: string, modulo: string): Promise<boolean | null> {
+  return comBaseDados(async (c) => {
+    const r = await c.query<{ ligado: boolean }>(
+      `SELECT ligado FROM "ModuloTenant" WHERE "tenantId" = $1 AND modulo = $2`,
+      [tenantId, modulo],
+    );
+    return r.rows[0]?.ligado ?? null;
+  });
+}
+
+const definirTickets = (tenantId: string, ligado: boolean) => definirModulo(tenantId, 'TICKETS', ligado);
 
 test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjados', () => {
   test.describe.configure({ mode: 'serial' });
@@ -109,18 +125,13 @@ test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjado
 
   test.beforeAll(async () => {
     tenantId = await tenantDemoId();
-    ticketsOriginal = await comBaseDados(async (c) => {
-      const r = await c.query<{ ligado: boolean }>(
-        `SELECT ligado FROM "ModuloTenant" WHERE "tenantId" = $1 AND modulo = 'TICKETS'`,
-        [tenantId],
-      );
-      return r.rows[0]?.ligado ?? null;
-    });
+    ticketsOriginal = await lerModulo(tenantId, 'TICKETS');
+    inventarioOriginal = await lerModulo(tenantId, 'INVENTARIO');
   });
 
   test.afterAll(async () => {
-    if (ticketsOriginal === undefined || ticketsOriginal === null) return;
-    await definirTickets(tenantId, ticketsOriginal);
+    if (typeof ticketsOriginal === 'boolean') await definirTickets(tenantId, ticketsOriginal);
+    if (typeof inventarioOriginal === 'boolean') await definirModulo(tenantId, 'INVENTARIO', inventarioOriginal);
   });
 
   test('01 — OPERADOR não lê o AuditLog por RSC forjado (controlo: o ADMIN lê)', async ({ browser }) => {
@@ -195,6 +206,29 @@ test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjado
       expect(numeros.filter((n) => html.includes(n)), 'tickets no HTML com o módulo DESLIGADO').toEqual([]);
     } finally {
       await definirTickets(tenantId, true);
+    }
+    await ctx.close();
+  });
+
+  test('04 — módulo INVENTARIO DESLIGADO: o ADMIN não lê /stock/reposicao por RSC forjado', async ({ browser }) => {
+    test.setTimeout(90_000);
+    test.skip(inventarioOriginal !== true, 'INVENTARIO tem de estar ligado no tenant demo para o controlo');
+    const ctx = await browser.newContext();
+    const admin = await ctx.newPage();
+    await loginAs(admin, USERS.admin);
+
+    const controlo = await pedirRsc(admin, '/stock/reposicao');
+    expect(controlo, 'controlo: com INVENTARIO ligado, a página vem no payload').toContain('Reposição de Stock');
+
+    await definirModulo(tenantId, 'INVENTARIO', false);
+    try {
+      const payload = await pedirRsc(admin, '/stock/reposicao');
+      expect(payload).not.toContain('Reposição de Stock');
+      expect(payload).toContain('modulo-nao-activo');
+      const html = await pedirHtml(admin, '/stock/reposicao');
+      expect(html).not.toContain('Reposição de Stock');
+    } finally {
+      await definirModulo(tenantId, 'INVENTARIO', true);
     }
     await ctx.close();
   });

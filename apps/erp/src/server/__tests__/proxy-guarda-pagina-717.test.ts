@@ -11,7 +11,9 @@
  *     num pedido RSC forjado (`RSC: 1` + `Next-Router-State-Tree`).
  *   - Com a permissão e o módulo ACTIVO (ou LEITURA com permissão de leitura) ⇒ segue (sem rewrite).
  *   - Rotas fora do mapa ⇒ seguem sem consultar o estado dos módulos.
- *   - `/api/*` e ficheiros ⇒ nunca rewrite.
+ *   - `/api/*` ⇒ nunca rewrite. Um caminho com ponto («ficheiro») NÃO escapa se cair numa rota do
+ *     mapa (ceded0aa); fora do mapa (`/logo.png`) segue como qualquer rota fora do mapa.
+ *   - `/stock` está no mapa sob `inventario:ver` e no módulo INVENTARIO (ceded0aa).
  *   - Sessão de plataforma (sem tenantId) ⇒ comportamento antigo (redirect para /plataforma, ou
  *     passa em /plataforma), sem consultar módulos.
  */
@@ -98,6 +100,13 @@ describe('#717 — sem a permissão da rota, o proxy reescreve para /sem-acesso'
     ['/core-tenancy/utilizadores', false],
     ['/core-tenancy/utilizadores', true],
     ['/core-tenancy/utilizadores/abc123/editar', true],
+    ['/stock/reposicao', true],
+    ['/stock/dashboard', false],
+    // caminhos com ponto sob uma rota do mapa não escapam à guarda
+    ['/core-tenancy/auditoria/x.svg', true],
+    ['/core-tenancy/utilizadores/a.b', true],
+    ['/core-tenancy/auditoria/a.json', false],
+    ['/stock/reposicao.png', true],
   ])('%s (RSC forjado: %s) → rewrite /sem-acesso?rota=…', async (caminho, rsc) => {
     estado.token = tokenTenant(OPERADOR);
     const res = await pedir(caminho, rsc);
@@ -144,6 +153,15 @@ describe('#717 — módulos (ADR-0051): permissão do papel ∩ estado do módul
     expect(estado.consultas).toBeGreaterThan(0);
   });
 
+  it('/stock com `inventario:ver` e INVENTARIO DESLIGADO → rewrite; ACTIVO → segue', async () => {
+    estado.token = tokenTenant([...OPERADOR, 'inventario:ver']);
+    expect(reescrita(await pedir('/stock/reposicao', true))).toBeNull();
+    estado.modulos = { INVENTARIO: 'DESLIGADO' };
+    const r = reescrita(await pedir('/stock/reposicao', true));
+    expect(r?.pathname).toBe('/sem-acesso');
+    expect(r?.searchParams.get('rota')).toBe('/stock/reposicao');
+  });
+
   it('módulo LEITURA com permissão de leitura (`tickets:ver`) → segue', async () => {
     estado.token = tokenTenant(OPERADOR);
     estado.modulos = { TICKETS: 'LEITURA' };
@@ -164,7 +182,7 @@ describe('#717 — módulos (ADR-0051): permissão do papel ∩ estado do módul
 });
 
 describe('#717 — o que a guarda não toca', () => {
-  it.each(['/dashboard', '/sem-acesso', '/notificacoes', '/stock'])(
+  it.each(['/dashboard', '/sem-acesso', '/notificacoes', '/definicoes', '/logo.png', '/notificacoes/x.json'])(
     'rota fora do mapa %s → segue sem consultar módulos',
     async (caminho) => {
       estado.token = tokenTenant([]);
@@ -176,7 +194,7 @@ describe('#717 — o que a guarda não toca', () => {
     },
   );
 
-  it.each(['/api/auditoria', '/api/core-tenancy/utilizadores', '/api/tickets/export', '/logo.png', '/core-tenancy/x.svg'])(
+  it.each(['/api/auditoria', '/api/core-tenancy/utilizadores', '/api/tickets/export', '/api/stock/x.csv'])(
     '%s → nunca rewrite, mesmo sem permissões e com módulos desligados',
     async (caminho) => {
       estado.token = tokenTenant([]);
