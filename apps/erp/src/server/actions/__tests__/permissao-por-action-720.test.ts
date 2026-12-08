@@ -492,7 +492,7 @@ const APROVADO: Record<string, string> = {
   'transporte:registarAbastecimentoAction': 'transporte:abastecimento:criar',
   'transporte:listarAbastecimentosAction': 'transporte:abastecimento:listar',
   // ── vendas.actions.ts ──
-  'vendas:criarVenda': 'vendas:criar',
+  'vendas:criarVenda': 'pos:operar', // #720: decisão humana — a venda POS exige a permissão do ecrã /pos
   'vendas:atualizarVenda': 'vendas:editar',
   'vendas:transitarVendaAction': 'vendas:editar',
   'vendas:cancelarVenda': 'vendas:cancelar',

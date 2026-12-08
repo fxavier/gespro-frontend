@@ -1,25 +1,29 @@
 /**
  * Oráculo da issue #720 — as acções fiscais críticas recusam quem não tem a permissão.
  *
- * Contra Postgres real (Testcontainers), pela Server Action REAL (`createSafeAction` inteiro):
- * com a sessão de um OPERADOR e de um LEITURA — as permissões são as dos papéis de sistema do
- * seed (`SYSTEM_ROLES` de `prisma/seed/rbac.ts`), não uma lista escrita aqui —, cada acção
- * devolve `SEM_PERMISSAO` (403) e não escreve NADA no tenant (contagens antes/depois):
+ * Contra Postgres real (Testcontainers), pela Server Action REAL (`createSafeAction` inteiro),
+ * com as permissões dos papéis de sistema do seed (`SYSTEM_ROLES` de `prisma/seed/rbac.ts`,
+ * não uma lista escrita aqui). A matriz aprovada (`MATRIZ`, abaixo):
  *
- *   emitirFatura · emitirNotaCredito · fecharPeriodo · apurarIvaAction · criarVenda (venda POS)
+ *   acção                 OPERADOR        LEITURA
+ *   emitirFatura          SEM_PERMISSAO   SEM_PERMISSAO
+ *   emitirNotaCredito     SEM_PERMISSAO   SEM_PERMISSAO
+ *   criarVenda (POS)      ok              SEM_PERMISSAO
+ *   fecharPeriodo         SEM_PERMISSAO   SEM_PERMISSAO
+ *   apurarIvaAction       SEM_PERMISSAO   SEM_PERMISSAO
+ *
+ * Cada recusa não escreve NADA no tenant (fotografia antes/depois).
+ *
+ * DECISÃO HUMANA (#720, 2026-12-08) sobre a venda POS: «o OPERADOR OPERA o POS — vender e
+ * emitir a Factura-Recibo é o trabalho dele». `criarVenda` passou a exigir `pos:operar` (a
+ * permissão do ecrã /pos e das outras actions do POS) em vez de `vendas:criar`. O furo que isso
+ * fecha tem caso próprio: uma sessão com `vendas:criar` mas SEM `pos:operar` → SEM_PERMISSAO.
  *
  * Os inputs são VÁLIDOS e apontam para dados reais do tenant (cliente, factura original,
  * período, sessão POS, produto com stock): o controlo positivo no fim corre as mesmas chamadas
  * com a sessão do ADMIN e mostra que passam a porta — a única coisa que travou o OPERADOR e o
  * LEITURA foi a permissão, não um input partido. Sem o controlo, um teste negativo passaria
  * com qualquer erro.
- *
- * ACHADO (decisão de RBAC, não do teste): no seed, o OPERADOR TEM `vendas:criar` (e
- * `pos:operar`) — a venda POS, que emite Factura-Recibo, passa-lhe a porta. Esse caso está
- * escrito como `it.fails`: afirma o FORBIDDEN pedido pela issue e falha hoje. O caso é escolhido
- * pelo seed (não à mão): se o RBAC tirar `vendas:criar` ao OPERADOR, vira um `it` normal, e o
- * teste «o achado é só…» fica vermelho até alguém o actualizar — a decisão fica visível. Não
- * foi «corrigido» para passar.
  *
  * A sessão (`@/lib/auth`) é o único duplo, mutável por `vi.hoisted`; `next/cache` dobrado
  * porque o `updateTag` exige um pedido Next. Tudo o resto é real.
@@ -136,7 +140,7 @@ describe.skipIf(skip)('#720 — acções fiscais críticas recusam OPERADOR e LE
     },
     {
       accao: 'criarVenda',
-      permissao: 'vendas:criar',
+      permissao: 'pos:operar',
       input: () => ({
         origem: 'POS',
         vendedorId: USER_ID,
@@ -159,14 +163,35 @@ describe.skipIf(skip)('#720 — acções fiscais críticas recusam OPERADOR e LE
     return fn(input);
   }
 
-  async function esperarRecusa(papel: Papel, caso: (typeof CASOS)[number]) {
-    sessaoComo(papel);
+  function sessaoComPermissoes(permissions: string[]) {
+    h.sessao = { user: { id: USER_ID, tenantId: TENANT, permissions, acesso: 'aberto', emailVerificado: true } };
+  }
+
+  async function esperarRecusa(quem: string, caso: (typeof CASOS)[number]) {
     const antes = await fotografia();
     const r = await correr(caso.accao, caso.input());
-    expect(r.ok, `${papel} × ${caso.accao}: tinha de ser recusado`).toBe(false);
-    expect(r.error?.code, `${papel} × ${caso.accao}: ${r.error?.message}`).toBe('SEM_PERMISSAO');
-    expect(await fotografia(), `${papel} × ${caso.accao}: nada escrito`).toEqual(antes);
+    expect(r.ok, `${quem} × ${caso.accao}: tinha de ser recusado`).toBe(false);
+    expect(r.error?.code, `${quem} × ${caso.accao}: ${r.error?.message}`).toBe('SEM_PERMISSAO');
+    expect(await fotografia(), `${quem} × ${caso.accao}: nada escrito`).toEqual(antes);
   }
+
+  /** Matriz aprovada (ver cabeçalho). Só o OPERADOR × criarVenda passa — decisão humana #720. */
+  const MATRIZ: Record<'OPERADOR' | 'LEITURA', Record<string, 'ok' | 'SEM_PERMISSAO'>> = {
+    OPERADOR: {
+      emitirFatura: 'SEM_PERMISSAO',
+      emitirNotaCredito: 'SEM_PERMISSAO',
+      criarVenda: 'ok',
+      fecharPeriodo: 'SEM_PERMISSAO',
+      apurarIvaAction: 'SEM_PERMISSAO',
+    },
+    LEITURA: {
+      emitirFatura: 'SEM_PERMISSAO',
+      emitirNotaCredito: 'SEM_PERMISSAO',
+      criarVenda: 'SEM_PERMISSAO',
+      fecharPeriodo: 'SEM_PERMISSAO',
+      apurarIvaAction: 'SEM_PERMISSAO',
+    },
+  };
 
   beforeAll(async () => {
     ({ prismaBase: db } = await import('@/server/db/client'));
@@ -256,30 +281,49 @@ describe.skipIf(skip)('#720 — acções fiscais críticas recusam OPERADOR e LE
     });
   }, 120_000);
 
-  // ── Negativos ───────────────────────────────────────────────────────────────
+  // ── Matriz OPERADOR / LEITURA ───────────────────────────────────────────────
 
   for (const papel of ['OPERADOR', 'LEITURA'] as const) {
     for (const caso of CASOS) {
-      const temNoSeed = permissoesDoPapel(papel).includes(caso.permissao);
-      if (temNoSeed) {
-        // ACHADO #720 (decisão de RBAC): o papel tem a permissão no seed. A asserção pedida
-        // pela issue fica escrita e falha hoje — `it.fails` documenta-o sem esconder.
-        it.fails(`ACHADO: ${papel} × ${caso.accao} — o seed dá-lhe ${caso.permissao}; a issue pede SEM_PERMISSAO`, async () => {
+      if (MATRIZ[papel][caso.accao] === 'SEM_PERMISSAO') {
+        it(`${papel} × ${caso.accao} → SEM_PERMISSAO, nada escrito`, async () => {
+          sessaoComo(papel);
           await esperarRecusa(papel, caso);
         });
       } else {
-        it(`${papel} × ${caso.accao} → SEM_PERMISSAO, nada escrito`, async () => {
-          await esperarRecusa(papel, caso);
+        // Decisão humana #720: «o OPERADOR OPERA o POS — vender e emitir a Factura-Recibo é o
+        // trabalho dele». Afirmação positiva explícita: a venda é gravada, com o documento.
+        it(`${papel} × ${caso.accao} → ok: vende no POS e emite a Factura-Recibo (decisão #720)`, async () => {
+          sessaoComo(papel);
+          const antes = await fotografia();
+          const r = await correr(caso.accao, caso.input());
+          expect(r.ok, `${papel} × ${caso.accao}: ${r.error?.code} ${r.error?.message}`).toBe(true);
+          const depois = await fotografia();
+          expect(depois.vendas).toBe(antes.vendas + 1);
+          expect(depois.faturas, 'a Factura-Recibo da venda POS').toBe(antes.faturas + 1);
         });
       }
     }
   }
 
-  it('o achado é só OPERADOR × criarVenda (vendas:criar) — mais nenhum papel/acção tem a permissão', () => {
+  it('o furo fechado: sessão com `vendas:criar` mas SEM `pos:operar` → criarVenda SEM_PERMISSAO, nada escrito', async () => {
+    // O OPERADOR do seed sem `pos:operar`: continua a ter `vendas:criar` (pré-condição).
+    const perms = permissoesDoPapel('OPERADOR').filter((p) => p !== 'pos:operar');
+    expect(perms, 'pré-condição: a sessão tem vendas:criar').toContain('vendas:criar');
+    expect(perms, 'pré-condição: a sessão não tem pos:operar').not.toContain('pos:operar');
+    sessaoComPermissoes(perms);
+    await esperarRecusa('vendas:criar sem pos:operar', CASOS.find((c) => c.accao === 'criarVenda')!);
+  });
+
+  it('a matriz bate com o seed: os únicos pares com a permissão são os «ok» da matriz (OPERADOR × criarVenda)', () => {
     const comPermissao = (['OPERADOR', 'LEITURA'] as const).flatMap((p) =>
       CASOS.filter((c) => permissoesDoPapel(p).includes(c.permissao)).map((c) => `${p} × ${c.accao}`),
     );
+    const okNaMatriz = (['OPERADOR', 'LEITURA'] as const).flatMap((p) =>
+      CASOS.filter((c) => MATRIZ[p][c.accao] === 'ok').map((c) => `${p} × ${c.accao}`),
+    );
     expect(comPermissao).toEqual(['OPERADOR × criarVenda']);
+    expect(okNaMatriz).toEqual(comPermissao);
   });
 
   // ── Controlo positivo: com as permissões do ADMIN, as mesmas chamadas passam a porta ──
