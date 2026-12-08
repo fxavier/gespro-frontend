@@ -1,3 +1,14 @@
+// #718 — ONDE CORRE AGORA: no job `integration` do CI (Testcontainers), sem `noCI`.
+// O tenant `demo` é semeado pelo `prisma/seed/index.ts` real no Postgres EFÉMERO, com o
+// relógio do processo do seed ancorado no dia civil da derivação, 2026-09-23
+// (`helpers/seed-demo-ancorado.ts`); a primeira golden do run semeia, as outras reutilizam.
+// Onde este cabeçalho diz «base local», leia-se esse tenant efémero: já não depende do dia
+// em que alguém correu `pnpm db:seed` nem de resíduos de uso manual. As sentinelas
+// («a base tem resíduos») ficam: num tenant novo deixam de apanhar lixo manual e passam a
+// apanhar DERIVA DO SEED (uma alteração a prisma/seed/* que mude o estado de que os números
+// dependem) — falham primeiro, com a lista, em vez de 40 asserções incompreensíveis.
+import { semBaseEfemera } from './helpers/base-efemera';
+import { garantirSeedDemoAncorado } from './helpers/seed-demo-ancorado';
 import fc from 'fast-check';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 // ---------------------------------------------------------------------------
@@ -36,8 +47,8 @@ vi.mock('@/server/db/client', async (importOriginal) => {
 });
 
 // `gerarDRE` passa inalterada, e fica registada; um caso de I9 desvia-a um cêntimo.
-vi.mock('../contabilidade.service', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('../contabilidade.service')>();
+vi.mock('@/server/services/financas/contabilidade.service', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/server/services/financas/contabilidade.service')>();
   const gerarDRE: typeof orig.gerarDRE = async (filtro, ctx) => {
     espiao.chamadasDRE.push({ dataInicio: filtro.dataInicio, dataFim: filtro.dataFim });
     const dre = await orig.gerarDRE(filtro, ctx);
@@ -50,12 +61,12 @@ import { BusinessRuleError } from '@/lib/errors';
 import { prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import type { FiltroDFCInput } from '@/lib/validations/fluxo-caixa';
-import { ERROS_DFC, temImpedimentos } from '../dfc.interface';
-import type { DFC, IDfcService, ImpedimentosDFC, ResultadoDFC } from '../dfc.interface';
+import { ERROS_DFC, temImpedimentos } from '@/server/services/financas/dfc.interface';
+import type { DFC, IDfcService, ImpedimentosDFC, ResultadoDFC } from '@/server/services/financas/dfc.interface';
 import {
   contasNaoMapeadas as contasNaoMapeadasImpl,
   gerarDFC as gerarDFCImpl,
-} from '../dfc.service';
+} from '@/server/services/financas/dfc.service';
 import {
   compararDFC,
   compararNaoMapeadas,
@@ -80,13 +91,6 @@ import {
 
 const gerarDFC: IDfcService['gerarDFC'] = gerarDFCImpl;
 const contasNaoMapeadas: IDfcService['contasNaoMapeadas'] = contasNaoMapeadasImpl;
-
-const hasDB = Boolean(process.env.DATABASE_URL);
-// Só na base LOCAL (issue #237): estes oráculos comparam a base semeada do tenant `demo` com
-// uma fixture derivada do seed num dia civil fixo. No CI a base é semeada no dia da corrida e a
-// fixture nunca bate, por isso não correm lá (o GitHub Actions define CI=true em todos os passos).
-// Localmente continuam a correr dentro do `pnpm check`, com as mesmas asserções.
-const noCI = Boolean(process.env.CI);
 
 /** ≥ 1000 por propriedade — exigência do verificador. */
 const NUM_RUNS = 1000;
@@ -115,7 +119,7 @@ function codigoDoErro(e: unknown): string | null {
   return e instanceof BusinessRuleError ? e.code : null;
 }
 
-describe.skipIf(!hasDB || noCI)('DFC no serviço — I7, I10, V4 e I9 contra um duplo de leitura sobre a base local', () => {
+describe.skipIf(semBaseEfemera)('DFC no serviço — I7, I10, V4 e I9 contra um duplo de leitura sobre a base local', () => {
   let ctx: { tenantId: string; userId: string };
   let periodos: Map<string, PeriodoSeed>;
   let contas: Map<string, string>;
@@ -134,6 +138,7 @@ describe.skipIf(!hasDB || noCI)('DFC no serviço — I7, I10, V4 e I9 contra um 
   const ids = (codigos: readonly string[]) => new Set(codigos.map((c) => contas.get(c)!));
 
   beforeAll(async () => {
+    await garantirSeedDemoAncorado();
     definirCenario({ tipo: 'passagem' });
     ctx = await resolverTenantDemo();
     await verificarSentinelas(ctx.tenantId); // «a base tem resíduos», antes de qualquer número
@@ -142,7 +147,7 @@ describe.skipIf(!hasDB || noCI)('DFC no serviço — I7, I10, V4 e I9 contra um 
     // A mais recente, lida da base — não a n.º 1: versões posteriores com o
     // conteúdo do seed são aceites (a sentinela acima garante o conteúdo).
     versaoDoSeed = await versaoMaisRecente(ctx.tenantId);
-  });
+  }, 300_000);
 
   afterEach(() => {
     definirCenario({ tipo: 'passagem' });

@@ -1,3 +1,13 @@
+// #718 — ONDE CORRE AGORA: no job `integration` do CI (Testcontainers), sem `noCI`.
+// O tenant `demo` é semeado pelo `prisma/seed/index.ts` real no Postgres EFÉMERO, com o
+// relógio do processo do seed ancorado no dia civil da derivação, 2026-09-23
+// (`helpers/seed-demo-ancorado.ts`); a primeira golden do run semeia, as outras reutilizam.
+// Onde este cabeçalho diz «base local», leia-se esse tenant efémero: já não depende do dia
+// em que alguém correu `pnpm db:seed` nem de resíduos de uso manual. As sentinelas
+// («a base tem resíduos») ficam: num tenant novo deixam de apanhar lixo manual e passam a
+// apanhar DERIVA DO SEED (uma alteração a prisma/seed/* que mude o estado de que os números
+// dependem) — falham primeiro, com a lista, em vez de 40 asserções incompreensíveis.
+import { semBaseEfemera } from './helpers/base-efemera';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { vi } from 'vitest';
 import { Prisma } from '@prisma/client';
@@ -17,20 +27,14 @@ import { Prisma } from '@prisma/client';
 // RELATIVAS ao dia da execução, e a projecção lê «hoje» — sem pinar, a
 // fixture apodreceria um dia depois de escrita.
 // ---------------------------------------------------------------------------
-import { projetarTesouraria } from '../projecao.service';
-import { diaCivilEmMaputo } from '../contabilidade.service';
+import { projetarTesouraria } from '@/server/services/financas/projecao.service';
+import { diaCivilEmMaputo } from '@/server/services/financas/contabilidade.service';
 import { prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import type { FiltroProjecaoInput } from '@/lib/validations/tesouraria';
-import type { Bucket, ProjecaoTesouraria } from '../projecao.interface';
+import type { Bucket, ProjecaoTesouraria } from '@/server/services/financas/projecao.interface';
 import fixture from './fixtures/projecao-seed-demo.json';
-
-const hasDB = Boolean(process.env.DATABASE_URL);
-// Só na base LOCAL (issue #237): estes oráculos comparam a base semeada do tenant `demo` com
-// uma fixture derivada do seed num dia civil fixo. No CI a base é semeada no dia da corrida e a
-// fixture nunca bate, por isso não correm lá (o GitHub Actions define CI=true em todos os passos).
-// Localmente continuam a correr dentro do `pnpm check`, com as mesmas asserções.
-const noCI = Boolean(process.env.CI);
+import { garantirSeedDemoAncorado } from './helpers/seed-demo-ancorado';
 
 const D = (v: string | number) => new Prisma.Decimal(v);
 
@@ -65,7 +69,7 @@ function compararBuckets(
   }
 }
 
-describe.skipIf(!hasDB || noCI)(
+describe.skipIf(semBaseEfemera)(
   'Golden fixture — projecção do seed demo (horizonte 90 · SEMANAL)',
   () => {
     let ctx: { tenantId: string; userId: string };
@@ -73,6 +77,7 @@ describe.skipIf(!hasDB || noCI)(
     let contaPagarIdPorNumero: Map<string, string>;
 
     beforeAll(async () => {
+      await garantirSeedDemoAncorado();
       // Só o `Date` é dobrado: os timers reais ficam vivos para o driver pg.
       vi.useFakeTimers({
         toFake: ['Date'],
@@ -174,7 +179,7 @@ describe.skipIf(!hasDB || noCI)(
       ]);
       faturaIdPorNumero = new Map(faturas.map((f) => [f.numero, f.id]));
       contaPagarIdPorNumero = new Map(contasPagar.map((c) => [c.numero, c.id]));
-    });
+    }, 300_000);
 
     afterAll(async () => {
       vi.useRealTimers();

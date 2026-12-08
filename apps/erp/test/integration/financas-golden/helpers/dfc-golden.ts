@@ -18,15 +18,15 @@
 import { expect } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { prismaBase } from '@/server/db/client';
-import { FILTRO_LANCAMENTO_MAPA } from '../../contabilidade.service';
+import { FILTRO_LANCAMENTO_MAPA } from '@/server/services/financas/contabilidade.service';
 import type {
   ColunaDFC,
   ContaNaoMapeada,
   DFC,
   InstantaneoMapeamento,
   SeccaoDFC,
-} from '../../dfc.interface';
-import { instantaneoDe, mudou } from '../../mapeamento-versao.model';
+} from '@/server/services/financas/dfc.interface';
+import { instantaneoDe, mudou } from '@/server/services/financas/mapeamento-versao.model';
 import fixture from '../fixtures/dfc-seed-demo.json';
 
 export { fixture };
