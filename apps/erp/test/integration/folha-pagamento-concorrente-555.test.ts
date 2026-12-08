@@ -11,8 +11,12 @@
  * Contrato: em cada corrida um pedido passa e o outro é recusado com
  * `TRANSICAO_INVALIDA`; o estado final é coerente com o vencedor.
  *
- * A corrida repete-se em RONDAS (uma folha nova por ronda, um mês de referência por
- * folha) para que o resultado não dependa de um único entrelaçamento.
+ * As corridas são deterministas (#722, molde `caixa-fecho-tranca-558.test.ts`): o árbitro
+ * segura a `FolhaPagamento` (`FOR UPDATE`), lança os pedidos, espera em `pg_stat_activity` até
+ * os ver bloqueados e só então liberta. Sem a tranca, cada pedido lê o estado antigo antes de
+ * bloquear (no `update` da folha) e o defeito aparece em todas as corridas. Em (c) o «Pagar»
+ * entra na fila antes do «Cancelar» (`comLinhaSeguraEmFila`): é a ordem em que um cancelar sem
+ * tranca carimba CANCELADO por cima de uma folha já paga.
  *
  * Setup no molde de `payroll-pagar-folha.test.ts` (#96).
  *
@@ -20,7 +24,8 @@
  * Degrada graciosamente: SKIP_INTEGRATION=true ou sem INTEGRATION_DB_URL → saltado.
  */
 
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { comLinhaSegura, comLinhaSeguraEmFila, criarArbitro, nuitAleatorio } from './helpers/corrida';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -28,11 +33,12 @@ vi.mock('@/lib/auth', () => ({
   auth: vi.fn(async () => ({ user: { emailVerificado: true } })),
 }));
 
-const RONDAS = 4;
+const RONDAS = 2;
 const ANO_REF = 2025;
 
 describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
   let db: any;
+  let arbitro: any;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let svc: any;
 
@@ -79,9 +85,10 @@ describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
     ({ PayrollService: svc } = await import('@/server/services/pessoas-projetos/payroll.service'));
     const caixa = await import('@/server/services/financas/caixa.service');
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
+    arbitro = criarArbitro();
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Folha Concorrente', slug: `folha-conc-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant Folha Concorrente', slug: `folha-conc-${sufixo}`, nuit: nuitAleatorio() },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'RH', keycloakSub: `kc-${USER}` },
@@ -116,10 +123,18 @@ describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
     await folhaProcessada();
   }, 180_000);
 
+  afterAll(async () => {
+    if (arbitro) await arbitro.$disconnect();
+  });
+
+  /** A corrida foi mesmo forçada: os dois pedidos chegaram a esperar pela folha segura. */
+  const forcada = (bloqueados: number, rotulo: string) =>
+    expect(bloqueados, `${rotulo}: pedidos bloqueados pelo árbitro`).toBeGreaterThanOrEqual(2);
+
   it('(a) duas marcarProcessada concorrentes → um lançamento da massa salarial, a outra TRANSICAO_INVALIDA', async () => {
     for (let ronda = 1; ronda <= RONDAS; ronda++) {
       const folhaId = await folhaPendente();
-      const rs = await Promise.allSettled([
+      const { resultados: rs, bloqueados } = await comLinhaSegura(arbitro, 'FolhaPagamento', folhaId, 2, () => [
         run(() => svc.marcarProcessada(folhaId, ctx)),
         run(() => svc.marcarProcessada(folhaId, ctx)),
       ]);
@@ -131,13 +146,17 @@ describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
       expect(f.status).toBe('PROCESSADO');
       expect(f.lancamentoId, `ronda ${ronda}: a folha guarda o único lançamento`).toBe(ls[0].id);
       expect((rs[venc] as PromiseFulfilledResult<any>).value.lancamentoId).toBe(ls[0].id);
+      forcada(bloqueados, `ronda ${ronda}`);
     }
   }, 120_000);
 
   it('(b) duas marcarPaga concorrentes em numerário → um lançamento de pagamento e um MovimentoCaixa', async () => {
     for (let ronda = 1; ronda <= RONDAS; ronda++) {
       const folhaId = await folhaProcessada();
-      const rs = await Promise.allSettled([pagar(folhaId), pagar(folhaId)]);
+      const { resultados: rs, bloqueados } = await comLinhaSegura(arbitro, 'FolhaPagamento', folhaId, 2, () => [
+        pagar(folhaId),
+        pagar(folhaId),
+      ]);
       umVenceOutroRecusa(rs, `ronda ${ronda}`);
 
       const pags = await db.lancamento.findMany({
@@ -149,16 +168,20 @@ describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
       const f = await db.folhaPagamento.findFirst({ where: { id: folhaId } });
       expect(f.status).toBe('PAGO');
       expect(f.lancamentoPagamentoId).toBe(pags[0].id);
+      forcada(bloqueados, `ronda ${ronda}`);
     }
   }, 120_000);
 
   it('(c) cancelar concorrente com marcarPaga → nunca CANCELADO com pagamento lançado', async () => {
     for (let ronda = 1; ronda <= RONDAS; ronda++) {
       const folhaId = await folhaProcessada();
-      const rs = await Promise.allSettled([
-        run(() => svc.cancelar(folhaId, `corrida ${ronda}`, ctx)),
-        pagar(folhaId),
+      // O «Pagar» entra na fila primeiro, o «Cancelar» depois: com as trancas, o pagamento
+      // vence e o cancelar recusa sobre PAGO; sem a do cancelar, ele já leu PROCESSADO.
+      const { resultados: rsFila, bloqueados } = await comLinhaSeguraEmFila<unknown>(arbitro, 'FolhaPagamento', folhaId, [
+        () => pagar(folhaId),
+        () => run(() => svc.cancelar(folhaId, `corrida ${ronda}`, ctx)),
       ]);
+      const rs = [rsFila[1], rsFila[0]]; // [cancelar, pagar], a ordem das afirmações abaixo
       const venc = umVenceOutroRecusa(rs, `ronda ${ronda}`);
 
       const f = await db.folhaPagamento.findFirst({ where: { id: folhaId } });
@@ -182,6 +205,7 @@ describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
         expect(massa.status, `ronda ${ronda}: folha paga com massa salarial estornada`).toBe('LANCADO');
         expect(ps.every((p: any) => p.status === 'PAGO')).toBe(true);
       }
+      forcada(bloqueados, `ronda ${ronda}`);
     }
   }, 120_000);
 });
