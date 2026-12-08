@@ -40,7 +40,10 @@ import { idEntidade } from '@/lib/validations/common';
 
 export const criarVenda = createSafeAction({
   schema: CreateVendaSchema,
-  permission: 'vendas:criar',
+  // #720: é a venda do terminal POS (só o pos-terminal a chama) — a mesma permissão da
+  // rota /pos e das outras actions do POS. Com `vendas:criar` bastava não ter `pos:operar`
+  // para vender pelo POS sem nunca poder abrir o ecrã.
+  permission: 'pos:operar',
   revalidate: {
     paths: ['/vendas'],
     tags: ['vendas'],
