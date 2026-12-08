@@ -292,7 +292,7 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
     tem sessão, **antes** da tx (abertura da sessão POS, `vendaService.anular`, `devolucaoService.processar`, `trocaService.criar`, os wrappers públicos).
 
 ### Camadas transversais (envelopam, não alteram contratos)
-- **Observabilidade** (`src/server/observability/*`, `instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
+- **Observabilidade** (`src/server/observability/*`, `src/instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
 - **Segurança** (`src/proxy.ts`, `src/lib/security/headers.ts`, `src/lib/api/cors.ts`) — CSP com nonce por pedido (report-only por omissão; `CSP_ENFORCE=true` em prod só após smoke), HSTS/X-Frame/nosniff/Referrer/Permissions; CORS por allowlist (`ALLOWED_ORIGINS`), **nunca wildcard**; rate-limit em reset/convite/exports. `src/proxy.ts` (convenção `proxy` do Next 16, runtime Node — um só ficheiro, em `src/`, que o `next dev` e o `next build` encontram; o `config` não declara `runtime`) é o **único** dono dos headers de segurança e dos paths públicos.
 - **Documentos/exportação** (`src/lib/documents/*`, `src/lib/reporting/*`) — PDF fiscal via `@react-pdf/renderer` (**só runtime Node**, nunca no cliente) que **reflecte** o documento emitido (append-only, nunca recalcula); export CSV/XLSX com `Decimal`→string lossless. Servidos por Route Handlers (`withApi`), nunca Server Actions.
   O layout do `@react-pdf` é **CPU síncrona no pedido** (~3,7 ms por linha de tabela; 500 linhas ≈ 2 s com a instância
@@ -370,6 +370,9 @@ a colidir no `@@unique([tenantId, numero])` — e o erro aparece ao utilizador, 
 O proxy vive **em `apps/erp/src/`** e só aí: com a app em `src/app`, o `next dev` só procura `src/proxy.ts`,
 enquanto o `next build` também o encontrava na raiz de `apps/erp`. Um proxy fora de `src/` dá dev, E2E e smokes sem
 cabeçalhos nem redireccionamentos e produção com eles — foi assim até ao #530/#540.
+O **hook de instrumentação** segue a mesma regra: `apps/erp/src/instrumentation.ts` (+ `instrumentation-node.ts`).
+Na raiz de `apps/erp`, o `next build` compilava-o para `.next/server/` mas o standalone não o levava — a imagem de
+produção arrancava sem a guarda do #552, sem sondas e sem OpenTelemetry, e o smoke não via (#714, #692).
 
 **Fronteira `'use client'` no servidor** — tudo o que um módulo `'use client'` exporta chega a um Server
 Component como *referência de cliente*, incluindo constantes: `cookies().get(COOKIE)` com `COOKIE` importado
