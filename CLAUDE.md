@@ -573,7 +573,7 @@ nos dois sítios ou não corre em lado nenhum.
 modelos listados em `AUDIT_MODELS`. Uma escrita que tem de ficar no trilho usa `findFirst` + a operação
 singular (ex.: `definirContaNaturezaNotaDebito`).
 
-**Protótipos que parecem reais** — o código antigo lia e escrevia `localStorage` em vez da base (tabelas vazias,
+**Páginas-protótipo que parecem reais** — o código antigo lia e escrevia `localStorage` em vez da base (tabelas vazias,
 «guardado» que ninguém lê). O #724 apagou o resto: os `lib/storage/*-storage.ts`, os mocks de `src/data/`, os
 componentes `auth/`, `configuracoes/` e `dashboard/` sem importadores e o `AuthProvider` (`lib/auth-context.tsx`), que
 montava um tenant fictício em toda a app — **não há `useAuth()`**: a sessão vem do `next-auth` e as permissões de

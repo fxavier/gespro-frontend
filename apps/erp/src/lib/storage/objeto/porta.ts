@@ -4,9 +4,6 @@ import 'server-only';
  * Porta de armazenamento de objetos (S3-like). Abstrai o backend concreto
  * atrás de quatro operações: assinar upload (PUT ou POST), assinar download (GET),
  * gravar do lado do servidor (`put`) e remover. Adaptadores: `s3` (produção) e `local` (dev/CI, sem rede).
- *
- * NÃO confundir com `src/lib/storage/*-storage.ts`, que são stores de dados
- * mock (não object storage).
  */
 
 export interface PresignPutResult {
