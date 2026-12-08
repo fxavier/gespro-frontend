@@ -683,7 +683,7 @@ jobs:
           done
           docker logs erp-sem-limitador 2>&1 | tail -n 20
           test "$code" = "500" || { echo "::error::sem RATE_LIMIT_DRIVER /api/health deu $code, esperado 500 (#714)"; exit 1; }
-          docker logs erp-sem-limitador 2>&1 | grep "instrumentation hook" > /dev/null \
+          docker logs erp-sem-limitador 2>&1 | grep -F "[rate-limit] Em produção o limitador tem de ser partilhado" > /dev/null \
             || { echo "::error::o hook de instrumentação não correu na imagem (#714)"; exit 1; }
           docker rm -f erp-sem-limitador
 
