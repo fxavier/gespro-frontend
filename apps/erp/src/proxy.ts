@@ -5,6 +5,8 @@ import { buildSecurityHeaders } from '@/lib/security/headers';
 import { cspRegisto } from '@/app/registo/csp';
 import { ROTA_REGULARIZAR_SUBSCRICAO } from '@/lib/state-machines';
 import { destinoSeguro } from '@/lib/destino-seguro';
+import { permissaoDaRota } from '@/lib/permissoes-rotas';
+import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
 
 // ---------------------------------------------------------------------------
 // Rotas públicas — não exigem autenticação.
@@ -95,6 +97,27 @@ function permitidoSemTenant(pathname: string): boolean {
 // ---------------------------------------------------------------------------
 // Gerador de nonce CSP (Web Crypto + btoa: globais no runtime Node do proxy)
 // ---------------------------------------------------------------------------
+/**
+ * Guarda de página por rota (#717, SEC-02). A guarda do `layout.tsx` não chega: num pedido RSC
+ * o servidor só renderiza os segmentos que o `Next-Router-State-Tree` do cliente diz faltarem,
+ * e um pedido forjado que declare o layout presente recebe a página sem a guarda correr. O
+ * proxy corre em todos os pedidos — decide aqui, pela MESMA regra da barra lateral
+ * (`permissaoDaRota`) e com as permissões efectivas (papel ∩ módulos, ADR-0051 §4, estado lido
+ * da base por pedido). Recusado ⇒ reescreve para `/sem-acesso`, que mostra o mesmo ecrã da
+ * guarda do layout (SemPermissao ou ModuloNaoActivo) sem renderizar a página pedida.
+ *
+ * Só páginas (a API tem os seus pipelines) e só rotas do mapa (fora dele, a página decide).
+ */
+export const ROTA_SEM_ACESSO = '/sem-acesso';
+
+async function podeAbrirPagina(pathname: string, tenantId: string, permissoes: readonly string[]): Promise<boolean> {
+  const permissao = permissaoDaRota(pathname);
+  if (permissao === null) return true;
+  if (!permissoes.includes(permissao)) return false;
+  const { estadoDoTenant } = await import('@/server/modulos/estado');
+  return permissoesEfectivas(permissoes, await estadoDoTenant(tenantId)).has(permissao);
+}
+
 function generateNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -145,8 +168,9 @@ export async function proxy(req: NextRequest) {
   }
 
   // --- Autenticação (rotas privadas) ----------------------------------------
+  let token: Awaited<ReturnType<typeof getToken>> = null;
   if (!isPublic(pathname)) {
-    const token = await getToken({
+    token = await getToken({
       req,
       secret: process.env.AUTH_SECRET,
     });
@@ -176,15 +200,28 @@ export async function proxy(req: NextRequest) {
   }
 
   // --- Resposta com cabeçalhos de segurança -----------------------------------
-  const response = NextResponse.next({
-    request: {
-      headers: new Headers({
-        ...Object.fromEntries(req.headers.entries()),
-        // Propaga o nonce ao layout RSC para uso em <Script nonce={nonce}>
-        'x-nonce': nonce,
-      }),
-    },
-  });
+  const request = {
+    headers: new Headers({
+      ...Object.fromEntries(req.headers.entries()),
+      // Propaga o nonce ao layout RSC para uso em <Script nonce={nonce}>
+      'x-nonce': nonce,
+    }),
+  };
+
+  // --- Guarda de página (#717) -------------------------------------------------
+  if (token?.tenantId && !pathname.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(pathname)) {
+    if (
+      !(await podeAbrirPagina(pathname, token.tenantId as string, (token.permissions as string[] | undefined) ?? []))
+    ) {
+      const destino = new URL(ROTA_SEM_ACESSO, req.url);
+      destino.searchParams.set('rota', pathname);
+      const rewrite = NextResponse.rewrite(destino, { request });
+      applyHeaders(rewrite, securityHeaders);
+      return rewrite;
+    }
+  }
+
+  const response = NextResponse.next({ request });
 
   applyHeaders(response, securityHeaders);
   return response;
