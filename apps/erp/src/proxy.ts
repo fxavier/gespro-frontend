@@ -136,7 +136,8 @@ function generateNonce(): string {
  *
  * 1. Aplica cabeçalhos de segurança HTTP em todas as respostas (via buildSecurityHeaders).
  * 2. Verifica JWT (via jose internamente no next-auth/jwt) para rotas privadas.
- *    Sem acesso à base de dados.
+ *    O JWT decide sessão, tenant e pagamento sem base; só a guarda de página (#717) lê o
+ *    estado dos módulos, e só para rotas do mapa.
  * 3. Gera nonce CSP por pedido e propaga via cabeçalho `x-nonce` para o layout RSC.
  *
  * A lógica de construção de headers vive em src/lib/security/headers.ts (client-safe,

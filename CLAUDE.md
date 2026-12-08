@@ -360,6 +360,8 @@ a colidir no `@@unique([tenantId, numero])` — e o erro aparece ao utilizador, 
 
 **Build de produção (`output: 'standalone'`)** — apanha o que `pnpm check` e `pnpm dev` não apanham: `useSearchParams()`/`usePathname()` sem `Suspense` boundary partem o prerender (envolve o componente em `<Suspense>`). Corre `pnpm build` antes de entregar mudanças de deploy/routing. O `pnpm start` fixa `--port 3000`; para smoke numa porta livre usa `npx next start -p <porta>`. Em produção (`next start`/standalone) o servidor responde 500 a todos os pedidos (`/api/health` incluído, logo o health check não deixa a instância entrar ao serviço) sem `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (#552); para um smoke de instância única sem Valkey, `RATE_LIMIT_MEMORIA_EM_PRODUCAO=1`.
 
+**Guarda de página no proxy (#717)** — a permissão de cada página decide-se no `src/proxy.ts` (permissões efectivas, papel ∩ módulos), não só no `layout.tsx`: o layout e a página renderizam em paralelo e um pedido RSC forjado salta o layout — sem a guarda no proxy, até um GET normal levava os dados da página no payload. Recusado ⇒ reescrita para `/sem-acesso`. Rota nova do dashboard entra em `PERMISSAO_POR_ROTA` (e no `prefixosRota` do módulo) ou nas excepções do `gate-rotas`, com a razão; «fora do mapa» só esconde da barra lateral, não fecha a página.
+
 **Proxy e probes** — `src/proxy.ts` redirige pedidos não-autenticados para `/auth/login`. Endpoints que têm de responder sem sessão (`/api/health`, `/api/ready`, `/api/metrics` para o HEALTHCHECK do Docker/App Runner; `/api/auth/*`) **têm de estar em `PUBLIC_PATHS`** — senão os health checks recebem 307 em vez de 200.
 O proxy vive **em `apps/erp/src/`** e só aí: com a app em `src/app`, o `next dev` só procura `src/proxy.ts`,
 enquanto o `next build` também o encontrava na raiz de `apps/erp`. Um proxy fora de `src/` dá dev, E2E e smokes sem
@@ -574,7 +576,7 @@ página, confirma que ela chega ao servidor: `git grep -l localStorage -- 'apps/
 contabilidade reais estão nos `*.interface.ts` dos serviços (os de protótipo, `src/types/contabilidade.ts`, saíram
 com o gerador `lib/contabilidade/balancete.ts`, #282).
 
-**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — seis, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento). Manter a zero.
+**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — sete, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717). Manter a zero.
 
 ## Convenções detalhadas (normativas)
 
