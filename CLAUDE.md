@@ -573,12 +573,13 @@ nos dois sítios ou não corre em lado nenhum.
 modelos listados em `AUDIT_MODELS`. Uma escrita que tem de ficar no trilho usa `findFirst` + a operação
 singular (ex.: `definirContaNaturezaNotaDebito`).
 
-**Páginas-protótipo que parecem reais** — algumas páginas antigas são `'use client'` e leem/escrevem
-`localStorage` em vez da base (tabelas vazias, «guardado» que ninguém lê). Antes de corrigir um sintoma numa
-página, confirma que ela chega ao servidor: `git grep -l localStorage -- 'apps/erp/src/app/**/page.tsx'`
-(hoje: `projetos/lista/{novo,[id]/editar}`; o «registo» do balancete em `localStorage` saiu com a #282). Os tipos de
-contabilidade reais estão nos `*.interface.ts` dos serviços (os de protótipo, `src/types/contabilidade.ts`, saíram
-com o gerador `lib/contabilidade/balancete.ts`, #282).
+**Páginas-protótipo que parecem reais** — o código antigo lia e escrevia `localStorage` em vez da base (tabelas vazias,
+«guardado» que ninguém lê). O #724 apagou o resto: os `lib/storage/*-storage.ts`, os mocks de `src/data/`, os
+componentes `auth/`, `configuracoes/` e `dashboard/` sem importadores e o `AuthProvider` (`lib/auth-context.tsx`), que
+montava um tenant fictício em toda a app — **não há `useAuth()`**: a sessão vem do `next-auth` e as permissões de
+`usePermissions`. `git grep -l "localStorage\." -- apps/erp/src` devolve só preferências de UI e testes; se voltar a
+devolver uma página, confirma que ela chega ao servidor antes de corrigir um sintoma nela. Os tipos de contabilidade
+reais estão nos `*.interface.ts` dos serviços.
 
 **Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — sete, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717). Manter a zero.
 
