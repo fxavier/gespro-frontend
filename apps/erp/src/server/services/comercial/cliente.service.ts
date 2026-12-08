@@ -1,7 +1,7 @@
 /**
  * ClienteService — Wave 2 (WS C)
  * Implementação de IClienteService com Prisma.
- * Porte de src/lib/storage/cliente-storage.ts (sem localStorage — DB real).
+ * Porte do antigo protótipo em localStorage (apagado no #724) — DB real.
  *
  * Convenções:
  *  - Usa `prisma` da extensão multi-tenant para reads/writes fora de transaction.

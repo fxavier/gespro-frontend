@@ -2,7 +2,6 @@
 
 import { SessionProvider } from 'next-auth/react';
 import { ThemeProvider } from '@/components/ThemeProvider';
-import { AuthProvider } from '@/lib/auth-context';
 
 /**
  * Providers globais da aplicação (client-side).
@@ -17,9 +16,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         enableSystem
         disableTransitionOnChange
       >
-        <AuthProvider>
-          {children}
-        </AuthProvider>
+        {children}
       </ThemeProvider>
     </SessionProvider>
   );
