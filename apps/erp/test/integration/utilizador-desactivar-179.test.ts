@@ -40,6 +40,7 @@
  * Requer: Docker em execução + @testcontainers/postgresql
  * Degrada graciosamente: SKIP_INTEGRATION=true → saltado.
  */
+import { randomInt } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
@@ -125,7 +126,7 @@ describe.skipIf(skip)('#179 — desactivar utilizador é reversível — DB efé
     const tenantId = `tenant-ud179-${rotulo}-${sufixo}-${seq}`;
     const slug = `ud179-${rotulo}-${sufixo}-${seq}`;
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: `${sufixo + seq * 7}`.slice(-9) },
+      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: String(randomInt(100_000_000, 1_000_000_000)) }, // #783: aleatório, não derivado da hora
     });
     if (plano) {
       await db.assinatura.create({
