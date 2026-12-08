@@ -19,7 +19,7 @@
  *      `instrumentation.ts` não contém `process.on(`; o `register()` só faz
  *      `import('./instrumentation-node')` e chama `registerNode()` quando
  *      `NEXT_RUNTIME === 'nodejs'`. O corpo Node-only vive em
- *      `apps/erp/instrumentation-node.ts` com o MESMO comportamento: sondas
+ *      `apps/erp/src/instrumentation-node.ts` (#714: era a raiz de apps/erp) com o MESMO comportamento: sondas
  *      sempre; OTel só com `OTEL_EXPORTER_OTLP_ENDPOINT`; shutdown em SIGTERM;
  *      imports estáticos-por-string (o @vercel/nft precisa deles no standalone).
  *      OTel JS 3.x (#677): Resource → resourceFromAttributes; sdk-trace-base → sdk-trace; logRecordProcessors.
@@ -211,8 +211,23 @@ describe('#533 — bloqueio de pagamento (#99)', () => {
 // ---------------------------------------------------------------------------
 // 2. instrumentation.ts sem API Node à vista da análise do Edge
 // ---------------------------------------------------------------------------
-const INSTR = resolve(ERP, 'instrumentation.ts');
-const INSTR_NODE = resolve(ERP, 'instrumentation-node.ts');
+// #714: o hook vive em `apps/erp/src/` (como o proxy, #530/#540). Na raiz de `apps/erp` o
+// `next build` compilava-o mas o standalone não o levava: a imagem arrancava sem a guarda do
+// #552, sem sondas e sem OTel (#692).
+const INSTR = resolve(ERP, 'src/instrumentation.ts');
+const INSTR_NODE = resolve(ERP, 'src/instrumentation-node.ts');
+
+describe('#714 — o hook de instrumentação vive em src/ e só aí', () => {
+  it('src/instrumentation.ts e src/instrumentation-node.ts existem', () => {
+    expect(existsSync(INSTR), 'apps/erp/src/instrumentation.ts não existe').toBe(true);
+    expect(existsSync(INSTR_NODE), 'apps/erp/src/instrumentation-node.ts não existe').toBe(true);
+  });
+
+  it('não há instrumentation*.{ts,js,mjs} na raiz de apps/erp (o standalone não o levaria)', () => {
+    const naRaiz = readdirSync(ERP).filter((f) => /^instrumentation(-node)?\.(ts|tsx|js|mjs|cjs)$/.test(f));
+    expect(naRaiz, `hook fora de src/: ${naRaiz.join(', ')}`).toEqual([]);
+  });
+});
 
 describe('#533 — instrumentation.ts só importa o módulo Node atrás da guarda', () => {
   it('instrumentation.ts não contém `process.on(` (o aviso de Edge sai)', () => {
@@ -230,10 +245,12 @@ describe('#533 — instrumentation.ts só importa o módulo Node atrás da guard
   });
 
   it('instrumentation-node.ts existe com os imports estáticos-por-string que o standalone precisa', () => {
-    expect(existsSync(INSTR_NODE), 'apps/erp/instrumentation-node.ts não existe').toBe(true);
+    expect(existsSync(INSTR_NODE), 'apps/erp/src/instrumentation-node.ts não existe').toBe(true);
     const codigo = readFileSync(INSTR_NODE, 'utf-8');
     for (const pacote of [
-      './src/server/observability/probes',
+      // #552: a guarda de arranque do limitador corre no hook (fora do try).
+      './server/security/arranque-rate-limit',
+      './server/observability/probes',
       '@opentelemetry/sdk-node',
       '@opentelemetry/exporter-trace-otlp-http',
       '@opentelemetry/exporter-logs-otlp-http',
@@ -254,22 +271,22 @@ describe('#533 — instrumentation.ts só importa o módulo Node atrás da guard
     beforeEach(() => {
       vi.resetModules();
       registerNode.mockClear();
-      vi.doMock('../../../instrumentation-node', () => ({ registerNode }));
+      vi.doMock('../../instrumentation-node', () => ({ registerNode }));
     });
     afterEach(() => {
-      vi.doUnmock('../../../instrumentation-node');
+      vi.doUnmock('../../instrumentation-node');
     });
 
     it("NEXT_RUNTIME='nodejs' → chama registerNode() uma vez", async () => {
       vi.stubEnv('NEXT_RUNTIME', 'nodejs');
-      const { register } = await import('../../../instrumentation');
+      const { register } = await import('../../instrumentation');
       await register();
       expect(registerNode).toHaveBeenCalledTimes(1);
     });
 
     it.each(['edge', ''])("NEXT_RUNTIME='%s' → não chama registerNode()", async (rt) => {
       vi.stubEnv('NEXT_RUNTIME', rt);
-      const { register } = await import('../../../instrumentation');
+      const { register } = await import('../../instrumentation');
       await register();
       expect(registerNode).not.toHaveBeenCalled();
     });
@@ -323,7 +340,7 @@ describe('#533 — registerNode() mantém o comportamento (sondas sempre; OTel s
   });
 
   async function carregarRegisterNode(): Promise<() => Promise<void>> {
-    const mod: any = await import('../../../instrumentation-node');
+    const mod: any = await import('../../instrumentation-node');
     expect(typeof mod.registerNode).toBe('function');
     return mod.registerNode;
   }
