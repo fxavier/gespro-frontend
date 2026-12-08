@@ -8,22 +8,26 @@
  * segundo prossegue com a leitura antiga: 2 pagamentos, 2 lançamentos D 421, e a
  * conta fica `valorPago = 1000` (actualização perdida).
  *
- * A corrida repete-se em RONDAS (uma conta nova por ronda) para que o resultado não
- * dependa de um único entrelaçamento. Molde: `lancamento-estorno-concorrente.test.ts`.
+ * A corrida é determinista (#722, molde `caixa-fecho-tranca-558.test.ts`): o árbitro segura a
+ * `ContaPagar` (`FOR UPDATE`), lança os dois pagamentos, espera em `pg_stat_activity` até os ver
+ * bloqueados e só então liberta. Sem a tranca do serviço, os dois leem `valorRestante = 1000`
+ * antes de bloquear (na série e na FK do `Pagamento`) e o defeito aparece em todas as corridas.
  *
  * Requer: Docker em execução + @testcontainers/postgresql
  * Degrada graciosamente: SKIP_INTEGRATION=true ou sem INTEGRATION_DB_URL → saltado.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { comLinhaSegura, criarArbitro } from './helpers/corrida';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-const RONDAS = 6;
+const RONDAS = 3;
 
 describe.skipIf(skip)('#554 — registarPagamento de conta a pagar — corrida', () => {
   let db: any;
+  let arbitro: any;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let svc: any; // contaPagarService
 
@@ -39,6 +43,7 @@ describe.skipIf(skip)('#554 — registarPagamento de conta a pagar — corrida',
     ({ runWithTenantContext: runCtx } = await import('@/server/db/tenant-extension'));
     ({ contaPagarService: svc } = await import('@/server/services/compras/conta-pagar.service'));
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
+    arbitro = criarArbitro();
 
     await db.tenant.create({ data: { id: TENANT, nome: 'Tenant CP 554', slug: `cp554-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
@@ -68,6 +73,10 @@ describe.skipIf(skip)('#554 — registarPagamento de conta a pagar — corrida',
     });
     contaBancariaId = cb.id;
   }, 180_000);
+
+  afterAll(async () => {
+    if (arbitro) await arbitro.$disconnect();
+  });
 
   async function contaAberta(ronda: number): Promise<string> {
     const agora = new Date();
@@ -108,7 +117,10 @@ describe.skipIf(skip)('#554 — registarPagamento de conta a pagar — corrida',
       for (let ronda = 1; ronda <= RONDAS; ronda++) {
         const contaId = await contaAberta(ronda);
 
-        const resultados = await Promise.allSettled([pagar1000(contaId), pagar1000(contaId)]);
+        const { resultados, bloqueados } = await comLinhaSegura(arbitro, 'ContaPagar', contaId, 2, () => [
+          pagar1000(contaId),
+          pagar1000(contaId),
+        ]);
 
         const pagamentos = await db.pagamento.findMany({ where: { tenantId: TENANT, contaPagarId: contaId } });
         const somaPagamentos = pagamentos.reduce((s: number, p: any) => s + Number(String(p.valor)), 0);
@@ -141,6 +153,8 @@ describe.skipIf(skip)('#554 — registarPagamento de conta a pagar — corrida',
         expect(rejeitados, `ronda ${ronda}: pedidos recusados`).toHaveLength(1);
         expect(rejeitados[0].reason).toMatchObject({ name: 'BusinessRuleError' });
         expect(['PAGAMENTO_EXCEDIDO', 'ESTADO_INVALIDO']).toContain(rejeitados[0].reason.code);
+        // A corrida foi mesmo forçada: os dois chegaram a esperar pela linha segura.
+        expect(bloqueados, `ronda ${ronda}: pedidos bloqueados pelo árbitro`).toBeGreaterThanOrEqual(2);
       }
     },
     180_000,
