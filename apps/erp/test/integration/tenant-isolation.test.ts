@@ -376,6 +376,26 @@ describe.skipIf(skip)('Extensão de tenant real — DB efémera (Testcontainers)
   });
 
   // -------------------------------------------------------------------------
+  // 1-bis. Escritas em lote que devolvem linhas — `updateManyAndReturn` (Prisma ≥ 6.2)
+  //
+  // DEFEITO (#719): `updateManyAndReturn` não está em INJECT_WHERE
+  // (src/server/db/tenant-extension.ts, conjunto INJECT_WHERE) e passa sem `tenantId` nem
+  // `deletedAt`: dentro do contexto de A, actualiza e devolve linhas de B. É um `*Many` — o
+  // comentário da extensão diz que esses estão cobertos. Este teste fica VERMELHO até a
+  // extensão o cobrir (ou até alguém decidir, conscientemente, que não cobre).
+  // -------------------------------------------------------------------------
+  describe.each(MODELOS)('updateManyAndReturn — $nome', (m) => {
+    it('só actualiza o tenant do contexto (como o updateMany)', async () => {
+      const prefixo = `umr-${m.nome}-`;
+      for (const t of [A, B]) await db(m).create({ data: { tenantId: t, nome: `${prefixo}1` } });
+      const r = await emA(() => d(m).updateManyAndReturn({ where: { nome: { startsWith: prefixo } }, data: { descricao: 'umr' } }));
+      expect(r.map((x: any) => x.tenantId)).toEqual([A]);
+      const linhaB = await db(m).findFirst({ where: { tenantId: B, nome: `${prefixo}1` } });
+      expect(linhaB.descricao).toBeNull();
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // 4. Excepções (TENANT_MODEL_EXCECOES)
   // -------------------------------------------------------------------------
   describe('excepções — ChaveIdempotencia (tem tenantId, não é isolada)', () => {
