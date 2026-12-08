@@ -25,7 +25,6 @@ export async function seedPlataforma(
       endereco: 'Av. Julius Nyerere, 1234',
       cidade: 'Maputo',
       provincia: 'Maputo Cidade',
-      statusAtivo: true,
     },
   });
 

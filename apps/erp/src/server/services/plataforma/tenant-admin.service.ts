@@ -33,7 +33,6 @@ function mapCfg(cfg: PrismaCfg): ConfiguracaoFiscalRow {
   return {
     id: cfg.id,
     tenantId: cfg.tenantId,
-    statusAtivo: cfg.statusAtivo,
     email: cfg.email,
     telefone: cfg.telefone,
     endereco: cfg.endereco,
@@ -107,9 +106,9 @@ async function registarTrilho(
 
 export const tenantAdminService: ITenantAdminService = {
   async listar(filter: FilterTenantInput): Promise<Page<TenantRow>> {
-    const { search, planoAssinatura, statusAtivo, cursor, take = 25 } = filter;
+    const { search, planoAssinatura, ativo, cursor, take = 25 } = filter;
 
-    // Pré-filtros: o plano é da Assinatura (ADR-0027 §5, ADR-0049 §1); o estado, da configuração.
+    // Pré-filtro: o plano é da Assinatura (ADR-0027 §5, ADR-0049 §1).
     let idsFiltro: string[] | undefined;
     const restringir = (ids: string[]) => {
       idsFiltro = idsFiltro === undefined ? ids : idsFiltro.filter((id) => ids.includes(id));
@@ -121,19 +120,13 @@ export const tenantAdminService: ITenantAdminService = {
       });
       restringir(assinaturas.map((a) => a.tenantId));
     }
-    if (statusAtivo !== undefined) {
-      const cfgs = await prismaBase.configuracaoFiscal.findMany({
-        where: { statusAtivo },
-        select: { tenantId: true },
-      });
-      restringir(cfgs.map((c) => c.tenantId));
-    }
 
     const tenants = await prismaBase.tenant.findMany({
       take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       where: {
-        deletedAt: null,
+        // Activo/inactivo deriva do dono, `Tenant.deletedAt` (#725); por omissão só os activos.
+        deletedAt: ativo === false ? { not: null } : null,
         ...(search ? { nome: { contains: search, mode: 'insensitive' } } : {}),
         ...(idsFiltro !== undefined ? { id: { in: idsFiltro } } : {}),
       },
@@ -350,10 +343,6 @@ export const tenantAdminService: ITenantAdminService = {
 
     await prismaBase.$transaction(async (tx) => {
       await tx.tenant.update({ where: { id: tenantId }, data: { deletedAt: new Date() } });
-      await tx.configuracaoFiscal.updateMany({
-        where: { tenantId },
-        data: { statusAtivo: false },
-      });
       await registarTrilho(tx, autor, 'ARQUIVAR', tenant.slug, { depois: { id: tenantId } });
     });
   },
@@ -365,10 +354,6 @@ export const tenantAdminService: ITenantAdminService = {
 
     await prismaBase.$transaction(async (tx) => {
       await tx.tenant.update({ where: { id: tenantId }, data: { deletedAt: null } });
-      await tx.configuracaoFiscal.updateMany({
-        where: { tenantId },
-        data: { statusAtivo: true },
-      });
       await registarTrilho(tx, autor, 'DESARQUIVAR', tenant.slug, { depois: { id: tenantId } });
     });
   },

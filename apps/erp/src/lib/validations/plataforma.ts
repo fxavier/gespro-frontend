@@ -77,7 +77,7 @@ export type UpdateTenantInput = z.infer<typeof UpdateTenantSchema>;
 export const FilterTenantSchema = z.object({
   search: z.string().max(200).optional(),
   planoAssinatura: codigoPlano().optional(),
-  statusAtivo: z.boolean().optional(),
+  ativo: z.boolean().optional(),
   cursor: z.string().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
@@ -106,7 +106,7 @@ export const ConfiguracaoFiscalSchema = z.object({
     .optional()
     .or(z.literal('')),
   assinaturaDigital: z.string().max(500).optional(),
-  // `planoAssinatura` e `statusAtivo` NÃO entram aqui, e não é omissão (#31).
+  // O plano e o estado do tenant NÃO entram aqui, e não é omissão (#31).
   // Este schema é editado pelo ADMIN do próprio Tenant; aqueles dois campos
   // governam o acesso e a facturação da empresa e pertencem a outras duas
   // autoridades — o webhook de facturação e a administração da GestPro.
@@ -123,7 +123,7 @@ export type ConfiguracaoFiscalInput = z.infer<typeof ConfiguracaoFiscalSchema>;
 /**
  * O que sai no emitente do PDF fiscal: nome e NUIT do Tenant, morada, contactos e regime de
  * IVA da ConfiguracaoFiscal. O formulário envia-os todos; vazio (`''`) apaga o campo.
- * `slug`, `planoAssinatura`, `statusAtivo`, `id` e `tenantId` não existem aqui — o Zod
+ * `slug`, `planoAssinatura`, `id` e `tenantId` não existem aqui — o Zod
  * remove-os, e o tenant vem sempre do contexto (ver a nota do ConfiguracaoFiscalSchema).
  */
 export const DadosEmpresaSchema = z.object({

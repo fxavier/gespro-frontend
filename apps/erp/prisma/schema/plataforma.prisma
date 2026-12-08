@@ -37,8 +37,8 @@ model ConfiguracaoFiscal {
   tenantId String @unique
 
   // --- Subscrição ---
-  // O plano é da `Assinatura` (ADR-0027 §5, ADR-0049 §1): a cópia que vivia aqui saiu.
-  statusAtivo Boolean @default(true)
+  // O plano é da `Assinatura` (ADR-0027 §5, ADR-0049 §1) e o estado do tenant é `Tenant.deletedAt`
+  // (#725): as cópias que viviam aqui saíram.
 
   // --- Contacto e localização da empresa ---
   email        String?

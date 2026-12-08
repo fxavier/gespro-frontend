@@ -303,7 +303,7 @@ export type EstadoAcesso = 'aberto' | 'leitura' | 'pagamento' | 'fechado';
  *
  * O estado comercial vive na `Assinatura` e mais nada lhe toca; a decisão da
  * GestPro vive no `Tenant` (hoje `deletedAt`) e só a administração a escreve.
- * Antes havia um booleano partilhado (`ConfiguracaoFiscal.statusAtivo`) que os
+ * Antes havia um booleano partilhado na `ConfiguracaoFiscal` (removido no #725) que os
  * dois escreviam, e quem escrevesse por último ganhava — na prática, um tenant
  * suspenso por abuso era reactivado pelo pagamento seguinte.
  *
