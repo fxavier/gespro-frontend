@@ -226,6 +226,8 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
       await page.locator('[name="admin.email"]').fill(EMAIL);
       await page.locator('[name="senha"]').fill(SENHA);
       await page.locator('[name="confirmacao"]').fill(SENHA);
+      // #727: sem a caixa marcada o zodResolver recusa no cliente e o botão não faz nada.
+      await page.getByRole('checkbox', { name: /Li e aceito os Termos/ }).check();
       await page.getByRole('button', { name: 'Criar conta e entrar' }).click();
 
       // Ou entra (o `#main-content` só existe nos layouts autenticados), ou o formulário recusa.

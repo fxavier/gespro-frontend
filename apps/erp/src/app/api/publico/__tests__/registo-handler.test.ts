@@ -76,6 +76,7 @@ const CORPO_VALIDO = {
   planoId: 'PROFISSIONAL',
   provincia: 'Maputo Cidade',
   captchaToken: 'ok',
+  aceitaTermos: true,
 };
 
 function pedido(corpo: unknown, headers: Record<string, string> = {}) {
