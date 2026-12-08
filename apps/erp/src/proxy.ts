@@ -209,10 +209,10 @@ export async function proxy(req: NextRequest) {
   };
 
   // --- Guarda de página (#717) -------------------------------------------------
-  if (token?.tenantId && !pathname.startsWith('/api/') && !/\.[a-z0-9]+$/i.test(pathname)) {
-    if (
-      !(await podeAbrirPagina(pathname, token.tenantId as string, (token.permissions as string[] | undefined) ?? []))
-    ) {
+  // Sem excepção para «ficheiros»: um caminho com ponto só escapa se estiver fora do mapa.
+  const tenantDaSessao = typeof token?.tenantId === 'string' ? token.tenantId : null;
+  if (tenantDaSessao && !pathname.startsWith('/api/')) {
+    if (!(await podeAbrirPagina(pathname, tenantDaSessao, (token?.permissions as string[] | undefined) ?? []))) {
       const destino = new URL(ROTA_SEM_ACESSO, req.url);
       destino.searchParams.set('rota', pathname);
       const rewrite = NextResponse.rewrite(destino, { request });
