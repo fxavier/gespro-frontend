@@ -217,7 +217,6 @@ async function executarProvisionamento(
       await tx.configuracaoFiscal.create({
         data: {
           tenantId,
-          statusAtivo: true,
           email: input.admin.email,
           provincia: input.provincia,
           moedaBase: 'MZN',

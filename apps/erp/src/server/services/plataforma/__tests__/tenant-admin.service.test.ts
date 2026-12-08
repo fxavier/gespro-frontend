@@ -82,7 +82,6 @@ const DEMO_TENANT = {
 const DEMO_CFG = {
   id: 'cfg-1',
   tenantId: 'tenant-1',
-  statusAtivo: true,
   email: 'a@b.com',
   telefone: null,
   endereco: null,
@@ -343,18 +342,39 @@ describe('tenantAdminService.actualizar — plano do catálogo (ADR-0049 §3, #5
 });
 
 describe('tenantAdminService.desactivar', () => {
-  it('marca deletedAt + statusAtivo=false em transacção', async () => {
+  it('marca deletedAt em transacção e não escreve cópia na configuração fiscal (#725)', async () => {
     mocks.mockTenant.mockResolvedValue({ ...DEMO_TENANT, deletedAt: null });
     mocks.mockTx.tenant.update.mockResolvedValue({});
-    mocks.mockTx.configuracaoFiscal.updateMany.mockResolvedValue({ count: 1 });
 
     await tenantAdminService.desactivar('tenant-1');
     expect(mocks.$transaction).toHaveBeenCalledOnce();
+    // O dono do estado é `Tenant.deletedAt`: é ele que se escreve…
+    expect(mocks.mockTx.tenant.update).toHaveBeenCalledWith({
+      where: { id: 'tenant-1' },
+      data: { deletedAt: expect.any(Date) },
+    });
+    // …e a cópia que vivia em `ConfiguracaoFiscal` deixou de existir.
+    expect(mocks.mockTx.configuracaoFiscal.updateMany).not.toHaveBeenCalled();
   });
 
   it('lança BusinessRuleError se já inactivo', async () => {
     mocks.mockTenant.mockResolvedValue({ ...DEMO_TENANT, deletedAt: new Date() });
     await expect(tenantAdminService.desactivar('tenant-1')).rejects.toBeInstanceOf(BusinessRuleError);
+  });
+});
+
+describe('tenantAdminService.reactivar', () => {
+  it('limpa deletedAt em transacção e não escreve cópia na configuração fiscal (#725)', async () => {
+    mocks.mockTenant.mockResolvedValue({ ...DEMO_TENANT, deletedAt: new Date() });
+    mocks.mockTx.tenant.update.mockResolvedValue({});
+
+    await tenantAdminService.reactivar('tenant-1');
+    expect(mocks.$transaction).toHaveBeenCalledOnce();
+    expect(mocks.mockTx.tenant.update).toHaveBeenCalledWith({
+      where: { id: 'tenant-1' },
+      data: { deletedAt: null },
+    });
+    expect(mocks.mockTx.configuracaoFiscal.updateMany).not.toHaveBeenCalled();
   });
 });
 

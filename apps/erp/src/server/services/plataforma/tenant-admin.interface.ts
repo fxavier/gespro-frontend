@@ -17,7 +17,6 @@ import type {
 export interface ConfiguracaoFiscalRow {
   id: string;
   tenantId: string;
-  statusAtivo: boolean;
   email: string | null;
   telefone: string | null;
   endereco: string | null;
@@ -72,7 +71,7 @@ export interface Ctx {
 export interface ITenantAdminService {
   /**
    * Lista tenants com paginação cursor e filtros opcionais.
-   * Query: `Tenant` JOIN `ConfiguracaoFiscal` com índices em [deletedAt] e [statusAtivo].
+   * `ativo` deriva de `Tenant.deletedAt` (#725): omisso ou `true` = activos, `false` = desactivados.
    */
   listar(filter: FilterTenantInput): Promise<Page<TenantRow>>;
 
@@ -115,15 +114,14 @@ export interface ITenantAdminService {
   actualizarDadosEmpresa(input: DadosEmpresaInput, ctx: Ctx): Promise<TenantRow>;
 
   /**
-   * Desactiva o tenant: soft-delete em Tenant (preenche deletedAt) e
-   * statusAtivo=false em ConfiguracaoFiscal.
+   * Desactiva o tenant: soft-delete em Tenant (preenche deletedAt).
    * Impede login de todos os utilizadores do tenant (auth.ts verifica deletedAt).
    * Lança `BusinessRuleError('TENANT_JA_INATIVO')` se já inactivo.
    */
   desactivar(tenantId: string, autor?: PlataformaCtx): Promise<void>;
 
   /**
-   * Reactiva um tenant desactivado: limpa deletedAt e statusAtivo=true.
+   * Reactiva um tenant desactivado: limpa deletedAt.
    * Lança `BusinessRuleError('TENANT_JA_ATIVO')` se já activo.
    */
   reactivar(tenantId: string, autor?: PlataformaCtx): Promise<void>;

@@ -177,10 +177,13 @@ describe('provisionamento atómico', () => {
     const data = mocks.tx.configuracaoFiscal.create.mock.calls[0][0].data;
     expect(data.moedaBase).toBe('MZN');
     expect(data.timezone).toBe('Africa/Maputo');
-    expect(data.statusAtivo).toBe(true);
     expect(data.provincia).toBe('Maputo Cidade');
-    // O plano é da Assinatura (ADR-0027 §5, ADR-0049 §1): a cópia na configuração fiscal saiu.
+    // O plano é da Assinatura (ADR-0027 §5, ADR-0049 §1) e o estado é `Tenant.deletedAt` (#725):
+    // as cópias na configuração fiscal saíram.
     expect(data).not.toHaveProperty('planoAssinatura');
+    expect(data).not.toHaveProperty('statusAtivo');
+    // O tenant nasce activo pelo dono do estado.
+    expect(mocks.tx.tenant.create.mock.calls[0][0].data.deletedAt ?? null).toBeNull();
   });
 
   it('#549: o User fica com o sub que quem chama criou — o serviço não procura identidades', async () => {

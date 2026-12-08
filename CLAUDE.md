@@ -498,9 +498,9 @@ abrem um `DropdownMenu` (rato, toque e teclado). ⌘B/Ctrl+B alterna.
   actions de subscrição declaram a bandeira de propósito.
 - O estado de acesso vem da **sessão** (`session.user.acesso`), re-resolvido no intervalo do
   ADR-0011 — nunca se lê a `Assinatura` por pedido.
-- `ConfiguracaoFiscal.statusAtivo` **não decide o acesso**, mas ainda não morreu: o #38 tirou só o
-  `planoAssinatura`, e o `desactivar`/`reactivar` da plataforma e o provisionamento continuam a
-  escrevê-lo (e o `listar` filtra por ele). Não o leias para decidir nada. Os dois donos do acesso são
+- A `ConfiguracaoFiscal` já não guarda estado de acesso: o #38 tirou o `planoAssinatura` e o #725 o
+  `statusAtivo` (o filtro «activo» da plataforma lê `Tenant.deletedAt`). Não reintroduzas uma cópia
+  para «facilitar» uma consulta — foi assim que duas fontes divergiram. Os dois donos do acesso são
   `Assinatura.estado` e `Tenant.deletedAt`, e quem os arbitra é `estadoDeAcesso()`, em
   `lib/state-machines.ts` — a única, também para os crons e para tenants sem Assinatura (#35).
   A plataforma mostra os dois motivos em separado em `/plataforma/tenants`.

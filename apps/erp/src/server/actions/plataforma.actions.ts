@@ -88,7 +88,7 @@ export const actualizarConfiguracaoFiscal = createSafeAction({
 
 /**
  * Dados da empresa (#177) — o ecrã `/definicoes/empresa`. O tenant vem SEMPRE da sessão:
- * o schema não tem `id`/`tenantId`, e `slug`/`planoAssinatura`/`statusAtivo` são removidos.
+ * o schema não tem `id`/`tenantId`, e `slug`/`planoAssinatura` são removidos.
  */
 export const actualizarDadosEmpresa = createSafeAction({
   schema: DadosEmpresaSchema,

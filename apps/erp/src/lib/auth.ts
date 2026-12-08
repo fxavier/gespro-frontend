@@ -96,7 +96,7 @@ type Resolucao =
  *
  * O estado comercial vem da `Assinatura` — a fonte de verdade única — e a
  * decisão da GestPro vem do `Tenant`. Deixou de haver um booleano partilhado
- * (`ConfiguracaoFiscal.statusAtivo`) que os dois escreviam: quem escrevesse
+ * na `ConfiguracaoFiscal` (removido no #725) que os dois escreviam: quem escrevesse
  * por último ganhava, e na prática um tenant suspenso por abuso era
  * reactivado pelo pagamento seguinte.
  *

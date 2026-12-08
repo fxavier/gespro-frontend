@@ -130,7 +130,10 @@ describe.skipIf(!temDB)('provisionamento — integração com Postgres', () => {
 
     expect(cfg?.moedaBase).toBe('MZN');
     expect(cfg?.timezone).toBe('Africa/Maputo');
-    expect(cfg?.statusAtivo).toBe(true);
+    expect(cfg).not.toHaveProperty('statusAtivo');
+    // Activo pelo dono do estado (#725): `Tenant.deletedAt` nulo.
+    const tenant = await prismaBase.tenant.findUnique({ where: { id: r.tenantId } });
+    expect(tenant?.deletedAt).toBeNull();
     expect(assinatura?.estado).toBe('TRIAL');
     // Espelho da identidade: o sub do Keycloak fica gravado; «por activar»
     // é primeiroAcessoEm null até ao primeiro login (ADR-0013 §5-bis).
