@@ -15,6 +15,7 @@ const CORPO_BASE = {
   confirmacao: 'palavra-passe-longa',
   planoId: 'PROFISSIONAL',
   provincia: 'Maputo Cidade',
+  aceitaTermos: true,
 };
 
 describe('captchaConfigurado', () => {

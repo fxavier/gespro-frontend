@@ -8,6 +8,9 @@ model Tenant {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
+  // #727: prova da aceitação no registo público — versão dos Termos (`lib/termos.ts`) e quando.
+  termosVersao    String?
+  termosAceitesEm DateTime?
 
   users                User[]
   roles                Role[]

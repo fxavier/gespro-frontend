@@ -80,6 +80,7 @@ function corpo(nuit: string, email: string) {
     planoId: 'PROFISSIONAL',
     provincia: 'Maputo Cidade',
     captchaToken: 'dev',
+    aceitaTermos: true,
   };
 }
 

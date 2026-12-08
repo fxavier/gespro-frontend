@@ -74,6 +74,7 @@ const CORPO_VALIDO = {
   planoId: 'PROFISSIONAL',
   provincia: 'Maputo Cidade',
   captchaToken: 'ok',
+  aceitaTermos: true,
 };
 
 const CONTEXTO = { ip: '41.0.0.1', idempotencyKey: '11111111-2222-3333-4444-555555555555' };

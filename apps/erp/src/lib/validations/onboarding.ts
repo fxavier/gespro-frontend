@@ -65,6 +65,8 @@ export const RegistoTenantSchema = z
       message: 'Província inválida para Moçambique',
     }),
     captchaToken: z.string().min(1, 'Verificação anti-robô obrigatória').max(4096),
+    // #727: a versão aceite e a data gravam-se no servidor (`TERMOS_VERSAO`); daqui só vem o sim.
+    aceitaTermos: z.boolean().refine((v) => v, 'Tem de aceitar os Termos de Serviço para criar a conta'),
   })
   .refine((v) => v.senha === v.confirmacao, {
     path: ['confirmacao'],

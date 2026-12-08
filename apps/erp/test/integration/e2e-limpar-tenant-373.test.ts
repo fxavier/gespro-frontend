@@ -108,6 +108,7 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
         planoId: 'PROFISSIONAL',
         provincia: 'Maputo Cidade',
         captchaToken: 'dev',
+        aceitaTermos: true,
       },
       { ip: `41.37.3.${seq}`, idempotencyKey: `chave-373-${TS}-${seq}` },
     );

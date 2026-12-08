@@ -23,6 +23,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/patterns';
 import { Input } from '@/components/ui/input';
 import {
@@ -57,6 +58,8 @@ export interface RegistoFormProps {
   provincias: string[];
   utm: Record<string, string>;
   turnstileSiteKey: string;
+  /** Base do site de marketing, onde vivem `/termos` e `/privacidade`. */
+  urlSite: string;
 }
 
 function novaChave(): string {
@@ -74,6 +77,7 @@ export function RegistoForm({
   provincias,
   utm,
   turnstileSiteKey,
+  urlSite,
 }: RegistoFormProps) {
   const temCaptcha = captchaConfigurado(turnstileSiteKey);
 
@@ -102,6 +106,7 @@ export function RegistoForm({
       planoId: planoInicial,
       provincia: '',
       captchaToken: valorInicialCaptcha(turnstileSiteKey),
+      aceitaTermos: false,
     },
   });
 
@@ -370,13 +375,44 @@ export function RegistoForm({
           )}
         />
 
+        <FormField
+          control={form.control}
+          name="aceitaTermos"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-start gap-2">
+                <FormControl>
+                  <Checkbox
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(v === true)}
+                    onBlur={field.onBlur}
+                    className="mt-0.5"
+                  />
+                </FormControl>
+                <FormLabel className="text-sm font-normal leading-snug">
+                  Li e aceito os{' '}
+                  <a href={`${urlSite}/termos`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+                    Termos de Serviço
+                  </a>{' '}
+                  e a{' '}
+                  <a href={`${urlSite}/privacidade`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+                    Política de Privacidade
+                  </a>
+                  .
+                </FormLabel>
+              </div>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
         <Button type="submit" className="w-full" disabled={aSubmeter}>
           {aSubmeter ? 'A criar a conta…' : 'Criar conta e entrar'}
         </Button>
 
         <p className="text-center text-xs text-muted-foreground">
-          Ao criar a conta aceita os termos do serviço. Enviamos uma ligação para confirmar o
-          seu e-mail — é necessária para emitir documentos e convidar colegas.
+          Enviamos uma ligação para confirmar o seu e-mail — é necessária para emitir documentos e
+          convidar colegas.
         </p>
       </form>
     </Form>

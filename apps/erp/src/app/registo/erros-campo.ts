@@ -30,6 +30,7 @@ export const DESTINO_DO_ERRO: Record<string, Path<RegistoTenantInput>> = {
   planoId: 'planoId',
   provincia: 'provincia',
   captchaToken: 'captchaToken',
+  aceitaTermos: 'aceitaTermos',
   // Caminhos pontuados, caso a fronteira passe um dia a devolvê-los.
   'empresa.nome': 'empresa.nome',
   'empresa.nuit': 'empresa.nuit',

@@ -46,6 +46,7 @@ describe('mapeamento de fieldErrors → campo do formulário', () => {
       'planoId',
       'provincia',
       'captchaToken',
+      'aceitaTermos',
     ]);
     for (const destino of Object.values(DESTINO_DO_ERRO)) {
       expect(folhas.has(destino), `destino \`${destino}\``).toBe(true);
