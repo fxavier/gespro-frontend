@@ -52,6 +52,7 @@ import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import { CLIENTE_CONSUMIDOR_FINAL } from '@/lib/consumidor-final';
 import { exigirClienteParaCredito } from '@/lib/cliente-credito';
 import type { IComissaoService } from './comissao.interface';
+import { exigirSessoesDaVendaPOSEmTx } from './sessao-pos-caixa';
 import {
   TRANSICOES_VENDA,
   ARESTAS_SO_ANULACAO_VENDA,
@@ -484,6 +485,10 @@ export class VendaService implements IVendaService {
     const { subtotal: subtotalTotal, ivaTotal: ivaTotalAcc, total } = totais;
     return prisma.$transaction(async (tx) => {
       let avisos: string[] = [];
+      // 3. #730: sessão POS e caixa ainda abertos e de quem vende — sob tranca, antes do número.
+      if (input.sessaoPOSId) {
+        await exigirSessoesDaVendaPOSEmTx(tx as TxClient, input.sessaoPOSId, input.sessaoCaixaId ?? '', ctx);
+      }
       // 3a. Crédito exige cliente identificado (ADR-0041 §4) — antes de gastar qualquer número.
       const clienteCredito = posACredito ? await _clienteDoCredito(tx as Prisma.TransactionClient, input, ctx) : null;
 
