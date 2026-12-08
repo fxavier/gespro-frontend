@@ -17,7 +17,6 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { randomInt } from 'node:crypto';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Arbitro = any;
 
 /** Cliente próprio do árbitro, ligado à base efémera da suite. */
