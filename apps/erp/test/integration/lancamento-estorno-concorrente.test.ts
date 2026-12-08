@@ -8,8 +8,12 @@
  * prossegue com a leitura antiga e grava um segundo estorno; o razão fica
  * revertido duas vezes.
  *
- * A corrida repete-se em RONDAS (um lançamento novo por ronda) para que o
- * resultado não dependa de um único entrelaçamento.
+ * A corrida é determinista (#722, molde `caixa-fecho-tranca-558.test.ts`): o árbitro segura
+ * o lançamento original (`FOR UPDATE`), lança os dois estornos, espera em `pg_stat_activity`
+ * até os ver bloqueados (um na FK do estorno para o original, o outro na numeração do diário)
+ * e só então liberta. Os dois leram `LANCADO` antes de bloquear: o que os separa é só a
+ * transição condicional (`updateMany … status: <lido>` + `count`), e sem ela o defeito
+ * aparece em todas as corridas.
  *
  * Setup no molde de `apuramento-iva-estorno-concorrente.test.ts` (#354).
  *
@@ -19,13 +23,14 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { comLinhaSegura } from './helpers/corrida';
 import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-const RONDAS = 6;
+const RONDAS = 3;
 
 describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
   let db: AnyDb;
@@ -163,7 +168,8 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
       for (let ronda = 1; ronda <= RONDAS; ronda++) {
         const lancamentoId = await lancamentoLancado(`ronda ${ronda}`);
 
-        const resultados = await Promise.allSettled([
+        // O árbitro é o `db` do teste: um cliente com pool próprio, fora do do serviço.
+        const { resultados, bloqueados } = await comLinhaSegura(db, 'Lancamento', lancamentoId, 2, () => [
           estornarLancamento({ lancamentoId, motivo: `Corrida A #356 (${ronda})`, data: DATA_MARCO }, CTX),
           estornarLancamento({ lancamentoId, motivo: `Corrida B #356 (${ronda})`, data: DATA_MARCO }, CTX),
         ]);
@@ -187,6 +193,7 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
 
         const original = await db.lancamento.findFirst({ where: { id: lancamentoId, tenantId: TENANT_ID } });
         expect(original.status, `ronda ${ronda}: estado do original`).toBe('ESTORNADO');
+        expect(bloqueados, `ronda ${ronda}: estornos bloqueados pelo árbitro`).toBeGreaterThanOrEqual(2);
       }
     },
     120_000,
