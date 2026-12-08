@@ -6,8 +6,8 @@
  * 1. Os dois layouts com barra lateral (`(dashboard)/layout.tsx` e `dashboard/layout.tsx`) passam à
  *    `AppSidebar` (e ao cliente, via `PermissoesEfectivasProvider`) as permissões EFECTIVAS, obtidas
  *    por `permissoesDoPedido()` — nunca `session.user.permissions` (papel sem módulos).
- * 2. `usePermissions` e o shim `auth-context` não leem as permissões da sessão; o provider novo é um
- *    módulo `'use client'`.
+ * 2. `usePermissions` não lê as permissões da sessão; o provider novo é um módulo `'use client'`.
+ *    (O shim `lib/auth-context.tsx` foi apagado no #724.)
  * 3. O /dashboard e o /analytics obtêm o estado por `contextoModulos(tenantId)` e decidem cada secção
  *    de KPI por `seccaoDeKpiVisivel` (o comportamento da função prova-se em `lib/__tests__/modulos-kpi`).
  *
@@ -63,7 +63,7 @@ describe('layouts — permissões efectivas para a barra lateral e o cliente', (
 });
 
 describe('cliente — nenhum hook lê as permissões da sessão', () => {
-  for (const rel of ['hooks/usePermissions.ts', 'lib/auth-context.tsx']) {
+  for (const rel of ['hooks/usePermissions.ts']) {
     it(`${rel} não lê session.user.permissions`, () => {
       expect(codigo(rel)).not.toMatch(LEITURA_SESSAO);
     });
