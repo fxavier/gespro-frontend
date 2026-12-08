@@ -75,7 +75,6 @@ describe.skipIf(skip)('#41 — gestão de tenants só pelo administrador de plat
     return {
       nome: t.nome,
       deletedAt: t.deletedAt,
-      statusAtivo: cfg.statusAtivo,
       regimeIva: cfg.regimeIva,
       taxa: cfg.taxaIvaDefault.toString(),
       plano: ass.planoAssinatura,

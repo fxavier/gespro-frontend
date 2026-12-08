@@ -12,7 +12,8 @@
  *   E1 `tenantAdminService.actualizarDadosEmpresa(input, ctx)` grava, no tenant de `ctx.tenantId`,
  *      `Tenant.nome`, `Tenant.nuit` e, na `ConfiguracaoFiscal`, `regimeIva`, `endereco`, `cidade`,
  *      `provincia`, `codigoPostal`, `email`, `telefone`; devolve o `TenantRow` actualizado.
- *      `slug`, `planoAssinatura` e `statusAtivo` ficam como estavam. Outro tenant não muda.
+ *      `slug`, `planoAssinatura` e o estado do tenant (`Tenant.deletedAt`; o `statusAtivo` saiu no
+ *      #725) ficam como estavam. Outro tenant não muda.
  *   E2 NUIT já usado por OUTRO tenant → `BusinessRuleError` (`NUIT_DUPLICADO`, ou o
  *      `TENANT_DUPLICADO` que o `criar` já usa) — nunca o P2002 cru (500) — e NADA muda (nem o
  *      nome enviado no mesmo pedido). Manter o próprio NUIT não é duplicado.
@@ -145,7 +146,6 @@ describe.skipIf(skip)('#177 — dados da empresa e configuração fiscal — DB 
         codigoPostal: '2100',
         email: 'antigo@ecf177.mz',
         telefone: '820000177',
-        statusAtivo: true,
       },
     });
     await db.auditLog.deleteMany({ where: { tenantId: { in: [TENANT, OUTRO, SEM_CFG] } } });
@@ -254,8 +254,10 @@ describe.skipIf(skip)('#177 — dados da empresa e configuração fiscal — DB 
       codigoPostal: DADOS.codigoPostal,
       email: DADOS.email,
       telefone: DADOS.telefone,
-      statusAtivo: true,
     });
+    // O estado do tenant é `Tenant.deletedAt` (#725): continua activo e a cópia já não existe.
+    expect(t.deletedAt).toBeNull();
+    expect(c).not.toHaveProperty('statusAtivo');
     // O plano é da Assinatura (ADR-0027 §5, ADR-0049 §1): a configuração fiscal não o tem.
     expect(c).not.toHaveProperty('planoAssinatura');
     expect(c.id, 'a configuração é actualizada, não substituída').toBe(cfgId);
@@ -382,7 +384,10 @@ describe.skipIf(skip)('#177 — dados da empresa e configuração fiscal — DB 
     // não tem plano, issue #524) nem à Assinatura do tenant, que fica exactamente como estava.
     expect(c).not.toHaveProperty('planoAssinatura');
     expect(await db.assinatura.findMany({ where: { tenantId: TENANT } })).toEqual(antesAssinatura);
-    expect(c.statusAtivo).toBe(true);
+    // O `statusAtivo: false` enviado não desactiva o tenant: o dono do estado (`Tenant.deletedAt`,
+    // #725) fica nulo e a coluna-cópia já não existe.
+    expect(t.deletedAt).toBeNull();
+    expect(c).not.toHaveProperty('statusAtivo');
     expect(c.regimeIva).toBe('SIMPLIFICADO');
 
     expect(await lerTenant(OUTRO)).toEqual(antesOutroT);
