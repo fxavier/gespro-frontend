@@ -242,6 +242,17 @@ aberto (`valorRestante`, `dataVencimento` civil), a sessão ABERTA, as facturas 
 `ContaBancaria` activas. A seguir, `Decimal` à mão: bucket = semana a partir da referência; vencidas
 vão para o 1.º bucket; saldo em cadeia; PESSIMISTA sem as entradas vencidas há mais de 90 dias.
 
+**Re-derivação #718 (2026-12-08) — só o saldo.** As goldens correm agora no job `integration`
+(`apps/erp/test/integration/financas-golden/`), num tenant `demo` semeado pelo `prisma/seed/index.ts` no
+Postgres efémero com o relógio do seed ancorado em 2026-09-23. As listagens SQL desse tenant batem com as de
+cima número a número (121: 4 624 081,20 D / 388 100,00 C, 94 + 5 partidas `LANCADO`, nenhuma depois da
+referência; 123 sem partidas; `CXS/2026/000008` ABERTA com `fundoInicial` 5 000,00 e coluna `totalEntradas`
+719 106,60). O que mudou foi a regra: desde o #92 (`f4caf813`, 2026-10-07) a sessão ABERTA entra por
+`fundoInicial + Σ MovimentoCaixa` (as colunas são a fotografia do fecho), e o seed não escreve nenhum
+`MovimentoCaixa` (0 no tenant). A sessão vale 5 000,00, o `saldoAbertura` passa a **4 240 981,20** e cada
+`saldoInicial`/`saldoFinal` desce 719 106,60 (BASE: menor 4 010 621,84; PESSIMISTA: menor 3 290 179,68; nenhum
+negativo). Entradas, saídas, datas, vencidas, perfil e fronteiras ficam como estavam.
+
 ### CRUD de compromissos (nó L5, tasks 5.0–5.2 + bis/ter/quater/quinquies — entregue 2026-09-21)
 
 `listarCompromissos` (cursor via `paginate`, ordem estável `(dataPrevista, id)`), `obterCompromisso`,

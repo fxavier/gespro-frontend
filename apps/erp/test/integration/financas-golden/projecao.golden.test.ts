@@ -26,6 +26,14 @@ import { Prisma } from '@prisma/client';
 // O relógio é pinado (só `Date`) em `instanteReferencia`: o seed gera datas
 // RELATIVAS ao dia da execução, e a projecção lê «hoje» — sem pinar, a
 // fixture apodreceria um dia depois de escrita.
+//
+// Re-derivação #718 (2026-12-08), à mão, só do SALDO: o #92 (2026-10-07) passou a
+// derivar a sessão de caixa ABERTA dos MovimentoCaixa (as colunas totalEntradas/
+// totalSaidas são a fotografia do fecho). O seed não escreve movimentos (SQL: 0 no
+// tenant), logo CXS/2026/000008 vale fundoInicial 5000.00 e não 724106.60; o
+// saldoAbertura passa de 4960087.80 a 4240981.20 e toda a cadeia de saldos desce
+// 719106.60. Entradas, saídas e datas ficam — o seed ancorado reproduz-as. Ver o
+// `$descricao` e o `$saldoAbertura` da fixture.
 // ---------------------------------------------------------------------------
 import { projetarTesouraria } from '@/server/services/financas/projecao.service';
 import { diaCivilEmMaputo } from '@/server/services/financas/contabilidade.service';
