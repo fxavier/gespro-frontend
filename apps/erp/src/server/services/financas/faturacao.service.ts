@@ -48,6 +48,7 @@ import { formatarData } from '@/lib/format-date';
 import { vencimentoJaPassou } from '@/lib/periodo-fiscal';
 import { exigirClienteAtivoParaCredito } from '@/lib/cliente-credito';
 import { motivoIsencaoEmFalta } from '@/lib/nota-debito';
+import { arredondarLinha, somarLinhas } from '@/lib/vendas-totais';
 import {
   motivoIsencaoAutomatico,
   serializarDocumentoParaHash,
@@ -142,15 +143,31 @@ function transitarCotacao(atual: StatusCotacaoComercial, alvo: StatusCotacaoCome
   }
 }
 
+/**
+ * #723: o núcleo não confia nos totais do chamador — recalcula cada linha pela regra única
+ * (`arredondarLinha` sobre q·p − desconto) e recusa a divergência. O documento é append-only:
+ * um total que não bate com as linhas não se corrige depois.
+ */
+function exigirTotaisDasLinhas(linhas: EmitirFaturaInput['linhas']): void {
+  linhas.forEach((l, i) => {
+    const base = new Prisma.Decimal(String(l.quantidade)).mul(String(l.precoUnitario)).minus(String(l.desconto));
+    const esperado = arredondarLinha(base, l.taxaIva);
+    if (
+      !esperado.subtotal.equals(l.subtotal) ||
+      !esperado.ivaItem.equals(l.ivaItem) ||
+      !esperado.total.equals(l.total)
+    ) {
+      throw new BusinessRuleError(
+        'TOTAIS_NAO_BATEM',
+        `Os totais da linha ${i + 1} não batem com a quantidade, o preço, o desconto e a taxa de IVA.`,
+      );
+    }
+  });
+}
+
 /** Calcula subtotais de linhas (input já transformado pelo Zod) */
 function calcularTotaisLinhas(linhas: EmitirFaturaInput['linhas']) {
-  let subtotal = new Prisma.Decimal(0);
-  let ivaTotal = new Prisma.Decimal(0);
-
-  for (const l of linhas) {
-    subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-    ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-  }
+  const { subtotal, ivaTotal } = somarLinhas(linhas);
 
   return {
     subtotal,
@@ -965,6 +982,7 @@ export async function emitirDocumentoEmTx(
 ): Promise<FaturaCompleta> {
   const { tipoSerie = 'FATURA', pagamentos } = opcoes;
   exigirMotivoIsencao(input.linhas);
+  exigirTotaisDasLinhas(input.linhas);
   const totais = calcularTotaisLinhas(input.linhas);
   const ZERO = new Prisma.Decimal(0);
   if (pagamentos) {
@@ -1018,9 +1036,9 @@ export async function emitirDocumentoEmTx(
     precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
     desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
     taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-    subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-    ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-    total: new Prisma.Decimal(l.total.toFixed(2)),
+    subtotal: new Prisma.Decimal(l.subtotal),
+    ivaItem: new Prisma.Decimal(l.ivaItem),
+    total: new Prisma.Decimal(l.total),
     motivoIsencao: motivoIsencaoDaLinha(l),
     ordemLinha: l.ordemLinha ?? i,
   }));
@@ -1383,12 +1401,7 @@ export async function emitirNotaCreditoEmTx(
     throw new BusinessRuleError('FATURA_CANCELADA', 'Não é possível emitir NC para factura cancelada');
   }
 
-  let subtotal = new Prisma.Decimal(0);
-  let ivaTotal = new Prisma.Decimal(0);
-  for (const l of input.linhas) {
-    subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-    ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-  }
+  const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
   // Nunca se credita mais do que a factura: Σ NC não canceladas + esta ≤ total. Com a factura
   // trancada acima, duas NC concorrentes não passam ambas esta verificação (ADR-0041 §8).
@@ -1442,9 +1455,9 @@ export async function emitirNotaCreditoEmTx(
           precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
           desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
           taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-          subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-          ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-          total: new Prisma.Decimal(l.total.toFixed(2)),
+          subtotal: new Prisma.Decimal(l.subtotal),
+          ivaItem: new Prisma.Decimal(l.ivaItem),
+          total: new Prisma.Decimal(l.total),
           motivoIsencao: motivoIsencaoDaLinha(l),
           ordemLinha: l.ordemLinha ?? i,
         },
@@ -1978,12 +1991,7 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
     await exigirPeriodoSemIvaApurado(tx, input.dataEmissao, ctx.tenantId, undefined, SO_APURAMENTO);
     const { numero, serieDocumentoId } = await numerarDocumento(tx, 'NOTA_DEBITO', ctx, input.dataEmissao);
 
-    let subtotal = new Prisma.Decimal(0);
-    let ivaTotal = new Prisma.Decimal(0);
-    for (const l of input.linhas) {
-      subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-      ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-    }
+    const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
     const nd = await tx.notaDebito.create({
       data: {
@@ -2019,9 +2027,9 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
             precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
             desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
             taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-            subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-            ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-            total: new Prisma.Decimal(l.total.toFixed(2)),
+            subtotal: new Prisma.Decimal(l.subtotal),
+            ivaItem: new Prisma.Decimal(l.ivaItem),
+            total: new Prisma.Decimal(l.total),
             motivoIsencao: motivoIsencaoDaLinha(l),
             ordemLinha: l.ordemLinha ?? i,
           },
@@ -2214,12 +2222,7 @@ export async function criarProforma(input: CriarProformaInput, ctx: Ctx): Promis
 
     const { numero, serieDocumentoId } = await numerarDocumento(tx, 'PROFORMA', ctx, input.dataEmissao);
 
-    let subtotal = new Prisma.Decimal(0);
-    let ivaTotal = new Prisma.Decimal(0);
-    for (const l of input.linhas) {
-      subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-      ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-    }
+    const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
     const proforma = await tx.proforma.create({
       data: {
@@ -2252,9 +2255,9 @@ export async function criarProforma(input: CriarProformaInput, ctx: Ctx): Promis
             precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
             desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
             taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-            subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-            ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-            total: new Prisma.Decimal(l.total.toFixed(2)),
+            subtotal: new Prisma.Decimal(l.subtotal),
+            ivaItem: new Prisma.Decimal(l.ivaItem),
+            total: new Prisma.Decimal(l.total),
             ordemLinha: l.ordemLinha ?? i,
           },
         }),
@@ -2317,9 +2320,9 @@ export async function converterProformaEmFatura(id: string, ctx: Ctx): Promise<F
           precoUnitario: l.precoUnitario.toNumber(),
           desconto: l.desconto.toNumber(),
           taxaIva: l.taxaIva.toNumber(),
-          subtotal: l.subtotal.toNumber(),
-          ivaItem: l.ivaItem.toNumber(),
-          total: l.total.toNumber(),
+          subtotal: l.subtotal.toFixed(2),
+          ivaItem: l.ivaItem.toFixed(2),
+          total: l.total.toFixed(2),
           ...(l.taxaIva.isZero() ? { motivoIsencao } : {}),
           ordemLinha: l.ordemLinha,
         })),
@@ -2383,12 +2386,7 @@ export async function criarCotacaoComercial(input: CriarCotacaoComercialInput, c
 
     const { numero, serieDocumentoId } = await numerarDocumento(tx, 'COTACAO_COMERCIAL', ctx, input.dataEmissao);
 
-    let subtotal = new Prisma.Decimal(0);
-    let ivaTotal = new Prisma.Decimal(0);
-    for (const l of input.linhas) {
-      subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-      ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-    }
+    const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
     const cotacao = await tx.cotacaoComercial.create({
       data: {
@@ -2422,9 +2420,9 @@ export async function criarCotacaoComercial(input: CriarCotacaoComercialInput, c
             precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
             desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
             taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-            subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-            ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-            total: new Prisma.Decimal(l.total.toFixed(2)),
+            subtotal: new Prisma.Decimal(l.subtotal),
+            ivaItem: new Prisma.Decimal(l.ivaItem),
+            total: new Prisma.Decimal(l.total),
             ordemLinha: l.ordemLinha ?? i,
           },
         }),

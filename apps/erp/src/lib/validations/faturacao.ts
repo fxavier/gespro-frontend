@@ -97,9 +97,10 @@ export const LinhaDocumentoSchema = z
   })
   .transform((l) => {
     // #570: Decimal, meio para cima — a mesma função da linha do POS (`vendas-totais.ts`).
+    // #723: devolve strings a 2 casas — o dinheiro nunca passa por `number`.
     const base = new Prisma.Decimal(String(l.quantidade)).mul(String(l.precoUnitario)).minus(String(l.desconto));
     const { subtotal, ivaItem, total } = arredondarLinha(base, l.taxaIva);
-    return { ...l, subtotal: subtotal.toNumber(), ivaItem: ivaItem.toNumber(), total: total.toNumber() };
+    return { ...l, subtotal: subtotal.toFixed(2), ivaItem: ivaItem.toFixed(2), total: total.toFixed(2) };
   });
 
 export type LinhaDocumentoInput = z.infer<typeof LinhaDocumentoSchema>;

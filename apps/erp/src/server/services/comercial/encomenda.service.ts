@@ -19,7 +19,7 @@ import { prismaBase } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { exigirClienteParaCredito } from '@/lib/cliente-credito';
-import { arredondarLinha } from '@/lib/vendas-totais';
+import { arredondarLinha, somarLinhas } from '@/lib/vendas-totais';
 import type { Ctx } from '@/server/services/types';
 import type { IStockService } from '@/server/services/inventario/stock.interface';
 import type { ICaixaService, IFaturacaoService, RegistarMovimentoCaixaInput } from '@/server/services/financas';
@@ -211,17 +211,8 @@ function calcularTotaisItens(itens: CreateEncomendaInput['itens']): {
   iva: Prisma.Decimal;
   total: Prisma.Decimal;
 } {
-  let subtotal = new Prisma.Decimal(0);
-  let iva = new Prisma.Decimal(0);
-
-  for (const item of itens) {
-    const linha = linhaEncomenda(item, '');
-    subtotal = subtotal.plus(linha.subtotal);
-    iva = iva.plus(linha.ivaItem);
-  }
-
-  // total = sum das linhas já arredondadas → round(s+i) == round(s)+round(i)
-  return { subtotal: subtotal.toDP(2), iva: iva.toDP(2), total: subtotal.toDP(2).plus(iva.toDP(2)) };
+  const { subtotal, ivaTotal, total } = somarLinhas(itens.map((item) => linhaEncomenda(item, '')));
+  return { subtotal, iva: ivaTotal, total };
 }
 
 const DIA_MS = 24 * 60 * 60 * 1000;

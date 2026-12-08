@@ -37,7 +37,7 @@ describe('LinhaDocumentoSchema.taxaIva', () => {
   it('aceita 0 e preserva-o (ivaItem 0)', () => {
     const r = LinhaDocumentoSchema.parse({ ...linhaBase, taxaIva: 0 });
     expect(Object.is(r.taxaIva, 0)).toBe(true);
-    expect(r.ivaItem).toBe(0);
+    expect(r.ivaItem).toBe('0.00'); // #723: string a 2 casas
   });
 
   it('recusa 0.17 com a mensagem EXACTA da faturação', () => {

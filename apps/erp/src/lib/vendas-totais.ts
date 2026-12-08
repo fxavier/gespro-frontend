@@ -48,17 +48,26 @@ export function arredondarLinha(base: Valor, taxaIva: Valor): LinhaTotaisVendaPO
   return { subtotal: sub, ivaItem: iva, total: sub.plus(iva) };
 }
 
-export function calcularTotaisVendaPOS(itens: readonly ItemTotaisVendaPOS[]): TotaisVendaPOS {
+/**
+ * Totais de um documento = Σ das linhas já arredondadas (#723) — a ÚNICA soma, usada pelo POS,
+ * Factura, NC, ND, Proforma, Cotação e Encomenda.
+ */
+export function somarLinhas(linhas: ReadonlyArray<{ subtotal: Valor; ivaItem: Valor }>) {
   let subtotal = new Prisma.Decimal(0);
   let ivaTotal = new Prisma.Decimal(0);
-  const linhas = itens.map((i) => {
-    const linha = arredondarLinha(
+  for (const l of linhas) {
+    subtotal = subtotal.plus(D(l.subtotal));
+    ivaTotal = ivaTotal.plus(D(l.ivaItem));
+  }
+  return { subtotal, ivaTotal, total: subtotal.plus(ivaTotal) };
+}
+
+export function calcularTotaisVendaPOS(itens: readonly ItemTotaisVendaPOS[]): TotaisVendaPOS {
+  const linhas = itens.map((i) =>
+    arredondarLinha(
       D(i.quantidade).mul(D(i.precoUnitario)).mul(D(100).minus(D(i.desconto ?? 0))).div(100),
       i.taxaIva,
-    );
-    subtotal = subtotal.plus(linha.subtotal);
-    ivaTotal = ivaTotal.plus(linha.ivaItem);
-    return linha;
-  });
-  return { linhas, subtotal, ivaTotal, total: subtotal.plus(ivaTotal) };
+    ),
+  );
+  return { linhas, ...somarLinhas(linhas) };
 }

@@ -257,9 +257,10 @@ describe('#625 · coerção da taxaIva (LinhaDocumento)', () => {
       desconto: 0,
       taxaIva: 0.16,
       ordemLinha: 0,
-      subtotal: 20,
-      ivaItem: 3.2,
-      total: 23.2,
+      // #723: strings a 2 casas (tipo), mesmos valores.
+      subtotal: '20.00',
+      ivaItem: '3.20',
+      total: '23.20',
     });
   });
 
