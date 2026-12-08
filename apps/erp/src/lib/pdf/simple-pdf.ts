@@ -57,7 +57,7 @@ function escaparTexto(s: string): string {
   return out;
 }
 
-export function gerarPdf(textos: PdfTexto[], linhas: PdfLinha[] = []): Uint8Array {
+export function gerarPdf(textos: PdfTexto[], linhas: PdfLinha[] = []): Uint8Array<ArrayBuffer> {
   const partes: string[] = [];
   for (const t of textos) {
     const fonte = t.negrito ? '/F2' : '/F1';

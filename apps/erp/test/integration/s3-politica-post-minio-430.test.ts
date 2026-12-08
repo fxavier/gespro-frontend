@@ -42,14 +42,14 @@ let minio: StartedTestContainer | null = null;
 let endpoint = '';
 let admin: S3Client;
 
-function bytes(n: number): Uint8Array {
+function bytes(n: number): Uint8Array<ArrayBuffer> {
   const b = new Uint8Array(n);
   b.set([37, 80, 68, 70]); // %PDF
   return b;
 }
 
 /** Monta o multipart: campos pela ordem, ficheiro em último (o S3 ignora o que vem depois). */
-function formulario(fields: Record<string, string>, conteudo: Uint8Array, nome = 'doc.pdf'): FormData {
+function formulario(fields: Record<string, string>, conteudo: Uint8Array<ArrayBuffer>, nome = 'doc.pdf'): FormData {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
   fd.append('file', new Blob([conteudo], { type: CT }), nome);
