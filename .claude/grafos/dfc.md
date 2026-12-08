@@ -66,7 +66,7 @@ adr ─► contratos⚙ ─► oraculos ─► nucleo ─► seed-v ─► seed�
   **BLOCKER automático**, verificado pelo orquestrador no fim de cada nó de autor com
   `git diff --stat <commit do nó -v>..HEAD -- <lista>`:
   - `apps/erp/src/server/services/financas/__tests__/{dfc.property,mapeamento-versao.property,dfc-coerencia-caixa}.test.ts`
-  - `apps/erp/src/server/services/financas/__tests__/fixtures/dfc-seed-demo.json` e os testes de I9/I10
+  - `apps/erp/test/integration/financas-golden/fixtures/dfc-seed-demo.json` e os testes de I9/I10 (movidos de `src/server/services/financas/__tests__/` pelo #718)
   - os casos DFC de `apps/erp/src/server/provisioning/__tests__/tenant-bootstrap.test.ts`
   - os testes de `config-v` e de `export-v`
   - `apps/erp/e2e/18-dfc.spec.ts`
