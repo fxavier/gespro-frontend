@@ -66,7 +66,8 @@ export const SOFT_DELETE_MODELS = new Set<string>(
 
 // Operações cujo `where` recebe injecção de tenantId (+ soft delete).
 const INJECT_WHERE = new Set([
-  'findMany', 'findFirst', 'findFirstOrThrow', 'updateMany', 'deleteMany', 'count', 'aggregate', 'groupBy',
+  'findMany', 'findFirst', 'findFirstOrThrow', 'updateMany', 'updateManyAndReturn', 'deleteMany', 'count',
+  'aggregate', 'groupBy',
 ]);
 // Operações cujo `data` recebe tenantId.
 const INJECT_DATA = new Set(['create', 'createMany', 'createManyAndReturn']);
