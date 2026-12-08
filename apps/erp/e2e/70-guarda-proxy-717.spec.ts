@@ -62,6 +62,20 @@ async function pedirHtml(page: Page, caminho: string): Promise<string> {
   return res.text();
 }
 
+/**
+ * Sessão de quem? Afirma o e-mail pela própria app antes de qualquer pedido forjado: um payload
+ * «do OPERADOR» que vem de outra sessão não prova nada.
+ */
+async function entrarComo(page: Page, user: { email: string; password: string }): Promise<void> {
+  await loginAs(page, user);
+  const esperado = await comBaseDados(async (c) => {
+    const r = await c.query<{ id: string }>(`SELECT id FROM "User" WHERE lower(email) = lower($1)`, [user.email]);
+    return r.rows[0]?.id;
+  });
+  const sessao = await (await page.request.get('/api/auth/session')).json();
+  expect(sessao?.user?.id, `a sessão não é de ${user.email}`).toBe(esperado);
+}
+
 async function tenantDemoId(): Promise<string> {
   return comBaseDados(async (c) => {
     const r = await c.query<{ id: string }>(`SELECT id FROM "Tenant" WHERE slug = 'demo' LIMIT 1`);
@@ -119,6 +133,15 @@ async function lerModulo(tenantId: string, modulo: string): Promise<boolean | nu
 
 const definirTickets = (tenantId: string, ligado: boolean) => definirModulo(tenantId, 'TICKETS', ligado);
 
+/**
+ * Contextos SEM sessão herdada. `browser.newContext()` herda o `storageState` do projecto `e2e`
+ * (o admin.json do setup): no CI (PR #779) o contexto «do OPERADOR» manteve a sessão do ADMIN
+ * depois do login (trace: `/api/auth/session` com o id do admin e 315 permissões antes e depois do
+ * POST /auth/login) e o caso 01 «viu» o AuditLog por ser ADMIN, não por falha da guarda.
+ */
+const SEM_SESSAO = { storageState: { cookies: [], origins: [] } };
+test.use(SEM_SESSAO);
+
 test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjados', () => {
   test.describe.configure({ mode: 'serial' });
   let tenantId: string;
@@ -139,17 +162,17 @@ test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjado
     const ids = await entityIdsRecentes(tenantId);
     expect(ids.length, 'o tenant demo não tem AuditLog para provar nada').toBeGreaterThan(0);
 
-    const ctxAdmin = await browser.newContext();
+    const ctxAdmin = await browser.newContext(SEM_SESSAO);
     const admin = await ctxAdmin.newPage();
-    await loginAs(admin, USERS.admin);
+    await entrarComo(admin, USERS.admin);
     const controlo = await pedirRsc(admin, '/core-tenancy/auditoria');
     expect(controlo).toContain('Registo de Auditoria');
     expect(ids.some((id) => controlo.includes(id)), 'controlo: o ADMIN devia ver entityIds do AuditLog').toBe(true);
     await ctxAdmin.close();
 
-    const ctxOp = await browser.newContext();
+    const ctxOp = await browser.newContext(SEM_SESSAO);
     const op = await ctxOp.newPage();
-    await loginAs(op, USERS.operador);
+    await entrarComo(op, USERS.operador);
     const payload = await pedirRsc(op, '/core-tenancy/auditoria');
     expect(ids.filter((id) => payload.includes(id)), 'entityIds do AuditLog no payload do OPERADOR').toEqual([]);
     expect(payload).not.toContain('Registo de Auditoria');
@@ -164,16 +187,16 @@ test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjado
     test.setTimeout(90_000);
     const outros = [USERS.admin.email, USERS.gestor.email, USERS.financeiro.email, USERS.leitura.email];
 
-    const ctxAdmin = await browser.newContext();
+    const ctxAdmin = await browser.newContext(SEM_SESSAO);
     const admin = await ctxAdmin.newPage();
-    await loginAs(admin, USERS.admin);
+    await entrarComo(admin, USERS.admin);
     const controlo = await pedirRsc(admin, '/core-tenancy/utilizadores');
     expect(controlo, 'controlo: o ADMIN devia ver o e-mail do gestor').toContain(USERS.gestor.email);
     await ctxAdmin.close();
 
-    const ctxOp = await browser.newContext();
+    const ctxOp = await browser.newContext(SEM_SESSAO);
     const op = await ctxOp.newPage();
-    await loginAs(op, USERS.operador);
+    await entrarComo(op, USERS.operador);
     const payload = await pedirRsc(op, '/core-tenancy/utilizadores');
     expect(outros.filter((e) => payload.includes(e)), 'e-mails de outros utilizadores no payload').toEqual([]);
     expect(payload).toContain('sem-permissao');
@@ -189,9 +212,9 @@ test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjado
     const numeros = await numerosTickets(tenantId);
     expect(numeros.length, 'o tenant demo não tem tickets para provar nada').toBeGreaterThan(0);
 
-    const ctx = await browser.newContext();
+    const ctx = await browser.newContext(SEM_SESSAO);
     const admin = await ctx.newPage();
-    await loginAs(admin, USERS.admin);
+    await entrarComo(admin, USERS.admin);
 
     const controlo = await pedirRsc(admin, '/tickets/lista');
     expect(numeros.some((n) => controlo.includes(n)), 'controlo: com TICKETS ligado, o payload traz tickets').toBe(true);
@@ -213,9 +236,9 @@ test.describe('70 — #717 guarda de página no proxy contra pedidos RSC forjado
   test('04 — módulo INVENTARIO DESLIGADO: o ADMIN não lê /stock/reposicao por RSC forjado', async ({ browser }) => {
     test.setTimeout(90_000);
     test.skip(inventarioOriginal !== true, 'INVENTARIO tem de estar ligado no tenant demo para o controlo');
-    const ctx = await browser.newContext();
+    const ctx = await browser.newContext(SEM_SESSAO);
     const admin = await ctx.newPage();
-    await loginAs(admin, USERS.admin);
+    await entrarComo(admin, USERS.admin);
 
     const controlo = await pedirRsc(admin, '/stock/reposicao');
     expect(controlo, 'controlo: com INVENTARIO ligado, a página vem no payload').toContain('Reposição de Stock');
