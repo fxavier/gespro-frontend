@@ -1,11 +1,22 @@
+// #718 — ONDE CORRE AGORA: no job `integration` do CI (Testcontainers), sem `noCI`.
+// O tenant `demo` é semeado pelo `prisma/seed/index.ts` real no Postgres EFÉMERO, com o
+// relógio do processo do seed ancorado no dia civil da derivação, 2026-09-23
+// (`helpers/seed-demo-ancorado.ts`); a primeira golden do run semeia, as outras reutilizam.
+// Onde este cabeçalho diz «base local», leia-se esse tenant efémero: já não depende do dia
+// em que alguém correu `pnpm db:seed` nem de resíduos de uso manual. As sentinelas
+// («a base tem resíduos») ficam: num tenant novo deixam de apanhar lixo manual e passam a
+// apanhar DERIVA DO SEED (uma alteração a prisma/seed/* que mude o estado de que os números
+// dependem) — falham primeiro, com a lista, em vez de 40 asserções incompreensíveis.
+import { semBaseEfemera } from './helpers/base-efemera';
+import { garantirSeedDemoAncorado } from './helpers/seed-demo-ancorado';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import type { FiltroDFCInput } from '@/lib/validations/fluxo-caixa';
-import { gerarDRE } from '../contabilidade.service';
-import { ERROS_DFC, temImpedimentos } from '../dfc.interface';
-import type { DFC, IDfcService, ResultadoDFC } from '../dfc.interface';
+import { gerarDRE } from '@/server/services/financas/contabilidade.service';
+import { ERROS_DFC, temImpedimentos } from '@/server/services/financas/dfc.interface';
+import type { DFC, IDfcService, ResultadoDFC } from '@/server/services/financas/dfc.interface';
 // ---------------------------------------------------------------------------
 // GOLDEN da DFC + I9 + I10 (cross-tenant) + V4 (invertido) — nó `servico-v`
 // do grafo dfc (ticket 5.3), escrito pelo verificador-fluxo-caixa ANTES de
@@ -21,12 +32,12 @@ import type { DFC, IDfcService, ResultadoDFC } from '../dfc.interface';
 // DRE existentes e da tabela de mapeamento semeada — nunca de gerarDFC. NUNCA
 // `vitest -u`. FICHEIRO PROTEGIDO (grafo dfc): alterá-lo num nó feat-* é BLOCKER.
 //
-// Corre contra a BASE LOCAL (tenant demo), só leituras. Sem DATABASE_URL, salta.
+// Corre contra o tenant demo do Postgres efémero (#718), só leituras. Sem Docker, salta.
 // ---------------------------------------------------------------------------
 import {
   contasNaoMapeadas as contasNaoMapeadasImpl,
   gerarDFC as gerarDFCImpl,
-} from '../dfc.service';
+} from '@/server/services/financas/dfc.service';
 import {
   compararDFC,
   D,
@@ -42,13 +53,6 @@ import {
 const gerarDFC: IDfcService['gerarDFC'] = gerarDFCImpl;
 const contasNaoMapeadas: IDfcService['contasNaoMapeadas'] = contasNaoMapeadasImpl;
 
-const hasDB = Boolean(process.env.DATABASE_URL);
-// Só na base LOCAL (issue #237): estes oráculos comparam a base semeada do tenant `demo` com
-// uma fixture derivada do seed num dia civil fixo. No CI a base é semeada no dia da corrida e a
-// fixture nunca bate, por isso não correm lá (o GitHub Actions define CI=true em todos os passos).
-// Localmente continuam a correr dentro do `pnpm check`, com as mesmas asserções.
-const noCI = Boolean(process.env.CI);
-
 /** O mapa saiu (não impedimentos). Falha com a lista, se não saiu. */
 function exigirMapa(r: ResultadoDFC, onde: string): DFC {
   if (temImpedimentos(r)) {
@@ -57,7 +61,7 @@ function exigirMapa(r: ResultadoDFC, onde: string): DFC {
   return r;
 }
 
-describe.skipIf(!hasDB || noCI)('DFC do seed demo — golden, I9, I10, V4 (contra a base local)', () => {
+describe.skipIf(semBaseEfemera)('DFC do seed demo — golden, I9, I10, V4 (contra a base local)', () => {
   let ctx: { tenantId: string; userId: string };
   let periodos: Map<string, PeriodoSeed>;
   let versaoDoSeed: { id: string; numero: number; estado: string };
@@ -74,13 +78,14 @@ describe.skipIf(!hasDB || noCI)('DFC do seed demo — golden, I9, I10, V4 (contr
   const noTenant = <T>(fn: () => Promise<T>, c = ctx): Promise<T> => runWithTenantContext(c, fn);
 
   beforeAll(async () => {
+    await garantirSeedDemoAncorado();
     ctx = await resolverTenantDemo();
     await verificarSentinelas(ctx.tenantId); // «a base tem resíduos», antes de qualquer número
     periodos = await periodosPorCodigo(ctx.tenantId);
     // A mais recente, lida da base — não a n.º 1: versões posteriores com o
     // conteúdo do seed são aceites (a sentinela acima garante o conteúdo).
     versaoDoSeed = await versaoMaisRecente(ctx.tenantId);
-  });
+  }, 300_000);
 
   afterAll(async () => {
     await prismaBase.$disconnect();

@@ -8,7 +8,19 @@
     "Derivação completa em docs/handoff/feat-22-fluxo-de-caixa.md §Golden fixture.",
     "O seed usa datas RELATIVAS ao dia da execução: esta fixture só é válida com o",
     "relógio pinado em instanteReferencia E com o seed corrido nesse mesmo dia civil.",
-    "Se o seed for re-corrido noutro dia, a fixture tem de ser RE-DERIVADA à mão."
+    "Se o seed for re-corrido noutro dia, a fixture tem de ser RE-DERIVADA à mão.",
+    "#718 (2026-12-08): corre no job integration do CI, num tenant demo semeado pelo",
+    "prisma/seed/index.ts no Postgres efémero com o relógio do seed ancorado em",
+    "2026-09-23 (test/integration/financas-golden/helpers/seed-demo-ancorado.ts).",
+    "As listagens SQL desse tenant reproduzem as da derivação de 2026-09-23 número a",
+    "número (121: 4624081.20 D / 388100.00 C; sessão CXS/2026/000008 fundo 5000.00,",
+    "coluna totalEntradas 719106.60; 0 MovimentoCaixa). Re-derivado À MÃO SÓ o saldo:",
+    "desde o #92 (f4caf813, 2026-10-07, regra da casa e não desta fixture) a sessão",
+    "ABERTA entra por fundoInicial + Σ MovimentoCaixa, e as colunas totalEntradas/",
+    "totalSaidas são a fotografia do FECHO. O seed só escreve a coluna e nenhum",
+    "movimento, logo a sessão vale 5000.00, não 724106.60: saldoAbertura e toda a",
+    "cadeia de saldos (BASE e PESSIMISTA) descem 719106.60. Entradas, saídas, datas,",
+    "vencidas, perfil e fronteiras não mudam. Sem negativo em nenhum cenário."
   ],
   "instanteReferencia": "2026-09-23T16:30:00.000Z",
   "filtro": {
@@ -30,8 +42,8 @@
   "esperado": {
     "dataReferencia": "2026-09-23",
     "cenarioAplicado": "BASE",
-    "saldoAbertura": "4960087.80",
-    "$saldoAbertura": "Conta PGC 121 UMA vez (duas contas bancárias activas nela — ADR-0036 §2-bis): 4624081.20 débito − 388100.00 crédito = 4235981.20; conta PGC 123 sem partidas = 0.00; + sessão ABERTA CXS/2026/000008: 5000.00 + 719106.60 − 0.00 = 724106.60. Total 4960087.80. Somar por conta bancária daria 9196068.40 — é esse o defeito que a fixture tranca.",
+    "saldoAbertura": "4240981.20",
+    "$saldoAbertura": "Conta PGC 121 UMA vez (três contas bancárias activas nela — ADR-0036 §2-bis): 4624081.20 débito − 388100.00 crédito = 4235981.20; conta PGC 123 sem partidas = 0.00; + sessão ABERTA CXS/2026/000008 derivada dos movimentos (#92): fundoInicial 5000.00 + Σ entradas 0.00 − Σ saídas 0.00 (o seed não escreve MovimentoCaixa; a coluna totalEntradas 719106.60 é fotografia de fecho e não conta numa sessão aberta) = 5000.00. Total 4240981.20 (antes do #92: 4960087.80). Somar por conta bancária daria 3 × 4235981.20 + 5000.00 = 12712943.60 — é esse o defeito que a fixture tranca.",
     "semOrigensDeSaldo": false,
     "perfilAtraso": {
       "$nota": "64 facturas PAGA na janela de 180 dias, TODAS pagas 30 dias antes do vencimento (atraso cru −30); truncadas por observação a 0 ⇒ média 0, σ 0 (ADR-0036 §10).",
@@ -46,108 +58,108 @@
         "fim": "2026-09-29",
         "entradas": "1063029.64",
         "saidas": "271500.00",
-        "saldoInicial": "4960087.80",
-        "saldoFinal": "5751617.44"
+        "saldoInicial": "4240981.20",
+        "saldoFinal": "5032510.84"
       },
       {
         "inicio": "2026-09-30",
         "fim": "2026-10-06",
         "entradas": "5568.00",
         "saidas": "220500.00",
-        "saldoInicial": "5751617.44",
-        "saldoFinal": "5536685.44"
+        "saldoInicial": "5032510.84",
+        "saldoFinal": "4817578.84"
       },
       {
         "inicio": "2026-10-07",
         "fim": "2026-10-13",
         "entradas": "12707.80",
         "saidas": "96300.00",
-        "saldoInicial": "5536685.44",
-        "saldoFinal": "5453093.24"
+        "saldoInicial": "4817578.84",
+        "saldoFinal": "4733986.64"
       },
       {
         "inicio": "2026-10-14",
         "fim": "2026-10-20",
         "entradas": "13885.20",
         "saidas": "184500.00",
-        "saldoInicial": "5453093.24",
-        "saldoFinal": "5282478.44"
+        "saldoInicial": "4733986.64",
+        "saldoFinal": "4563371.84"
       },
       {
         "inicio": "2026-10-21",
         "fim": "2026-10-27",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "5282478.44",
-        "saldoFinal": "5282478.44"
+        "saldoInicial": "4563371.84",
+        "saldoFinal": "4563371.84"
       },
       {
         "inicio": "2026-10-28",
         "fim": "2026-11-03",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "5282478.44",
-        "saldoFinal": "5282478.44"
+        "saldoInicial": "4563371.84",
+        "saldoFinal": "4563371.84"
       },
       {
         "inicio": "2026-11-04",
         "fim": "2026-11-10",
         "entradas": "0",
         "saidas": "420000.00",
-        "saldoInicial": "5282478.44",
-        "saldoFinal": "4862478.44"
+        "saldoInicial": "4563371.84",
+        "saldoFinal": "4143371.84"
       },
       {
         "inicio": "2026-11-11",
         "fim": "2026-11-17",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4862478.44",
-        "saldoFinal": "4862478.44"
+        "saldoInicial": "4143371.84",
+        "saldoFinal": "4143371.84"
       },
       {
         "inicio": "2026-11-18",
         "fim": "2026-11-24",
         "entradas": "0",
         "saidas": "132750.00",
-        "saldoInicial": "4862478.44",
-        "saldoFinal": "4729728.44"
+        "saldoInicial": "4143371.84",
+        "saldoFinal": "4010621.84"
       },
       {
         "inicio": "2026-11-25",
         "fim": "2026-12-01",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4729728.44",
-        "saldoFinal": "4729728.44"
+        "saldoInicial": "4010621.84",
+        "saldoFinal": "4010621.84"
       },
       {
         "inicio": "2026-12-02",
         "fim": "2026-12-08",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4729728.44",
-        "saldoFinal": "4729728.44"
+        "saldoInicial": "4010621.84",
+        "saldoFinal": "4010621.84"
       },
       {
         "inicio": "2026-12-09",
         "fim": "2026-12-15",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4729728.44",
-        "saldoFinal": "4729728.44"
+        "saldoInicial": "4010621.84",
+        "saldoFinal": "4010621.84"
       },
       {
         "inicio": "2026-12-16",
         "fim": "2026-12-22",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4729728.44",
-        "saldoFinal": "4729728.44"
+        "saldoInicial": "4010621.84",
+        "saldoFinal": "4010621.84"
       }
     ],
     "primeiroDiaNegativo": null,
-    "menorSaldoProjetado": "4729728.44",
+    "menorSaldoProjetado": "4010621.84",
     "vencidasNoPrimeiroBucket": {
       "$nota": "R2.4/4.6-bis: 14 facturas + 3 contas a pagar vencidas e em aberto, no 1.º bucket, assinaladas.",
       "faturas": [
@@ -197,107 +209,107 @@
         "fim": "2026-09-29",
         "entradas": "342587.48",
         "saidas": "271500.00",
-        "saldoInicial": "4960087.80",
-        "saldoFinal": "5031175.28"
+        "saldoInicial": "4240981.20",
+        "saldoFinal": "4312068.68"
       },
       {
         "inicio": "2026-09-30",
         "fim": "2026-10-06",
         "entradas": "5568.00",
         "saidas": "220500.00",
-        "saldoInicial": "5031175.28",
-        "saldoFinal": "4816243.28"
+        "saldoInicial": "4312068.68",
+        "saldoFinal": "4097136.68"
       },
       {
         "inicio": "2026-10-07",
         "fim": "2026-10-13",
         "entradas": "12707.80",
         "saidas": "96300.00",
-        "saldoInicial": "4816243.28",
-        "saldoFinal": "4732651.08"
+        "saldoInicial": "4097136.68",
+        "saldoFinal": "4013544.48"
       },
       {
         "inicio": "2026-10-14",
         "fim": "2026-10-20",
         "entradas": "13885.20",
         "saidas": "184500.00",
-        "saldoInicial": "4732651.08",
-        "saldoFinal": "4562036.28"
+        "saldoInicial": "4013544.48",
+        "saldoFinal": "3842929.68"
       },
       {
         "inicio": "2026-10-21",
         "fim": "2026-10-27",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4562036.28",
-        "saldoFinal": "4562036.28"
+        "saldoInicial": "3842929.68",
+        "saldoFinal": "3842929.68"
       },
       {
         "inicio": "2026-10-28",
         "fim": "2026-11-03",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4562036.28",
-        "saldoFinal": "4562036.28"
+        "saldoInicial": "3842929.68",
+        "saldoFinal": "3842929.68"
       },
       {
         "inicio": "2026-11-04",
         "fim": "2026-11-10",
         "entradas": "0",
         "saidas": "420000.00",
-        "saldoInicial": "4562036.28",
-        "saldoFinal": "4142036.28"
+        "saldoInicial": "3842929.68",
+        "saldoFinal": "3422929.68"
       },
       {
         "inicio": "2026-11-11",
         "fim": "2026-11-17",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4142036.28",
-        "saldoFinal": "4142036.28"
+        "saldoInicial": "3422929.68",
+        "saldoFinal": "3422929.68"
       },
       {
         "inicio": "2026-11-18",
         "fim": "2026-11-24",
         "entradas": "0",
         "saidas": "132750.00",
-        "saldoInicial": "4142036.28",
-        "saldoFinal": "4009286.28"
+        "saldoInicial": "3422929.68",
+        "saldoFinal": "3290179.68"
       },
       {
         "inicio": "2026-11-25",
         "fim": "2026-12-01",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4009286.28",
-        "saldoFinal": "4009286.28"
+        "saldoInicial": "3290179.68",
+        "saldoFinal": "3290179.68"
       },
       {
         "inicio": "2026-12-02",
         "fim": "2026-12-08",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4009286.28",
-        "saldoFinal": "4009286.28"
+        "saldoInicial": "3290179.68",
+        "saldoFinal": "3290179.68"
       },
       {
         "inicio": "2026-12-09",
         "fim": "2026-12-15",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4009286.28",
-        "saldoFinal": "4009286.28"
+        "saldoInicial": "3290179.68",
+        "saldoFinal": "3290179.68"
       },
       {
         "inicio": "2026-12-16",
         "fim": "2026-12-22",
         "entradas": "0",
         "saidas": "0",
-        "saldoInicial": "4009286.28",
-        "saldoFinal": "4009286.28"
+        "saldoInicial": "3290179.68",
+        "saldoFinal": "3290179.68"
       }
     ],
     "primeiroDiaNegativo": null,
-    "menorSaldoProjetado": "4009286.28"
+    "menorSaldoProjetado": "3290179.68"
   }
 }

@@ -116,11 +116,15 @@ O `e2e:funil` espera `NEXT_PUBLIC_APP_URL=http://localhost:3000`; um `.env` com 
 Na suite E2E completa (`workers: 1`, `timeout: 30_000`) cai quase sempre **um** teste por corrida, e nem sempre o mesmo: com o `pnpm dev` a compilar rotas à medida, uma rota fria estoura o tecto. Antes de culpar uma alteração, corre o ficheiro sozinho. Falha conhecida e alheia ao código: `e2e/07-sessao.spec.ts:60` precisa de `AUTH_SESSION_MAX_AGE=8`, que só se aplica quando é o Playwright a arrancar o servidor (`reuseExistingServer`). `e2e/21-nc-proforma-cotacao.spec.ts:84`
 (cancelar NC, `waitForURL` estoura) falha também no `main` desde 2026-10 — por investigar, não é regressão de quem o vê.
 
-**Golden fixture da spec 22** (`src/server/services/financas/__tests__/projecao.golden.test.ts`) corre dentro do
-`pnpm check` contra a **base local** e falha de propósito quando o tenant `demo` não é o do seed: basta um
-compromisso de tesouraria criado à mão, ou um lançamento gravado na conta 123 (Standard Bank), para o `check`
-ficar vermelho sem nenhuma alteração de código. A mensagem diz «a base tem resíduos»: limpa o resíduo, ou
-re-deriva a fixture à mão (handoff da spec 22) — nunca `vitest -u`.
+**Goldens da spec 22 e do ADR-0040** (projecção, DFC, balancete de verificação, sentinela, impedimentos) vivem em
+`test/integration/financas-golden/` e correm na suite de integração (job `integration` do CI), não no `pnpm check`
+(#718). O tenant `demo` é semeado pelo `prisma/seed/index.ts` real numa base **própria** (`gespro_golden`) do
+container efémero, com o relógio do processo do seed ancorado em 2026-09-23 (`helpers/seed-demo-ancorado.ts`) — a
+base local já não conta. Não o semeies na `gespro_test`: um tenant «de 2026-09» que nunca entrou parte o
+`tenant-isolation`, o expurgo (#42) e o slug `demo` do #373. As sentinelas
+(«a base tem resíduos») passam a apanhar **deriva do seed**: mexer em `prisma/seed/*` de forma que mude o
+estado que as fixtures assumem deixa-as vermelhas. Re-deriva a fixture à mão (handoffs da spec 22 / `dfc-servico-v`)
+— nunca `vitest -u`. Correr só estas: `npx vitest run -c vitest.integration.config.ts test/integration/financas-golden/`.
 
 **Scripts ad-hoc de smoke** (Playwright fora da suite): o pacote instalado é `@playwright/test` (não
 `playwright`), e o script tem de viver dentro de `apps/erp/` para o resolver. Em `pnpm dev`, espera

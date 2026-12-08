@@ -20,18 +20,26 @@
 // resíduos» antes de qualquer número. `verificarSentinelas` da DFC não é usada:
 // exige o mês 9 limpo.
 //
-// Só leituras. Sem DATABASE_URL, ou no CI (base semeada noutro dia), salta.
+// Só leituras. Sem Docker (só localmente), salta; no CI corre sempre (#718).
 // NUNCA `vitest -u`. Um agente de implementação que altere este ficheiro é BLOCKER.
 // ---------------------------------------------------------------------------
+// #718 — ONDE CORRE AGORA: no job `integration` do CI (Testcontainers), sem `noCI`.
+// O tenant `demo` é semeado pelo `prisma/seed/index.ts` real no Postgres EFÉMERO, com o
+// relógio do processo do seed ancorado no dia civil da derivação, 2026-09-23
+// (`helpers/seed-demo-ancorado.ts`); a primeira golden do run semeia, as outras reutilizam.
+// Onde este cabeçalho diz «base local», leia-se esse tenant efémero: já não depende do dia
+// em que alguém correu `pnpm db:seed` nem de resíduos de uso manual. As sentinelas
+// («a base tem resíduos») ficam: num tenant novo deixam de apanhar lixo manual e passam a
+// apanhar DERIVA DO SEED (uma alteração a prisma/seed/* que mude o estado de que os números
+// dependem) — falham primeiro, com a lista, em vez de 40 asserções incompreensíveis.
+import { semBaseEfemera } from './helpers/base-efemera';
+import { garantirSeedDemoAncorado } from './helpers/seed-demo-ancorado';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { FILTRO_LANCAMENTO_MAPA, gerarBalanceteVerificacao } from '../contabilidade.service';
+import { FILTRO_LANCAMENTO_MAPA, gerarBalanceteVerificacao } from '@/server/services/financas/contabilidade.service';
 import { D, fixture, resolverTenantDemo } from './helpers/dfc-golden';
-
-const hasDB = Boolean(process.env.DATABASE_URL);
-const noCI = Boolean(process.env.CI);
 
 const EXERCICIO = '2026';
 const ORDENS_LIMPAS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
@@ -126,7 +134,7 @@ async function verificarMesesLimpos(tenantId: string, exercicioId: string): Prom
   if (divergencias.length > 0) falharResiduos(divergencias.join('\n'));
 }
 
-describe.skipIf(!hasDB || noCI)('balancete de verificação PHC — golden do serviço (tenant demo, base local)', () => {
+describe.skipIf(semBaseEfemera)('balancete de verificação PHC — golden do serviço (tenant demo, base local)', () => {
   let ctx: { tenantId: string; userId: string };
   let exercicioId: string;
 
@@ -136,6 +144,7 @@ describe.skipIf(!hasDB || noCI)('balancete de verificação PHC — golden do se
     );
 
   beforeAll(async () => {
+    await garantirSeedDemoAncorado();
     ctx = await resolverTenantDemo();
     const ex = await prismaBase.exercicioContabil.findFirst({
       where: { tenantId: ctx.tenantId, codigo: EXERCICIO },
@@ -144,7 +153,7 @@ describe.skipIf(!hasDB || noCI)('balancete de verificação PHC — golden do se
     if (!ex) throw new Error(`O tenant demo não tem o exercício ${EXERCICIO}. Executa pnpm db:seed.`);
     exercicioId = ex.id;
     await verificarMesesLimpos(ctx.tenantId, exercicioId);
-  });
+  }, 300_000);
 
   afterAll(async () => {
     await prismaBase.$disconnect();

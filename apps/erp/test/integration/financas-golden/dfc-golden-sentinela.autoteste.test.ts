@@ -8,9 +8,20 @@
 //    mais recente diferente do seed, e a falta da versão semeada.
 // Tudo por injecção: a base é só LIDA (para partir do estado real), nunca escrita.
 // ---------------------------------------------------------------------------
-import { afterAll, describe, expect, it, vi } from 'vitest';
+// #718 — ONDE CORRE AGORA: no job `integration` do CI (Testcontainers), sem `noCI`.
+// O tenant `demo` é semeado pelo `prisma/seed/index.ts` real no Postgres EFÉMERO, com o
+// relógio do processo do seed ancorado no dia civil da derivação, 2026-09-23
+// (`helpers/seed-demo-ancorado.ts`); a primeira golden do run semeia, as outras reutilizam.
+// Onde este cabeçalho diz «base local», leia-se esse tenant efémero: já não depende do dia
+// em que alguém correu `pnpm db:seed` nem de resíduos de uso manual. As sentinelas
+// («a base tem resíduos») ficam: num tenant novo deixam de apanhar lixo manual e passam a
+// apanhar DERIVA DO SEED (uma alteração a prisma/seed/* que mude o estado de que os números
+// dependem) — falham primeiro, com a lista, em vez de 40 asserções incompreensíveis.
+import { semBaseEfemera } from './helpers/base-efemera';
+import { garantirSeedDemoAncorado } from './helpers/seed-demo-ancorado';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prismaBase } from '@/server/db/client';
-import type { InstantaneoMapeamento } from '../dfc.interface';
+import type { InstantaneoMapeamento } from '@/server/services/financas/dfc.interface';
 import {
   lerVersoesDoMapeamento,
   resolverTenantDemo,
@@ -19,13 +30,6 @@ import {
   type EstadoVersoesMapeamento,
   type VersaoLida,
 } from './helpers/dfc-golden';
-
-const hasDB = Boolean(process.env.DATABASE_URL);
-// Só na base LOCAL (issue #237): estes oráculos comparam a base semeada do tenant `demo` com
-// uma fixture derivada do seed num dia civil fixo. No CI a base é semeada no dia da corrida e a
-// fixture nunca bate, por isso não correm lá (o GitHub Actions define CI=true em todos os passos).
-// Localmente continuam a correr dentro do `pnpm check`, com as mesmas asserções.
-const noCI = Boolean(process.env.CI);
 
 const RUB = (id: string, codigo: string, atividade: string, ordem: number) => ({
   id,
@@ -111,7 +115,11 @@ describe('sentinela de versões da golden — pura', () => {
   });
 });
 
-describe.skipIf(!hasDB || noCI)('sentinela de versões da golden — a partir do estado REAL da base (só leitura, injecção em memória)', () => {
+describe.skipIf(semBaseEfemera)('sentinela de versões da golden — a partir do estado REAL da base (só leitura, injecção em memória)', () => {
+  beforeAll(async () => {
+    await garantirSeedDemoAncorado();
+  }, 300_000);
+
   afterAll(async () => {
     await prismaBase.$disconnect();
   });
