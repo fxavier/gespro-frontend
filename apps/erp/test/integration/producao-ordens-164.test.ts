@@ -55,6 +55,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -246,11 +247,11 @@ describe.skipIf(skip)('Produção: ciclo de vida da ordem, consumo e entrada de 
     ({ entradaStock } = (await import('@/server/services/inventario/stock.service')) as any);
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `po-164-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO_TENANT, `po-164-o-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `po-164-${sufixo}`],
+      [OUTRO_TENANT, `po-164-o-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     for (const [id, tenantId, tag] of [
       [GESTOR, TENANT, 'gestor'],

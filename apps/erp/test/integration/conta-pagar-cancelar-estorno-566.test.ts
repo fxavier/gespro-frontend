@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -43,7 +44,7 @@ describe.skipIf(skip)('#566 — cancelar conta a pagar estorna o reconhecimento'
     ({ comprasService: compras } = (await import('@/server/services/compras/compras.service')) as any);
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant CP 566', slug: `cp566-${sufixo}`, nuit: `${sufixo}`.slice(-9) } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant CP 566', slug: `cp566-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'Financeiro', keycloakSub: `kc-${USER}` },
     });

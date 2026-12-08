@@ -19,7 +19,8 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { comLinhaSegura, criarArbitro, nuitAleatorio } from './helpers/corrida';
+import { comLinhaSegura, criarArbitro } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -42,7 +43,7 @@ describe.skipIf(skip)('#722 — abertura de reconciliação com tranca (DB efém
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
     arbitro = criarArbitro();
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant reconciliação 722', slug: `rec-722-${TS}`, nuit: nuitAleatorio() } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant reconciliação 722', slug: `rec-722-${TS}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `rec-722-${TS}@test.mz`, nome: 'Tesoureiro', keycloakSub: `kc-rec-722-${TS}` },
     });

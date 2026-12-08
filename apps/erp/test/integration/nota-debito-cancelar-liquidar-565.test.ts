@@ -19,6 +19,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -103,7 +104,7 @@ describe.skipIf(skip)('#565 — cancelar e liquidar nota de débito — DB efém
     const caixa = await import('@/server/services/financas/caixa.service');
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant ND 565', slug: `nd-565-${sufixo}`, nuit: `${sufixo}`.slice(-9) } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant ND 565', slug: `nd-565-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `nd-565-${sufixo}@test.mz`, nome: 'Operador ND', keycloakSub: `kc-nd-565-${sufixo}` },
     });

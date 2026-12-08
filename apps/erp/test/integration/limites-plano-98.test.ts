@@ -34,6 +34,7 @@
  * Degrada graciosamente: SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -113,7 +114,7 @@ describe.skipIf(skip)('#98 — limites do plano aplicados — DB efémera', () =
     const userId = `user-lp98-${rotulo}-${sufixo}-${seq}`;
     const slug = `lp98-${rotulo}-${sufixo}-${seq}`;
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: `${sufixo + seq * 7}`.slice(-9) },
+      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) },
     });
     await db.configuracaoFiscal.create({ data: { tenantId } });
     if (plano) {

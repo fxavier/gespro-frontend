@@ -47,6 +47,7 @@
  * Requer: Docker em execução + @testcontainers/postgresql. SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -239,7 +240,7 @@ describe.skipIf(skip)('#524 — catálogo de planos na base (ADR-0049) — DB ef
         id: tenantId,
         nome: `TCB524 ${s6} ${rotulo} ${seq}`,
         slug,
-        nuit: `${sufixo + seq * 13}`.slice(-9),
+        nuit: await nuitUnico(db),
       },
     });
     await db.configuracaoFiscal.create({ data: { tenantId } });
@@ -857,10 +858,10 @@ describe.skipIf(skip)('#524 — catálogo de planos na base (ADR-0049) — DB ef
       )) as any);
     });
 
-    function entrada(rotulo: string, planoId: string) {
+    async function entrada(rotulo: string, planoId: string) {
       seq += 1;
       return {
-        empresa: { nome: `TCB524 Prov ${rotulo} ${s6} ${seq}`, nuit: `9${`${sufixo + seq}`.slice(-8)}` },
+        empresa: { nome: `TCB524 Prov ${rotulo} ${s6} ${seq}`, nuit: await nuitUnico(db) },
         admin: { nome: 'Ana Prov', email: `prov-${rotulo}-${sufixo}-${seq}@tcb524.mz` },
         keycloakSub: `kc-prov-${rotulo}-${sufixo}-${seq}`,
         planoId,
@@ -873,7 +874,7 @@ describe.skipIf(skip)('#524 — catálogo de planos na base (ADR-0049) — DB ef
       ['arquivado', () => novoPlano('PROVARQ', { arquivadoEm: new Date() })],
     ])('plano %s → PLANO_INDISPONIVEL, sem tenant', async (_r, fazPlano) => {
       const planoId = await fazPlano();
-      const input = entrada(`rec-${_r}`, planoId);
+      const input = await entrada(`rec-${_r}`, planoId);
 
       const e = await erroDe(provisionarTenant(input));
 
@@ -885,7 +886,7 @@ describe.skipIf(skip)('#524 — catálogo de planos na base (ADR-0049) — DB ef
 
     it('plano activo criado na tabela → a Assinatura nasce em TRIAL nesse plano', async () => {
       const c = await novoPlano('PROVOK');
-      const input = entrada('ok', c);
+      const input = await entrada('ok', c);
 
       const r = await provisionarTenant(input);
 

@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyDb = any;
@@ -61,7 +62,7 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
 
     // Tenant
     await db.tenant.create({
-      data: { id: TENANT_ID, nome: 'Tenant Repro IVA', slug: `repro-iva-${TS}`, nuit: '400123456' },
+      data: { id: TENANT_ID, nome: 'Tenant Repro IVA', slug: `repro-iva-${TS}`, nuit: await nuitUnico(db) },
     });
 
     // Utilizador mínimo (necessário para o audit trail do apuramento)

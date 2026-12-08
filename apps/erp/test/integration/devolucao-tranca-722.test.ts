@@ -21,7 +21,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { comLinhaSegura, criarArbitro, nuitAleatorio } from './helpers/corrida';
+import { comLinhaSegura, criarArbitro } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -72,14 +73,14 @@ describe.skipIf(skip)('#722 — devolução com tranca (DB efémera, Testcontain
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
     arbitro = criarArbitro();
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant devolução 722', slug: `dev-722-${TS}`, nuit: nuitAleatorio() } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant devolução 722', slug: `dev-722-${TS}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `dev-722-${TS}@test.mz`, nome: 'Gestor', keycloakSub: `kc-dev-722-${TS}` },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
     const cliente = await db.cliente.create({
       data: {
-        tenantId: TENANT, nome: 'Cliente Devolução', tipo: 'JURIDICA', nuit: nuitAleatorio(),
+        tenantId: TENANT, nome: 'Cliente Devolução', tipo: 'JURIDICA', nuit: await nuitUnico(db),
         email: `cli-dev-722-${TS}@test.mz`, telefone: '840000722', codigo: `CLI-DEV-722-${TS}`,
       },
     });

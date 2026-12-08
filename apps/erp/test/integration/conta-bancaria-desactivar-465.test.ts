@@ -26,6 +26,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -152,7 +153,7 @@ describe.skipIf(skip)('Desactivar/reactivar conta bancária (#465) — DB eféme
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant contas bancárias 465', slug: `cb-465-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant contas bancárias 465', slug: `cb-465-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `cb-465-${sufixo}@test.mz`, nome: 'Financeiro', keycloakSub: `kc-cb-465-${sufixo}` },
@@ -160,7 +161,7 @@ describe.skipIf(skip)('Desactivar/reactivar conta bancária (#465) — DB eféme
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
 
     await db.tenant.create({
-      data: { id: TENANT_B, nome: 'Tenant contas bancárias 465 B', slug: `cb-465-b-${sufixo}`, nuit: `${sufixo + 1}`.slice(-9) },
+      data: { id: TENANT_B, nome: 'Tenant contas bancárias 465 B', slug: `cb-465-b-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.contaPGC.create({
       data: {

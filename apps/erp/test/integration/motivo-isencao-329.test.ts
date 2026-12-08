@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -114,7 +115,7 @@ describe.skipIf(skip)('#329 — motivo de isenção em linhas a 0% — DB eféme
     const ctx = { tenantId, userId };
     tenants.push(tenantId);
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant #329 ${rotulo}`, slug: `mi329-${rotulo}-${sufixo}`, nuit: `${seq}${String(sufixo).slice(-8)}` },
+      data: { id: tenantId, nome: `Tenant #329 ${rotulo}`, slug: `mi329-${rotulo}-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: userId, tenantId, email: `mi329-${rotulo}-${sufixo}@test.mz`, nome: `Operador ${rotulo}`, keycloakSub: `kc-mi329-${rotulo}-${sufixo}` },

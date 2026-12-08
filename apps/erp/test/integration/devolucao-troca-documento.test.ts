@@ -40,6 +40,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -250,7 +251,7 @@ describe.skipIf(skip)('Devolução e troca → NC (e nova Factura-Recibo) atómi
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Devolução/Troca', slug: `dev-troca-${sufixo}`, nuit: `4${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant Devolução/Troca', slug: `dev-troca-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
 

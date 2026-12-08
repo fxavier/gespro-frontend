@@ -23,7 +23,8 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { comLinhaSegura, nuitAleatorio } from './helpers/corrida';
+import { comLinhaSegura } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
 
@@ -81,7 +82,7 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
     db = new PrismaClient({ adapter });
 
     await db.tenant.create({
-      data: { id: TENANT_ID, nome: 'Tenant Estorno Lançamento', slug: `lanc-estorno-conc-${TS}`, nuit: nuitAleatorio() },
+      data: { id: TENANT_ID, nome: 'Tenant Estorno Lançamento', slug: `lanc-estorno-conc-${TS}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

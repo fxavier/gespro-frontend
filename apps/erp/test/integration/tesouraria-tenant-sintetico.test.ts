@@ -63,6 +63,7 @@ import type {
   Bucket,
   ProjecaoTesouraria,
 } from '@/server/services/financas/projecao.interface';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -271,7 +272,7 @@ describe.skipIf(skip)('spec 22 — tenant sintético semeado pelos serviços (or
     const email = `oraculo-22+${marca}@tesouraria.mz`;
     const registo = await registarTenant(
       {
-        empresa: { nome: 'Tesouraria Sintética, Lda', nuit: String(400_000_000 + (marca % 99_999_999)) },
+        empresa: { nome: 'Tesouraria Sintética, Lda', nuit: await nuitUnico(db) },
         admin: { nome: 'Olga Verificadora', email },
         senha: 'oraculo-spec22-verde',
         confirmacao: 'oraculo-spec22-verde',

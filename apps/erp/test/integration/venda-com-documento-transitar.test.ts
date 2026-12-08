@@ -23,6 +23,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -113,7 +114,7 @@ describe.skipIf(skip)('transitar não mexe numa venda com documento fiscal (ADR-
     const caixa = await import('@/server/services/financas/caixa.service');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant venda c/ documento S7', slug: `venda-doc-s7-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant venda c/ documento S7', slug: `venda-doc-s7-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `venda-doc-s7-${sufixo}@test.mz`, nome: 'Vendedor POS', keycloakSub: `kc-venda-doc-s7-${sufixo}` },

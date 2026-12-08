@@ -20,6 +20,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { diaCivilMaputo } from '@/lib/periodo-fiscal';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -61,7 +62,7 @@ describe.skipIf(skip)('Folha de pagamento — lançamento no mês de referência
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Folha Referência', slug: `folha-ref-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant Folha Referência', slug: `folha-ref-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'RH', keycloakSub: `kc-${USER}` },

@@ -33,6 +33,7 @@
  * Degrada graciosamente: SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -83,12 +84,13 @@ describe.skipIf(skip)('#177 — dados da empresa e configuração fiscal — DB 
   const USER_OUTRO = `user-ecf177-b-${sufixo}`;
   const USER_SEM_CFG = `user-ecf177-c-${sufixo}`;
 
-  // NUITs de 9 dígitos válidos e distintos entre si.
-  const NUIT_INICIAL = `1${s8}`;
-  const NUIT_OUTRO = `2${s8}`;
-  const NUIT_SEM_CFG = `3${s8}`;
-  const NUIT_NOVO = `5${s8}`;
-  const NUIT_ACAO = `6${s8}`;
+  // NUITs de tenant de 9 dígitos válidos e distintos entre si — da sequência do container (#783), no beforeAll.
+  let NUIT_INICIAL = '';
+  let NUIT_OUTRO = '';
+  let NUIT_SEM_CFG = '';
+  let NUIT_NOVO = '';
+  let NUIT_ACAO = '';
+  // NUIT de cliente: único por tenant (`@@unique([tenantId, nuit])`), não colide entre ficheiros.
   const NUIT_CLIENTE = `7${s8}`;
 
   const ADMIN_PERMS = ['core_tenancy:configurar', 'core_tenancy:ver'];
@@ -163,6 +165,12 @@ describe.skipIf(skip)('#177 — dados da empresa e configuração fiscal — DB 
 
   beforeAll(async () => {
     ({ prismaBase: db } = await import('@/server/db/client'));
+    NUIT_INICIAL = await nuitUnico(db);
+    NUIT_OUTRO = await nuitUnico(db);
+    NUIT_SEM_CFG = await nuitUnico(db);
+    NUIT_NOVO = await nuitUnico(db);
+    NUIT_ACAO = await nuitUnico(db);
+    DADOS.nuit = NUIT_NOVO;
     ({ runWithTenantContext: runCtx } = await import('@/server/db/tenant-extension'));
     ({ tenantAdminService: svc } = await import('@/server/services/plataforma/tenant-admin.service'));
     documentos = await import('@/server/services/plataforma/documentos.service');
@@ -384,6 +392,8 @@ describe.skipIf(skip)('#177 — dados da empresa e configuração fiscal — DB 
   it('A2: NUIT inválido → ok:false VALIDACAO, nada gravado', async () => {
     expect(typeof acao, 'actualizarDadosEmpresa não está exportada de plataforma.actions').toBe('function');
     const antesT = await lerTenant(TENANT);
+    // NUIT fixo de propósito: é o objecto da asserção (dígitos todos iguais → inválido). O `nuitUnico`
+    // (helpers/nuit.ts, #783) nunca o gera, e a action recusa-o antes de escrever.
     const r = await acao({ ...DADOS, nuit: '111111111' });
     expect(r.ok, JSON.stringify(r)).toBe(false);
     expect(r.error?.code).toBe('VALIDACAO');

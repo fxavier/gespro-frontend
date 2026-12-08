@@ -31,6 +31,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -125,7 +126,7 @@ describe.skipIf(skip)('Inventário físico de activos (#117) — DB efémera (Te
 
     for (const [id, tag] of [[TENANT, 'a'], [OUTRO_TENANT, 'b']] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant invf #117 ${tag}`, slug: `invf-117-${tag}-${sufixo}`, nuit: `${sufixo}${tag === 'a' ? 1 : 2}`.slice(-9) },
+        data: { id, nome: `Tenant invf #117 ${tag}`, slug: `invf-117-${tag}-${sufixo}`, nuit: await nuitUnico(db) },
       });
     }
     await db.user.create({

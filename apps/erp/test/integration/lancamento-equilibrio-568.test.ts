@@ -15,6 +15,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import fc from 'fast-check';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -41,7 +42,7 @@ describe.skipIf(skip)('#568 — Σ D = Σ C nas partidas gravadas', () => {
     ({ contaPagarService: contaPagar } = await import('@/server/services/compras/conta-pagar.service'));
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant 568', slug: `l568-${sufixo}`, nuit: `${sufixo}`.slice(-9) } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant 568', slug: `l568-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${USER}` },
     });

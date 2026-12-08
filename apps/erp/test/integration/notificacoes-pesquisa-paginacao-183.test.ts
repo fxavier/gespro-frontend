@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 // O serviço importa o provider de e-mail (require dinâmico que o vitest não resolve); a listagem
 // não envia nada, por isso dobra-se como no vizinho cron-transporte-tenants-198.
@@ -64,10 +65,10 @@ describe.skipIf(skip)('#183 — notificações: pesquisa e paginação por curso
     ({ notificacaoService: servico } = await import('@/server/services/plataforma/notificacao.service'));
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant notif 183', slug: `notif-183-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant notif 183', slug: `notif-183-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.tenant.create({
-      data: { id: OUTRO_TENANT, nome: 'Outro notif 183', slug: `notif-183-outro-${sufixo}`, nuit: `${sufixo + 1}`.slice(-9) },
+      data: { id: OUTRO_TENANT, nome: 'Outro notif 183', slug: `notif-183-outro-${sufixo}`, nuit: await nuitUnico(db) },
     });
     for (const [id, tenantId] of [
       [USER, TENANT],

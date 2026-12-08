@@ -16,6 +16,7 @@
  * todos os testes saltam.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -82,12 +83,7 @@ function corpo(nuit: string, email: string) {
   };
 }
 
-/** NUITs válidos para `validarNUIT`: 9 dígitos, não todos iguais. */
 let contador = 0;
-function nuitNovo(): string {
-  contador += 1;
-  return String(400_000_000 + contador + (Date.now() % 100_000));
-}
 
 describe.skipIf(skip)('Registo público com palavra-passe — Postgres real', () => {
   let registarTenant: typeof import('@/server/provisioning/registo-publico').registarTenant;
@@ -110,7 +106,8 @@ describe.skipIf(skip)('Registo público com palavra-passe — Postgres real', ()
   });
 
   it('atomicidade: a palavra-passe falha → nem tenant, nem identidade, e o pedido repete-se', async () => {
-    const nuit = nuitNovo();
+    contador += 1; // IP distinto por caso (rate-limit do registo)
+    const nuit = await nuitUnico(db);
     const email = `ana+${nuit}@padaria.mz`;
     const chave = `chave-atomicidade-${nuit}`;
 
@@ -153,7 +150,8 @@ describe.skipIf(skip)('Registo público com palavra-passe — Postgres real', ()
   });
 
   it('identidade preexistente sem User local (#549): recusa com EMAIL_JA_REGISTADO e não lhe toca', async () => {
-    const nuit = nuitNovo();
+    contador += 1; // IP distinto por caso (rate-limit do registo)
+    const nuit = await nuitUnico(db);
     const email = `plataforma+${nuit}@gespro.mz`;
 
     // A do administrador de plataforma: existe no realm e, por desenho, não
@@ -176,7 +174,8 @@ describe.skipIf(skip)('Registo público com palavra-passe — Postgres real', ()
   });
 
   it('idempotência: a mesma chave não cria segundo tenant nem segunda identidade', async () => {
-    const nuit = nuitNovo();
+    contador += 1; // IP distinto por caso (rate-limit do registo)
+    const nuit = await nuitUnico(db);
     const email = `ana+${nuit}@padaria.mz`;
     const chave = `chave-idempotencia-${nuit}`;
     const contexto = { ip: `41.1.0.${(contador % 200) + 1}`, idempotencyKey: chave };

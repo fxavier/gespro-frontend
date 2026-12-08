@@ -39,6 +39,7 @@ import { Prisma } from '@prisma/client';
 import { RegistarPagamentoFaturaSchema } from '@/lib/validations/faturacao';
 import { FORMAS_PAGAMENTO } from '@/lib/meios-pagamento';
 import { MOVIMENTOS_ENTRADA } from '@/lib/caixa-movimentos';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -290,11 +291,11 @@ describe.skipIf(skip)('registarPagamento com lançamento — DB efémera (Testco
     const caixa = await import('@/server/services/financas/caixa.service');
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuit] of [
-      [TENANT, `fat-pag-${sufixo}`, `${sufixo}`.slice(-9)],
-      [TENANT_B, `fat-pag-b-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+    for (const [id, slug] of [
+      [TENANT, `fat-pag-${sufixo}`],
+      [TENANT_B, `fat-pag-b-${sufixo}`],
     ]) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     for (const [id, nome] of [
       [USER, 'Operador com caixa'],

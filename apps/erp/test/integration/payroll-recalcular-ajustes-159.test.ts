@@ -26,6 +26,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -153,7 +154,7 @@ describe.skipIf(skip)('#159 — recalcular payroll preserva ajustes manuais — 
       [TENANT_B, USER_B, 1],
     ] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant payroll rec ${n}`, slug: `pay-rec-${n}-${sufixo}`, nuit: `${sufixo + n}`.slice(-9) },
+        data: { id, nome: `Tenant payroll rec ${n}`, slug: `pay-rec-${n}-${sufixo}`, nuit: await nuitUnico(db) },
       });
       await db.user.create({
         data: {

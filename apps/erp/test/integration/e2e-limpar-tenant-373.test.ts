@@ -16,6 +16,7 @@
  * Requer Docker. Com `SKIP_INTEGRATION=true` todos os casos saltam.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -96,7 +97,7 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
   /** Regista um tenant pelo caminho do E2E e confirma dois lançamentos nele. */
   async function tenantRegistado(): Promise<{ tenantId: string; email: string }> {
     seq += 1;
-    const nuit = String(400_000_000 + ((TS + seq) % 99_999_999)).slice(0, 9);
+    const nuit = await nuitUnico(db);
     const email = `e2e-36-ciclo-exercicio-373.${TS}.${seq}@exemplo.mz`;
     const r = await registarTenant(
       {
@@ -206,7 +207,7 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
 
   it.each(['demo', 'perf-373-carga'])('recusa um tenant partilhado (slug «%s») e não apaga nada', async (slug) => {
     const tenantId = `tenant-373-${slug}-${TS}`;
-    await db.tenant.create({ data: { id: tenantId, nome: `Partilhado ${slug}`, slug, nuit: `${TS}`.slice(-9) } });
+    await db.tenant.create({ data: { id: tenantId, nome: `Partilhado ${slug}`, slug, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { tenantId, email: `${slug}-${TS}@test.mz`, nome: 'Alguém', keycloakSub: `kc-373-${slug}-${TS}` },
     });

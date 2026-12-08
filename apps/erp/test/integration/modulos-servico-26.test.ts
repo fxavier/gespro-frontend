@@ -45,6 +45,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -139,7 +140,7 @@ describe.skipIf(skip)('Spec 26 — modulos.service e estado do tenant (DB eféme
         id: tenantId,
         nome: `M26 ${rotulo} ${seq}`,
         slug: `m26-${rotulo}-${sufixo}-${seq}`.toLowerCase(),
-        nuit: `${sufixo + seq * 17}`.slice(-9),
+        nuit: await nuitUnico(db),
       },
     });
     await db.user.create({

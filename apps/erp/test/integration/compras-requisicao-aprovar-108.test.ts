@@ -37,6 +37,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -148,12 +149,12 @@ describe.skipIf(skip)('Aprovar/rejeitar requisições e circuitos (#108) — DB 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     const tenants = [
-      [TENANT_N, `req-108-n-${sufixo}`, `${sufixo}`.slice(-9)],
-      [TENANT_Q, `req-108-q-${sufixo}`, `${sufixo + 1}`.slice(-9)],
-      [TENANT_C, `req-108-c-${sufixo}`, `${sufixo + 2}`.slice(-9)],
+      [TENANT_N, `req-108-n-${sufixo}`],
+      [TENANT_Q, `req-108-q-${sufixo}`],
+      [TENANT_C, `req-108-c-${sufixo}`],
     ] as const;
-    for (const [id, slug, nuit] of tenants) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+    for (const [id, slug] of tenants) {
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     const users: Array<[string, string]> = [
       [SOLICITANTE_N, TENANT_N], [APROV_A, TENANT_N], [APROV_B, TENANT_N],

@@ -40,6 +40,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -138,11 +139,11 @@ describe.skipIf(skip)('#134 — histórico de transacções do cliente escrito p
     const caixa = await import('@/server/services/financas/caixa.service');
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuit, uid] of [
-      [TENANT, `hist-134-${sufixo}`, `${sufixo}`.slice(-9), USER],
-      [TENANT_B, `hist-134-b-${sufixo}`, `${sufixo + 1}`.slice(-9), USER_B],
+    for (const [id, slug, uid] of [
+      [TENANT, `hist-134-${sufixo}`, USER],
+      [TENANT_B, `hist-134-b-${sufixo}`, USER_B],
     ]) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.user.create({
         data: { id: uid, tenantId: id, email: `${uid}@hist134.mz`, nome: 'Operador', keycloakSub: `kc-${uid}` },
       });

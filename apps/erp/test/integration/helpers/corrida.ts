@@ -15,18 +15,12 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { randomInt } from 'node:crypto';
 
 type Arbitro = any;
 
 /** Cliente próprio do árbitro, ligado à base efémera da suite. */
 export function criarArbitro(): Arbitro {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.INTEGRATION_DB_URL! }) });
-}
-
-/** NUIT de 9 dígitos aleatório (#783): derivado da hora colide entre ficheiros da mesma corrida. */
-export function nuitAleatorio(): string {
-  return String(randomInt(100_000_000, 1_000_000_000));
 }
 
 /** Espera até haver `n` ligações à espera de tranca (ou até `parar()`); devolve quantas viu. */

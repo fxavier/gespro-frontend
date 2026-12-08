@@ -24,6 +24,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -182,7 +183,7 @@ describe.skipIf(skip)('Nota de débito — natureza e conta de crédito no lanç
       [TENANT_B, USER_B, 1],
     ] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant ND nat ${n}`, slug: `nd-nat-${n}-${sufixo}`, nuit: `${sufixo + n}`.slice(-9) },
+        data: { id, nome: `Tenant ND nat ${n}`, slug: `nd-nat-${n}-${sufixo}`, nuit: await nuitUnico(db) },
       });
       await db.user.create({
         data: { id: user, tenantId: id, email: `nd-nat-${n}-${sufixo}@test.mz`, nome: 'Utilizador ND', keycloakSub: `kc-nd-nat-${n}-${sufixo}` },

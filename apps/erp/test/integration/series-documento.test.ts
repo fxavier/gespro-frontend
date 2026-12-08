@@ -22,7 +22,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { comLinhaSegura, comTrancaSegura, criarArbitro, nuitAleatorio } from './helpers/corrida';
+import { comLinhaSegura, comTrancaSegura, criarArbitro } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -72,10 +73,10 @@ describe.skipIf(skip)('Séries de documento — DB efémera (Testcontainers)', (
     arbitro = criarArbitro();
 
     await db.tenant.create({
-      data: { id: TENANT_A, nome: 'Tenant Séries A', slug: `series-a-${sufixo}`, nuit: nuitAleatorio() },
+      data: { id: TENANT_A, nome: 'Tenant Séries A', slug: `series-a-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.tenant.create({
-      data: { id: TENANT_B, nome: 'Tenant Séries B', slug: `series-b-${sufixo}`, nuit: nuitAleatorio() },
+      data: { id: TENANT_B, nome: 'Tenant Séries B', slug: `series-b-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER_ID, tenantId: TENANT_A, nome: 'Utilizador Séries', email: `user-series-${sufixo}@test.mz`, keycloakSub: `kc-user-series-${sufixo}` },
@@ -176,14 +177,14 @@ describe.skipIf(skip)('Séries de documento — DB efémera (Testcontainers)', (
     const { resolverPeriodo } = await import('@/server/services/financas/contabilidade.service');
     const { EmitirFaturaSchema } = await import('@/lib/validations/faturacao');
 
-    await db.tenant.create({ data: { id: TENANT_C, nome: 'Tenant Séries C', slug: `series-c-${sufixo}`, nuit: nuitAleatorio() } });
+    await db.tenant.create({ data: { id: TENANT_C, nome: 'Tenant Séries C', slug: `series-c-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER_C, tenantId: TENANT_C, nome: 'Emissor', email: `${USER_C}@test.mz`, keycloakSub: `kc-${USER_C}` },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT_C), { timeout: 60_000 });
     const cliente = await db.cliente.create({
       data: {
-        tenantId: TENANT_C, nome: 'Cliente Séries', tipo: 'JURIDICA', nuit: nuitAleatorio(),
+        tenantId: TENANT_C, nome: 'Cliente Séries', tipo: 'JURIDICA', nuit: await nuitUnico(db),
         email: `cli-series-${sufixo}@test.mz`, telefone: '840000149', codigo: `CLI-SER-${sufixo}`,
       },
     });

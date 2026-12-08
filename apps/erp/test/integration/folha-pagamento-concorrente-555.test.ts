@@ -25,7 +25,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { comLinhaSegura, comLinhaSeguraEmFila, criarArbitro, nuitAleatorio } from './helpers/corrida';
+import { comLinhaSegura, comLinhaSeguraEmFila, criarArbitro } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -88,7 +89,7 @@ describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
     arbitro = criarArbitro();
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Folha Concorrente', slug: `folha-conc-${sufixo}`, nuit: nuitAleatorio() },
+      data: { id: TENANT, nome: 'Tenant Folha Concorrente', slug: `folha-conc-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'RH', keycloakSub: `kc-${USER}` },

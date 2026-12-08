@@ -29,6 +29,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { createElement, isValidElement, type ReactNode } from 'react';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -131,7 +132,7 @@ describe.skipIf(skip)('#336 — hash de integridade encadeado por série — DB 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Hash 336', slug: `hash-336-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant Hash 336', slug: `hash-336-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {
@@ -230,8 +231,9 @@ describe.skipIf(skip)('#336 — hash de integridade encadeado por série — DB 
 
   it('(S) mudar o NUIT do emitente (Tenant.nuit) muda o hash', async () => {
     const base = await ensaiar();
+    const nuitEmitente = await nuitUnico(db);
     const outro = await ensaiar({
-      antes: (tx) => tx.tenant.update({ where: { id: TENANT }, data: { nuit: `9${`${sufixo}`.slice(-8)}` } }),
+      antes: (tx) => tx.tenant.update({ where: { id: TENANT }, data: { nuit: nuitEmitente } }),
     });
     expect(outro.numero).toBe(base.numero);
     expect(outro.hash).not.toBe(base.hash);

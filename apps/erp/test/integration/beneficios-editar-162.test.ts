@@ -33,6 +33,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -179,7 +180,7 @@ describe.skipIf(skip)('#162 — editar benefício e suspender/terminar atribuiç
       [TENANT_B, USER_B, 1],
     ] as const) {
       await db.tenant.create({
-        data: { id, nome: `Tenant ben-ed-162 ${n}`, slug: `ben-ed-162-${n}-${sufixo}`, nuit: `${sufixo + n}`.slice(-9) },
+        data: { id, nome: `Tenant ben-ed-162 ${n}`, slug: `ben-ed-162-${n}-${sufixo}`, nuit: await nuitUnico(db) },
       });
       await db.user.create({
         data: {

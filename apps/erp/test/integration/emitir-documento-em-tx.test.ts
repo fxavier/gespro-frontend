@@ -22,6 +22,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -129,7 +130,7 @@ describe.skipIf(skip)('Núcleo de emissão em transacção — DB efémera (Test
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Núcleo Emissão', slug: `nucleo-emissao-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant Núcleo Emissão', slug: `nucleo-emissao-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

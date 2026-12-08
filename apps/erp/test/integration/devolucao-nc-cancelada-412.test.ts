@@ -20,6 +20,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -195,7 +196,7 @@ describe.skipIf(skip)('#412 — devolução: NC reutilizada verificada em todos 
     ({ bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap'));
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant Devolução 412', slug: `dev412-${sufixo}`, nuit: `5${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant Devolução 412', slug: `dev412-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
 

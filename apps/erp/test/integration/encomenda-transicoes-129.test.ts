@@ -35,6 +35,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -93,7 +94,7 @@ describe.skipIf(skip)('encomenda: confirmar / converter / cancelar com compare-a
         id: tenantId,
         nome: `Tenant encomenda transições ${marca}`,
         slug: `enc-trans-${marca}-${sufixo}`,
-        nuit: `${marca === 'a' ? 3 : 4}${String(sufixo).slice(-8)}`,
+        nuit: await nuitUnico(db),
       },
     });
     await db.user.create({

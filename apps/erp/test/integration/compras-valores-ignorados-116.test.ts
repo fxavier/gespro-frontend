@@ -37,6 +37,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -145,11 +146,11 @@ describe.skipIf(skip)('Valores do formulário gravados pelo servidor (#116) — 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     const tenants = [
-      [TENANT, `vi-116-${sufixo}`, `${sufixo}`.slice(-9)],
-      [OUTRO, `vi-116-o-${sufixo}`, `${sufixo + 1}`.slice(-9)],
+      [TENANT, `vi-116-${sufixo}`],
+      [OUTRO, `vi-116-o-${sufixo}`],
     ] as const;
-    for (const [id, slug, nuit] of tenants) {
-      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit } });
+    for (const [id, slug] of tenants) {
+      await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     }
     await db.user.create({ data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: NOME_USER, keycloakSub: `kc-${USER}` } });
     await db.user.create({

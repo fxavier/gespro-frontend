@@ -27,6 +27,7 @@
  * Degrada graciosamente: SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -161,7 +162,7 @@ describe.skipIf(skip)('#181 — gerir papéis não delega permissões que o acto
     ({ userAdminService: svc } = await import('@/server/services/plataforma/user-admin.service'));
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant #181', slug: `pe181-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant #181', slug: `pe181-${sufixo}`, nuit: await nuitUnico(db) },
     });
     for (const code of [P_ROLES, P_USERS, P_A, P_B, P_C]) {
       await db.permission.upsert({ where: { code }, update: {}, create: { code, descricao: code } });

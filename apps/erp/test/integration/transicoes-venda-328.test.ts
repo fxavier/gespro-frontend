@@ -35,6 +35,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -168,7 +169,7 @@ describe.skipIf(skip)('#328 — arestas do histórico da venda ⊆ TRANSICOES_VE
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant transições venda #328', slug: `transicoes-venda-328-${sufixo}`, nuit: `3${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant transições venda #328', slug: `transicoes-venda-328-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `transicoes-venda-328-${sufixo}@test.mz`, nome: 'Vendedor', keycloakSub: `kc-transicoes-venda-328-${sufixo}` },

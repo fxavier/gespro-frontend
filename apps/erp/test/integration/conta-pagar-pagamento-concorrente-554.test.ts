@@ -18,7 +18,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { comLinhaSegura, criarArbitro, nuitAleatorio } from './helpers/corrida';
+import { comLinhaSegura, criarArbitro } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -44,7 +45,7 @@ describe.skipIf(skip)('#554 — registarPagamento de conta a pagar — corrida',
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
     arbitro = criarArbitro();
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant CP 554', slug: `cp554-${sufixo}`, nuit: nuitAleatorio() } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant CP 554', slug: `cp554-${sufixo}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `${USER}@test.mz`, nome: 'Financeiro', keycloakSub: `kc-${USER}` },
     });

@@ -33,6 +33,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -123,7 +124,7 @@ describe.skipIf(skip)('procurarFaturasCreditaveis — saldo creditável (#86, #2
   const porNumero = (linhas: Linha[], numero: string) => linhas.find((l) => l.numero === numero);
 
   async function criarTenant(id: string, user: string, slug: string) {
-    await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: `${Date.now()}`.slice(-9) } });
+    await db.tenant.create({ data: { id, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: user, tenantId: id, email: `${slug}@test.mz`, nome: 'Utilizador #86', keycloakSub: `kc-${slug}` },
     });

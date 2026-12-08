@@ -33,6 +33,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -97,7 +98,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     const userId = `user-enc-${TS}-${seq}`;
     const slug = `enc-${TS}-${seq}`;
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: `${String(TS).slice(-7)}${String(seq).padStart(2, '0')}` },
+      data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },

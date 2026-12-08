@@ -21,6 +21,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -120,7 +121,7 @@ describe.skipIf(skip)('Reactivar conta do plano PGC (#142) — DB efémera (Test
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant plano 142', slug: `pgc-142-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant plano 142', slug: `pgc-142-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `pgc-142-${sufixo}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-pgc-142-${sufixo}` },
@@ -128,7 +129,7 @@ describe.skipIf(skip)('Reactivar conta do plano PGC (#142) — DB efémera (Test
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
 
     await db.tenant.create({
-      data: { id: TENANT_B, nome: 'Tenant plano 142 B', slug: `pgc-142-b-${sufixo}`, nuit: `${sufixo + 1}`.slice(-9) },
+      data: { id: TENANT_B, nome: 'Tenant plano 142 B', slug: `pgc-142-b-${sufixo}`, nuit: await nuitUnico(db) },
     });
     contaOutroTenant = await db.contaPGC.create({
       data: {

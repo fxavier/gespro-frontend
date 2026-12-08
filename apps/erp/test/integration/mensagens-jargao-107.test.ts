@@ -17,6 +17,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { CreateFornecedorSchema } from '@/lib/validations/fornecedores';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -49,7 +50,7 @@ describe.skipIf(skip)('#107 — mensagens de duplicado sem jargão — DB eféme
     ({ vendedorService } = await import('@/server/services/comercial/vendedor.service'));
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant mensagens 107', slug: `msg-107-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant mensagens 107', slug: `msg-107-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: {

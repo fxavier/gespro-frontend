@@ -23,7 +23,8 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { comLinhaSegura, criarArbitro, nuitAleatorio } from './helpers/corrida';
+import { comLinhaSegura, criarArbitro } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -84,14 +85,14 @@ describe.skipIf(skip)('#722 — recebimento de factura com tranca (DB efémera, 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
     arbitro = criarArbitro();
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant factura 722', slug: `fat-722-${TS}`, nuit: nuitAleatorio() } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant factura 722', slug: `fat-722-${TS}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `fat-722-${TS}@test.mz`, nome: 'Financeiro', keycloakSub: `kc-fat-722-${TS}` },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });
     const cliente = await db.cliente.create({
       data: {
-        tenantId: TENANT, nome: 'Cliente Pagador 722', tipo: 'JURIDICA', nuit: nuitAleatorio(),
+        tenantId: TENANT, nome: 'Cliente Pagador 722', tipo: 'JURIDICA', nuit: await nuitUnico(db),
         email: `cli-fat-722-${TS}@test.mz`, telefone: '840000722', codigo: `CLI-FAT-722-${TS}`,
       },
     });

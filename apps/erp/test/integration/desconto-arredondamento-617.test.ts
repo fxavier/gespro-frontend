@@ -15,6 +15,7 @@
  * Requer: Docker + @testcontainers/postgresql. SKIP_INTEGRATION=true → saltado.
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -63,7 +64,7 @@ describe.skipIf(skip)('Desconto ≤ linha e arredondamento de linha único (#617
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant #617', slug: `desc-617-${sufixo}`, nuit: `6${String(sufixo).slice(-8)}` },
+      data: { id: TENANT, nome: 'Tenant #617', slug: `desc-617-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `desc-617-${sufixo}@test.mz`, nome: 'Operador 617', keycloakSub: `kc-desc-617-${sufixo}` },

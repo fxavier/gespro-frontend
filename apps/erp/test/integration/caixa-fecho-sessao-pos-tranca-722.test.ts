@@ -19,7 +19,8 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { criarArbitro, esperarPorTranca, nuitAleatorio } from './helpers/corrida';
+import { criarArbitro, esperarPorTranca } from './helpers/corrida';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -49,7 +50,7 @@ describe.skipIf(skip)('#722 — fecho do caixa tranca as sessões POS (DB eféme
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
     arbitro = criarArbitro();
 
-    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant caixa POS 722', slug: `cx-pos-722-${TS}`, nuit: nuitAleatorio() } });
+    await db.tenant.create({ data: { id: TENANT, nome: 'Tenant caixa POS 722', slug: `cx-pos-722-${TS}`, nuit: await nuitUnico(db) } });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `cx-pos-722-${TS}@test.mz`, nome: 'Operador', keycloakSub: `kc-cx-pos-722-${TS}` },
     });

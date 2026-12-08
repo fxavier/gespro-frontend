@@ -24,6 +24,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -115,7 +116,7 @@ describe.skipIf(skip)('#128 — pagamentos múltiplos do terminal POS aceites pe
     const caixa = await import('@/server/services/financas/caixa.service');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant POS multi-pagamento', slug: `pos-multi-128-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant POS multi-pagamento', slug: `pos-multi-128-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `pos-multi-128-${sufixo}@test.mz`, nome: 'Vendedor POS', keycloakSub: `kc-pos-multi-128-${sufixo}` },

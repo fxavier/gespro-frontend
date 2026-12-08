@@ -19,6 +19,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -102,7 +103,7 @@ describe.skipIf(skip)('#132 — submeter uma venda ENCOMENDA em Rascunho — DB 
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
     await db.tenant.create({
-      data: { id: TENANT, nome: 'Tenant submeter venda #132', slug: `venda-submeter-132-${sufixo}`, nuit: `${sufixo}`.slice(-9) },
+      data: { id: TENANT, nome: 'Tenant submeter venda #132', slug: `venda-submeter-132-${sufixo}`, nuit: await nuitUnico(db) },
     });
     await db.user.create({
       data: { id: USER, tenantId: TENANT, email: `venda-submeter-132-${sufixo}@test.mz`, nome: 'Vendedor', keycloakSub: `kc-venda-submeter-132-${sufixo}` },

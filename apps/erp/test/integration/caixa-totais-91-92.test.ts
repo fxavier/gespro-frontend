@@ -26,6 +26,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -113,7 +114,7 @@ describe.skipIf(skip)('#91/#92 — totais da sessão de caixa (DB efémera, Test
         id: TENANT,
         nome: `Tenant caixa-totais-91-92 ${sufixo}`,
         slug: `caixa-totais-91-92-${sufixo}`,
-        nuit: `7${String(sufixo).slice(-8)}`,
+        nuit: await nuitUnico(db),
       },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, TENANT), { timeout: 60_000 });

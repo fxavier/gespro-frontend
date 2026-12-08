@@ -23,6 +23,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -76,7 +77,7 @@ describe.skipIf(skip)('#158 — nova vigência INSS/IRPS: só corrente/futura e 
         id: tenantId,
         nome: `Tenant payroll tabelas ${n}`,
         slug: `pay-tab-${n}-${sufixo}`,
-        nuit: `${sufixo + n}`.slice(-9),
+        nuit: await nuitUnico(db),
       },
     });
     await db.user.create({

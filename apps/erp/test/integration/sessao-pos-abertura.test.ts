@@ -24,6 +24,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -131,11 +132,11 @@ describe.skipIf(skip)('Abertura da sessão POS valida e-mail, período e caixa �
     ({ BusinessRuleError, NotFoundError } = await import('@/lib/errors'));
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [id, slug, nuitSufixo] of [
-      [TENANT, `pos-s6-${sufixo}`, '1'],
-      [OUTRO_TENANT, `pos-s6-outro-${sufixo}`, '2'],
+    for (const [id, slug] of [
+      [TENANT, `pos-s6-${sufixo}`],
+      [OUTRO_TENANT, `pos-s6-outro-${sufixo}`],
     ] as const) {
-      await db.tenant.create({ data: { id, nome: `Tenant POS S6 ${slug}`, slug, nuit: `${nuitSufixo}${String(sufixo).slice(-8)}` } });
+      await db.tenant.create({ data: { id, nome: `Tenant POS S6 ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.$transaction((tx: any) => bootstrapContabilidade(tx, id), { timeout: 60_000 });
     }
 
