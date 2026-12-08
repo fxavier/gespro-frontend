@@ -2,6 +2,7 @@ import 'server-only';
 import { prismaBase } from '@/server/db/client';
 import { logger } from '@/server/observability/logger';
 import { eliminarUtilizador } from '@/server/auth/keycloak';
+import { apagarTenantEmTx } from '@/server/provisioning/apagar-tenant';
 
 /**
  * Expurgo de registos não verificados (ADR-0016 Camada 4).
@@ -10,9 +11,18 @@ import { eliminarUtilizador } from '@/server/auth/keycloak';
  * mas nunca clicou no link de activação do Keycloak — `primeiroAcessoEm` é
  * `null`, o que significa que nunca entrou no ERP.
  *
- * Ao fim de 7 dias sem verificação:
- *   1. Elimina o utilizador do realm Keycloak (best-effort, idempotente).
- *   2. Elimina o tenant de Postgres numa transacção (cascade apaga tudo).
+ * Ao fim de 7 dias sem verificação (#42 — a base primeiro, a identidade depois):
+ *   1. Numa transacção: tranca o tenant, volta a confirmar que ninguém entrou, apaga TODAS as
+ *      linhas dele (`apagarTenantEmTx` — os modelos de domínio não têm FK para `Tenant`, não há
+ *      cascade) e regista o expurgo no trilho global `AuditoriaPlataforma`. Falhou ⇒ nada foi
+ *      apagado, nem na base nem no Keycloak.
+ *   2. Só depois do commit, elimina as identidades do realm (best-effort, idempotente). Uma
+ *      falha aqui deixa uma identidade sem `User` — inofensiva (ADR-0011), e a reconciliação
+ *      diária reporta-a; o contrário (identidade apagada, `User` vivo) não pode acontecer.
+ *
+ * Auditoria: o `AuditLog` do tenant é dado do tenant e sai com ele. Fica uma linha em
+ * `AuditoriaPlataforma` (APAGAR, entidade `Tenant`, código = slug) com o id, a data de criação
+ * e as linhas apagadas por tabela — sem e-mails nem nomes.
  *
  * O critério para o tenant ser elegível: NENHUM dos seus utilizadores tem
  * `primeiroAcessoEm != null`. Se alguém do tenant já entrou (convite aceite ou
@@ -25,6 +35,9 @@ import { eliminarUtilizador } from '@/server/auth/keycloak';
  */
 
 const DIAS_EXPURGO = 7;
+
+/** Autor das linhas de `AuditoriaPlataforma` escritas pelo cron (não há pessoa nenhuma). */
+export const SISTEMA_EXPURGO = 'sistema:expurgo';
 
 export interface ResultadoExpurgo {
   elegiveisEncontrados: number;
@@ -45,13 +58,7 @@ export async function expurgarRegistosNaoVerificados(): Promise<ResultadoExpurgo
       // "none" = não existe nenhum user com primeiroAcessoEm não-null.
       users: { none: { primeiroAcessoEm: { not: null } } },
     },
-    select: {
-      id: true,
-      slug: true,
-      users: {
-        select: { id: true, keycloakSub: true, email: true },
-      },
-    },
+    select: { id: true, slug: true, createdAt: true },
   });
 
   if (tenantsCandidatos.length === 0) {
@@ -73,41 +80,60 @@ export async function expurgarRegistosNaoVerificados(): Promise<ResultadoExpurgo
   let falhas = 0;
 
   for (const tenant of tenantsCandidatos) {
+    let subs: string[] | null;
     try {
-      // 1. Eliminar cada utilizador do Keycloak (best-effort, não lança em 404).
-      for (const user of tenant.users) {
-        try {
-          await eliminarUtilizador(user.keycloakSub);
-        } catch (e) {
-          // Falha no Keycloak não impede a eliminação local: o Keycloak sem
-          // User local é inofensivo (sem autorização possível — ADR-0011).
-          // A reconciliação diária reporta o órfão.
-          logger.warn(
-            {
-              err: (e as Error)?.message,
-              sub: user.keycloakSub,
-              tenantSlug: tenant.slug,
+      subs = await prismaBase.$transaction(
+        async (tx) => {
+          // Tranca e re-confirma: entre a leitura e aqui alguém pode ter entrado.
+          const trancado = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Tenant" WHERE id = ${tenant.id} FOR UPDATE`;
+          if (trancado.length === 0) return null; // já expurgado por outra corrida
+          const utilizadores = await tx.user.findMany({
+            where: { tenantId: tenant.id },
+            select: { keycloakSub: true, primeiroAcessoEm: true },
+          });
+          if (utilizadores.some((u) => u.primeiroAcessoEm !== null)) return null; // alguém entrou entretanto
+
+          const linhas = await apagarTenantEmTx(tx, tenant.id);
+          await tx.auditoriaPlataforma.create({
+            data: {
+              keycloakSub: SISTEMA_EXPURGO,
+              acao: 'APAGAR',
+              entidade: 'Tenant',
+              codigo: tenant.slug,
+              antes: { id: tenant.id, criadoEm: tenant.createdAt.toISOString(), linhas },
             },
-            '[expurgo] falha ao eliminar utilizador do Keycloak — a continuar',
-          );
-        }
-      }
-
-      // 2. Eliminar o tenant de Postgres (cascade apaga User, UserRole,
-      //    Assinatura, ConfiguracaoFiscal, PGC, Notificacao, etc.).
-      await prismaBase.tenant.delete({ where: { id: tenant.id } });
-
-      logger.info(
-        { tenantId: tenant.id, tenantSlug: tenant.slug, utilizadores: tenant.users.length },
-        '[expurgo] tenant não verificado eliminado',
+          });
+          return utilizadores.map((u) => u.keycloakSub);
+        },
+        { timeout: 60_000 },
       );
-      expurgados++;
     } catch (e) {
       falhas++;
       logger.error(
         { err: { message: (e as Error)?.message }, tenantId: tenant.id, tenantSlug: tenant.slug },
-        '[expurgo] falha ao expurgar tenant — a continuar para o seguinte',
+        '[expurgo] falha ao expurgar tenant — nada foi apagado; a continuar para o seguinte',
       );
+      continue;
+    }
+
+    if (subs === null) continue; // deixou de ser elegível ou já não existe: nada apagado
+
+    expurgados++;
+    logger.info(
+      { tenantId: tenant.id, tenantSlug: tenant.slug, utilizadores: subs.length },
+      '[expurgo] tenant não verificado eliminado',
+    );
+
+    // 2. Identidades — só depois do commit.
+    for (const sub of subs) {
+      try {
+        await eliminarUtilizador(sub);
+      } catch (e) {
+        logger.warn(
+          { err: (e as Error)?.message, sub, tenantSlug: tenant.slug },
+          '[expurgo] falha ao eliminar utilizador do Keycloak — identidade órfã, a reconciliação reporta-a',
+        );
+      }
     }
   }
 
