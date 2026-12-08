@@ -74,7 +74,7 @@ export function NovaNotaCreditoForm({ faturasIniciais, hoje }: NovaNotaCreditoFo
       moeda: 'MZN',
       // O dia que o campo mostra está no estado desde o início (#242).
       dataEmissao: diaIsoParaData(hoje),
-      linhas: [{ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: 0.16, ordemLinha: 0, subtotal: 0, ivaItem: 0, total: 0 }],
+      linhas: [{ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: 0.16, ordemLinha: 0, subtotal: '0', ivaItem: '0', total: '0' }],
     },
     mode: 'onBlur',
   });
@@ -210,7 +210,7 @@ export function NovaNotaCreditoForm({ faturasIniciais, hoje }: NovaNotaCreditoFo
             <span className="text-sm text-muted-foreground">{fields.length} {fields.length === 1 ? 'linha' : 'linhas'}</span>
             <Button
               type="button" size="sm" variant="outline"
-              onClick={() => append({ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: 0.16, ordemLinha: fields.length, subtotal: 0, ivaItem: 0, total: 0 })}
+              onClick={() => append({ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: 0.16, ordemLinha: fields.length, subtotal: '0', ivaItem: '0', total: '0' })}
             >
               <Plus className="h-4 w-4 mr-1.5" />
               Adicionar linha

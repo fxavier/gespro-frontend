@@ -265,9 +265,9 @@ export function linhaDocumentoFiscal(
     // Na factura o desconto é um valor, não uma percentagem.
     desconto: bruto.minus(l.subtotal).toDecimalPlaces(2).toNumber(),
     taxaIva: l.taxaIva,
-    subtotal: l.subtotal.toNumber(),
-    ivaItem: l.ivaItem.toNumber(),
-    total: l.total.toNumber(),
+    subtotal: l.subtotal.toFixed(2),
+    ivaItem: l.ivaItem.toFixed(2),
+    total: l.total.toFixed(2),
     ...(Number(l.taxaIva) === 0 ? { motivoIsencao } : {}),
     ordemLinha,
   };
