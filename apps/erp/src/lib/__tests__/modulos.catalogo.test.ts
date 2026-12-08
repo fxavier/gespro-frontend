@@ -329,10 +329,13 @@ describe('moduloDaRota (ADR-0051 §1)', () => {
     ['/inventario/ativos/', 'ATIVOS'],
     ['/contabilidade/reconciliacao?periodo=3', 'TESOURARIA'],
     ['/contabilidade/reconciliacao#topo', 'TESOURARIA'],
-    // fora do catálogo (ADR §Consequências: `/stock` e `/procurement` ficam de fora)
     // centro de notificações é transversal (decisão do orquestrador, iteração 2 do 1.1-v)
     ['/notificacoes', 'NUCLEO'],
-    ['/stock', null],
+    // #717 (emenda ao ADR-0051 §Rotas): `/stock` é do INVENTARIO; `/procurement` continua fora
+    // (só redireccionamentos para /compras)
+    ['/stock', 'INVENTARIO'],
+    ['/stock/reposicao', 'INVENTARIO'],
+    ['/stockx', null],
     ['/procurement', null],
   ])('moduloDaRota(%j) → %j', (caminho, esperado) => {
     expect(moduloDaRota(caminho)).toBe(esperado);

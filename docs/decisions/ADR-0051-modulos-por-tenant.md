@@ -319,8 +319,10 @@ o próximo `statusAtivo`.
   de encerramento existe como Server Action.
 - **Rotas**: `PERMISSAO_POR_ROTA` ganha `/contabilidade/reconciliacao` (`financas:banca:reconciliacao`) e as
   quatro rotas de ATIVOS (`ativos:read`), com `layout.tsx` próprio a chamar `exigirPermissaoPagina` — o
-  `inventario/layout.tsx` só verifica INVENTARIO. `/stock` e `/procurement` não estão no mapa (fechadas por
-  omissão) e ficam fora do catálogo.
+  `inventario/layout.tsx` só verifica INVENTARIO. `/procurement` não está no mapa e fica fora do catálogo (só
+  redirecciona para `/compras`). *Emenda #717:* `/stock` também estava fora, por se julgar «fechada por omissão» —
+  mas isso só valia para a barra lateral; a página abria a qualquer sessão. Passa a `inventario:ver`, no prefixo
+  do INVENTARIO, com `layout.tsx` próprio, e o `gate-rotas` recusa qualquer página do dashboard fora do mapa.
 - **Limpeza à parte** (fora do spec 26): `financas:fechar_caixa` e `financas:conciliar` não são usadas em
   `src/`; caem em NUCLEO/TESOURARIA pelo prefixo, sem efeito.
 - **RBAC**: o catálogo de permissões não muda; ganha `core_tenancy:modulos:configurar` (ADMIN). O ecrã de papéis

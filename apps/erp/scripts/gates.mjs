@@ -2,13 +2,14 @@
 /**
  * Gates CI — GestPro
  *
- * Executa os 6 gates de qualidade em sequência:
+ * Executa os 7 gates de qualidade em sequência:
  *   1. Dialog fora de AlertDialog (gate-dialog)
  *   2. 'use client' em page.tsx de listagem/detalhe (gate-use-client)
  *   3. imports de @/data/ em src/app/ (gate-data-imports)
  *   4. Server Actions que não decidem o que fazem em Leitura (gate-leitura)
  *   5. Escrita directa em Lancamento/PartidaLancamento fora de contabilidade.service (gate-periodo)
  *   6. Integridade do catálogo de módulos por tenant (gate-modulos)
+ *   7. Página do dashboard sem permissão de rota — a guarda do proxy não a cobre (gate-rotas, #717)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -30,6 +31,7 @@ const GATES = [
   { name: 'leitura', script: join(__dirname, 'gate-leitura.mjs') },
   { name: 'periodo', script: join(__dirname, 'gate-periodo.mjs') },
   { name: 'modulos', script: join(__dirname, 'gate-modulos.mjs') },
+  { name: 'rotas', script: join(__dirname, 'gate-rotas.mjs') },
 ];
 
 let allPassed = true;

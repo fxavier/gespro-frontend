@@ -19,6 +19,8 @@ export const PERMISSAO_POR_ROTA: Record<string, string> = {
   '/fornecedores': 'fornecedores:ver',
   '/servicos': 'servicos:ver',
   '/inventario': 'inventario:ver',
+  // #717 — o stock é o mesmo módulo do inventário; estava fora do mapa e abria a qualquer sessão.
+  '/stock': 'inventario:ver',
   '/produtos': 'produtos:ver',
   '/vendas': 'vendas:ver',
   '/pos': 'pos:operar',

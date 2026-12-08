@@ -153,7 +153,7 @@ export const MODULOS: Readonly<Record<CodigoModulo, DefinicaoModulo>> = {
     nucleo: false,
     dependeDe: ['NUCLEO'],
     prefixosPermissao: ['inventario'],
-    prefixosRota: ['/inventario'],
+    prefixosRota: ['/inventario', '/stock'],
   },
 
   ATIVOS: {
