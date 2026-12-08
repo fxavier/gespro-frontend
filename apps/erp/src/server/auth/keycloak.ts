@@ -2,6 +2,14 @@ import 'server-only';
 import { logger } from '@/server/observability/logger';
 
 /**
+ * Tectos das chamadas ao Keycloak (#733). Sem eles um Keycloak LENTO prende cada pedido que renova a
+ * sessão até ao timeout do undici (300 s) — o «indisponível → mantém a sessão» só vale se o erro for
+ * rápido. Um abort cai no `catch` de quem chama e conta como `indisponivel`.
+ */
+export const TECTO_OIDC_MS = 3_000;
+export const TECTO_ADMIN_MS = 5_000;
+
+/**
  * Cliente Keycloak do ERP — ADR-0010/0012/0013.
  *
  * Duas responsabilidades, ambas de servidor:
@@ -118,6 +126,7 @@ export async function revogarRefreshToken(refreshToken: string): Promise<boolean
   try {
     const res = await fetch(`${cfg.issuerInterno}/protocol/openid-connect/revoke`, {
       method: 'POST',
+      signal: AbortSignal.timeout(TECTO_OIDC_MS),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         token: refreshToken,
@@ -143,6 +152,7 @@ export async function renovarTokens(refreshToken: string): Promise<ResultadoReno
   try {
     const res = await fetch(`${cfg.issuerInterno}/protocol/openid-connect/token`, {
       method: 'POST',
+      signal: AbortSignal.timeout(TECTO_OIDC_MS),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
@@ -190,6 +200,7 @@ async function adminToken(): Promise<string> {
   const cfg = kcConfig();
   const res = await fetch(`${cfg.issuerInterno}/protocol/openid-connect/token`, {
     method: 'POST',
+    signal: AbortSignal.timeout(TECTO_ADMIN_MS),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'client_credentials',
@@ -218,6 +229,7 @@ async function adminFetch(caminho: string, init?: RequestInit): Promise<Response
   const token = await adminToken();
   return fetch(`${cfg.adminBase}${caminho}`, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(TECTO_ADMIN_MS),
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
