@@ -55,10 +55,25 @@ const nextConfig: NextConfig = {
     '@opentelemetry/resources',
     '@opentelemetry/semantic-conventions',
     '@prisma/instrumentation',
+    // O `xlsx-worker.mjs` (#713) importa-o do node_modules em runtime: externo para que o
+    // rastreio o copie para o standalone (o `@react-pdf/renderer` já é externo por omissão).
+    'xlsx',
   ],
 
   // Rastreio de ficheiros do standalone a partir da raiz do monorepo.
   outputFileTracingRoot: monorepoRoot,
+
+  // Workers de CPU (#713, `src/lib/trabalho-isolado.ts`): lançados por caminho em runtime, logo
+  // invisíveis ao rastreio — entram à mão. Os pacotes que usam (`react`, `@react-pdf/renderer`,
+  // `xlsx`) são externos, logo já vão no standalone; os workers encontram-nos no
+  // `.next/node_modules` com hash por `requerer-externo.mjs`.
+  outputFileTracingIncludes: {
+    '/**/*': [
+      './src/lib/documents/pdf/pdf-worker.mjs',
+      './src/lib/reporting/xlsx-worker.mjs',
+      './src/lib/requerer-externo.mjs',
+    ],
+  },
 
   // Fixa a raiz do workspace (existe um package-lock.json perdido em ~/ que
   // faria o Turbopack inferir a raiz errada).

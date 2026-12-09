@@ -15,7 +15,8 @@
  */
 import 'server-only';
 import React from 'react';
-import { View, Text, renderToBuffer } from '@react-pdf/renderer';
+import { renderPdfIsolado } from './render-isolado';
+import { View, Text } from '@react-pdf/renderer';
 import type { Prisma } from '@prisma/client';
 import type { TipoBalancete } from '@/lib/balancete-params';
 import { paginarBalancete, somarLinhasQueContam, zeros } from '@/lib/documents/balancete-paginas';
@@ -299,6 +300,5 @@ export function BalanceteDocument({ dados, emissao }: { dados: DadosBalancetePdf
 
 /** Renderiza o balancete para bytes PDF (Node). A emissão é parâmetro: o documento não lê o relógio. */
 export async function renderBalancetePdf(dados: DadosBalancetePdf, emissao: EmissaoBalancetePdf): Promise<Uint8Array> {
-  const buffer = await renderToBuffer(<BalanceteDocument dados={dados} emissao={emissao} />);
-  return new Uint8Array(buffer);
+  return renderPdfIsolado(<BalanceteDocument dados={dados} emissao={emissao} />);
 }
