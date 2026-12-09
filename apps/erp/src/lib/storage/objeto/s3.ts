@@ -9,6 +9,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ValidationError } from '@/lib/errors';
 import type { ObjectStorage } from './porta';
+import { urlDoBucket } from './url-bucket';
 
 /**
  * Adaptador S3 (produção). Config via env (`S3_BUCKET`, `S3_REGION`; `S3_ENDPOINT` e
@@ -42,17 +43,6 @@ function cliente(): S3Client {
     requestHandler: { connectionTimeout: 5_000, requestTimeout: 30_000 },
   });
   return clienteS3;
-}
-
-/** URL do formulário POST: o bucket no endpoint configurado ou no endpoint regional da AWS. */
-function urlDoBucket(b: string, region: string): string {
-  const endpoint = process.env.S3_ENDPOINT;
-  if (!endpoint) return `https://${b}.s3.${region}.amazonaws.com/`;
-  const u = new URL(endpoint);
-  if (process.env.S3_FORCE_PATH_STYLE === 'true') {
-    return `${u.origin}${u.pathname.replace(/\/$/, '')}/${b}`;
-  }
-  return `${u.protocol}//${b}.${u.host}${u.pathname.replace(/\/$/, '')}/`;
 }
 
 function hmac(chave: Buffer | string, dados: string): Buffer {
