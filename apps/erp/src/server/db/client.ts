@@ -28,9 +28,22 @@ export const prismaBase = globalForPrisma.prismaBase ?? new PrismaClient({ adapt
 
 // Cliente estendido: multi-tenant + auditoria.
 // A ordem importa: tenantExtension injeta tenantId → auditExtension lê o contexto.
-export const prisma = prismaBase
+const prismaEstendido = prismaBase
   .$extends(tenantExtension)
   .$extends(createAuditExtension(prismaBase));
+
+/**
+ * O tipo do cliente estendido: o do `PrismaClient`, menos o `$on`, que o `$extends` retira.
+ * O `tx` dos dois clientes passa a ser o mesmo `Prisma.TransactionClient` (`TxClient`).
+ */
+export type ClienteEstendido = Omit<PrismaClient, '$on'>;
+
+// Cast necessário e único (#748): as duas extensões só têm `query` — não acrescentam modelos,
+// campos nem métodos, e cada operação devolve o mesmo que no cliente base. O Prisma, porém,
+// tipa o cliente estendido com outros genéricos (`Exact` em vez de `SelectSubset`), e o TypeScript
+// não os relaciona em nenhum sentido; sem isto, cada `$transaction` precisava do seu cast.
+// Uma extensão com `result`, `model` ou `client` deixa de caber neste tipo: revê-o nessa altura.
+export const prisma = prismaEstendido as unknown as ClienteEstendido;
 
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prismaBase = prismaBase;
