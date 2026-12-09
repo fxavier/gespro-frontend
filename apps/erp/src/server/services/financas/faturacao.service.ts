@@ -1128,13 +1128,11 @@ export async function emitirDocumentoEmTx(
     ctx,
   );
 
-  const emitida = await tx.fatura.findFirst({
+  // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+  const emitida = (await tx.fatura.findFirst({
     where: { id: fatura.id },
     include: INCLUDE_FATURA,
-  });
-  // Inalcançável: a linha foi escrita nesta tx. É a prova que o `findFirst` (`T | null`) não dá ao
-  // tipo, aqui e nas outras releituras deste ficheiro (#748).
-  if (!emitida) throw new NotFoundError('Factura não encontrada');
+  }))!;
   // ADR-0015 §1 (#708): a emissão (com as linhas) fica no trilho, na mesma tx.
   await registarAuditoriaEmTx(
     tx,
@@ -1345,12 +1343,11 @@ export async function registarPagamento(
       ctx,
     );
 
-    const comPagamento = await tx.fatura.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.fatura.findFirst({
       where: { id: fatura.id },
       include: INCLUDE_FATURA,
-    });
-    if (!comPagamento) throw new NotFoundError('Factura não encontrada');
-    return comPagamento;
+    }))!;
   });
 }
 
@@ -1539,11 +1536,11 @@ export async function emitirNotaCreditoEmTx(
     data: { lancamentoId: lancamentoNC.id },
   });
 
-  const emitida = await tx.notaCredito.findFirst({
+  // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+  const emitida = (await tx.notaCredito.findFirst({
     where: { id: nc.id },
     include: INCLUDE_NOTA_CREDITO,
-  });
-  if (!emitida) throw new NotFoundError('Nota de crédito não encontrada');
+  }))!;
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
@@ -2121,11 +2118,11 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
       data: { lancamentoId: lancamentoND.id },
     });
 
-    const emitida = await tx.notaDebito.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    const emitida = (await tx.notaDebito.findFirst({
       where: { id: nd.id },
       include: INCLUDE_NOTA_DEBITO,
-    });
-    if (!emitida) throw new NotFoundError('Nota de débito não encontrada');
+    }))!;
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
@@ -2333,12 +2330,11 @@ export async function criarProforma(input: CriarProformaInput, ctx: Ctx): Promis
       ),
     );
 
-    const criada = await tx.proforma.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.proforma.findFirst({
       where: { id: proforma.id },
       include: INCLUDE_PROFORMA,
-    });
-    if (!criada) throw new NotFoundError('Proforma não encontrada');
-    return criada;
+    }))!;
   });
 }
 
@@ -2498,12 +2494,11 @@ export async function criarCotacaoComercial(input: CriarCotacaoComercialInput, c
       ),
     );
 
-    const criada = await tx.cotacaoComercial.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.cotacaoComercial.findFirst({
       where: { id: cotacao.id },
       include: INCLUDE_COTACAO_COMERCIAL,
-    });
-    if (!criada) throw new NotFoundError('Cotação não encontrada');
-    return criada;
+    }))!;
   });
 }
 
@@ -2598,12 +2593,11 @@ export async function converterCotacaoEmProforma(id: string, ctx: Ctx): Promise<
       data: { status: 'CONVERTIDA', proformaId: proforma.id },
     });
 
-    const criada = await tx.proforma.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.proforma.findFirst({
       where: { id: proforma.id },
       include: INCLUDE_PROFORMA,
-    });
-    if (!criada) throw new NotFoundError('Proforma não encontrada');
-    return criada;
+    }))!;
   });
 }
 

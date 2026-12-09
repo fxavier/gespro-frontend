@@ -1021,13 +1021,11 @@ export async function criarLancamento(input: CriarLancamentoInput, ctx: Ctx): Pr
       });
     }
 
-    const relido = await tx.lancamento.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.lancamento.findFirst({
       where: { id: lancamento.id },
       include: INCLUDE_LANCAMENTO,
-    });
-    // Inalcançável: a linha foi escrita nesta tx (idem nas outras duas releituras, #748).
-    if (!relido) throw new NotFoundError('Lançamento não encontrado');
-    return relido;
+    }))!;
   });
 }
 
@@ -1090,11 +1088,10 @@ export async function confirmarLancamento(id: string, ctx: Ctx): Promise<Lancame
 export async function estornarLancamento(input: EstornarLancamentoInput, ctx: Ctx): Promise<Lancamento> {
   return prismaBase.$transaction(async (tx) => {
     await estornarLancamentoEmTx(tx, input, ctx);
-    const relido = await tx.lancamento.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.lancamento.findFirst({
       where: { id: input.lancamentoId, tenantId: ctx.tenantId },
-    });
-    if (!relido) throw new NotFoundError('Lançamento não encontrado');
-    return relido;
+    }))!;
   });
 }
 
@@ -1311,12 +1308,11 @@ export async function editarLancamentoRascunho(
       },
     });
 
-    const relido = await tx.lancamento.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.lancamento.findFirst({
       where: { id: atual.id, tenantId: ctx.tenantId },
       include: INCLUDE_LANCAMENTO,
-    });
-    if (!relido) throw new NotFoundError('Lançamento não encontrado');
-    return relido;
+    }))!;
   });
 }
 
