@@ -980,7 +980,7 @@ const SO_APURAMENTO = { fechadoContaComoApurado: false };
 /**
  * Só se emite em MZN (#824): não há câmbio, e o lançamento usaria os montantes do documento como
  * meticais (100 USD entravam como 100 MT). A nota de crédito NÃO passa por aqui de propósito: é a
- * única forma de corrigir as facturas noutra moeda que já existem.
+ * única forma de corrigir as facturas noutra moeda que já existem, e herda a moeda da factura.
  */
 function exigirMoedaSuportada(moeda: string | undefined): void {
   if ((moeda ?? 'MZN') !== 'MZN') {
@@ -1498,7 +1498,8 @@ export async function emitirNotaCreditoEmTx(
       numero,
       faturaOriginalId: input.faturaOriginalId,
       motivo: input.motivo,
-      moeda: input.moeda ?? 'MZN',
+      // A moeda é a da factura que corrige, nunca a do pedido (#824).
+      moeda: faturaOriginal.moeda,
       subtotal,
       descontoTotal: new Prisma.Decimal(0),
       ivaTotal,
