@@ -12,6 +12,7 @@
  *   7. Página do dashboard sem permissão de rota — a guarda do proxy não a cobre (gate-rotas, #717)
  *   8. Migração com DDL sem `SET lock_timeout` (gate-lock-timeout, #734)
  *   9. `take: 1000` (ou mais) em page.tsx — KPIs por agregação no serviço (gate-take-1000, #705)
+ *   10. Import de serviço interno de outro domínio, fora dos contratos publicados (gate-dominios, ADR-0024 §1, #707)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -36,6 +37,7 @@ const GATES = [
   { name: 'rotas', script: join(__dirname, 'gate-rotas.mjs') },
   { name: 'lock-timeout', script: join(__dirname, 'gate-lock-timeout.mjs') },
   { name: 'take-1000', script: join(__dirname, 'gate-take-1000.mjs') },
+  { name: 'dominios', script: join(__dirname, 'gate-dominios.mjs') },
 ];
 
 let allPassed = true;

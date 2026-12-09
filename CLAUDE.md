@@ -49,7 +49,7 @@ docker compose --profile full up -d --build
 ./infra/local/scripts/ensaio-restauro.sh
 
 # Verificação (tudo tem de estar verde antes de entregar)
-pnpm check                    # prisma validate && tsc --noEmit && eslint . && vitest run
+pnpm check                    # prisma validate && tsc --noEmit && pnpm run lint && vitest run
 pnpm gates                    # gates de arquitectura (ver abaixo)
 pnpm e2e                      # Playwright — fluxos críticos (precisa da app + DB + Keycloak REAL)
 pnpm e2e:a11y                 # axe (WCAG AA)
@@ -584,7 +584,9 @@ montava um tenant fictício em toda a app — **não há `useAuth()`**: a sessã
 devolver uma página, confirma que ela chega ao servidor antes de corrigir um sintoma nela. Os tipos de contabilidade
 reais estão nos `*.interface.ts` dos serviços.
 
-**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — nove, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717), ou uma migração (a partir de 2026-12-09) com DDL sem `SET lock_timeout = '5s';` no topo (`gate-lock-timeout`, #734), ou um `take: 1000` (ou mais) numa `page.tsx` — KPIs fazem-se no serviço com `count`/`aggregate`/`groupBy` sobre o `where` da listagem (`gate-take-1000`, #705). Manter a zero.
+**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — dez, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717), ou uma migração (a partir de 2026-12-09) com DDL sem `SET lock_timeout = '5s';` no topo (`gate-lock-timeout`, #734), ou um `take: 1000` (ou mais) numa `page.tsx` — KPIs fazem-se no serviço com `count`/`aggregate`/`groupBy` sobre o `where` da listagem (`gate-take-1000`, #705), ou um serviço que importe de outro domínio algo que não seja o `index.ts`, um `*.interface.ts` ou um dos quatro pontos de entrada da lista branca — `stock`, `caixa`, `faturacao`, `contabilidade.service` (`gate-dominios`, ADR-0024 §1; `import type` conta; as violações antigas estão em `EXCECOES` com o motivo, e uma excepção que deixou de existir também falha). Manter a zero.
+
+**Tecto de avisos de lint (ADR-0024 §4)** — o `lint` do ERP corre `eslint . --max-warnings <N>` (`apps/erp/package.json`; o `pnpm check` e o CI usam esse script): o tecto **só desce** — quem corrige avisos baixa o N no mesmo PR, e subi-lo nunca é a correcção.
 
 ## Convenções detalhadas (normativas)
 
