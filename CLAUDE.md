@@ -53,6 +53,9 @@ pnpm check                    # prisma validate && tsc --noEmit && pnpm run lint
 pnpm gates                    # gates de arquitectura (ver abaixo)
 pnpm e2e                      # Playwright — fluxos críticos (precisa da app + DB + Keycloak REAL)
 pnpm e2e:a11y                 # axe (WCAG AA)
+# Cobertura (#743): o `pnpm check` não mede nem aplica limiar. `pnpm --filter erp test:unit:coverage` aplica só o
+# limiar unitário; o global e os por pasta aplicam-se à fusão unit+integração, no job `coverage` do CI.
+# Números e política (só sobem; quem sobe a cobertura sobe o limiar) em apps/erp/vitest.cobertura.ts.
 
 # Um único ficheiro de teste (a partir de apps/erp/)
 npx vitest run src/server/services/financas/__tests__/faturacao.test.ts

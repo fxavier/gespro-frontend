@@ -4,7 +4,7 @@
 # Todos os jobs têm de ser verdes para que o merge seja permitido (branch protection).
 #
 # Branch protection requerida (configurar em Settings → Branches → main):
-#   Required status checks: lint-type, gates, sca, test, integration, e2e, a11y, site, build, image, terraform
+#   Required status checks: lint-type, gates, sca, test, integration, coverage, e2e, a11y, site, build, image, terraform
 #   Require branches to be up to date before merging: ✓
 #   Restrict who can push to matching branches: maintainers
 #
@@ -51,14 +51,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -91,14 +91,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -130,14 +130,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Sem cache: este job não faz install.
@@ -149,7 +149,8 @@ jobs:
   # 3. TESTES UNITÁRIOS + COBERTURA
   #    vitest —project unit com service Postgres 17.
   #    Inclui os testes de integração legados (src/**/__tests__/*integration*)
-  #    que já usam o tenant de seed. Falha se a cobertura ficar abaixo do limiar.
+  #    que já usam o tenant de seed. Falha se a cobertura ficar abaixo do limiar
+  #    UNITÁRIO (vitest.config.ts); o limiar global aplica-se à fusão (job coverage).
   # ────────────────────────────────────────────────────────────────────────────
   test:
     name: Unit tests + coverage
@@ -176,14 +177,14 @@ jobs:
       NODE_ENV: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -204,17 +205,26 @@ jobs:
         run: pnpm db:seed
 
       - name: Run unit tests with coverage
-        # vitest.config.ts cobre src/**/*.test.ts (unit + integração legada com skipIf)
+        # vitest.config.ts cobre src/**/*.test.ts (unit + integração legada com skipIf).
+        # O blob leva a cobertura para a fusão com a integração (job coverage, #743).
         working-directory: apps/erp
-        run: pnpm test:unit:coverage
+        run: pnpm test:unit:coverage --reporter=default --reporter=blob --outputFile.blob=coverage/blob/unit.json
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-report
-          path: apps/erp/coverage/
+          path: apps/erp/coverage/unit/
           retention-days: 14
+
+      - name: Upload blob de cobertura (unit)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-blob-unit
+          path: apps/erp/coverage/blob/unit.json
+          if-no-files-found: error
+          retention-days: 3
 
   # ────────────────────────────────────────────────────────────────────────────
   # 4. TESTES DE INTEGRAÇÃO (Testcontainers)
@@ -232,14 +242,14 @@ jobs:
       TESTCONTAINERS_RYUK_DISABLED: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -252,9 +262,64 @@ jobs:
         run: npx prisma generate
 
       - name: Run integration tests (Testcontainers)
-        # vitest.integration.config.ts: globalSetup inicia Postgres efémero via Testcontainers
+        # vitest.integration.config.ts: globalSetup inicia Postgres efémero via Testcontainers.
+        # Sem limiares aqui: a cobertura sai em blob e é fundida com a unitária (job coverage, #743).
         working-directory: apps/erp
-        run: pnpm vitest run --config vitest.integration.config.ts
+        run: pnpm vitest run --config vitest.integration.config.ts --coverage --reporter=default --reporter=blob --outputFile.blob=coverage/blob/integracao.json
+
+      - name: Upload blob de cobertura (integração)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-blob-integracao
+          path: apps/erp/coverage/blob/integracao.json
+          if-no-files-found: error
+          retention-days: 3
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 4b. COBERTURA FUNDIDA (unit + integração, #743)
+  #    `vitest --merge-reports` junta os dois blobs (mapas istanbul já filtrados
+  #    pelo mesmo include, vitest.cobertura.ts) e aplica os limiares globais e
+  #    por pasta de vitest.fundido.config.ts. É aqui que a cobertura falha o merge.
+  # ────────────────────────────────────────────────────────────────────────────
+  coverage:
+    name: Coverage (unit + integração)
+    runs-on: ubuntu-latest
+    needs: [test, integration]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download blobs de cobertura
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cobertura-blob-*
+          path: apps/erp/coverage/blob
+          merge-multiple: true
+
+      - name: Fundir e aplicar os limiares
+        working-directory: apps/erp
+        run: pnpm test:coverage:fundida
+
+      - name: Upload relatório de cobertura fundida
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-report-fundida
+          path: apps/erp/coverage/fundida/
+          retention-days: 14
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. E2E (Playwright — 5 fluxos críticos)
@@ -276,7 +341,7 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
       # paralelo com o install; o passo de espera vem antes das migrations.
@@ -284,11 +349,11 @@ jobs:
         run: docker compose up -d
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -326,7 +391,7 @@ jobs:
         run: pnpm db:seed
 
       - name: Cache .next/cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-e2e-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -347,7 +412,7 @@ jobs:
           docker logs --tail 150 gespro-keycloak 2>&1 || true
 
       - name: Upload Playwright report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report
@@ -371,7 +436,7 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
       # paralelo com o install; o passo de espera vem antes das migrations.
@@ -379,11 +444,11 @@ jobs:
         run: docker compose up -d
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -421,7 +486,7 @@ jobs:
         run: pnpm db:seed
 
       - name: Cache .next/cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-a11y-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -451,7 +516,7 @@ jobs:
           docker logs --tail 150 gespro-keycloak 2>&1 || true
 
       - name: Upload axe report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: axe-report
@@ -474,13 +539,13 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -495,7 +560,7 @@ jobs:
         run: pnpm --filter site gate:cores
 
       - name: Cache .next/cache (site)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/site/.next/cache
           key: ${{ runner.os }}-nextjs-site-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/site/src/**', 'apps/site/content/**', 'apps/site/messages/**') }}
@@ -517,7 +582,7 @@ jobs:
         run: npx playwright test
 
       - name: Upload relatório do Playwright (site)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report-site
@@ -543,13 +608,13 @@ jobs:
       # O next build já assume produção internamente.
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -562,7 +627,7 @@ jobs:
         run: npx prisma generate
 
       - name: Cache .next/cache (Turbopack/webpack)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-build-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -627,7 +692,7 @@ jobs:
       DATABASE_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: docker build (ERP)
         run: docker build --progress=plain -t "$IMAGEM" .
@@ -777,7 +842,7 @@ jobs:
       TF_PLUGIN_CACHE_DIR: /home/runner/.terraform.d/plugin-cache
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -801,7 +866,7 @@ jobs:
 
       - name: Setup Terraform
         if: steps.infra.outputs.mudou == 'true'
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
@@ -809,7 +874,7 @@ jobs:
       # Um só download do provider para os dois `init` (e entre corridas).
       - name: Cache de plugins Terraform
         if: steps.infra.outputs.mudou == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TF_PLUGIN_CACHE_DIR }}
           key: ${{ runner.os }}-tf-plugins-${{ env.TF_VERSION }}-${{ hashFiles('infra/**/.terraform.lock.hcl', 'infra/**/versions.tf', 'infra/**/main.tf') }}
