@@ -19,6 +19,29 @@ export interface SecurityHeaders {
   [headerName: string]: string;
 }
 
+// ---------------------------------------------------------------------------
+// Destino dos relatórios de violação (#739, SEC-05)
+// ---------------------------------------------------------------------------
+
+/** Rota interna que recebe os relatórios (`src/app/api/csp-report/route.ts`). */
+export const CSP_REPORT_PATH = '/api/csp-report';
+
+/** Nome do grupo declarado em `Reporting-Endpoints` e citado por `report-to`. */
+export const CSP_REPORT_GROUP = 'csp-endpoint';
+
+/**
+ * As duas directivas de relatório, nesta ordem e sempre juntas:
+ *   · `report-to` — a forma actual (Reporting API); os browsers que a
+ *     conhecem ignoram o `report-uri` (CSP3);
+ *   · `report-uri` — a forma antiga, ainda a única do Firefox e do Safari.
+ * Partilhadas com `cspRegisto` (`src/app/registo/csp.ts`) para as duas
+ * políticas não divergirem.
+ */
+export const CSP_REPORT_DIRECTIVES: readonly string[] = [
+  `report-uri ${CSP_REPORT_PATH}`,
+  `report-to ${CSP_REPORT_GROUP}`,
+];
+
 /**
  * Constrói a directiva CSP completa para a aplicação GestPro.
  *
@@ -51,6 +74,7 @@ export function buildCspPolicy(nonce: string, isDev: boolean): string {
     "base-uri 'self'",
     "object-src 'none'",
     "worker-src 'self' blob:",
+    ...CSP_REPORT_DIRECTIVES,
   ].join('; ');
 }
 
@@ -58,7 +82,9 @@ export function buildCspPolicy(nonce: string, isDev: boolean): string {
  * Devolve o Record de cabeçalhos de segurança HTTP prontos a aplicar à resposta.
  *
  * HSTS só em produção (não emitir em dev sobre HTTP local).
- * CSP em report-only por omissão; enforce via opção `enforceCSP: true`.
+ * CSP em report-only por omissão; enforce via opção `enforceCSP: true`
+ * (em produção, `CSP_ENFORCE=true` — `.railway/railway.ts`, #739). Nos dois
+ * modos as violações chegam a `CSP_REPORT_PATH`.
  */
 export function buildSecurityHeaders(opts: SecurityHeadersOptions): SecurityHeaders {
   const { nonce, isDev, enforceCSP } = opts;
@@ -69,6 +95,9 @@ export function buildSecurityHeaders(opts: SecurityHeadersOptions): SecurityHead
 
   const headers: SecurityHeaders = {
     [cspHeaderName]: cspPolicy,
+    // Declara o grupo citado por `report-to`. URL relativa: resolve-se contra
+    // a origem da resposta, que é a do próprio ERP em qualquer ambiente.
+    'Reporting-Endpoints': `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`,
     'x-nonce': nonce,
     'X-Frame-Options': 'DENY',
     'X-Content-Type-Options': 'nosniff',

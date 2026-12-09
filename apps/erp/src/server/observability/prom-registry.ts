@@ -170,6 +170,24 @@ export const negocioTarefasAgendadasEmFalta = unico('negocio_tarefas_agendadas_e
 }));
 
 // ---------------------------------------------------------------------------
+// Segurança — violações da CSP (#739)
+// ---------------------------------------------------------------------------
+
+/**
+ * Relatórios de violação da CSP recebidos em `POST /api/csp-report`.
+ * `directiva` vem do browser (logo, de quem quiser): o handler reduz-a a um
+ * conjunto fechado de nomes de directiva antes de a usar como etiqueta, para a
+ * cardinalidade não ficar nas mãos de quem envia. `modo` é `enforce` ou
+ * `report` (a `disposition` do relatório).
+ */
+export const cspViolacoesTotal = unico('csp_violacoes_total', () => new Counter({
+  name: 'csp_violacoes_total',
+  help: 'Total de relatórios de violação da CSP recebidos, por directiva e modo',
+  labelNames: ['directiva', 'modo'] as const,
+  registers: [registry],
+}));
+
+// ---------------------------------------------------------------------------
 // Função de registo HTTP (chamada por withApi e createSafeAction)
 // ---------------------------------------------------------------------------
 

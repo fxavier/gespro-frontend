@@ -24,6 +24,10 @@ const PUBLIC_PATHS = [
   '/api/health',
   '/api/ready',
   '/api/metrics',
+  // Destino dos relatórios de violação da CSP (#739): quem os envia é o
+  // browser, sem sessão — e também nas páginas públicas. Protecção própria no
+  // handler: limite por IP, tecto de 16 KB, Content-Type fechado, sem escrita.
+  '/api/csp-report',
   // Fronteiras públicas do onboarding self-service (spec 19). Sem estes, o site
   // de marketing e o Stripe recebem 307 → /auth/login em vez de 2xx.
   // A protecção destes endpoints é própria: rate-limit + captcha no registo,
