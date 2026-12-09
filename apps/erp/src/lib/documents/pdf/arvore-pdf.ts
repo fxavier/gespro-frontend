@@ -27,20 +27,51 @@ function ehElemento(x: unknown): x is ReactElement<Record<string, unknown>> {
   return typeof x === 'object' && x !== null && '$$typeof' in x && 'type' in x && 'props' in x;
 }
 
+type RenderPagina = (a: Record<string, unknown>) => unknown;
+
+const chamarRender = (render: RenderPagina, pagina: unknown, total: unknown): unknown =>
+  render({ pageNumber: pagina, totalPages: total, subPageNumber: pagina, subPageTotalPages: total });
+
+const preencher = (modelo: string, pagina: number, total: number): string =>
+  modelo.split(MARCA_PAGINA).join(String(pagina)).split(MARCA_TOTAL).join(String(total));
+
+/**
+ * Pares de prova: igual (1 de 1), diferente, e com vários dígitos. Um `render` que COMPARA
+ * (`pageNumber === totalPages`, `pageNumber > 1`) ou CALCULA (`pageNumber + 1`) com os números
+ * dá, com as marcas, um modelo que não reproduz pelo menos um destes resultados.
+ */
+const PROVAS: ReadonlyArray<readonly [number, number]> = [[1, 1], [2, 5], [12, 30]];
+
+/**
+ * O `render` de numeração vira um modelo com marcas no lugar dos números. Só é aceite se for uma
+ * SUBSTITUIÇÃO TEXTUAL pura: o modelo preenchido com cada par de prova tem de dar exactamente o
+ * que o `render` devolve com esses números. Lógica com os números (condições, contas, plurais)
+ * não atravessa para o worker — e sairia errada em silêncio —, por isso é recusada aqui.
+ * Limite residual: lógica que só divirja fora dos pares de prova (ex.: «a partir da página 40»)
+ * passa sem ser vista.
+ */
+function modeloDoRender(tipo: string, render: RenderPagina): string {
+  const modelo = chamarRender(render, MARCA_PAGINA, MARCA_TOTAL);
+  if (typeof modelo !== 'string') throw new Error(`arvore-pdf: o render de <${tipo}> tem de devolver texto`);
+  for (const [pagina, total] of PROVAS) {
+    const real = chamarRender(render, pagina, total);
+    if (real !== preencher(modelo, pagina, total)) {
+      throw new Error(
+        `arvore-pdf: o render de <${tipo}> faz contas ou decisões com pageNumber/totalPages ` +
+          `(com ${pagina} de ${total} devolve ${JSON.stringify(real)}); só é aceite interpolação de texto`,
+      );
+    }
+  }
+  return modelo;
+}
+
 function serializarProps(tipo: string, props: Record<string, unknown>): Record<string, unknown> {
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(props)) {
     if (k === 'children' || v === undefined) continue;
     if (typeof v === 'function') {
       if (k !== 'render') throw new Error(`arvore-pdf: prop-função «${k}» em <${tipo}> não é serializável`);
-      const modelo: unknown = (v as (a: Record<string, unknown>) => unknown)({
-        pageNumber: MARCA_PAGINA,
-        totalPages: MARCA_TOTAL,
-        subPageNumber: MARCA_PAGINA,
-        subPageTotalPages: MARCA_TOTAL,
-      });
-      if (typeof modelo !== 'string') throw new Error(`arvore-pdf: o render de <${tipo}> tem de devolver texto`);
-      r[k] = { modelo };
+      r[k] = { modelo: modeloDoRender(tipo, v as RenderPagina) };
       continue;
     }
     r[k] = v;
