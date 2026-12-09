@@ -26,7 +26,22 @@ import type {
 import type { EntradaStockInput } from '@/server/services/inventario/stock.interface';
 import type { TipoSerieDocumento } from '@/server/services/financas';
 import type { Ctx, TxClient, PaginatedResult } from '@/server/services/types';
+import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
+
+/**
+ * #705: contagem agregada (um `groupBy` por estado) para os KPIs das listagens. `total` é
+ * o universo da listagem sem filtros; `porStatus` só traz os estados com registos.
+ */
+export interface ContagemPorStatus<S extends string> {
+  total: number;
+  porStatus: Partial<Record<S, number>>;
+}
+
+/** #705: KPIs dos pedidos de compra — contagens por estado e Σ `valorTotal`. */
+export interface KpisPedidosCompra extends ContagemPorStatus<StatusPedidoCompra> {
+  valorTotal: Prisma.Decimal;
+}
 
 // Assegura que o tipo é importado (usado nos contratos transaccionais internos)
 export type { EntradaStockInput, TipoSerieDocumento, TxClient };
@@ -397,6 +412,8 @@ export interface IComprasService {
     ctx: Ctx,
   ): Promise<PaginatedResult<CotacaoResumo>>;
   listarCotacoesAdjudicadasDaRequisicao(requisicaoId: string, ctx: Ctx): Promise<CotacaoAdjudicadaDto[]>;
+  /** #705: contagens das cotações por estado, sobre o mesmo `where` do `listarCotacoes`. */
+  contarCotacoesPorStatus(ctx: Ctx): Promise<ContagemPorStatus<StatusCotacao>>;
 
   // ---- Pedido de Compra ----
   criarPedido(input: CreatePedidoCompraInput, ctx: Ctx): Promise<PedidoCompraDetalhe>;
@@ -425,6 +442,8 @@ export interface IComprasService {
     filtros: FilterPedidoCompraInput,
     ctx: Ctx,
   ): Promise<PaginatedResult<PedidoCompraResumo>>;
+  /** #705: contagens por estado e Σ `valorTotal`, sobre o mesmo `where` do `listarPedidos`. */
+  kpisPedidos(ctx: Ctx): Promise<KpisPedidosCompra>;
 
   // ---- Recebimento de Mercadoria ----
   /**

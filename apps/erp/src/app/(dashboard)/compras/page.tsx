@@ -21,30 +21,18 @@ import { KpiSkeleton } from './_components/kpi-skeleton';
 async function ComprasKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
   const [requisicoes, pedidos, fornecedores] = await Promise.all([
-    runWithTenantContext(ctx, () =>
-      comprasService.listarRequisicoes(
-        { take: 1000, orderBy: 'createdAt', orderDir: 'desc' },
-        ctx,
-      )
-    ),
-    runWithTenantContext(ctx, () =>
-      comprasService.listarPedidos(
-        { take: 1000, orderBy: 'createdAt', orderDir: 'desc' },
-        ctx,
-      )
-    ),
-    runWithTenantContext(ctx, () =>
-      fornecedorService.listar({ take: 1000, orderBy: 'nome', orderDir: 'asc' }, ctx)
-    ),
+    runWithTenantContext(ctx, () => comprasService.contarRequisicoesPorStatus(ctx)),
+    runWithTenantContext(ctx, () => comprasService.kpisPedidos(ctx)),
+    runWithTenantContext(ctx, () => fornecedorService.kpisFornecedores(ctx)),
   ]);
 
-  const requisicoesAbertas = requisicoes.items.filter(
-    (r) => r.status === 'PENDENTE' || r.status === 'EM_APROVACAO',
-  ).length;
-  const pedidosEmAndamento = pedidos.items.filter(
-    (p) => p.status === 'ENVIADO' || p.status === 'CONFIRMADO' || p.status === 'EM_TRANSITO',
-  ).length;
-  const fornecedoresAtivos = fornecedores.items.filter((f) => f.status === 'ATIVO').length;
+  // `pendentes` de contarRequisicoesPorStatus = PENDENTE + EM_APROVACAO.
+  const requisicoesAbertas = requisicoes.pendentes;
+  const pedidosEmAndamento = (['ENVIADO', 'CONFIRMADO', 'EM_TRANSITO'] as const).reduce(
+    (soma, status) => soma + (pedidos.porStatus[status] ?? 0),
+    0,
+  );
+  const fornecedoresAtivos = fornecedores.ativos;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -65,7 +53,7 @@ async function ComprasKpis({ tenantId, userId }: { tenantId: string; userId: str
       />
       <KpiCard
         title="Total requisições"
-        value={String(requisicoes.items.length)}
+        value={String(requisicoes.total)}
         icon={<ShoppingBag className="h-5 w-5" />}
       />
     </div>
