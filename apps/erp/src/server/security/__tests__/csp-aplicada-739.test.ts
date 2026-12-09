@@ -6,8 +6,11 @@
  *
  * Contrato (critérios de aceitação da issue + o que o autor declarou):
  *   (a) Com `NODE_ENV=production` e `CSP_ENFORCE=true`, o proxy responde com
- *       `Content-Security-Policy` (nunca `…-Report-Only`), com `report-uri /api/csp-report` e
- *       `report-to csp-endpoint`, e com `Reporting-Endpoints: csp-endpoint="/api/csp-report"`.
+ *       `Content-Security-Policy` (nunca `…-Report-Only`) com `report-uri /api/csp-report` — a
+ *       única directiva de relatório que todos os browsers entregam. `report-to` é opcional; se
+ *       existir, o grupo que cita tem de estar em `Reporting-Endpoints` e apontar para o mesmo
+ *       endpoint. (Atenção: com `report-to` presente o Chromium IGNORA o `report-uri` — se a
+ *       Reporting API não entregar, o Chromium não manda nada. Isso prova-se no E2E 71, não aqui.)
  *       `/registo` mantém a excepção do Turnstile, no mesmo cabeçalho aplicado e com as
  *       mesmas directivas de relatório.
  *   (b) `.railway/railway.ts` põe `CSP_ENFORCE: "true"` no ambiente do serviço `erp` — lido
@@ -32,7 +35,23 @@ vi.mock('@/server/modulos/estado', async () => {
 
 const BASE = 'http://localhost:3000';
 const REPORT_URI = 'report-uri /api/csp-report';
-const REPORT_TO = 'report-to csp-endpoint';
+
+/**
+ * Se a política cita um grupo em `report-to`, o `Reporting-Endpoints` declara-o e aponta para o
+ * endpoint; sem `report-to`, nada a verificar.
+ */
+function reportToCoerente(csp: string, reportingEndpoints: string | null): void {
+  const grupo = directivas(csp).get('report-to');
+  if (grupo === undefined) return;
+  expect(reportingEndpoints, `report-to ${grupo} sem Reporting-Endpoints`).toBeTruthy();
+  const declarados = new Map(
+    reportingEndpoints!.split(',').map((par) => {
+      const [nome, valor] = par.trim().split('=');
+      return [nome.trim(), valor?.trim().replace(/^"|"$/g, '')] as const;
+    }),
+  );
+  expect(declarados.get(grupo), `grupo ${grupo} em Reporting-Endpoints`).toBe('/api/csp-report');
+}
 
 async function pedir(caminho: string): Promise<Response> {
   const { proxy } = await import('@/proxy');
@@ -84,14 +103,16 @@ describe('(a) produção com CSP_ENFORCE=true', () => {
     expect(res.headers.get('content-security-policy-report-only')).toBeNull();
     const d = directivas(csp!);
     expect(d.get('report-uri')).toBe('/api/csp-report');
-    expect(d.get('report-to')).toBe('csp-endpoint');
+    reportToCoerente(csp!, res.headers.get('reporting-endpoints'));
     expect(csp).not.toContain("'unsafe-eval'");
   });
 
-  it('declara o grupo do report-to em Reporting-Endpoints, a apontar para o endpoint', async () => {
+  it('report-to, se presente, cita um grupo declarado em Reporting-Endpoints que aponta para o endpoint', async () => {
     emProducao();
-    const res = await pedir('/auth/login');
-    expect(res.headers.get('reporting-endpoints')).toBe('csp-endpoint="/api/csp-report"');
+    for (const rota of ['/auth/login', '/registo', '/dashboard']) {
+      const res = await pedir(rota);
+      reportToCoerente(res.headers.get('content-security-policy')!, res.headers.get('reporting-endpoints'));
+    }
   });
 
   it('rota privada sem sessão (307 para o login) leva a mesma CSP aplicada', async () => {
@@ -100,7 +121,6 @@ describe('(a) produção com CSP_ENFORCE=true', () => {
     expect(res.status).toBe(307);
     const csp = res.headers.get('content-security-policy');
     expect(csp).toContain(REPORT_URI);
-    expect(csp).toContain(REPORT_TO);
     expect(res.headers.get('content-security-policy-report-only')).toBeNull();
   });
 
@@ -114,8 +134,10 @@ describe('(a) produção com CSP_ENFORCE=true', () => {
     expect(d.get('script-src')).toContain('https://challenges.cloudflare.com');
     expect(d.get('frame-src')).toBe('https://challenges.cloudflare.com');
     expect(d.get('report-uri')).toBe('/api/csp-report');
-    expect(d.get('report-to')).toBe('csp-endpoint');
-    expect(res.headers.get('reporting-endpoints')).toBe('csp-endpoint="/api/csp-report"');
+    // As mesmas directivas de relatório da política geral, tal e qual.
+    const geral = directivas((await pedir('/auth/login')).headers.get('content-security-policy')!);
+    expect(d.get('report-to')).toBe(geral.get('report-to'));
+    reportToCoerente(csp!, res.headers.get('reporting-endpoints'));
   });
 
   it('a excepção do Turnstile não vaza para as outras rotas públicas', async () => {
@@ -130,7 +152,6 @@ describe('(a) produção com CSP_ENFORCE=true', () => {
     expect(res.headers.get('content-security-policy')).toBeNull();
     const ro = res.headers.get('content-security-policy-report-only');
     expect(ro).toContain(REPORT_URI);
-    expect(ro).toContain(REPORT_TO);
   });
 });
 
