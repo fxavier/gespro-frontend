@@ -3,7 +3,7 @@
  */
 import 'server-only';
 
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
@@ -18,6 +18,7 @@ import type {
   DocumentoFornecedorDto,
   ScoreFornecedor,
   AgingContasPagar,
+  KpisFornecedores,
 } from './fornecedor.service.interface';
 import type {
   CreateFornecedorInput,
@@ -34,6 +35,31 @@ import type {
 } from '@/lib/validations/fornecedores';
 
 const db = prisma as unknown as PrismaClient;
+
+type CriteriosFornecedor = Partial<
+  Pick<FilterFornecedorInput, 'status' | 'classificacao' | 'tipo' | 'termo' | 'arquivados'>
+>;
+
+/** `where` do `listar`, partilhado com os KPIs (#705). */
+function whereFornecedores(
+  { status, classificacao, tipo, termo, arquivados }: CriteriosFornecedor,
+  ctx: Ctx,
+): Prisma.FornecedorWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    deletedAt: arquivados ? { not: null } : null,
+    ...(status ? { status } : {}),
+    ...(classificacao ? { classificacao } : {}),
+    ...(tipo ? { tipo } : {}),
+    ...(termo ? {
+      OR: [
+        { nome: { contains: termo, mode: 'insensitive' } },
+        { nuit: { contains: termo } },
+        { codigo: { contains: termo, mode: 'insensitive' } },
+      ],
+    } : {}),
+  };
+}
 
 // =====================================================================
 // Funções puras (testáveis sem BD)
@@ -187,20 +213,7 @@ export const fornecedorService: IFornecedorService = {
 
   async listar(filtros: FilterFornecedorInput, ctx: Ctx) {
     const { status, classificacao, tipo, termo, arquivados, cursor, take = 25 } = filtros as any;
-    const where: any = {
-      tenantId: ctx.tenantId,
-      deletedAt: arquivados ? { not: null } : null,
-      ...(status ? { status } : {}),
-      ...(classificacao ? { classificacao } : {}),
-      ...(tipo ? { tipo } : {}),
-      ...(termo ? {
-        OR: [
-          { nome: { contains: termo, mode: 'insensitive' } },
-          { nuit: { contains: termo } },
-          { codigo: { contains: termo, mode: 'insensitive' } },
-        ]
-      } : {}),
-    };
+    const where = whereFornecedores({ status, classificacao, tipo, termo, arquivados }, ctx);
     // A extensão de tenant força `deletedAt: null` no findMany: os arquivados só se leem pelo
     // cliente cru, com o tenant explícito no `where` (acima).
     const cliente = arquivados ? (prismaBase as unknown as PrismaClient) : db;
@@ -208,6 +221,24 @@ export const fornecedorService: IFornecedorService = {
       (a) => cliente.fornecedor.findMany({ ...a, where }),
       { cursor, take, orderBy: { createdAt: 'desc' } },
     ).then((p: any) => ({ items: p.items.map(toFornecedorResumo), nextCursor: p.nextCursor }));
+  },
+
+  async kpisFornecedores(ctx: Ctx): Promise<KpisFornecedores> {
+    const [agregado, ativos, preferenciais] = await Promise.all([
+      db.fornecedor.aggregate({
+        where: whereFornecedores({}, ctx),
+        _count: { _all: true },
+        _sum: { totalCompras: true },
+      }),
+      db.fornecedor.count({ where: whereFornecedores({ status: 'ATIVO' }, ctx) }),
+      db.fornecedor.count({ where: whereFornecedores({ classificacao: 'PREFERENCIAL' }, ctx) }),
+    ]);
+    return {
+      total: agregado._count._all,
+      ativos,
+      preferenciais,
+      totalCompras: new Prisma.Decimal(agregado._sum.totalCompras ?? 0),
+    };
   },
 
   async adicionarContacto(

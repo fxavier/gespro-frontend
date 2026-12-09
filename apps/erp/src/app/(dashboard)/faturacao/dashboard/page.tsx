@@ -29,28 +29,19 @@ const n = (v: any) => parseFloat(v?.toString() ?? '0');
 
 async function DashboardContent({ tenantId, userId }: { tenantId: string; userId: string }) {
   try {
-    const [todas, pagas, pendentes, vencidas] = await Promise.all([
-      runWithTenantContext({ tenantId, userId }, () =>
-        faturacaoService.listarFaturas({ take: 1000 } as any, { tenantId, userId })
-      ),
-      runWithTenantContext({ tenantId, userId }, () =>
-        faturacaoService.listarFaturas({ status: 'PAGA', take: 1000 } as any, { tenantId, userId })
-      ),
-      runWithTenantContext({ tenantId, userId }, () =>
-        faturacaoService.listarFaturas({ status: 'EMITIDA', take: 1000 } as any, { tenantId, userId })
-      ),
-      runWithTenantContext({ tenantId, userId }, () =>
-        faturacaoService.listarFaturas({ status: 'VENCIDA', take: 1000 } as any, { tenantId, userId })
-      ),
+    const ctx = { tenantId, userId };
+    const [kpis, recentesResult] = await Promise.all([
+      runWithTenantContext(ctx, () => faturacaoService.kpisFaturas(ctx)),
+      // Últimas 5 facturas: a listagem já ordena por `dataEmissao` desc.
+      runWithTenantContext(ctx, () => faturacaoService.listarFaturas({ take: 5 }, ctx)),
     ]);
 
-    const totalFaturado = todas.items.reduce((s: number, f: any) => s + n(f.total), 0);
-    const totalPago = pagas.items.reduce((s: number, f: any) => s + n(f.total), 0);
-    const totalPendente = pendentes.items.reduce((s: number, f: any) => s + n(f.total), 0);
-    const nVencidas = vencidas.items.length;
+    const totalFaturado = kpis.totalFaturado.toNumber();
+    const totalPago = kpis.totalPago.toNumber();
+    const totalPendente = kpis.totalPendente.toNumber();
+    const nVencidas = kpis.vencidas;
 
-    // Latest 5 faturas
-    const recentes = todas.items.slice(0, 5);
+    const recentes = recentesResult.items;
 
     // `clienteId` é escalar (FK cross-domínio): o nome vem do WS C.
     const nomes = await runWithTenantContext({ tenantId, userId }, () =>
