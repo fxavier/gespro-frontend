@@ -61,6 +61,8 @@ export default async function ColaboradorDetalhePage({ params }: Props) {
       label: 'Salário Base',
       value: <span className="font-semibold tabular-nums">MT {Number(colaborador.salarioBase).toLocaleString('pt-MZ', { minimumFractionDigits: 2 })}</span>,
     },
+    // #710 — escolhe a tabela de retenção do IRPS
+    { label: 'Dependentes', value: <span className="tabular-nums">{colaborador.numeroDependentes}</span> },
   ];
 
   // Tab: Formação Académica

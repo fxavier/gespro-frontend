@@ -31,11 +31,12 @@ import type { RegistarLancamentoContabilisticoInput } from '@/server/services/fi
 import {
   calcularPayroll,
   calcularDescontoFalta,
+  escolherEscaloesPorDependentes,
   valorizarHorasExtras,
+  type EscalaoIRPSColuna,
   type EntradaCalculoPayroll,
   type ResultadoCalculoPayroll,
   type TabelaINSSVigente,
-  type EscalaoIRPSVigente,
 } from './payroll-calculo';
 import { TRANSICOES_PAYROLL, type StatusPayroll, type ReciboDados } from './payroll.interface';
 import { transitar } from './rh.service';
@@ -246,7 +247,7 @@ async function obterTabelasVigentes(
   tx: Tx,
   ref: Date,
   tenantId: string,
-): Promise<{ inss: TabelaINSSVigente; irps: EscalaoIRPSVigente[] }> {
+): Promise<TabelasVigentes> {
   const tabelaInss = await tx.tabelaINSS.findFirst({
     where: {
       tenantId,
@@ -259,10 +260,11 @@ async function obterTabelasVigentes(
     throw new BusinessRuleError('TABELA_INSS_EM_FALTA', 'Não existe tabela INSS vigente para o período');
   }
 
+  // #710 — todas as colunas (0 = tabela geral; n = n dependentes) numa só leitura
+  // por folha; a coluna de cada colaborador escolhe-se em `montarEntrada`.
   const escaloes = await tx.escalaoIRPS.findMany({
     where: {
       tenantId,
-      numeroDependentes: 0,
       vigenciaInicio: { lte: ref },
       OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: ref } }],
     },
@@ -271,7 +273,8 @@ async function obterTabelasVigentes(
   if (escaloes.length === 0) {
     throw new BusinessRuleError('TABELA_IRPS_EM_FALTA', 'Não existem escalões IRPS vigentes para o período');
   }
-  // Só a vigência mais recente aplicável
+  // Só a vigência mais recente aplicável (a mesma para todas as colunas: uma
+  // vigência nova fecha as colunas todas — `criarEscaloesIRPS`)
   const vigenciaTop = escaloes[0].vigenciaInicio.getTime();
   const vigentes = escaloes.filter((e) => e.vigenciaInicio.getTime() === vigenciaTop);
 
@@ -282,6 +285,7 @@ async function obterTabelasVigentes(
       tetoIncidencia: tabelaInss.tetoIncidencia,
     },
     irps: vigentes.map((e) => ({
+      numeroDependentes: e.numeroDependentes,
       ordem: e.ordem,
       limiteInferior: e.limiteInferior,
       limiteSuperior: e.limiteSuperior,
@@ -289,6 +293,12 @@ async function obterTabelasVigentes(
       parcelaAbater: e.parcelaAbater,
     })),
   };
+}
+
+/** Tabelas da vigência do mês; `irps` traz todas as colunas de dependentes. */
+interface TabelasVigentes {
+  inss: TabelaINSSVigente;
+  irps: EscalaoIRPSColuna[];
 }
 
 // ---------------------------------------------------------------------------
@@ -302,6 +312,8 @@ interface ColaboradorSnapshot {
   subsidioTransporte: Prisma.Decimal | null;
   subsidioHabitacao: Prisma.Decimal | null;
   subsidiosOutros: Prisma.Decimal | null;
+  /** #710 — escolhe a coluna da tabela de retenção IRPS */
+  numeroDependentes: number;
   email: string;
 }
 
@@ -417,7 +429,7 @@ async function beneficiosDoMes(
 /** Monta a entrada do motor a partir de snapshots pré-agregados — SEM I/O. */
 function montarEntrada(
   col: ColaboradorSnapshot,
-  tabelas: { inss: TabelaINSSVigente; irps: EscalaoIRPSVigente[] },
+  tabelas: TabelasVigentes,
   snapshot: { horasExtras: Prisma.Decimal; diasFalta: number; comissoes: Prisma.Decimal },
   linhasManuais: LinhaManual[] = [],
   beneficios: BeneficiosColaborador = { proventos: [], descontos: [] },
@@ -476,7 +488,7 @@ function montarEntrada(
     proventosBeneficio: beneficios.proventos,
     descontosDiversos,
     tabelaInss: tabelas.inss,
-    escaloesIrps: tabelas.irps,
+    escaloesIrps: escolherEscaloesPorDependentes(tabelas.irps, col.numeroDependentes),
   };
 }
 
@@ -692,6 +704,7 @@ async function recalcularPayrollNoTx(tx: Tx, payrollId: string, ctx: Ctx): Promi
           subsidioTransporte: true,
           subsidioHabitacao: true,
           subsidiosOutros: true,
+          numeroDependentes: true,
           email: true,
         },
       },
@@ -869,6 +882,7 @@ export const PayrollService = {
           subsidioTransporte: true,
           subsidioHabitacao: true,
           subsidiosOutros: true,
+          numeroDependentes: true,
           email: true,
         },
       });
