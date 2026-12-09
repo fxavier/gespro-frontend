@@ -104,3 +104,32 @@ costura incomodar, é um ADR próprio.
 - **`e2e/auth.setup.ts`, `01-login` e `07-sessao`** reescrevem-se: deixa de haver salto a esperar.
 - **Risco que fica em aberto:** a superfície de autenticação passa a ser nossa, e com ela a
   responsabilidade de a proteger. O ponto 4 é o mínimo; não é tudo.
+
+## Adenda — 2026-12-09 (#738): um só limite para as duas portas, sem bloqueio dirigido
+
+Não muda o estado deste ADR; precisa o ponto 4.
+
+- **As duas portas de credenciais partilham os baldes.** O `/auth/login` e o
+  `/auth/mudar-palavra-passe` (ADR-0030) contam as falhas nas mesmas chaves — `${ip}::login` e
+  `${email}::login` —, com o IP lido por `ipDoCliente` (`TRUSTED_PROXY_HOPS`). Chaves e regra vivem
+  só em `src/server/security/limite-login.ts`. A mudança tinha um balde próprio por e-mail e nenhum
+  por IP: era password spraying sem limite e o dobro das tentativas por conta.
+- **Resposta uniforme** na mudança: palavra-passe errada e conta desactivada dão a mesma mensagem.
+  Fica distinto o «convite por concluir» (#185): só sai com a palavra-passe certa e o login mostra-o
+  sob os mesmos baldes.
+- **O balde da conta já não tranca o dono lá fora.** 10 falhas/15 min por IP bloqueiam sempre
+  (spraying). 10 falhas/15 min por conta bloqueiam **só os IPs que já falharam contra essa conta**
+  na janela (par IP+conta, `loginParLimiter`). Quem enche o balde de uma vítima não a impede de
+  entrar com a palavra-passe certa a partir de um IP limpo; um atacante distribuído fica com uma
+  tentativa por IP e por janela, e por trás está a detecção do Keycloak.
+- **Keycloak, explícito** (`realm-gespro.json`): `failureFactor` 30, `permanentLockout: false`,
+  espera de 60 s a mais por cada 30 falhas até 15 min (`waitIncrementSeconds`,
+  `maxFailureWaitSeconds`), contagem esquecida 12 h depois da última falha (`maxDeltaTimeSeconds`),
+  e 60 s por duas falhas em menos de 1 s. Como todas as tentativas lhe chegam do ERP, este bloqueio
+  é por conta e trava também a palavra-passe certa: é o travão de último recurso contra uma
+  campanha distribuída e o resíduo de DoS que fica, temporário e só ao alcance de muitos IPs.
+- **Borda pública do Keycloak** (`infra/railway/keycloak-borda/Caddyfile`): lista fechada —
+  `.well-known/openid-configuration`, `protocol/openid-connect/certs`, `login-actions/*` (e-mails de
+  acções) e `/resources/*`. A consola de conta, o formulário de login e o endpoint de token do
+  Keycloak respondem 404: o produto não os usa, e eram uma porta para tentar palavras-passe sem o
+  limite por IP do ERP.
