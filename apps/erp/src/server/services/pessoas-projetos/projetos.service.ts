@@ -950,3 +950,169 @@ export const RelatorioService = {
     return projetos;
   },
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Leituras das páginas de projectos (#746 — movidas tal e qual das page.tsx)
+// ─────────────────────────────────────────────────────────────────────────────
+
+type FiltroPaginaCursor = { cursor?: string; take: number };
+
+/** `/projetos/marcos` — KPIs. */
+export async function kpisMarcos(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const [total, concluidos, emAndamento, atrasados] = await Promise.all([
+    prisma.marco.count({ where: { tenantId } }),
+    prisma.marco.count({ where: { tenantId, status: 'CONCLUIDO' } }),
+    prisma.marco.count({ where: { tenantId, status: 'EM_ANDAMENTO' } }),
+    prisma.marco.count({ where: { tenantId, status: 'ATRASADO' } }),
+  ]);
+  return { total, concluidos, emAndamento, atrasados };
+}
+
+/** `/projetos/marcos` — tabela. */
+export async function listarMarcosPagina(filtros: FiltroPaginaCursor & { status?: string; q?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.marco.findMany({
+    where: {
+      tenantId,
+      ...(filtros.status ? { status: filtros.status as never } : {}),
+      ...(filtros.q
+        ? { nome: { contains: filtros.q, mode: 'insensitive' as const } }
+        : {}),
+    },
+    select: {
+      id: true,
+      nome: true,
+      dataPrevista: true,
+      dataReal: true,
+      status: true,
+      progresso: true,
+      projeto: { select: { nome: true } },
+    },
+    orderBy: { dataPrevista: 'asc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/projetos/orcamento` — tabela. */
+export async function listarOrcamentosPagina(filtros: FiltroPaginaCursor & { status?: string; q?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.orcamentoProjeto.findMany({
+    where: {
+      tenantId,
+      ...(filtros.status ? { status: filtros.status as never } : {}),
+      ...(filtros.q
+        ? { projeto: { nome: { contains: filtros.q, mode: 'insensitive' as const } } }
+        : {}),
+    },
+    include: {
+      projeto: { select: { nome: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/projetos/tarefas` — tabela. */
+export async function listarTarefasPagina(
+  filtros: FiltroPaginaCursor & { status?: string; prioridade?: string },
+  ctx: Ctx,
+) {
+  const { tenantId } = ctx;
+  return prisma.tarefaProjeto.findMany({
+    where: {
+      tenantId,
+      ...(filtros.status ? { status: filtros.status as never } : {}),
+      ...(filtros.prioridade ? { prioridade: filtros.prioridade as never } : {}),
+    },
+    select: {
+      id: true,
+      codigo: true,
+      titulo: true,
+      status: true,
+      prioridade: true,
+      dataFimPrevista: true,
+      projeto: { select: { nome: true } },
+    },
+    orderBy: [{ status: 'asc' }, { posicao: 'asc' }],
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/projetos/timesheet/[id]` — o registo, ou `null`. */
+export async function obterTimesheetDetalhe(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.timesheet.findFirst({
+    where: { id, tenantId },
+    select: {
+      id: true,
+      data: true,
+      horaInicio: true,
+      horaFim: true,
+      duracaoHoras: true,
+      descricao: true,
+      tipo: true,
+      faturavel: true,
+      aprovado: true,
+      dataAprovacao: true,
+      motivoRejeicao: true,
+      projeto: { select: { id: true, codigo: true, nome: true } },
+      tarefa: { select: { id: true, codigo: true, titulo: true } },
+      colaborador: { select: { nome: true } },
+    },
+  });
+}
+
+/** `/projetos/timesheet/novo` — projectos e colaboradores activos para escolher. */
+export async function listarOpcoesNovoTimesheet(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return Promise.all([
+    prisma.projeto.findMany({
+      where: { tenantId },
+      select: { id: true, nome: true, codigo: true },
+      orderBy: { nome: 'asc' },
+    }),
+    prisma.colaborador.findMany({
+      where: { tenantId, status: 'ACTIVO' },
+      select: { id: true, nome: true, codigo: true },
+      orderBy: { nome: 'asc' },
+    }),
+  ]);
+}
+
+/** `/projetos/timesheet` — tabela. */
+export async function listarTimesheetsPagina(filtros: FiltroPaginaCursor & { tipo?: string; q?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.timesheet.findMany({
+    where: {
+      tenantId,
+      ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
+      ...(filtros.q
+        ? {
+            OR: [
+              { descricao: { contains: filtros.q, mode: 'insensitive' as const } },
+              { projeto: { nome: { contains: filtros.q, mode: 'insensitive' as const } } },
+              { colaborador: { nome: { contains: filtros.q, mode: 'insensitive' as const } } },
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      data: true,
+      duracaoHoras: true,
+      tipo: true,
+      faturavel: true,
+      aprovado: true,
+      motivoRejeicao: true,
+      projeto: { select: { nome: true } },
+      colaborador: { select: { nome: true } },
+    },
+    orderBy: { data: 'desc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}

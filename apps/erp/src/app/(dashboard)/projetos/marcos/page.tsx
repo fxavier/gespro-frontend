@@ -9,7 +9,7 @@ import { Flag, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { kpisMarcos, listarMarcosPagina } from '@/server/services/pessoas-projetos/projetos.service';
 import { Button } from '@/components/ui/button';
 import {
   PageHeader,
@@ -33,14 +33,7 @@ const FILTROS_DEFAULT: Filtro = { take: 25 };
 
 async function MarcosKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const [total, concluidos, emAndamento, atrasados] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.marco.count({ where: { tenantId } }),
-      prisma.marco.count({ where: { tenantId, status: 'CONCLUIDO' } }),
-      prisma.marco.count({ where: { tenantId, status: 'EM_ANDAMENTO' } }),
-      prisma.marco.count({ where: { tenantId, status: 'ATRASADO' } }),
-    ])
-  );
+  const { total, concluidos, emAndamento, atrasados } = await runWithTenantContext(ctx, () => kpisMarcos(ctx));
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -63,29 +56,7 @@ async function MarcosTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.marco.findMany({
-      where: {
-        tenantId,
-        ...(filtros.status ? { status: filtros.status as never } : {}),
-        ...(filtros.q
-          ? { nome: { contains: filtros.q, mode: 'insensitive' as const } }
-          : {}),
-      },
-      select: {
-        id: true,
-        nome: true,
-        dataPrevista: true,
-        dataReal: true,
-        status: true,
-        progresso: true,
-        projeto: { select: { nome: true } },
-      },
-      orderBy: { dataPrevista: 'asc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarMarcosPagina(filtros, ctx));
 
   const fmt = (d: Date) => d.toLocaleDateString('pt-PT');
 

@@ -9,7 +9,7 @@ import { Plus } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarTarefasPagina } from '@/server/services/pessoas-projetos/projetos.service';
 import { Button } from '@/components/ui/button';
 import {
   PageHeader,
@@ -41,27 +41,7 @@ async function TarefasTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.tarefaProjeto.findMany({
-      where: {
-        tenantId,
-        ...(filtros.status ? { status: filtros.status as never } : {}),
-        ...(filtros.prioridade ? { prioridade: filtros.prioridade as never } : {}),
-      },
-      select: {
-        id: true,
-        codigo: true,
-        titulo: true,
-        status: true,
-        prioridade: true,
-        dataFimPrevista: true,
-        projeto: { select: { nome: true } },
-      },
-      orderBy: [{ status: 'asc' }, { posicao: 'asc' }],
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarTarefasPagina(filtros, ctx));
 
   const data: TarefaRow[] = rows.map((t) => ({
     id: t.id,

@@ -9,7 +9,7 @@ import { Plus, Clock } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarTimesheetsPagina } from '@/server/services/pessoas-projetos/projetos.service';
 import { Button } from '@/components/ui/button';
 import {
   PageHeader,
@@ -41,37 +41,7 @@ async function TimesheetTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.timesheet.findMany({
-      where: {
-        tenantId,
-        ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
-        ...(filtros.q
-          ? {
-              OR: [
-                { descricao: { contains: filtros.q, mode: 'insensitive' as const } },
-                { projeto: { nome: { contains: filtros.q, mode: 'insensitive' as const } } },
-                { colaborador: { nome: { contains: filtros.q, mode: 'insensitive' as const } } },
-              ],
-            }
-          : {}),
-      },
-      select: {
-        id: true,
-        data: true,
-        duracaoHoras: true,
-        tipo: true,
-        faturavel: true,
-        aprovado: true,
-        motivoRejeicao: true,
-        projeto: { select: { nome: true } },
-        colaborador: { select: { nome: true } },
-      },
-      orderBy: { data: 'desc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarTimesheetsPagina(filtros, ctx));
 
   const data: TimesheetRow[] = rows.map((t) => ({
     id: t.id,
