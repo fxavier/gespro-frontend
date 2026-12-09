@@ -26,7 +26,7 @@ URL="http://${ERP_HOST}:${ERP_PORTA:-3000}${CAMINHO}"
 INSTANTE="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
 if CORPO="$(curl --silent --show-error --fail-with-body \
-      --max-time 1800 --retry 2 --retry-delay 30 --retry-connrefused \
+      --max-time 1800 --retry 2 --retry-delay 30 --retry-max-time 90 --retry-connrefused \
       --header "Authorization: Bearer ${CRON_SECRET}" \
       "$URL" 2>&1)"; then
   echo "[cron] ${INSTANTE} ${CAMINHO} ok ${CORPO}"

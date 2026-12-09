@@ -23,6 +23,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -50,6 +51,7 @@ const DEFAULT_VALUES: Partial<CreateColaboradorInput> = {
   nivelAcesso: 'USUARIO',
   genero: 'MASCULINO',
   estadoCivil: 'SOLTEIRO',
+  numeroDependentes: 0,
 };
 
 export function NovoColaboradorForm({ opcoes }: { opcoes: OpcoesColaborador }) {
@@ -171,6 +173,25 @@ export function NovoColaboradorForm({ opcoes }: { opcoes: OpcoesColaborador }) {
                     <SelectItem value="UNIAO_FACTO">União de Facto</SelectItem>
                   </SelectContent>
                 </Select>
+                <FormMessage />
+              </FormItem>
+            )} />
+
+            <FormField control={form.control} name="numeroDependentes" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Número de dependentes</FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    className="tabular-nums"
+                    {...field}
+                    value={field.value ?? ''}
+                    onChange={(e) => field.onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+                  />
+                </FormControl>
+                <FormDescription>Escolhe a tabela de retenção do IRPS.</FormDescription>
                 <FormMessage />
               </FormItem>
             )} />
