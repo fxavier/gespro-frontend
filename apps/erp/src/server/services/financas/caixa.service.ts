@@ -26,7 +26,7 @@ import {
   type Ctx,
 } from './caixa.interface';
 import { proximoNumeroSerie } from './faturacao.service';
-import { fecharSessoesPOSDoCaixaEmTx } from '@/server/services/comercial/sessao-pos-caixa';
+import { ganchosCaixa } from './ganchos.interface';
 
 // ---------------------------------------------------------------------------
 // Helpers internos
@@ -196,7 +196,7 @@ export async function fecharSessao(
     transitarEstado(sessao.status as StatusSessaoCaixa, 'FECHADA');
 
     // #270: as sessões POS deste caixa fecham com ele (ou o fecho é recusado se houver vendas pendentes).
-    await fecharSessoesPOSDoCaixaEmTx(tx, sessao.id, ctx);
+    await ganchosCaixa().fecharSessoesPOSDoCaixaEmTx(tx, sessao.id, ctx);
 
     // #558: o estado que decide é o lido sob a tranca (duplo fecho → o segundo recusa); os movimentos
     // lidos a seguir são todos — quem regista espera pela tranca e depois vê a sessão FECHADA.
@@ -271,7 +271,7 @@ export async function cancelarSessao(
     transitarEstado(sessao.status as StatusSessaoCaixa, 'CANCELADA');
 
     // #270: as sessões POS deste caixa fecham com ele (ou o cancelamento é recusado se houver vendas pendentes).
-    await fecharSessoesPOSDoCaixaEmTx(tx, sessao.id, ctx);
+    await ganchosCaixa().fecharSessoesPOSDoCaixaEmTx(tx, sessao.id, ctx);
 
     // #558: estado e movimentos lidos sob a tranca (mesma ordem do fecho: SessaoPOS → SessaoCaixa).
     await trancarSessaoCaixa(tx, sessao.id, ctx, 'UPDATE');

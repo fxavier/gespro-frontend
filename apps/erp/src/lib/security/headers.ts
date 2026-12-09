@@ -19,6 +19,37 @@ export interface SecurityHeaders {
   [headerName: string]: string;
 }
 
+// ---------------------------------------------------------------------------
+// Destino dos relatórios de violação (#739, SEC-05)
+// ---------------------------------------------------------------------------
+
+/** Rota interna que recebe os relatórios (`src/app/api/csp-report/route.ts`). */
+export const CSP_REPORT_PATH = '/api/csp-report';
+
+/**
+ * Nome do grupo declarado em `Reporting-Endpoints`. Hoje NENHUMA directiva o
+ * cita (ver `CSP_REPORT_DIRECTIVES`): o cabeçalho fica, inofensivo, para o dia
+ * em que o `report-to` voltar.
+ */
+export const CSP_REPORT_GROUP = 'csp-endpoint';
+
+/**
+ * Directiva de relatório da política — só `report-uri`. Partilhada com
+ * `cspRegisto` (`src/app/registo/csp.ts`) para as duas políticas não divergirem.
+ *
+ * SEM `report-to`, de propósito (#739). Medido em Chromium (localhost, `next
+ * start` e `next dev`): com `report-to` na política, o browser ignora o
+ * `report-uri` (CSP3) e a Reporting API não entregou relatório nenhum — nem
+ * com URL relativa nem absoluta, nem ao fim de 130 s. Só com `report-uri` o
+ * relatório chega a `/api/csp-report` em ~5 s, em todos os browsers.
+ *
+ * Para o voltar a pôr: provar primeiro a entrega do `report-to` por HTTPS num
+ * ambiente real (o E2E `71-csp-aplicada` vigia a entrega) e só então
+ * acrescentar `report-to ${CSP_REPORT_GROUP}` aqui — o endpoint já aceita
+ * `application/reports+json`.
+ */
+export const CSP_REPORT_DIRECTIVES: readonly string[] = [`report-uri ${CSP_REPORT_PATH}`];
+
 /**
  * Constrói a directiva CSP completa para a aplicação GestPro.
  *
@@ -51,6 +82,7 @@ export function buildCspPolicy(nonce: string, isDev: boolean): string {
     "base-uri 'self'",
     "object-src 'none'",
     "worker-src 'self' blob:",
+    ...CSP_REPORT_DIRECTIVES,
   ].join('; ');
 }
 
@@ -58,7 +90,9 @@ export function buildCspPolicy(nonce: string, isDev: boolean): string {
  * Devolve o Record de cabeçalhos de segurança HTTP prontos a aplicar à resposta.
  *
  * HSTS só em produção (não emitir em dev sobre HTTP local).
- * CSP em report-only por omissão; enforce via opção `enforceCSP: true`.
+ * CSP em report-only por omissão; enforce via opção `enforceCSP: true`
+ * (em produção, `CSP_ENFORCE=true` — `.railway/railway.ts`, #739). Nos dois
+ * modos as violações chegam a `CSP_REPORT_PATH`.
  */
 export function buildSecurityHeaders(opts: SecurityHeadersOptions): SecurityHeaders {
   const { nonce, isDev, enforceCSP } = opts;
@@ -69,6 +103,9 @@ export function buildSecurityHeaders(opts: SecurityHeadersOptions): SecurityHead
 
   const headers: SecurityHeaders = {
     [cspHeaderName]: cspPolicy,
+    // Declara o grupo da Reporting API. Nenhuma directiva o cita hoje (ver
+    // `CSP_REPORT_DIRECTIVES`): sem `report-to`, o browser não o usa para a CSP.
+    'Reporting-Endpoints': `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`,
     'x-nonce': nonce,
     'X-Frame-Options': 'DENY',
     'X-Content-Type-Options': 'nosniff',

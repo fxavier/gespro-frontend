@@ -103,6 +103,10 @@ export default defineConfig({
       // servidor reutilizado (`reuseExistingServer`) não se aplica: arranca-o com
       // RATE_LIMIT_REGISTO_DESLIGADO=1.
       RATE_LIMIT_REGISTO_DESLIGADO: process.env.RATE_LIMIT_REGISTO_DESLIGADO ?? '1',
+      // #739: a suite corre com a CSP APLICADA, como em produção — um script sem nonce parte
+      // aqui, não no Railway. O e2e/71-csp-aplicada.spec.ts falha se ela vier em report-only.
+      // Com um servidor reutilizado, arranca-o com CSP_ENFORCE=true.
+      CSP_ENFORCE: process.env.CSP_ENFORCE ?? 'true',
     },
   },
 });

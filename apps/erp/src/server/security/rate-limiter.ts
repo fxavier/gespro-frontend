@@ -26,6 +26,7 @@ import { createValkeyRateLimiter } from './rate-limiter-valkey';
  *     - Assinatura de URL de armazenamento (30/min/user) → presignLimiter
  *     - Ligação de verificação de e-mail (20/15 min por IP)  → verificacaoEmailLimiter
  *     - Reenvio da verificação (3/h por sub, ADR-0031 §5)     → reenvioVerificacaoLimiter
+ *     - Relatórios de violação CSP (120/min por IP, #739)      → cspReportLimiter
  *   Protegidos pelo Keycloak (force bruta nativa):
  *     - Recuperação de palavra-passe.
  *   Compatibilidade (serão removidos por w8-identidade ao fundir ADR-0010):
@@ -379,6 +380,24 @@ export const recuperacaoIpLimiter = createRateLimiterFromEnv({
   windowMs: 60 * 60 * 1000,
   max: 10,
   failClosed: true,
+});
+
+/**
+ * Relatórios de violação da CSP (`POST /api/csp-report`, #739): 120/min por IP.
+ * Chave: `${ip}::csp-report`.
+ *
+ * Público por natureza — é o browser que os envia, sem sessão. Uma página com
+ * um defeito real pode disparar dezenas de violações por carregamento (e o
+ * `report-uri` manda uma por pedido), daí o tecto alto: o limite existe para
+ * que ninguém use o endpoint para encher os logs, não para cortar sinal.
+ *
+ * Falha ABERTA: sem Valkey perde-se só o tecto; o endpoint não escreve na base
+ * e o corpo tem tecto de bytes próprio.
+ */
+export const cspReportLimiter = createRateLimiterFromEnv({
+  windowMs: 60 * 1000,
+  max: 120,
+  failClosed: false,
 });
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Geist_Mono, Inter } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { Toaster } from "@/components/ui/toaster";
@@ -28,15 +29,24 @@ export const metadata: Metadata = {
   description: "Sistema completo de gestão para empresas moçambicanas",
 };
 
-export default function RootLayout({
+/**
+ * Lê o nonce CSP do pedido (gerado pelo `src/proxy.ts`) — e, ao ler os
+ * cabeçalhos, torna TODAS as rotas dinâmicas. É de propósito (#739): HTML
+ * prerendered no build não pode levar um nonce por pedido, e com a CSP
+ * aplicada os scripts inline do Next nessas páginas (`/auth/login`,
+ * `/auth/recuperar`, `/contactos`…) eram bloqueados — o ecrã de login não
+ * hidratava e ninguém entrava. É o requisito documentado do Next para nonces.
+ */
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="pt-MZ" suppressHydrationWarning>
       <body className={`${inter.variable} ${geistMono.variable} antialiased`}>
-        <Providers>
+        <Providers nonce={nonce}>
           {children}
           <Toaster />
           <SonnerToaster />
