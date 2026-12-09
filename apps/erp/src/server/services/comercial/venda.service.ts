@@ -405,7 +405,7 @@ export class VendaService implements IVendaService {
           ctx,
         );
         // Usa prisma (não tx) — a transacção principal já foi committed
-        await this.comissaoService.registarComissao(prisma as unknown as TxClient, calculo, ctx);
+        await this.comissaoService.registarComissao(prisma, calculo, ctx);
       } catch (err) {
         // Regista no log mas não propaga — a venda já está committed
         logger.error({ err, vendaId: vendaRow.id }, 'falha ao registar a comissão da venda');
@@ -824,8 +824,7 @@ export class VendaService implements IVendaService {
       throw new BusinessRuleError('MOTIVO_OBRIGATORIO', 'Indique o motivo da anulação: fica na nota de crédito.');
     }
 
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    return prisma.$transaction(async (tx) => {
       // Tranca a venda antes de a ler: duas anulações concorrentes não emitem duas NC.
       await tx.$queryRaw`SELECT id FROM "Venda" WHERE id = ${vendaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
       const venda = await tx.venda.findFirst({
@@ -925,7 +924,7 @@ export class VendaService implements IVendaService {
       // 3. Só o dinheiro sai da gaveta — a do caixa aberto de quem anula (resolvido acima).
       if (sessaoCaixaDevolucaoId) {
         await this.caixaService.registarMovimentoCaixa(
-          tx as unknown as TxClient,
+          tx,
           {
             sessaoCaixaId: sessaoCaixaDevolucaoId,
             tipo: 'DEVOLUCAO',
@@ -949,9 +948,9 @@ export class VendaService implements IVendaService {
           (m) => m.produtoId === item.produtoId && (m.varianteProdutoId ?? null) === (item.varianteId ?? null),
         );
         const localizacaoDestinoId =
-          saida?.localizacaoOrigemId ?? (armazemId ??= await _resolverArmazem(tx as unknown as TxClient, ctx));
+          saida?.localizacaoOrigemId ?? (armazemId ??= await _resolverArmazem(tx, ctx));
         await this.stockService.entradaStock(
-          tx as unknown as TxClient,
+          tx,
           {
             produtoId: item.produtoId,
             varianteProdutoId: item.varianteId ?? undefined,

@@ -1,5 +1,6 @@
 'use server';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import { createSafeAction } from '@/server/safe-action';
 import {
   CreateEquipaSchema,
@@ -54,7 +55,7 @@ export const criarEquipaAction = createSafeAction({
 });
 
 export const actualizarEquipaAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateEquipaSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateEquipaSchema }),
   permission: 'projetos:equipas:update',
   revalidate: { tags: ['projetos:equipas'] },
   handler: ({ id, data }, ctx) => EquipaService.actualizar(id, data, ctx),
@@ -79,14 +80,14 @@ export const criarProjetoAction = createSafeAction({
 });
 
 export const actualizarProjetoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateProjetoSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateProjetoSchema }),
   permission: 'projetos:update',
   revalidate: { tags: ['projetos'] },
   handler: ({ id, data }, ctx) => ProjetoService.actualizar(id, data, ctx),
 });
 
 export const transitarStatusProjetoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'projetos:update',
   revalidate: { tags: ['projetos'] },
   handler: ({ id, novoStatus }, ctx) => ProjetoService.transitarStatus(id, novoStatus, ctx),
@@ -125,14 +126,14 @@ export const criarTarefaAction = createSafeAction({
 });
 
 export const actualizarTarefaAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateTarefaSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateTarefaSchema }),
   permission: 'projetos:tarefas:update',
   revalidate: { tags: ['projetos:tarefas'] },
   handler: ({ id, data }, ctx) => TarefaService.actualizar(id, data, ctx),
 });
 
 export const transitarStatusTarefaAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'projetos:tarefas:update',
   revalidate: { tags: ['projetos:tarefas'] },
   handler: ({ id, novoStatus }, ctx) => TarefaService.transitarStatus(id, novoStatus, ctx),
@@ -165,7 +166,7 @@ export const registarTimesheetAction = createSafeAction({
 });
 
 export const aprovarTimesheetAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'projetos:timesheets:aprovar',
   revalidate: { tags: ['projetos:timesheets'] },
   handler: ({ id }, ctx) => TimesheetService.aprovar(id, ctx),
@@ -197,7 +198,7 @@ export const criarMarcoAction = createSafeAction({
 });
 
 export const transitarStatusMarcoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'projetos:marcos:update',
   revalidate: { tags: ['projetos:marcos'] },
   handler: ({ id, novoStatus }, ctx) => MarcoService.transitarStatus(id, novoStatus, ctx),
@@ -215,7 +216,7 @@ export const criarOrcamentoProjetoAction = createSafeAction({
 });
 
 export const transitarStatusOrcamentoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'projetos:orcamentos:update',
   revalidate: { tags: ['projetos:orcamentos'] },
   handler: ({ id, novoStatus }, ctx) => OrcamentoProjetoService.transitarStatus(id, novoStatus, ctx),
@@ -233,7 +234,7 @@ export const criarRiscoAction = createSafeAction({
 });
 
 export const actualizarRiscoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateRiscoSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateRiscoSchema }),
   permission: 'projetos:riscos:update',
   revalidate: { tags: ['projetos:riscos'] },
   handler: ({ id, data }, ctx) => RiscoService.actualizar(id, data, ctx),
@@ -265,7 +266,7 @@ export const criarRegistoQualidadeAction = createSafeAction({
 });
 
 export const actualizarRegistoQualidadeAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateQualidadeSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateQualidadeSchema }),
   permission: 'projetos:qualidade:update',
   revalidate: { tags: ['projetos:qualidade'] },
   handler: ({ id, data }, ctx) => QualidadeService.actualizar(id, data, ctx),

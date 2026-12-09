@@ -38,7 +38,7 @@ export default async function NovaFaturaPage() {
           { label: 'Nova Fatura' },
         ]}
       />
-      <NovaFaturaForm hoje={diaIsoMaputo()} clientesIniciais={clientes} />
+      <NovaFaturaForm hoje={diaIsoMaputo()} vencimento={diaIsoMaputo(30)} clientesIniciais={clientes} />
     </div>
   );
 }

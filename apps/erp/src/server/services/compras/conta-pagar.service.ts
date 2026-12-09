@@ -4,7 +4,7 @@
  */
 import 'server-only';
 
-import { Prisma, PrismaClient, type TipoAquisicaoIva } from '@prisma/client';
+import { Prisma, type TipoAquisicaoIva } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
@@ -39,7 +39,7 @@ import type {
 } from '@/lib/validations/compras';
 import type { Ctx } from '@/server/services/types';
 
-const db = prisma as unknown as PrismaClient;
+const db = prisma;
 
 type CriteriosContaPagar = Partial<Pick<FilterContaPagarInput, 'status' | 'fornecedorId' | 'vencidas'>>;
 
@@ -275,12 +275,9 @@ export const contaPagarService: IContaPagarService = {
       );
     }
 
-    const conta = await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
-      const txClient = rawTx as unknown as Prisma.TransactionClient;
-
+    const conta = await prisma.$transaction(async (tx) => {
       // 1. Obter e avançar a série (dentro da mesma tx — sem lacunas se o resto falhar)
-      const numero = await proximoNumeroSerie(txClient, 'CONTA_PAGAR', ctx, input.dataEmissao);
+      const numero = await proximoNumeroSerie(tx, 'CONTA_PAGAR', ctx, input.dataEmissao);
 
       // 2. Carregar fornecedor para copiar o NUIT no momento do registo
       const fornecedor = await tx.fornecedor.findUnique({
@@ -324,7 +321,7 @@ export const contaPagarService: IContaPagarService = {
       // 5. Lançamento de reconhecimento da dívida (ADR-0034 §1)
       //    Data = dataDocumento (define o período de dedução) ou dataEmissao se ausente
       const lancamentoId = await lancarReconhecimentoDivida(
-        txClient,
+        tx,
         {
           contaPagarId:  contaCriada.id,
           numero,
@@ -392,8 +389,7 @@ export const contaPagarService: IContaPagarService = {
   async cancelar(id: string, motivo: string, ctx: Ctx): Promise<void> {
     // Mesma tranca do registarPagamento (#554): um pagamento em curso não pode
     // ser seguido de um CANCELADA decidido sobre o estado de antes dele.
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
+    await prisma.$transaction(async (tx) => {
       await tx.$queryRaw(
         Prisma.sql`SELECT id FROM "ContaPagar" WHERE id = ${id} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`,
       );
@@ -427,7 +423,7 @@ export const contaPagarService: IContaPagarService = {
         : null;
       if (conta.lancamentoId && reconhecimento?.status !== 'ESTORNADO') {
         await estornarLancamentoEmTx(
-          rawTx as unknown as Prisma.TransactionClient,
+          tx,
           { lancamentoId: conta.lancamentoId, motivo: `Cancelamento ${conta.numero}: ${motivo}`.slice(0, 500) },
           ctx,
         );
@@ -458,10 +454,7 @@ export const contaPagarService: IContaPagarService = {
       );
     }
 
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
-      const txClient = rawTx as unknown as Prisma.TransactionClient;
-
+    return prisma.$transaction(async (tx) => {
       // 0. Trancar a conta ANTES de tudo (#554): sem isto dois pagamentos
       //    concorrentes leem o mesmo valorRestante, só se serializam na série
       //    e o segundo paga de novo sobre a leitura antiga.
@@ -473,7 +466,7 @@ export const contaPagarService: IContaPagarService = {
       //    validação falhar (sessão fechada, conta inactiva, etc.) não fica
       //    nada a meio.
       const meio = await resolverContaMeioPagamento(
-        txClient,
+        tx,
         { forma: input.formaPagamento, contaBancariaId: input.contaBancariaId },
         ctx,
       );
@@ -498,7 +491,7 @@ export const contaPagarService: IContaPagarService = {
         );
       }
 
-      const numero = await proximoNumeroSerie(txClient, 'PAGAMENTO', ctx, input.dataPagamento);
+      const numero = await proximoNumeroSerie(tx, 'PAGAMENTO', ctx, input.dataPagamento);
 
       // 2. Criar pagamento primeiro para ter o id disponível para o lançamento
       //    e para o MovimentoCaixa (documentoOrigemId)
@@ -517,7 +510,7 @@ export const contaPagarService: IContaPagarService = {
 
       // 3. Lançamento contabilístico: D 421 / C <contaCodigo> no diário resolvido
       const lancamento = await registarLancamentoContabilistico(
-        txClient,
+        tx,
         {
           data: input.dataPagamento,
           diarioTipo: meio.diarioTipo,
@@ -542,7 +535,7 @@ export const contaPagarService: IContaPagarService = {
       // 5. Em numerário: registar MovimentoCaixa PAGAMENTO na sessão do utilizador
       if (meio.sessaoCaixaId) {
         await registarMovimentoCaixa(
-          txClient,
+          tx,
           {
             sessaoCaixaId: meio.sessaoCaixaId,
             tipo: 'PAGAMENTO',

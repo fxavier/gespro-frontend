@@ -124,9 +124,7 @@ export async function desligarModulo(ctx: Ctx, codigo: CodigoModulo, _motivo?: s
     throw new BusinessRuleError('MODULO_NUCLEO', 'O módulo Núcleo não pode ser desligado.');
   }
 
-  await prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as TxClient;
-
+  await prisma.$transaction(async (tx) => {
     // Lock de concorrência: serializa desligar/ligar do mesmo tenant.
     // Mesmo padrão de compras.service.ts:369-370.
     //
@@ -197,9 +195,7 @@ export async function ligarModulo(ctx: Ctx, codigo: CodigoModulo, _motivo?: stri
     throw new BusinessRuleError('MODULO_DESCONHECIDO', `Módulo '${codigo}' não existe no catálogo.`);
   }
 
-  await prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as TxClient;
-
+  await prisma.$transaction(async (tx) => {
     // Lock de concorrência: mesma chave que desligarModulo — serializa ambas as direcções.
     // Invariante de ordem: ver desligarModulo acima.
     const lockKey = 'modulos:' + ctx.tenantId;

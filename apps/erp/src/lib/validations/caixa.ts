@@ -40,7 +40,7 @@ export const AbrirSessaoCaixaSchema = z.object({
 export type AbrirSessaoCaixaInput = z.infer<typeof AbrirSessaoCaixaSchema>;
 
 export const FecharSessaoCaixaSchema = z.object({
-  sessaoCaixaId: z.string().cuid('ID de sessão inválido'),
+  sessaoCaixaId: idEntidade('ID de sessão inválido'),
   fundoFinal: z
     .number(erroDeTipo('Fundo final obrigatório'))
     .nonnegative('Fundo final não pode ser negativo')
@@ -52,10 +52,10 @@ export type FecharSessaoCaixaInput = z.infer<typeof FecharSessaoCaixaSchema>;
 
 export const FiltroSessaoCaixaSchema = z.object({
   status: StatusSessaoCaixaEnum.optional(),
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -66,7 +66,7 @@ export type FiltroSessaoCaixaInput = z.infer<typeof FiltroSessaoCaixaSchema>;
 // ---------------------------------------------------------------------------
 
 export const RegistarMovimentoCaixaSchema = z.object({
-  sessaoCaixaId: z.string().cuid('ID de sessão inválido'),
+  sessaoCaixaId: idEntidade('ID de sessão inválido'),
   tipo: TipoMovimentoCaixaEnum,
   valor: z
     .number(erroDeTipo('Valor obrigatório'))
@@ -86,7 +86,7 @@ export const RegistarMovimentoCaixaSchema = z.object({
 export type RegistarMovimentoCaixaFormInput = z.infer<typeof RegistarMovimentoCaixaSchema>;
 
 export const SangriaSchema = z.object({
-  sessaoCaixaId: z.string().cuid('ID de sessão inválido'),
+  sessaoCaixaId: idEntidade('ID de sessão inválido'),
   valor: z
     .number(erroDeTipo('Valor de sangria obrigatório'))
     .positive('Valor deve ser positivo')
@@ -97,7 +97,7 @@ export const SangriaSchema = z.object({
 export type SangriaInput = z.infer<typeof SangriaSchema>;
 
 export const ReforcoSchema = z.object({
-  sessaoCaixaId: z.string().cuid('ID de sessão inválido'),
+  sessaoCaixaId: idEntidade('ID de sessão inválido'),
   valor: z
     .number(erroDeTipo('Valor de reforço obrigatório'))
     .positive('Valor deve ser positivo')
@@ -109,18 +109,18 @@ export type ReforcoInput = z.infer<typeof ReforcoSchema>;
 
 /** Cancelamento de uma sessão só com a abertura (#146) — o motivo fica nas observações. */
 export const CancelarSessaoCaixaSchema = z.object({
-  sessaoCaixaId: z.string().cuid('ID de sessão inválido'),
+  sessaoCaixaId: idEntidade('ID de sessão inválido'),
   motivo: z.string().trim().min(1, 'Motivo obrigatório').max(500),
 });
 
 export type CancelarSessaoCaixaInput = z.infer<typeof CancelarSessaoCaixaSchema>;
 
 export const FiltroMovimentoCaixaSchema = z.object({
-  sessaoCaixaId: z.string().cuid().optional(),
+  sessaoCaixaId: idEntidade().optional(),
   tipo: TipoMovimentoCaixaEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 

@@ -29,7 +29,7 @@ export const ProcessarFolhaSchema = z.object({
 export type ProcessarFolhaInput = z.infer<typeof ProcessarFolhaSchema>;
 
 export const MarcarProcessadaSchema = z.object({
-  folhaId: z.string().cuid('ID de folha inválido'),
+  folhaId: idEntidade('ID de folha inválido'),
 });
 export type MarcarProcessadaInput = z.infer<typeof MarcarProcessadaSchema>;
 
@@ -39,7 +39,7 @@ export type MarcarProcessadaInput = z.infer<typeof MarcarProcessadaSchema>;
  */
 export const MarcarPagaSchema = z
   .object({
-    folhaId: z.string().cuid('ID de folha inválido'),
+    folhaId: idEntidade('ID de folha inválido'),
     formaPagamento: FormaPagamentoEnum,
     contaBancariaId: idEntidade().optional(),
     dataPagamento: dataDocumento('Data do pagamento'),
@@ -48,20 +48,20 @@ export const MarcarPagaSchema = z
 export type MarcarPagaInput = z.infer<typeof MarcarPagaSchema>;
 
 export const CancelarFolhaSchema = z.object({
-  folhaId: z.string().cuid('ID de folha inválido'),
+  folhaId: idEntidade('ID de folha inválido'),
   motivo: z.string().min(1, 'Motivo obrigatório').max(500),
 });
 export type CancelarFolhaInput = z.infer<typeof CancelarFolhaSchema>;
 
 export const RecalcularPayrollSchema = z.object({
-  payrollId: z.string().cuid('ID de payroll inválido'),
+  payrollId: idEntidade('ID de payroll inválido'),
 });
 export type RecalcularPayrollInput = z.infer<typeof RecalcularPayrollSchema>;
 
 // Ajuste manual de linha (extensão: adiantamentos, penhoras, bónus, benefícios
 // do spec 08). Só permitido com o payroll PENDENTE; força recálculo estatutário.
 export const AjusteLinhaSchema = z.object({
-  payrollId: z.string().cuid('ID de payroll inválido'),
+  payrollId: idEntidade('ID de payroll inválido'),
   tipo: TipoLinhaPayrollEnum,
   natureza: z.enum(['BONUS', 'ADIANTAMENTO', 'PENHORA', 'OUTRO']),
   descricao: z.string().min(1, 'Descrição obrigatória').max(255),
@@ -75,11 +75,11 @@ export type AjusteLinhaInput = z.infer<typeof AjusteLinhaSchema>;
 
 export const FilterPayrollSchema = z.object({
   status: StatusPayrollEnum.optional(),
-  colaboradorId: z.string().cuid().optional(),
+  colaboradorId: idEntidade().optional(),
   mes: z.coerce.number().int().min(1).max(12).optional(),
   ano: z.coerce.number().int().min(2020).max(2100).optional(),
-  folhaId: z.string().cuid().optional(),
-  cursor: z.string().cuid().optional(),
+  folhaId: idEntidade().optional(),
+  cursor: idEntidade().optional(),
   take: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type FilterPayrollInput = z.infer<typeof FilterPayrollSchema>;
@@ -87,7 +87,7 @@ export type FilterPayrollInput = z.infer<typeof FilterPayrollSchema>;
 export const FilterFolhaSchema = z.object({
   status: StatusPayrollEnum.optional(),
   ano: z.coerce.number().int().min(2020).max(2100).optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type FilterFolhaInput = z.infer<typeof FilterFolhaSchema>;

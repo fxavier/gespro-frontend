@@ -149,7 +149,7 @@ export const criarLancamento = createSafeAction({
 });
 
 export const confirmarLancamento = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'financas:lancamentos:confirmar',
   revalidate: { tags: ['contabilidade', 'lancamentos'] },
   handler: (input, ctx) => contabilidade.confirmarLancamento(input.id, ctx),

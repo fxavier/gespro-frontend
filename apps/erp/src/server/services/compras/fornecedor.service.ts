@@ -3,7 +3,7 @@
  */
 import 'server-only';
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
@@ -34,7 +34,7 @@ import type {
   CreateAvaliacaoFornecedorSchema,
 } from '@/lib/validations/fornecedores';
 
-const db = prisma as unknown as PrismaClient;
+const db = prisma;
 
 type CriteriosFornecedor = Partial<
   Pick<FilterFornecedorInput, 'status' | 'classificacao' | 'tipo' | 'termo' | 'arquivados'>
@@ -216,7 +216,7 @@ export const fornecedorService: IFornecedorService = {
     const where = whereFornecedores({ status, classificacao, tipo, termo, arquivados }, ctx);
     // A extensão de tenant força `deletedAt: null` no findMany: os arquivados só se leem pelo
     // cliente cru, com o tenant explícito no `where` (acima).
-    const cliente = arquivados ? (prismaBase as unknown as PrismaClient) : db;
+    const cliente = arquivados ? prismaBase : db;
     return paginate(
       (a) => cliente.fornecedor.findMany({ ...a, where }),
       { cursor, take, orderBy: { createdAt: 'desc' } },

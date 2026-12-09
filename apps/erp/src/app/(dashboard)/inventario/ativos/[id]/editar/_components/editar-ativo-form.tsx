@@ -23,8 +23,9 @@ import { AtivoUpdateSchema, type AtivoUpdate } from '@/lib/validations/inventari
 import type { AtivoDto, CategoriaAtivoDto } from '@/server/services/inventario/ativos.interface';
 import type { LocalizacaoDto } from '@/server/services/inventario/stock.interface';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 
-const EditarAtivoSchema = z.object({ id: z.string().cuid(), data: AtivoUpdateSchema });
+const EditarAtivoSchema = z.object({ id: idEntidade(), data: AtivoUpdateSchema });
 type EditarAtivoInput = z.infer<typeof EditarAtivoSchema>;
 
 type FormState = { ok: true; data: unknown } | { ok: false; error: { code: string; message: string; details?: unknown } } | null;

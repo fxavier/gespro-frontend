@@ -24,6 +24,7 @@ import { classeAdmitidaParaNatureza } from '@/lib/nota-debito';
 import * as faturacao from '@/server/services/financas/faturacao.service';
 import * as contabilidade from '@/server/services/financas/contabilidade.service';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import { rotuloFaturaCreditavel } from '@/lib/documentos/rotulo-fatura';
 
 // --- Séries ---
@@ -92,7 +93,7 @@ export const listarFaturas = createSafeAction({
 });
 
 export const obterFatura = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:leitura',
   permiteEmLeitura: true,
   handler: (input, ctx) => faturacao.obterFatura(input.id, ctx),
@@ -108,7 +109,7 @@ export const registarPagamentoFatura = createSafeAction({
 });
 
 export const marcarFaturaVencida = createSafeAction({
-  schema: z.object({ faturaId: z.string().cuid() }),
+  schema: z.object({ faturaId: idEntidade() }),
   permission: 'faturacao:fatura:gerir',
   revalidate: { tags: ['faturacao', 'faturas'] },
   handler: (input, ctx) => faturacao.marcarVencida(input.faturaId, ctx),
@@ -143,7 +144,7 @@ export const listarNotasCredito = createSafeAction({
 });
 
 export const obterNotaCredito = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:leitura',
   permiteEmLeitura: true,
   handler: (input, ctx) => faturacao.obterNotaCredito(input.id, ctx),
@@ -218,7 +219,7 @@ export const listarNotasDebito = createSafeAction({
 });
 
 export const obterNotaDebito = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:leitura',
   permiteEmLeitura: true,
   handler: (input, ctx) => faturacao.obterNotaDebito(input.id, ctx),
@@ -250,21 +251,21 @@ export const criarProforma = createSafeAction({
 });
 
 export const enviarProforma = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:proforma:gerir',
   revalidate: { tags: ['faturacao', 'proformas'] },
   handler: (input, ctx) => faturacao.enviarProforma(input.id, ctx),
 });
 
 export const aceitarProforma = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:proforma:gerir',
   revalidate: { tags: ['faturacao', 'proformas'] },
   handler: (input, ctx) => faturacao.aceitarProforma(input.id, ctx),
 });
 
 export const converterProformaEmFatura = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:proforma:converter',
   revalidate: { tags: ['faturacao', 'proformas', 'faturas'] },
   handler: (input, ctx) => faturacao.converterProformaEmFatura(input.id, ctx),
@@ -294,21 +295,21 @@ export const criarCotacaoComercial = createSafeAction({
 });
 
 export const enviarCotacaoComercial = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:cotacao:gerir',
   revalidate: { tags: ['faturacao', 'cotacoes'] },
   handler: (input, ctx) => faturacao.enviarCotacaoComercial(input.id, ctx),
 });
 
 export const aceitarCotacaoComercial = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:cotacao:gerir',
   revalidate: { tags: ['faturacao', 'cotacoes'] },
   handler: (input, ctx) => faturacao.aceitarCotacaoComercial(input.id, ctx),
 });
 
 export const rejeitarCotacaoComercial = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), motivo: z.string().min(1).max(500) }),
+  schema: z.object({ id: idEntidade(), motivo: z.string().min(1).max(500) }),
   permission: 'faturacao:cotacao:gerir',
   revalidate: { tags: ['faturacao', 'cotacoes'] },
   handler: (input, ctx) => faturacao.rejeitarCotacaoComercial(input.id, input.motivo, ctx),
@@ -322,7 +323,7 @@ export const cancelarCotacaoComercial = createSafeAction({
 });
 
 export const converterCotacaoEmProforma = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'faturacao:cotacao:converter',
   revalidate: { tags: ['faturacao', 'cotacoes', 'proformas'] },
   handler: (input, ctx) => faturacao.converterCotacaoEmProforma(input.id, ctx),

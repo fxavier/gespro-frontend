@@ -2,7 +2,7 @@
 // Partilhado cliente/servidor.
 
 import { z } from 'zod';
-import { inicioDoDia, fimDoDia, parcial } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, parcial, idEntidade } from '@/lib/validations/common';
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
@@ -81,7 +81,7 @@ export const CategoriaAtivoCreateSchema = z.object({
   codigo: z.string().min(1).max(20),
   nome: z.string().min(1).max(100),
   descricao: z.string().max(500).optional(),
-  categoriaPaiId: z.string().cuid().optional(),
+  categoriaPaiId: idEntidade().optional(),
   metodoAmortizacao: MetodoAmortizacaoEnum.default('LINEAR'),
   vidaUtilAnos: z.coerce.number().int().min(1).max(100),
   valorResidualPct: z.coerce.number().min(0).max(1).default(0),
@@ -118,7 +118,7 @@ export const AtivoCreateSchema = z.object({
   codigoInterno: z.string().min(1, 'Código interno é obrigatório').max(50),
   nome: z.string().min(1, 'Nome é obrigatório').max(200),
   descricao: z.string().max(2000).optional(),
-  categoriaId: z.string().cuid('ID de categoria inválido'),
+  categoriaId: idEntidade('ID de categoria inválido'),
   numeroSerie: z.string().max(100).optional(),
   modelo: z.string().max(100).optional(),
   marca: z.string().max(100).optional(),
@@ -129,7 +129,7 @@ export const AtivoCreateSchema = z.object({
   vidaUtilAnos: z.coerce.number().int().min(1).max(100),
   dataSubstituicao: z.coerce.date().optional(),
   estado: EstadoAtivoEnum.default('NOVO'),
-  localizacaoId: z.string().cuid('ID de localização inválido'),
+  localizacaoId: idEntidade('ID de localização inválido'),
   responsavelId: z.string().optional(),    // cross-domain: User
   departamentoId: z.string().optional(),   // cross-domain: WS E Departamento
   projetoId: z.string().optional(),        // cross-domain: WS E Projeto
@@ -168,7 +168,7 @@ export type AtivoFilter = z.infer<typeof AtivoFilterSchema>;
 // ─── Documento de Ativo ───────────────────────────────────────────────────────
 
 export const DocumentoAtivoCreateSchema = z.object({
-  ativoId: z.string().cuid(),
+  ativoId: idEntidade(),
   nome: z.string().min(1).max(200),
   tipo: TipoDocumentoAtivoEnum,
   url: z.string().url('URL do documento inválida'),
@@ -184,10 +184,10 @@ export type DocumentoAtivoCreate = z.infer<typeof DocumentoAtivoCreateSchema>;
 // ─── Movimentação de Ativo ────────────────────────────────────────────────────
 
 export const MovimentacaoAtivoCreateSchema = z.object({
-  ativoId: z.string().cuid(),
+  ativoId: idEntidade(),
   tipo: TipoMovimentacaoAtivoEnum,
-  localizacaoOrigemId: z.string().cuid().optional(),
-  localizacaoDestinoId: z.string().cuid().optional(),
+  localizacaoOrigemId: idEntidade().optional(),
+  localizacaoDestinoId: idEntidade().optional(),
   responsavelOrigemId: z.string().optional(),
   responsavelDestinoId: z.string().optional(),
   dataMovimentacao: z.coerce.date(),
@@ -200,7 +200,7 @@ export const MovimentacaoAtivoCreateSchema = z.object({
 });
 
 export const ConfirmarMovimentacaoSchema = z.object({
-  movimentacaoId: z.string().cuid(),
+  movimentacaoId: idEntidade(),
   confirmadaPor: z.string(),
 });
 
@@ -209,7 +209,7 @@ export type MovimentacaoAtivoCreate = z.infer<typeof MovimentacaoAtivoCreateSche
 // ─── Manutenção de Ativo ──────────────────────────────────────────────────────
 
 const PecaManutencaoSchema = z.object({
-  produtoId: z.string().cuid().optional(),
+  produtoId: idEntidade().optional(),
   nome: z.string().min(1).max(200),
   quantidade: z.coerce.number().positive(),
   custoUnitario: z.coerce.number().nonnegative(),
@@ -217,7 +217,7 @@ const PecaManutencaoSchema = z.object({
 });
 
 export const ManutencaoAtivoCreateSchema = z.object({
-  ativoId: z.string().cuid('ID de ativo inválido'),
+  ativoId: idEntidade('ID de ativo inválido'),
   tipo: TipoManutencaoAtivoEnum,
   prioridade: PrioridadeManutencaoEnum.optional(),
   dataAgendada: z.coerce.date(),
@@ -257,7 +257,7 @@ export const ManutencaoAtivoUpdateSchema = z.object({
 });
 
 export const TransicaoManutencaoAtivoSchema = z.object({
-  manutencaoId: z.string().cuid(),
+  manutencaoId: idEntidade(),
   novoStatus: StatusManutencaoAtivoEnum,
   observacoes: z.string().max(2000).optional(),
   motivoCancelamento: z.string().max(500).optional(),
@@ -283,7 +283,7 @@ export type TransicaoManutencaoAtivo = z.infer<typeof TransicaoManutencaoAtivoSc
 // ─── Amortização ──────────────────────────────────────────────────────────────
 
 export const GerarPlanoAmortizacaoSchema = z.object({
-  ativoId: z.string().cuid('ID de ativo inválido'),
+  ativoId: idEntidade('ID de ativo inválido'),
   anoInicio: z.coerce.number().int().min(2000).max(2100).optional(),
   mesInicio: z.coerce.number().int().min(1).max(12).optional(),
   contaDebitoId: z.string().optional(), // cross-domain: WS D
@@ -300,7 +300,7 @@ export const InventarioFisicoCreateSchema = z.object({
   descricao: z.string().max(2000).optional(),
   dataInicio: z.coerce.date(),
   dataPrevistaConclusao: z.coerce.date().optional(),
-  localizacaoId: z.string().cuid().optional(),
+  localizacaoId: idEntidade().optional(),
   responsavelId: z.string().min(1, 'Responsável é obrigatório'),
   localizacoesIncluidas: z.array(z.string()).default([]),
   categoriasIncluidas: z.array(z.string()).default([]),
@@ -316,7 +316,7 @@ export const InventarioFisicoUpdateSchema = z.object({
 });
 
 export const TransicaoInventarioFisicoSchema = z.object({
-  inventarioId: z.string().cuid(),
+  inventarioId: idEntidade(),
   novoStatus: StatusInventarioFisicoEnum,
   observacoes: z.string().max(2000).optional(),
   motivoCancelamento: z.string().max(500).optional(),
@@ -340,9 +340,9 @@ export type TransicaoInventarioFisico = z.infer<typeof TransicaoInventarioFisico
 // ─── Contagem de Inventário ───────────────────────────────────────────────────
 
 export const RegistarContagemSchema = z.object({
-  itemId: z.string().cuid('ID do item inválido'),
+  itemId: idEntidade('ID do item inválido'),
   encontrado: z.boolean(),
-  localizacaoEncontradaId: z.string().cuid().optional(),
+  localizacaoEncontradaId: idEntidade().optional(),
   responsavelEncontradoId: z.string().optional(),
   estadoEncontrado: EstadoAtivoEnum.optional(),
   observacoesContagem: z.string().max(2000).optional(),
@@ -350,7 +350,7 @@ export const RegistarContagemSchema = z.object({
 });
 
 export const JustificarDiscrepanciaSchema = z.object({
-  itemId: z.string().cuid(),
+  itemId: idEntidade(),
   tipoDiscrepancia: z.enum([
     'NAO_ENCONTRADO',
     'LOCAL_DIFERENTE',

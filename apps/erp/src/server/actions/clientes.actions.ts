@@ -18,6 +18,7 @@ import {
   CreateSegmentacaoClienteSchema,
 } from '@/lib/validations/clientes';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 
 // ---------------------------------------------------------------------------
 // CRUD principal
@@ -63,7 +64,7 @@ export const criarCliente = createSafeAction({
 
 export const atualizarCliente = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
+    id: idEntidade('ID inválido'),
     data: UpdateClienteSchema,
   }),
   permission: 'clientes:editar',
@@ -78,7 +79,7 @@ export const atualizarCliente = createSafeAction({
 
 export const desativarCliente = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
+    id: idEntidade('ID inválido'),
     motivo: z.string().trim().max(500, 'O motivo tem no máximo 500 caracteres').optional(),
   }),
   permission: 'clientes:desativar',
@@ -98,7 +99,7 @@ export const desativarCliente = createSafeAction({
 
 export const adicionarEnderecoCliente = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid('ID de cliente inválido'),
+    clienteId: idEntidade('ID de cliente inválido'),
     endereco: CreateEnderecoClienteSchema,
   }),
   permission: 'clientes:editar',
@@ -112,8 +113,8 @@ export const adicionarEnderecoCliente = createSafeAction({
 
 export const atualizarEnderecoCliente = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid('ID de cliente inválido'),
-    enderecoId: z.string().cuid('ID de endereço inválido'),
+    clienteId: idEntidade('ID de cliente inválido'),
+    enderecoId: idEntidade('ID de endereço inválido'),
     data: UpdateEnderecoClienteSchema,
   }),
   permission: 'clientes:editar',
@@ -127,8 +128,8 @@ export const atualizarEnderecoCliente = createSafeAction({
 
 export const removerEnderecoCliente = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid(),
-    enderecoId: z.string().cuid(),
+    clienteId: idEntidade(),
+    enderecoId: idEntidade(),
   }),
   permission: 'clientes:editar',
   revalidate: {
@@ -142,8 +143,8 @@ export const removerEnderecoCliente = createSafeAction({
 
 export const definirEnderecoPrincipal = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid(),
-    enderecoId: z.string().cuid(),
+    clienteId: idEntidade(),
+    enderecoId: idEntidade(),
   }),
   permission: 'clientes:editar',
   revalidate: {
@@ -161,7 +162,7 @@ export const definirEnderecoPrincipal = createSafeAction({
 
 export const adicionarContactoCliente = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid(),
+    clienteId: idEntidade(),
     contacto: CreateContactoClienteSchema,
   }),
   permission: 'clientes:editar',
@@ -175,8 +176,8 @@ export const adicionarContactoCliente = createSafeAction({
 
 export const atualizarContactoCliente = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid(),
-    contactoId: z.string().cuid(),
+    clienteId: idEntidade(),
+    contactoId: idEntidade(),
     data: UpdateContactoClienteSchema,
   }),
   permission: 'clientes:editar',
@@ -190,8 +191,8 @@ export const atualizarContactoCliente = createSafeAction({
 
 export const removerContactoCliente = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid(),
-    contactoId: z.string().cuid(),
+    clienteId: idEntidade(),
+    contactoId: idEntidade(),
   }),
   permission: 'clientes:editar',
   revalidate: {
@@ -209,7 +210,7 @@ export const removerContactoCliente = createSafeAction({
 
 export const atualizarSegmentacaoCliente = createSafeAction({
   schema: z.object({
-    clienteId: z.string().cuid(),
+    clienteId: idEntidade(),
     data: CreateSegmentacaoClienteSchema,
   }),
   permission: 'clientes:editar',

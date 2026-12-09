@@ -103,7 +103,7 @@ export default async function NotasCreditoPage({ searchParams }: PageProps) {
         ]}
         actions={
           <Button asChild size="sm">
-            <Link href="/vendas/notas-credito/nova">
+            <Link href="/faturacao/nota-credito/nova">
               <Plus className="h-4 w-4 mr-2" />
               Nova Nota de Crédito
             </Link>

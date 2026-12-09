@@ -78,9 +78,9 @@ test.describe('#336 — «Hash de integridade» no detalhe da factura', () => {
 
     await abrir(page, '/vendas/faturas/nova', 'Nova Fatura');
     await escolherCliente(page);
-    await page.getByLabel(/Descrição/).first().fill(`Serviço — ${MARCA}`);
-    await page.getByLabel(/Preço Unit/).first().fill('1000');
-    await expect(page.getByRole('combobox', { name: /^IVA/ }).first()).toHaveText(/^16%/);
+    await page.getByLabel('Descrição da linha 1').fill(`Serviço — ${MARCA}`);
+    await page.getByLabel('Preço unitário linha 1').fill('1000');
+    await expect(page.getByRole('combobox', { name: 'Taxa IVA linha 1' })).toHaveText(/^16%/);
 
     const { id, corpo } = await submeterECapturar(page, page.getByRole('button', { name: 'Emitir Fatura' }));
     expect(id, `a emissão não devolveu o documento: ${corpo.slice(0, 400)}`).not.toBeNull();

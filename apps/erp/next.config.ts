@@ -34,6 +34,15 @@ const nextConfig: NextConfig = {
     ];
   },
 
+  // #747: um só formulário de factura e um só de nota de crédito, em /faturacao (o módulo
+  // VENDAS_POS depende de FATURACAO, que funciona sozinho). O Next preserva a query-string.
+  async redirects() {
+    return [
+      { source: "/vendas/faturas/nova", destination: "/faturacao/nova", permanent: false },
+      { source: "/vendas/notas-credito/nova", destination: "/faturacao/nota-credito/nova", permanent: false },
+    ];
+  },
+
   // Gera output standalone para imagem Docker de produção (spec 16).
   // O spec 17 gere os headers/CSP — não tocar nesse bloco.
   output: 'standalone',

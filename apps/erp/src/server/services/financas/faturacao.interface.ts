@@ -1,6 +1,21 @@
 import 'server-only'; // A5: serviços são server-only
 import { BusinessRuleError } from '@/lib/errors';
-import type { MetodoPagamentoTipo, Prisma } from '@prisma/client';
+import type {
+  CotacaoComercial,
+  Fatura,
+  MetodoPagamentoTipo,
+  NotaCredito,
+  NotaDebito,
+  Prisma,
+  Proforma,
+  SerieDocumento,
+  StatusCotacaoComercial,
+  StatusFatura,
+  StatusNotaCredito,
+  StatusNotaDebito,
+  StatusProforma,
+  TipoSerieDocumento,
+} from '@prisma/client';
 import type {
   CriarSerieDocumentoInput,
   LiquidarNotaCreditoInput,
@@ -30,301 +45,30 @@ export interface Ctx {
 }
 
 // ---------------------------------------------------------------------------
-// Tipos de domínio (espelham o que Prisma gerará após generate)
+// Tipos de domínio — os do schema Prisma, nunca uma cópia à mão (#748): um enum ou
+// um campo que mude em prisma/schema/financas.prisma parte aqui a compilação.
+// ADR-0003 ponto 3: `TipoSerieDocumento` cobre documentos fiscais E operacionais.
 // ---------------------------------------------------------------------------
 
-// ADR-0003 ponto 3: enum unificado cobrindo documentos fiscais E operacionais.
-// FONTE CANÓNICA = enum `TipoSerieDocumento` em prisma/schema/financas.prisma.
-// Esta união TS existe só porque o tipo é usado em validations client-shared (não
-// pode importar @prisma/client). Manter em paridade — parity test na Wave 2.
-export type TipoSerieDocumento =
-  | 'FATURA'
-  | 'NOTA_CREDITO'
-  | 'NOTA_DEBITO'
-  | 'PROFORMA'
-  | 'COTACAO_COMERCIAL'
-  | 'RECIBO'
-  // Operacionais (B6)
-  | 'VENDA'
-  | 'SESSAO_CAIXA'
-  | 'REQUISICAO_COMPRA'
-  | 'COTACAO_RFQ'
-  | 'PEDIDO_COMPRA'
-  | 'CONTA_PAGAR'
-  | 'PAGAMENTO'
-  | 'RECEBIMENTO'
-  | 'ORDEM_PRODUCAO'
-  | 'ATIVIDADE'
-  | 'TICKET'
-  | 'ENTREGA'
-  // WS A — spec 05
-  | 'CONTAGEM_STOCK'
-  // WS-10: Vendas — Encomendas e Devoluções
-  | 'ENCOMENDA'
-  | 'NOTA_DEVOLUCAO'
-  // ADR-0041: venda POS paga no acto
-  | 'FATURA_RECIBO'
-  // #331: número da troca
-  | 'TROCA';
-
-export type StatusFatura =
-  | 'RASCUNHO'
-  | 'EMITIDA'
-  | 'PAGA'
-  | 'PARCIALMENTE_PAGA'
-  | 'VENCIDA'
-  | 'CANCELADA';
-
-export type StatusNotaCredito = 'RASCUNHO' | 'EMITIDA' | 'LIQUIDADA' | 'CANCELADA';
-export type StatusNotaDebito = 'RASCUNHO' | 'EMITIDA' | 'LIQUIDADA' | 'CANCELADA';
-export type StatusProforma =
-  | 'RASCUNHO'
-  | 'ENVIADA'
-  | 'ACEITE'
-  | 'CONVERTIDA'
-  | 'EXPIRADA'
-  | 'CANCELADA';
-
-export type StatusCotacaoComercial =
-  | 'RASCUNHO'
-  | 'ENVIADA'
-  | 'ACEITE'
-  | 'REJEITADA'
-  | 'CONVERTIDA'
-  | 'EXPIRADA'
-  | 'CANCELADA';
-
-export interface SerieDocumento {
-  id: string;
-  tenantId: string;
-  tipo: TipoSerieDocumento;
-  prefixo: string;
-  ano: number;
-  proximoNumero: number;
-  /** #149: «usada» ⇔ proximoNumero > numeroInicial. */
-  numeroInicial: number;
-  formatoNumero: string;
-  ativo: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface Fatura {
-  id: string;
-  tenantId: string;
-  serieDocumentoId: string;
-  numero: string;
-  clienteId: string;
-  vendaId: string | null;
-  moeda: string;
-  subtotal: Prisma.Decimal;
-  descontoTotal: Prisma.Decimal;
-  baseIva: Prisma.Decimal;
-  ivaTotal: Prisma.Decimal;
-  total: Prisma.Decimal;
-  totalPago: Prisma.Decimal;
-  status: StatusFatura;
-  dataEmissao: Date;
-  dataVencimento: Date;
-  dataPagamento: Date | null;
-  observacoes: string | null;
-  qrCode: string | null;
-  hashValidacao: string | null;
-  caminhoArquivoPdf: string | null;
-  lancamentoId: string | null;
-  emitidoPorId: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface LinhaFatura {
-  id: string;
-  tenantId: string;
-  faturaId: string;
-  produtoId: string | null;
-  descricao: string;
-  quantidade: Prisma.Decimal;
-  precoUnitario: Prisma.Decimal;
-  desconto: Prisma.Decimal;
-  taxaIva: Prisma.Decimal;
-  subtotal: Prisma.Decimal;
-  ivaItem: Prisma.Decimal;
-  total: Prisma.Decimal;
-  /** Obrigatório quando taxaIva = 0 (#329, ADR-0039 §4). */
-  motivoIsencao: string | null;
-  ordemLinha: number;
-  createdAt: Date;
-}
-
-export interface NotaCredito {
-  id: string;
-  tenantId: string;
-  serieDocumentoId: string;
-  numero: string;
-  faturaOriginalId: string;
-  motivo: string;
-  moeda: string;
-  subtotal: Prisma.Decimal;
-  descontoTotal: Prisma.Decimal;
-  ivaTotal: Prisma.Decimal;
-  total: Prisma.Decimal;
-  status: StatusNotaCredito;
-  dataEmissao: Date;
-  observacoes: string | null;
-  motivoCancelamento: string | null;
-  lancamentoId: string | null;
-  /** #148 — estorno do lançamento da NC, gravado ao cancelar. */
-  lancamentoEstornoId: string | null;
-  /** #148 — lançamento 411 → meio, só na liquidação por DEVOLUCAO. */
-  lancamentoLiquidacaoId: string | null;
-  formaLiquidacao: 'DEVOLUCAO' | 'COMPENSACAO' | null;
-  dataLiquidacao: Date | null;
-  emitidoPorId: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface LinhaNotaCredito {
-  id: string;
-  tenantId: string;
-  notaCreditoId: string;
-  produtoId: string | null;
-  descricao: string;
-  quantidade: Prisma.Decimal;
-  precoUnitario: Prisma.Decimal;
-  desconto: Prisma.Decimal;
-  taxaIva: Prisma.Decimal;
-  subtotal: Prisma.Decimal;
-  ivaItem: Prisma.Decimal;
-  total: Prisma.Decimal;
-  /** Obrigatório quando taxaIva = 0 (#329, ADR-0039 §4). */
-  motivoIsencao: string | null;
-  ordemLinha: number;
-  createdAt: Date;
-}
-
-export interface NotaDebito {
-  id: string;
-  tenantId: string;
-  serieDocumentoId: string;
-  numero: string;
-  clienteId: string;
-  faturaReferenciaId: string | null;
-  motivo: string;
-  moeda: string;
-  subtotal: Prisma.Decimal;
-  descontoTotal: Prisma.Decimal;
-  ivaTotal: Prisma.Decimal;
-  total: Prisma.Decimal;
-  status: StatusNotaDebito;
-  dataEmissao: Date;
-  observacoes: string | null;
-  lancamentoId: string | null;
-  emitidoPorId: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface LinhaNotaDebito {
-  id: string;
-  tenantId: string;
-  notaDebitoId: string;
-  produtoId: string | null;
-  descricao: string;
-  quantidade: Prisma.Decimal;
-  precoUnitario: Prisma.Decimal;
-  desconto: Prisma.Decimal;
-  taxaIva: Prisma.Decimal;
-  subtotal: Prisma.Decimal;
-  ivaItem: Prisma.Decimal;
-  total: Prisma.Decimal;
-  /** Obrigatório quando taxaIva = 0 (#329, ADR-0039 §4). */
-  motivoIsencao: string | null;
-  ordemLinha: number;
-  createdAt: Date;
-}
-
-export interface Proforma {
-  id: string;
-  tenantId: string;
-  serieDocumentoId: string;
-  numero: string;
-  clienteId: string;
-  moeda: string;
-  subtotal: Prisma.Decimal;
-  descontoTotal: Prisma.Decimal;
-  ivaTotal: Prisma.Decimal;
-  total: Prisma.Decimal;
-  status: StatusProforma;
-  dataEmissao: Date;
-  dataValidade: Date;
-  faturaId: string | null;
-  observacoes: string | null;
-  /** #148 — nunca por cima de `observacoes`. */
-  motivoCancelamento: string | null;
-  criadoPorId: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface LinhaProforma {
-  id: string;
-  tenantId: string;
-  proformaId: string;
-  produtoId: string | null;
-  descricao: string;
-  quantidade: Prisma.Decimal;
-  precoUnitario: Prisma.Decimal;
-  desconto: Prisma.Decimal;
-  taxaIva: Prisma.Decimal;
-  subtotal: Prisma.Decimal;
-  ivaItem: Prisma.Decimal;
-  total: Prisma.Decimal;
-  ordemLinha: number;
-  createdAt: Date;
-}
-
-export interface CotacaoComercial {
-  id: string;
-  tenantId: string;
-  serieDocumentoId: string;
-  numero: string;
-  clienteId: string;
-  moeda: string;
-  subtotal: Prisma.Decimal;
-  descontoTotal: Prisma.Decimal;
-  ivaTotal: Prisma.Decimal;
-  total: Prisma.Decimal;
-  status: StatusCotacaoComercial;
-  dataEmissao: Date;
-  dataValidade: Date;
-  proformaId: string | null;
-  faturaId: string | null;
-  observacoes: string | null;
-  /** #148 — nunca por cima de `observacoes`. */
-  motivoCancelamento: string | null;
-  condicoesComerciais: string | null;
-  criadoPorId: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface LinhaCotacaoComercial {
-  id: string;
-  tenantId: string;
-  cotacaoComercialId: string;
-  produtoId: string | null;
-  descricao: string;
-  quantidade: Prisma.Decimal;
-  precoUnitario: Prisma.Decimal;
-  desconto: Prisma.Decimal;
-  taxaIva: Prisma.Decimal;
-  subtotal: Prisma.Decimal;
-  ivaItem: Prisma.Decimal;
-  total: Prisma.Decimal;
-  ordemLinha: number;
-  createdAt: Date;
-}
+export type {
+  CotacaoComercial,
+  Fatura,
+  LinhaCotacaoComercial,
+  LinhaFatura,
+  LinhaNotaCredito,
+  LinhaNotaDebito,
+  LinhaProforma,
+  NotaCredito,
+  NotaDebito,
+  Proforma,
+  SerieDocumento,
+  StatusCotacaoComercial,
+  StatusFatura,
+  StatusNotaCredito,
+  StatusNotaDebito,
+  StatusProforma,
+  TipoSerieDocumento,
+} from '@prisma/client';
 
 // ---------------------------------------------------------------------------
 // Máquinas de estado
@@ -477,31 +221,56 @@ export const transitarCotacaoComercial = (
 // Tipos de resultado
 // ---------------------------------------------------------------------------
 
-export interface FaturaCompleta extends Fatura {
-  linhas: LinhaFatura[];
-  serieDocumento: Pick<SerieDocumento, 'id' | 'tipo' | 'prefixo' | 'ano'>;
-}
+// Cada `*Completa` sai do `include` que a consulta usa (#748): o tipo promete o que a consulta traz.
+
+export const INCLUDE_FATURA = {
+  linhas: { orderBy: { ordemLinha: 'asc' } },
+  serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
+} satisfies Prisma.FaturaInclude;
+
+export type FaturaCompleta = Prisma.FaturaGetPayload<{ include: typeof INCLUDE_FATURA }>;
 
 /** Factura emitida a crédito com os avisos que não bloqueiam a emissão (#318: limite de crédito). */
 export type FaturaEmitida = FaturaCompleta & { avisos: string[] };
 
-export interface NotaCreditoCompleta extends NotaCredito {
-  linhas: LinhaNotaCredito[];
-  faturaOriginal: Pick<Fatura, 'id' | 'numero' | 'total'>;
-}
+export const INCLUDE_NOTA_CREDITO = {
+  linhas: { orderBy: { ordemLinha: 'asc' } },
+  faturaOriginal: { select: { id: true, numero: true, total: true } },
+} satisfies Prisma.NotaCreditoInclude;
 
-export interface NotaDebitoCompleta extends NotaDebito {
-  linhas: LinhaNotaDebito[];
-  faturaReferencia?: Pick<Fatura, 'id' | 'numero' | 'total'> | null;
-}
+export type NotaCreditoCompleta = Prisma.NotaCreditoGetPayload<{ include: typeof INCLUDE_NOTA_CREDITO }>;
 
-export interface ProformaCompleta extends Proforma {
-  linhas: LinhaProforma[];
-}
+/**
+ * `clienteId`: a nota de crédito não tem cliente próprio — herda o da
+ * factura que corrige, e a listagem precisa dele para mostrar o nome.
+ */
+export const INCLUDE_NOTA_CREDITO_LISTAGEM = {
+  linhas: { orderBy: { ordemLinha: 'asc' } },
+  faturaOriginal: { select: { id: true, numero: true, total: true, clienteId: true } },
+} satisfies Prisma.NotaCreditoInclude;
 
-export interface CotacaoComercialCompleta extends CotacaoComercial {
-  linhas: LinhaCotacaoComercial[];
-}
+export type NotaCreditoListada = Prisma.NotaCreditoGetPayload<{ include: typeof INCLUDE_NOTA_CREDITO_LISTAGEM }>;
+
+export const INCLUDE_NOTA_DEBITO = {
+  linhas: { orderBy: { ordemLinha: 'asc' } },
+  faturaReferencia: { select: { id: true, numero: true, total: true } },
+} satisfies Prisma.NotaDebitoInclude;
+
+export type NotaDebitoCompleta = Prisma.NotaDebitoGetPayload<{ include: typeof INCLUDE_NOTA_DEBITO }>;
+
+export const INCLUDE_PROFORMA = {
+  linhas: { orderBy: { ordemLinha: 'asc' } },
+} satisfies Prisma.ProformaInclude;
+
+export type ProformaCompleta = Prisma.ProformaGetPayload<{ include: typeof INCLUDE_PROFORMA }>;
+
+export const INCLUDE_COTACAO_COMERCIAL = {
+  linhas: { orderBy: { ordemLinha: 'asc' } },
+} satisfies Prisma.CotacaoComercialInclude;
+
+export type CotacaoComercialCompleta = Prisma.CotacaoComercialGetPayload<{
+  include: typeof INCLUDE_COTACAO_COMERCIAL;
+}>;
 
 export interface PaginacaoFaturacao<T> {
   items: T[];
@@ -627,7 +396,7 @@ export interface IFaturacaoService {
   listarNotasCredito(
     filtro: FiltroNotaCreditoInput,
     ctx: Ctx,
-  ): Promise<PaginacaoFaturacao<NotaCreditoCompleta>>;
+  ): Promise<PaginacaoFaturacao<NotaCreditoListada>>;
   /**
    * #148 — liquidação total. DEVOLUCAO: lançamento 411 → meio (e movimento de caixa em
    * numerário); COMPENSACAO: abate ao `totalPago` da factura original, sem lançamento. Na troca

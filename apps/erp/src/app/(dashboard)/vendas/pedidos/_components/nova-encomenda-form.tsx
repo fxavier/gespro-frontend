@@ -32,6 +32,7 @@ import { procurarClientes } from '@/server/actions/clientes.actions';
 import { CreateEncomendaSchema } from '@/lib/validations/vendas';
 import type { CreateEncomendaInput } from '@/lib/validations/vendas';
 import { formatMZN } from '@/lib/format-currency';
+import { TAXA_IVA_NORMAL } from '@/lib/iva';
 
 export interface ClienteOpcao {
   id: string;
@@ -68,7 +69,7 @@ const LINHA_VAZIA = {
   quantidade: 1,
   precoUnitario: 0,
   desconto: 0,
-  taxaIva: 0.16,
+  taxaIva: TAXA_IVA_NORMAL,
 };
 
 const rotuloCliente = (c: ClienteOpcao) => `${c.codigo} — ${c.nome}`;

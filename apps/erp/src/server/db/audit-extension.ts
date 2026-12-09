@@ -129,17 +129,17 @@ export function createAuditExtension(destino: DestinoAuditoria) {
     accao: RegistoAuditoria['accao'],
     model: string,
     args: unknown,
-    query: (args: never) => Promise<unknown>,
+    escrever: () => Promise<unknown>,
   ): Promise<unknown> {
     const ctx = getTenantContext();
-    if (!auditadoPelaExtensao(model) || !ctx) return query(args as never);
+    if (!auditadoPelaExtensao(model) || !ctx) return escrever();
 
-    const correr = async (tx: Tx, escrever: () => Promise<unknown>) => {
+    const correr = async (tx: Tx, escreverEmTx: () => Promise<unknown>) => {
       const antes =
         accao === 'CREATE'
           ? null
           : await delegado(tx, model).findUnique({ where: (args as { where: unknown }).where });
-      const resultado = await escrever();
+      const resultado = await escreverEmTx();
       const entidadeId =
         (resultado as { id?: string } | null)?.id ?? (antes as { id?: string } | null)?.id ?? null;
       const depois = accao === 'DELETE' ? null : resultado;
@@ -152,7 +152,7 @@ export function createAuditExtension(destino: DestinoAuditoria) {
       return resultado;
     };
 
-    if ('tx' in destino) return correr(destino.tx(), () => query(args as never));
+    if ('tx' in destino) return correr(destino.tx(), escrever);
     // Os `args` já trazem o `tenantId` da `tenantExtension`, que corre antes desta.
     const operacao = accao.toLowerCase() as 'create' | 'update' | 'delete';
     return destino.solta.$transaction(
@@ -165,9 +165,9 @@ export function createAuditExtension(destino: DestinoAuditoria) {
     name: 'audit',
     query: {
       $allModels: {
-        create: ({ model, args, query }) => auditar('CREATE', model, args, query) as ReturnType<typeof query>,
-        update: ({ model, args, query }) => auditar('UPDATE', model, args, query) as ReturnType<typeof query>,
-        delete: ({ model, args, query }) => auditar('DELETE', model, args, query) as ReturnType<typeof query>,
+        create: ({ model, args, query }) => auditar('CREATE', model, args, () => query(args)) as ReturnType<typeof query>,
+        update: ({ model, args, query }) => auditar('UPDATE', model, args, () => query(args)) as ReturnType<typeof query>,
+        delete: ({ model, args, query }) => auditar('DELETE', model, args, () => query(args)) as ReturnType<typeof query>,
       },
     },
   });

@@ -11,6 +11,9 @@
  * - Guarda o texto tal como o browser o dá enquanto se escreve: formatar de volta
  *   a cada tecla («0002-09-26» a meio do ano) apagaria o campo. Se o `value`
  *   mudar por fora (reset, setValue) para outro dia, o texto segue-o.
+ * - Vazio não é «mudou por fora»: com `onChange(undefined)` o react-hook-form devolve
+ *   o `defaultValue` como `value`. O «0» de «03» esvazia o input por instantes, e
+ *   repor aí a omissão trocava o dia escrito sem erro nenhum (#747).
  */
 
 import { useState, type ComponentProps } from 'react';
@@ -26,11 +29,14 @@ export function CampoDia({ value, onChange, ...props }: Props) {
   const externo = dataParaDiaIso(value);
   const [texto, setTexto] = useState(externo);
   const [ultimoExterno, setUltimoExterno] = useState(externo);
+  const [omissao] = useState(externo);
 
   // Ajuste durante o render (padrão React): o estado mudou por fora.
   if (externo !== ultimoExterno) {
     setUltimoExterno(externo);
-    if (externo && externo !== dataParaDiaIso(diaIsoParaData(texto))) setTexto(externo);
+    const escrito = dataParaDiaIso(diaIsoParaData(texto));
+    const eOmissaoDeCampoVazio = !escrito && externo === omissao;
+    if (externo && externo !== escrito && !eOmissaoDeCampoVazio) setTexto(externo);
   }
 
   return (

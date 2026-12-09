@@ -39,6 +39,7 @@ import { criarTroca, procurarProdutos } from '@/server/actions/vendas.actions';
 import { CriarTrocaFormSchema, type CriarTrocaFormInput } from '@/lib/validations/vendas';
 import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import { formatMZN } from '@/lib/format-currency';
+import { TAXA_IVA_NORMAL } from '@/lib/iva';
 
 export interface ProdutoOpcao {
   id: string;
@@ -102,7 +103,7 @@ export function NovaTrocaForm({
         quantidade: 1,
         precoUnitario: 0,
         desconto: 0,
-        taxaIva: 0.16,
+        taxaIva: TAXA_IVA_NORMAL,
       },
       pagamentos: [],
       localizacaoId: '',

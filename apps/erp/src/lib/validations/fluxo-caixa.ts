@@ -6,8 +6,8 @@
  * de conflito com o spec 04) nem `validations/tesouraria.ts` (WS-1).
  *
  * Partilhado cliente/servidor: sem 'server-only', sem imports de Prisma.
- * Ids sempre por `idEntidade()` — nunca `z.string().cuid()`: o tenant-bootstrap
- * atribui uuid às contas PGC e um `.cuid()` rejeitaria todas as contas reais.
+ * Ids sempre por `idEntidade()` — nunca `cuid` do Zod: o tenant-bootstrap
+ * atribui uuid às contas PGC e um `cuid` rejeitaria todas as contas reais.
  *
  * Os limites da DFC são PERÍODOS CONTABILÍSTICOS (ADR-0037 §6, E3), não datas
  * livres: por isso não há aqui nenhum `z.coerce.date()`. O defeito «`dataFim`

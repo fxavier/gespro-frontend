@@ -13,6 +13,7 @@
  *   analytics:ver           — sem acções de escrita (só leitura via serviço)
  */
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import { createSafeAction } from '@/server/safe-action';
 import { tenantAdminService } from '@/server/services/plataforma/tenant-admin.service';
 import { userAdminService } from '@/server/services/plataforma/user-admin.service';
@@ -45,7 +46,7 @@ export const criarTenant = createSafeAction({
 export const actualizarTenant = createSafeAction({
   plataforma: true,
   schema: z.object({
-    id: z.string().cuid('ID de tenant inválido'),
+    id: idEntidade('ID de tenant inválido'),
     data: UpdateTenantSchema,
   }),
   revalidate: { tags: ['tenants'] },
@@ -55,7 +56,7 @@ export const actualizarTenant = createSafeAction({
 
 export const desactivarTenant = createSafeAction({
   plataforma: true,
-  schema: z.object({ id: z.string().cuid('ID de tenant inválido') }),
+  schema: z.object({ id: idEntidade('ID de tenant inválido') }),
   revalidate: { tags: ['tenants'] },
   handler: async ({ id }, ctx) => {
     await tenantAdminService.desactivar(id, { keycloakSub: ctx.userId });
@@ -65,7 +66,7 @@ export const desactivarTenant = createSafeAction({
 
 export const reactivarTenant = createSafeAction({
   plataforma: true,
-  schema: z.object({ id: z.string().cuid('ID de tenant inválido') }),
+  schema: z.object({ id: idEntidade('ID de tenant inválido') }),
   revalidate: { tags: ['tenants'] },
   handler: async ({ id }, ctx) => {
     await tenantAdminService.reactivar(id, { keycloakSub: ctx.userId });
@@ -113,7 +114,7 @@ export const criarUtilizador = createSafeAction({
  * mostrada uma vez ao administrador e não fica em lado nenhum.
  */
 export const reporPalavraPasse = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID de utilizador inválido') }),
+  schema: z.object({ id: idEntidade('ID de utilizador inválido') }),
   permission: 'admin:gerir_utilizadores',
   // Escreve — mas só no Keycloak, e por isso não há nada em Postgres para
   // revalidar. É a única action da casa em que o `revalidate` não serve de
@@ -127,7 +128,7 @@ export const reporPalavraPasse = createSafeAction({
 
 export const actualizarUtilizador = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID de utilizador inválido'),
+    id: idEntidade('ID de utilizador inválido'),
     data: UpdateUserSchema,
   }),
   permission: 'admin:gerir_utilizadores',
@@ -136,7 +137,7 @@ export const actualizarUtilizador = createSafeAction({
 });
 
 export const desactivarUtilizador = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID de utilizador inválido') }),
+  schema: z.object({ id: idEntidade('ID de utilizador inválido') }),
   permission: 'admin:gerir_utilizadores',
   revalidate: { tags: ['utilizadores'] },
   handler: async ({ id }, ctx) => {
@@ -147,7 +148,7 @@ export const desactivarUtilizador = createSafeAction({
 
 /** #179 — o caminho de volta de `desactivarUtilizador`. */
 export const reactivarUtilizador = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID de utilizador inválido') }),
+  schema: z.object({ id: idEntidade('ID de utilizador inválido') }),
   permission: 'admin:gerir_utilizadores',
   revalidate: { tags: ['utilizadores'] },
   handler: async ({ id }, ctx) => {
@@ -176,7 +177,7 @@ export const criarRole = createSafeAction({
 
 export const actualizarRole = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID de papel inválido'),
+    id: idEntidade('ID de papel inválido'),
     data: UpdateRoleSchema,
   }),
   permission: 'admin:gerir_roles',
@@ -185,7 +186,7 @@ export const actualizarRole = createSafeAction({
 });
 
 export const removerRole = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID de papel inválido') }),
+  schema: z.object({ id: idEntidade('ID de papel inválido') }),
   permission: 'admin:gerir_roles',
   revalidate: { tags: ['roles'] },
   handler: async ({ id }, ctx) => {

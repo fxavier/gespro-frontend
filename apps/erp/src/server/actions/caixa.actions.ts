@@ -11,6 +11,7 @@ import {
 } from '@/lib/validations/caixa';
 import * as caixa from '@/server/services/financas/caixa.service';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 
 export const abrirSessaoCaixa = createSafeAction({
   schema: AbrirSessaoCaixaSchema,
@@ -56,7 +57,7 @@ export const obterSessaoAtual = createSafeAction({
 });
 
 export const obterSessaoCaixa = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'caixa:leitura',
   permiteEmLeitura: true,
   handler: (input, ctx) => caixa.obterSessao(input.id, ctx),
@@ -77,7 +78,7 @@ export const listarMovimentosCaixa = createSafeAction({
 });
 
 export const obterResumoCaixa = createSafeAction({
-  schema: z.object({ sessaoCaixaId: z.string().cuid() }),
+  schema: z.object({ sessaoCaixaId: idEntidade() }),
   permission: 'caixa:leitura',
   permiteEmLeitura: true,
   handler: (input, ctx) => caixa.resumoSessao(input.sessaoCaixaId, ctx),

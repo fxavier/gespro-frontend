@@ -85,7 +85,7 @@ export const CreateDepartamentoSchema = z.object({
   codigo: z.string().min(1).max(20),
   nome: z.string().min(1).max(100),
   descricao: z.string().max(500).optional(),
-  departamentoPaiId: z.string().cuid().optional(),
+  departamentoPaiId: idEntidade().optional(),
   ativo: z.boolean().default(true),
 });
 
@@ -94,8 +94,8 @@ export const UpdateDepartamentoSchema = parcial(CreateDepartamentoSchema);
 export const FilterDepartamentoSchema = z.object({
   search: z.string().optional(),
   ativo: z.boolean().optional(),
-  departamentoPaiId: z.string().cuid().optional(),
-  cursor: z.string().cuid().optional(),
+  departamentoPaiId: idEntidade().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -107,7 +107,7 @@ const CreateCargoBaseSchema = z.object({
   codigo: z.string().min(1).max(20),
   nome: z.string().min(1).max(100),
   descricao: z.string().max(500).optional(),
-  departamentoId: z.string().cuid().optional(),
+  departamentoId: idEntidade().optional(),
   nivelSalarial: z.number().int().min(1).max(20).optional(),
   salarioMinimo: z.number().positive().optional(),
   salarioMaximo: z.number().positive().optional(),
@@ -124,8 +124,8 @@ export const UpdateCargoSchema = parcial(CreateCargoBaseSchema);
 export const FilterCargoSchema = z.object({
   search: z.string().optional(),
   ativo: z.boolean().optional(),
-  departamentoId: z.string().cuid().optional(),
-  cursor: z.string().cuid().optional(),
+  departamentoId: idEntidade().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -177,7 +177,7 @@ export const CreateColaboradorSchema = z.object({
   // Dados Profissionais
   departamentoId: idEntidade().optional(),
   cargoId: idEntidade().optional(),
-  supervisorId: z.string().cuid().optional(),
+  supervisorId: idEntidade().optional(),
   dataAdmissao: z.coerce.date(),
   status: StatusColaboradorEnum.default('ACTIVO'),
   tipoContrato: TipoContratoTrabalhoEnum,
@@ -230,10 +230,10 @@ export const UpdateColaboradorSchema = parcial(
 export const FilterColaboradorSchema = z.object({
   search: z.string().optional(),
   status: StatusColaboradorEnum.optional(),
-  departamentoId: z.string().cuid().optional(),
-  cargoId: z.string().cuid().optional(),
+  departamentoId: idEntidade().optional(),
+  cargoId: idEntidade().optional(),
   tipoContrato: TipoContratoTrabalhoEnum.optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -242,7 +242,7 @@ export const FilterColaboradorSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CreateAusenciaSchema = z.object({
-  colaboradorId: z.string().cuid(),
+  colaboradorId: idEntidade(),
   tipo: TipoAusenciaEnum,
   dataInicio: z.coerce.date(),
   dataFim: z.coerce.date(),
@@ -270,12 +270,12 @@ export const RejeitarAusenciaSchema = z.object({
 });
 
 export const FilterAusenciaSchema = z.object({
-  colaboradorId: z.string().cuid().optional(),
+  colaboradorId: idEntidade().optional(),
   tipo: TipoAusenciaEnum.optional(),
   status: StatusAusenciaEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -284,7 +284,7 @@ export const FilterAusenciaSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CreateFeriasSchema = z.object({
-  colaboradorId: z.string().cuid(),
+  colaboradorId: idEntidade(),
   periodoAquisitivoInicio: z.coerce.date(),
   periodoAquisitivoFim: z.coerce.date(),
   diasDisponiveis: z.number().int().positive(),
@@ -294,7 +294,7 @@ export const CreateFeriasSchema = z.object({
 );
 
 export const CreateSolicitacaoFeriasSchema = z.object({
-  feriasId: z.string().cuid(),
+  feriasId: idEntidade(),
   dataInicio: z.coerce.date(),
   dataFim: z.coerce.date(),
   diasSolicitados: z.number().int().positive(),
@@ -306,7 +306,7 @@ export const CreateSolicitacaoFeriasSchema = z.object({
 );
 
 export const AprovarSolicitacaoFeriasSchema = z.object({
-  solicitacaoId: z.string().cuid(),
+  solicitacaoId: idEntidade(),
   status: z.enum(['APROVADA', 'REJEITADA']),
   motivoRejeicao: z.string().trim().max(500).optional(),
 }).refine(
@@ -322,7 +322,7 @@ export const CancelarSolicitacaoFeriasSchema = z.object({ solicitacaoId: idEntid
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CreateRegistoAssiduidadeSchema = z.object({
-  colaboradorId: z.string().cuid(),
+  colaboradorId: idEntidade(),
   data: z.coerce.date(),
   entrada: z.coerce.date(),
   saidaAlmoco: z.coerce.date().optional(),
@@ -336,11 +336,11 @@ export const CreateRegistoAssiduidadeSchema = z.object({
 );
 
 export const FilterAssiduidadeSchema = z.object({
-  colaboradorId: z.string().cuid().optional(),
+  colaboradorId: idEntidade().optional(),
   tipo: TipoAssiduidadeEnum.optional(),
   dataInicio: z.coerce.date().optional(),
   dataFim: z.coerce.date().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -359,7 +359,7 @@ export const CriterioAvaliacaoSchema = z.object({
 // O avaliador não vem do cliente: é o Colaborador do utilizador da sessão, resolvido no serviço
 // (#155). Um `avaliadorId` no input é descartado pelo Zod.
 export const CreateAvaliacaoSchema = z.object({
-  colaboradorId: z.string().cuid(),
+  colaboradorId: idEntidade(),
   periodo: z.string().min(1).max(20),
   tipo: TipoAvaliacaoEnum,
   dataInicio: z.coerce.date(),
@@ -380,12 +380,12 @@ export const UpdateAvaliacaoSchema = z.object({
 });
 
 export const FilterAvaliacaoSchema = z.object({
-  colaboradorId: z.string().cuid().optional(),
-  avaliadorId: z.string().cuid().optional(),
+  colaboradorId: idEntidade().optional(),
+  avaliadorId: idEntidade().optional(),
   tipo: TipoAvaliacaoEnum.optional(),
   status: StatusAvaliacaoEnum.optional(),
   periodo: z.string().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -416,8 +416,8 @@ export const CreateFormacaoSchema = CreateFormacaoBaseSchema.refine(
 export const UpdateFormacaoSchema = parcial(CreateFormacaoBaseSchema);
 
 export const InscricaoFormacaoSchema = z.object({
-  formacaoId: z.string().cuid(),
-  colaboradorId: z.string().cuid(),
+  formacaoId: idEntidade(),
+  colaboradorId: idEntidade(),
 });
 
 export const FilterFormacaoSchema = z.object({
@@ -426,7 +426,7 @@ export const FilterFormacaoSchema = z.object({
   modalidade: ModalidadeFormacaoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 

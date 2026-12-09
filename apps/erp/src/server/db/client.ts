@@ -59,11 +59,23 @@ function transaccaoAuditada(corpo: unknown, opcoes?: Parameters<typeof prismaBas
   }, opcoes);
 }
 
-// O tipo é o de `solto`: a assinatura não muda, e mais uma camada de tipos do `$extends` pesa no `tsc`.
+/**
+ * O tipo do cliente estendido: o do `PrismaClient`, menos o `$on`, que o `$extends` retira.
+ * O `tx` dos dois clientes é o mesmo `Prisma.TransactionClient` (`TxClient`). A forma de lista do
+ * `$transaction` continua no tipo — o `TransactionClient` exige-a — e é recusada em runtime (acima).
+ */
+export type ClienteEstendido = Omit<PrismaClient, '$on'>;
+
+// Cast necessário (#748): as extensões de tenant e de auditoria só têm `query` — não acrescentam
+// modelos, campos nem métodos, e cada operação devolve o mesmo que no cliente base — e a terceira só
+// substitui o `$transaction`, com a mesma assinatura. O Prisma, porém, tipa o cliente estendido com outros
+// genéricos (`Exact` em vez de `SelectSubset`), e o TypeScript não os relaciona em nenhum sentido;
+// sem isto, cada `$transaction` precisava do seu cast.
+// Outra extensão com `result`, `model` ou `client` deixa de caber neste tipo: revê-o nessa altura.
 export const prisma = solto.$extends({
   name: 'transaccao-auditada',
   client: { $transaction: transaccaoAuditada as () => unknown },
-}) as unknown as typeof solto;
+}) as unknown as ClienteEstendido;
 
 // Se o Prisma deixar de honrar a substituição, as escritas auditadas dentro de uma transacção
 // passariam a correr fora dela. O processo não arranca nesse estado.

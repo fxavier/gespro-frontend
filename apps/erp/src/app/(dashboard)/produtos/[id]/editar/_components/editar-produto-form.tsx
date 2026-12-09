@@ -21,6 +21,7 @@ import { FormPage, UnsavedChangesGuard, Combobox } from '@/components/patterns';
 import { actualizarProdutoAction } from '@/server/actions/inventario.actions';
 import type { CategoriaProdutoDto } from '@/server/services/inventario/catalogo.interface';
 import { taxaIvaSchema, TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
+import { MENSAGEM_TAXA_IVA_PRODUTO } from '@/lib/validations/produtos';
 
 const Schema = z.object({
   nome: z.string().min(1, 'Nome obrigatório').max(200),
@@ -30,7 +31,7 @@ const Schema = z.object({
   unidadeMedida: z.string().min(1).max(20),
   precoVenda: z.coerce.number().nonnegative(),
   precoCompra: z.coerce.number().nonnegative(),
-  taxaIva: taxaIvaSchema('Taxa de IVA deve ser 0 (isento) ou 0.16 (16%)'),
+  taxaIva: taxaIvaSchema(MENSAGEM_TAXA_IVA_PRODUTO),
   stockMinimo: z.coerce.number().nonnegative(),
   stockMaximo: z.coerce.number().nonnegative().optional(),
   ativo: z.boolean().default(true),

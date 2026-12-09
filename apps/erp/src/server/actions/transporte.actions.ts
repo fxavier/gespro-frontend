@@ -8,6 +8,7 @@
 'use server';
 
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import { createSafeAction } from '@/server/safe-action';
 import { viaturaService } from '@/server/services/operacoes/viatura.service';
 import { motoristaService } from '@/server/services/operacoes/motorista.service';
@@ -57,7 +58,7 @@ export const criarViaturaAction = createSafeAction({
 });
 
 export const atualizarViaturaAction = createSafeAction({
-  schema: AtualizarViaturaSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarViaturaSchema.extend({ id: idEntidade() }),
   permission: 'transporte:viatura:editar',
   revalidate: { tags: ['transporte:viaturas'] },
   handler: async ({ id, ...input }, ctx) => viaturaService.atualizarViatura(id, input, ctx),
@@ -111,7 +112,7 @@ export const criarMotoristaAction = createSafeAction({
 });
 
 export const atualizarMotoristaAction = createSafeAction({
-  schema: AtualizarMotoristaSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarMotoristaSchema.extend({ id: idEntidade() }),
   permission: 'transporte:motorista:editar',
   revalidate: { tags: ['transporte:motoristas'] },
   handler: async ({ id, ...input }, ctx) => motoristaService.atualizarMotorista(id, input, ctx),
@@ -150,7 +151,7 @@ export const criarAtividadeAction = createSafeAction({
 });
 
 export const atualizarAtividadeAction = createSafeAction({
-  schema: AtualizarAtividadeSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarAtividadeSchema.extend({ id: idEntidade() }),
   permission: 'transporte:atividade:editar',
   revalidate: { tags: ['transporte:atividades'] },
   handler: async ({ id, ...input }, ctx) => atividadeService.atualizarAtividade(id, input, ctx),
@@ -183,7 +184,7 @@ export const criarRotaAction = createSafeAction({
 });
 
 export const atualizarRotaAction = createSafeAction({
-  schema: AtualizarRotaSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarRotaSchema.extend({ id: idEntidade() }),
   permission: 'transporte:rota:editar',
   revalidate: { tags: ['transporte:rotas'] },
   handler: async ({ id, ...input }, ctx) => rotaService.atualizarRota(id, input, ctx),
@@ -199,9 +200,9 @@ export const transitarRotaAction = createSafeAction({
 
 export const atribuirRecursosRotaAction = createSafeAction({
   schema: z.object({
-    rotaId: z.string().cuid(),
-    viaturaId: z.string().cuid().nullable(),
-    motoristaId: z.string().cuid().nullable(),
+    rotaId: idEntidade(),
+    viaturaId: idEntidade().nullable(),
+    motoristaId: idEntidade().nullable(),
   }),
   permission: 'transporte:rota:editar',
   revalidate: { tags: ['transporte:rotas'] },
@@ -228,7 +229,7 @@ export const criarEntregaAction = createSafeAction({
 });
 
 export const atualizarEntregaAction = createSafeAction({
-  schema: AtualizarEntregaSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarEntregaSchema.extend({ id: idEntidade() }),
   permission: 'transporte:entrega:editar',
   revalidate: { tags: ['transporte:entregas'] },
   handler: async ({ id, ...input }, ctx) => entregaService.atualizarEntrega(id, input, ctx),
@@ -250,10 +251,10 @@ export const registarProvaEntregaAction = createSafeAction({
 
 export const atribuirRecursosEntregaAction = createSafeAction({
   schema: z.object({
-    entregaId: z.string().cuid(),
-    viaturaId: z.string().cuid().nullable(),
-    motoristaId: z.string().cuid().nullable(),
-    rotaId: z.string().cuid().nullable(),
+    entregaId: idEntidade(),
+    viaturaId: idEntidade().nullable(),
+    motoristaId: idEntidade().nullable(),
+    rotaId: idEntidade().nullable(),
   }),
   permission: 'transporte:entrega:editar',
   revalidate: { tags: ['transporte:entregas'] },

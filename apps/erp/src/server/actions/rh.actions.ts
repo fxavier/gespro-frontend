@@ -20,6 +20,7 @@ import {
   AdicionarDocumentoColaboradorSchema,
 } from '@/lib/validations/rh';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import {
   ColaboradorService,
   FeriasService,
@@ -41,21 +42,21 @@ export const criarColaboradorAction = createSafeAction({
 });
 
 export const actualizarColaboradorAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateColaboradorSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateColaboradorSchema }),
   permission: 'rh:colaboradores:update',
   revalidate: { tags: ['rh:colaboradores'] },
   handler: ({ id, data }, ctx) => ColaboradorService.actualizar(id, data, ctx),
 });
 
 export const transitarStatusColaboradorAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'rh:colaboradores:update',
   revalidate: { tags: ['rh:colaboradores'] },
   handler: ({ id, novoStatus }, ctx) => ColaboradorService.transitarStatus(id, novoStatus, ctx),
 });
 
 export const arquivarColaboradorAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'rh:colaboradores:delete',
   revalidate: { tags: ['rh:colaboradores'] },
   handler: ({ id }, ctx) => ColaboradorService.arquivar(id, ctx),
@@ -182,14 +183,14 @@ export const criarAvaliacaoAction = createSafeAction({
 });
 
 export const actualizarAvaliacaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateAvaliacaoSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateAvaliacaoSchema }),
   permission: 'rh:avaliacoes:update',
   revalidate: { tags: ['rh:avaliacoes'] },
   handler: ({ id, data }, ctx) => AvaliacaoService.actualizar(id, data, ctx),
 });
 
 export const transitarStatusAvaliacaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'rh:avaliacoes:update',
   revalidate: { tags: ['rh:avaliacoes'] },
   handler: ({ id, novoStatus }, ctx) => AvaliacaoService.transitarStatus(id, novoStatus, ctx),
@@ -207,21 +208,21 @@ export const criarFormacaoAction = createSafeAction({
 });
 
 export const actualizarFormacaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateFormacaoSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateFormacaoSchema }),
   permission: 'rh:formacoes:update',
   revalidate: { tags: ['rh:formacoes'] },
   handler: ({ id, data }, ctx) => FormacaoService.actualizar(id, data, ctx),
 });
 
 export const transitarStatusFormacaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'rh:formacoes:update',
   revalidate: { tags: ['rh:formacoes'] },
   handler: ({ id, novoStatus }, ctx) => FormacaoService.transitarStatus(id, novoStatus, ctx),
 });
 
 export const inscreverColaboradorFormacaoAction = createSafeAction({
-  schema: z.object({ formacaoId: z.string().cuid(), colaboradorId: z.string().cuid() }),
+  schema: z.object({ formacaoId: idEntidade(), colaboradorId: idEntidade() }),
   permission: 'rh:formacoes:update',
   revalidate: { tags: ['rh:formacoes'] },
   handler: ({ formacaoId, colaboradorId }, ctx) => FormacaoService.inscreverColaborador(formacaoId, colaboradorId, ctx),
