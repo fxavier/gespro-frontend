@@ -257,6 +257,17 @@ test.describe('A11y: Faturação', () => {
 
     await checkA11y(page, 'nova fatura');
   });
+
+  test('sem violações AA no formulário de nova nota de crédito', async ({ page }) => {
+    await page.goto('/faturacao/nota-credito/nova');
+    await page.waitForLoadState('domcontentloaded');
+
+    await expect(page.getByRole('heading', { name: 'Nova Nota de Crédito' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await checkA11y(page, 'nova nota de crédito');
+  });
 });
 
 test.describe('A11y: POS', () => {

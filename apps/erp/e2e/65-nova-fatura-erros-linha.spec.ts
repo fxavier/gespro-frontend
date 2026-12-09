@@ -40,8 +40,8 @@ test('linha com quantidade 0 e preço negativo mostra o erro em cada campo e nã
   await page.getByRole('button', { name: 'Emitir Fatura' }).click();
 
   // As mensagens do schema aparecem junto aos campos da linha.
-  await expect(page.getByText('Quantidade positiva')).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText('Preço não negativo')).toBeVisible();
+  await expect(page.getByText('Quantidade deve ser positiva')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('Preço não pode ser negativo')).toBeVisible();
   await expect(quantidade).toHaveAttribute('aria-invalid', 'true');
   await expect(preco).toHaveAttribute('aria-invalid', 'true');
 
