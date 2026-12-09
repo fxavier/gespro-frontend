@@ -2,7 +2,7 @@
 // Partilhado cliente/servidor. Nunca aceitar `where` cru do cliente.
 
 import { z } from 'zod';
-import { inicioDoDia, fimDoDia, parcial } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, parcial, idEntidade } from '@/lib/validations/common';
 
 // ============================================================
 // Enums (espelham os enums Prisma de operacoes.prisma)
@@ -122,7 +122,7 @@ export const CriarViaturaSchema = z.object({
   unidadeCapacidade: UnidadeCapacidadeEnum,
   localActividade: z.string().min(1, 'Local de actividade obrigatório'),
   dataInicioActividade: z.coerce.date(),
-  motoristaResponsavelId: z.string().cuid().optional(),
+  motoristaResponsavelId: idEntidade().optional(),
   observacoes: z.string().max(1000).optional(),
 });
 
@@ -131,7 +131,7 @@ export const AtualizarViaturaSchema = parcial(CriarViaturaSchema).extend({
 });
 
 export const TransitarViaturaSchema = z.object({
-  viaturaId: z.string().cuid(),
+  viaturaId: idEntidade(),
   estadoAlvo: EstadoViaturaEnum,
   motivo: z.string().max(500).optional(),
 });
@@ -139,7 +139,7 @@ export const TransitarViaturaSchema = z.object({
 export const FiltrarViaturasSchema = z.object({
   estado: EstadoViaturaEnum.optional(),
   tipoViatura: TipoViaturaEnum.optional(),
-  motoristaResponsavelId: z.string().cuid().optional(),
+  motoristaResponsavelId: idEntidade().optional(),
   cursor: z.string().optional(),
   take: z.number().int().min(1).max(100).default(25),
   orderBy: z.enum(['createdAt', 'matricula', 'marca']).default('createdAt'),
@@ -155,7 +155,7 @@ export type FiltrarViaturasInput = z.infer<typeof FiltrarViaturasSchema>;
 // ============================================================
 
 export const CriarDocumentoViaturaSchema = z.object({
-  viaturaId: z.string().cuid(),
+  viaturaId: idEntidade(),
   tipo: TipoDocumentoViaturaEnum,
   numero: z.string().min(1).max(100),
   dataEmissao: z.coerce.date(),
@@ -176,7 +176,7 @@ export type CriarDocumentoViaturaInput = z.infer<typeof CriarDocumentoViaturaSch
 // ============================================================
 
 export const CriarManutencaoViaturaSchema = z.object({
-  viaturaId: z.string().cuid(),
+  viaturaId: idEntidade(),
   tipo: TipoManutencaoViaturaEnum,
   data: z.coerce.date(),
   quilometragem: z.number().int().nonnegative().optional(),
@@ -192,7 +192,7 @@ export const CriarManutencaoViaturaSchema = z.object({
 });
 
 export const FiltrarManutencoesSchema = z.object({
-  viaturaId: z.string().cuid().optional(),
+  viaturaId: idEntidade().optional(),
   tipo: TipoManutencaoViaturaEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
@@ -214,10 +214,10 @@ export const ItemChecklistInputSchema = z.object({
 });
 
 export const CriarChecklistSchema = z.object({
-  viaturaId: z.string().cuid(),
+  viaturaId: idEntidade(),
   dataInspeccao: z.coerce.date(),
   responsavel: z.string().min(1).max(200),
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   observacoes: z.string().max(1000).optional(),
   itens: z.array(ItemChecklistInputSchema).min(1, 'Pelo menos um item obrigatório'),
 });
@@ -251,7 +251,7 @@ export const AtualizarMotoristaSchema = parcial(CriarMotoristaBaseSchema).extend
 });
 
 export const AtualizarDisponibilidadeMotoristaSchema = z.object({
-  motoristaId: z.string().cuid(),
+  motoristaId: idEntidade(),
   disponivel: z.boolean(),
   motivo: MotivoIndisponibilidadeEnum.optional(),
   dataInicio: z.coerce.date().optional(),
@@ -280,7 +280,7 @@ export type FiltrarMotoristasInput = z.infer<typeof FiltrarMotoristasSchema>;
 // ============================================================
 
 export const CriarDocumentoMotoristaSchema = z.object({
-  motoristaId: z.string().cuid(),
+  motoristaId: idEntidade(),
   tipo: TipoDocumentoMotoristaEnum,
   numero: z.string().min(1).max(100),
   dataEmissao: z.coerce.date(),
@@ -306,8 +306,8 @@ const CriarAtividadeBaseSchema = z.object({
   localActividade: z.string().min(1).max(300),
   dataInicioPrevista: z.coerce.date(),
   dataConclusaoPrevista: z.coerce.date().optional(),
-  motoristaResponsavelId: z.string().cuid().optional(),
-  viaturaId: z.string().cuid().optional(),
+  motoristaResponsavelId: idEntidade().optional(),
+  viaturaId: idEntidade().optional(),
   prioridade: PrioridadeAtividadeEnum.default('MEDIA'),
   observacoes: z.string().max(2000).optional(),
   anexos: z.array(z.string().url()).default([]),
@@ -325,7 +325,7 @@ export const CriarAtividadeSchema = CriarAtividadeBaseSchema.refine(
 export const AtualizarAtividadeSchema = parcial(CriarAtividadeBaseSchema);
 
 export const TransitarAtividadeSchema = z.object({
-  atividadeId: z.string().cuid(),
+  atividadeId: idEntidade(),
   estadoAlvo: EstadoAtividadeEnum,
   descricao: z.string().min(1, 'Descrição da transição obrigatória').max(500),
 });
@@ -336,8 +336,8 @@ export const FiltrarAtividadesSchema = z.object({
   estado: EstadoAtividadeEnum.optional(),
   tipoActividade: TipoActividadeEnum.optional(),
   prioridade: PrioridadeAtividadeEnum.optional(),
-  motoristaResponsavelId: z.string().cuid().optional(),
-  viaturaId: z.string().cuid().optional(),
+  motoristaResponsavelId: idEntidade().optional(),
+  viaturaId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
   cursor: z.string().optional(),
@@ -360,8 +360,8 @@ export const CriarRotaSchema = z.object({
   descricao: z.string().max(1000).optional(),
   origem: z.string().min(1, 'Origem obrigatória').max(300),
   destino: z.string().min(1, 'Destino obrigatório').max(300),
-  viaturaId: z.string().cuid().optional(),
-  motoristaId: z.string().cuid().optional(),
+  viaturaId: idEntidade().optional(),
+  motoristaId: idEntidade().optional(),
   dataInicio: z.coerce.date(),
   dataFim: z.coerce.date().optional(),
   distanciaTotal: z.number().positive().optional(),
@@ -373,7 +373,7 @@ export const CriarRotaSchema = z.object({
 export const AtualizarRotaSchema = parcial(CriarRotaSchema);
 
 export const TransitarRotaSchema = z.object({
-  rotaId: z.string().cuid(),
+  rotaId: idEntidade(),
   estadoAlvo: EstadoRotaEnum,
   motivo: z.string().max(500).optional(),
 });
@@ -382,8 +382,8 @@ export const FiltrarRotasSchema = z.object({
   /** Pesquisa de texto da `FilterBar` (#106): parcial, sem distinção de maiúsculas. */
   q: z.string().optional(),
   estado: EstadoRotaEnum.optional(),
-  viaturaId: z.string().cuid().optional(),
-  motoristaId: z.string().cuid().optional(),
+  viaturaId: idEntidade().optional(),
+  motoristaId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
   cursor: z.string().optional(),
@@ -416,9 +416,9 @@ export const CriarEntregaSchema = z.object({
   clienteTelefone: z.string().min(9).max(30),
   enderecoEntrega: z.string().min(1).max(500),
   cidade: z.string().min(1).max(200),
-  rotaId: z.string().cuid().optional(),
-  viaturaId: z.string().cuid().optional(),
-  motoristaId: z.string().cuid().optional(),
+  rotaId: idEntidade().optional(),
+  viaturaId: idEntidade().optional(),
+  motoristaId: idEntidade().optional(),
   dataAgendada: z.coerce.date(),
   prioridade: PrioridadeEntregaEnum.default('NORMAL'),
   itens: z.array(ItemEntregaInputSchema).min(1, 'Pelo menos um item obrigatório'),
@@ -432,7 +432,7 @@ export const CriarEntregaSchema = z.object({
 export const AtualizarEntregaSchema = parcial(CriarEntregaSchema);
 
 export const TransitarEntregaSchema = z.object({
-  entregaId: z.string().cuid(),
+  entregaId: idEntidade(),
   estadoAlvo: EstadoEntregaEnum,
   motivoFalha: z.string().max(500).optional(),
 }).refine(
@@ -441,7 +441,7 @@ export const TransitarEntregaSchema = z.object({
 );
 
 export const RegistarProvaEntregaSchema = z.object({
-  entregaId: z.string().cuid(),
+  entregaId: idEntidade(),
   tipo: TipoProvaEntregaEnum,
   dados: z.string().min(1),
   recebedor: z.string().min(1).max(200),
@@ -454,9 +454,9 @@ export const FiltrarEntregasSchema = z.object({
   estado: EstadoEntregaEnum.optional(),
   prioridade: PrioridadeEntregaEnum.optional(),
   clienteId: z.string().optional(),
-  rotaId: z.string().cuid().optional(),
-  viaturaId: z.string().cuid().optional(),
-  motoristaId: z.string().cuid().optional(),
+  rotaId: idEntidade().optional(),
+  viaturaId: idEntidade().optional(),
+  motoristaId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
   cursor: z.string().optional(),
@@ -476,8 +476,8 @@ export type FiltrarEntregasInput = z.infer<typeof FiltrarEntregasSchema>;
 // ============================================================
 
 export const RegistarAbastecimentoSchema = z.object({
-  viaturaId: z.string().cuid(),
-  motoristaId: z.string().cuid(),
+  viaturaId: idEntidade(),
+  motoristaId: idEntidade(),
   data: z.coerce.date(),
   kmVeiculo: z.number().int().nonnegative(),
   tipoCombustivel: TipoCombustivelEnum,
@@ -487,7 +487,7 @@ export const RegistarAbastecimentoSchema = z.object({
   posto: z.string().max(200).optional(),
   notaFiscal: z.string().max(100).optional(),
   kmPercorrido: z.number().int().nonnegative().optional(),
-  rotaId: z.string().cuid().optional(),
+  rotaId: idEntidade().optional(),
   observacoes: z.string().max(1000).optional(),
 }).refine(
   (d) => Math.abs(d.valorTotal - d.litros * d.valorLitro) < 0.1,
@@ -500,8 +500,8 @@ export const RegistarAbastecimentoSchema = z.object({
 export const FiltrarAbastecimentosSchema = z.object({
   /** Pesquisa de texto da `FilterBar` (#106): parcial, sem distinção de maiúsculas. */
   q: z.string().optional(),
-  viaturaId: z.string().cuid().optional(),
-  motoristaId: z.string().cuid().optional(),
+  viaturaId: idEntidade().optional(),
+  motoristaId: idEntidade().optional(),
   tipoCombustivel: TipoCombustivelEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),

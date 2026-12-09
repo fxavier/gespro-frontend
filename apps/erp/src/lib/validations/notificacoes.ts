@@ -2,6 +2,7 @@
 // Partilhado cliente/servidor: sem 'server-only', sem imports de Prisma.
 
 import { z } from 'zod';
+import { idEntidade } from './common';
 
 // ---------------------------------------------------------------------------
 // Enums (espelham os enums Prisma em SCREAMING_SNAKE)
@@ -42,7 +43,7 @@ export type FiltroNotificacoes = z.infer<typeof FiltroNotificacoesSchema>;
 // ---------------------------------------------------------------------------
 
 export const MarcarLidaSchema = z.object({
-  id: z.string().cuid('ID de notificação inválido'),
+  id: idEntidade('ID de notificação inválido'),
 });
 
 export const ActualizarPreferenciaSchema = z.object({

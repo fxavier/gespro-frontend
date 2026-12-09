@@ -39,7 +39,7 @@ export const criarFornecedorAction = createSafeAction({
 
 export const actualizarFornecedorAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdateFornecedorSchema,
   }),
   permission: 'fornecedores:editar',
@@ -48,7 +48,7 @@ export const actualizarFornecedorAction = createSafeAction({
 });
 
 export const arquivarFornecedorAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'fornecedores:arquivar',
   revalidate: {
     paths: ['/fornecedores'],
@@ -74,7 +74,7 @@ export const reactivarFornecedorAction = createSafeAction({
 
 export const adicionarContactoFornecedorAction = createSafeAction({
   schema: z.object({
-    fornecedorId: z.string().cuid(),
+    fornecedorId: idEntidade(),
     dados: CreateContactoFornecedorSchema,
   }),
   permission: 'fornecedores:editar',
@@ -85,7 +85,7 @@ export const adicionarContactoFornecedorAction = createSafeAction({
 
 export const actualizarContactoFornecedorAction = createSafeAction({
   schema: z.object({
-    contactoId: z.string().cuid(),
+    contactoId: idEntidade(),
     dados: UpdateContactoFornecedorSchema,
   }),
   permission: 'fornecedores:editar',
@@ -95,7 +95,7 @@ export const actualizarContactoFornecedorAction = createSafeAction({
 });
 
 export const removerContactoFornecedorAction = createSafeAction({
-  schema: z.object({ contactoId: z.string().cuid() }),
+  schema: z.object({ contactoId: idEntidade() }),
   permission: 'fornecedores:editar',
   revalidate: { tags: ['fornecedores'] },
   handler: async ({ contactoId }, ctx) => fornecedorService.removerContacto(contactoId, ctx),
@@ -113,7 +113,7 @@ export const adicionarDocumentoFornecedorAction = createSafeAction({
 });
 
 export const removerDocumentoFornecedorAction = createSafeAction({
-  schema: z.object({ documentoId: z.string().cuid() }),
+  schema: z.object({ documentoId: idEntidade() }),
   permission: 'fornecedores:editar',
   revalidate: { tags: ['fornecedores'] },
   handler: async ({ documentoId }, ctx) => fornecedorService.removerDocumento(documentoId, ctx),
@@ -164,7 +164,7 @@ export const criarContaPagarAction = createSafeAction({
 });
 
 export const cancelarContaPagarAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), motivo: z.string().min(1).max(500) }),
+  schema: z.object({ id: idEntidade(), motivo: z.string().min(1).max(500) }),
   permission: 'compras:conta-pagar:cancelar',
   revalidate: { tags: ['compras:contas-pagar'] },
   handler: async ({ id, motivo }, ctx) => contaPagarService.cancelar(id, motivo, ctx),

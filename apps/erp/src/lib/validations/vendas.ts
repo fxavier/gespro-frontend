@@ -53,8 +53,8 @@ export const StatusComissaoEnum = z.enum(['PENDENTE', 'APROVADA', 'PAGA', 'CANCE
 // ---------------------------------------------------------------------------
 
 export const CreateItemVendaSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
-  varianteId: z.string().cuid('ID de variante inválido').optional(),
+  produtoId: idEntidade('ID de produto inválido'),
+  varianteId: idEntidade('ID de variante inválido').optional(),
   nomeProduto: z.string().min(1, 'Nome do produto obrigatório').max(200),
   sku: z.string().max(100).optional(),
   quantidade: z
@@ -87,12 +87,12 @@ export const CreatePagamentoVendaSchema = z.object({
 // ---------------------------------------------------------------------------
 
 export const AbrirSessaoPOSSchema = z.object({
-  sessaoCaixaId: z.string().cuid('ID de sessão de caixa inválido'),
+  sessaoCaixaId: idEntidade('ID de sessão de caixa inválido'),
   // lojaId removido (ADR-0003 A7 — multi-loja adiado; WS G não modela Loja)
 });
 
 export const FecharSessaoPOSSchema = z.object({
-  sessaoPOSId: z.string().cuid('ID de sessão POS inválido'),
+  sessaoPOSId: idEntidade('ID de sessão POS inválido'),
 });
 
 // ---------------------------------------------------------------------------
@@ -102,15 +102,15 @@ export const FecharSessaoPOSSchema = z.object({
 export const CreateVendaSchema = z
   .object({
     origem: OrigemVendaEnum.default('POS'),
-    clienteId: z.string().cuid('ID de cliente inválido').optional(),
-    vendedorId: z.string().cuid('ID de vendedor inválido'),
-    sessaoPOSId: z.string().cuid('ID de sessão POS inválido').optional(),
-    sessaoCaixaId: z.string().cuid('ID de sessão de caixa inválido').optional(),
+    clienteId: idEntidade('ID de cliente inválido').optional(),
+    vendedorId: idEntidade('ID de vendedor inválido'),
+    sessaoPOSId: idEntidade('ID de sessão POS inválido').optional(),
+    sessaoCaixaId: idEntidade('ID de sessão de caixa inválido').optional(),
     // ADR-0003 A10: localização de origem (serviço resolve default por tenant na Wave 2)
-    localizacaoOrigemId: z.string().cuid('ID de localização inválido').optional(),
+    localizacaoOrigemId: idEntidade('ID de localização inválido').optional(),
     // ADR-0003 A10 / decisão #7: campos de encomenda (origem=ENCOMENDA)
     dataEntregaPrevista: z.coerce.date().optional(),
-    enderecoEntregaId: z.string().cuid('ID de endereço de entrega inválido').optional(),
+    enderecoEntregaId: idEntidade('ID de endereço de entrega inválido').optional(),
     observacoes: z.string().max(1000).optional(),
     itens: z
       .array(CreateItemVendaSchema)
@@ -138,12 +138,12 @@ export const CreateVendaSchema = z
   );
 
 export const UpdateVendaSchema = z.object({
-  clienteId: z.string().cuid().optional().nullable(),
+  clienteId: idEntidade().optional().nullable(),
   observacoes: z.string().max(1000).optional().nullable(),
 });
 
 export const TransitarVendaSchema = z.object({
-  vendaId: z.string().cuid('ID de venda inválido'),
+  vendaId: idEntidade('ID de venda inválido'),
   paraStatus: StatusVendaEnum,
   motivo: z.string().max(500).optional(),
 });
@@ -161,9 +161,9 @@ export const FilterVendaSchema = z.object({
   q: z.string().max(200).optional(),
   origem: OrigemVendaEnum.optional(),
   status: StatusVendaEnum.optional(),
-  clienteId: z.string().cuid().optional(),
-  vendedorId: z.string().cuid().optional(),
-  sessaoPOSId: z.string().cuid().optional(),
+  clienteId: idEntidade().optional(),
+  vendedorId: idEntidade().optional(),
+  sessaoPOSId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
   orderBy: z.enum(['dataVenda', 'total', 'createdAt']).default('dataVenda'),
@@ -178,8 +178,8 @@ export const CreateRegraComissaoSchema = z
   .object({
     nome: z.string().min(2, 'Nome obrigatório').max(100),
     tipo: TipoRegraComissaoEnum,
-    vendedorId: z.string().cuid('ID de vendedor inválido').optional(),
-    categoriaId: z.string().cuid('ID de categoria inválido').optional(),
+    vendedorId: idEntidade('ID de vendedor inválido').optional(),
+    categoriaId: idEntidade('ID de categoria inválido').optional(),
     percentualBase: z
       .number()
       .min(0, 'Percentual não pode ser negativo')
@@ -243,14 +243,14 @@ export const FilterRegraComissaoSchema = z.object({
   cursor: z.string().optional(),
   take: z.number().int().min(1).max(100).default(25),
   tipo: TipoRegraComissaoEnum.optional(),
-  vendedorId: z.string().cuid().optional(),
+  vendedorId: idEntidade().optional(),
   ativa: z.boolean().optional(),
 });
 
 export const FilterComissaoSchema = z.object({
   cursor: z.string().optional(),
   take: z.number().int().min(1).max(100).default(25),
-  vendedorId: z.string().cuid().optional(),
+  vendedorId: idEntidade().optional(),
   status: StatusComissaoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
@@ -260,7 +260,7 @@ export const FilterComissaoSchema = z.object({
 
 /** Cancelar comissão (#131): o motivo fica registado em `detalhes`. */
 export const CancelarComissaoSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   motivo: z.string().trim().min(10, 'Motivo deve ter pelo menos 10 caracteres').max(500),
 });
 
@@ -296,8 +296,8 @@ export const StatusVendedorEnum = z.enum(['ATIVO', 'INATIVO', 'SUSPENSO']);
 
 // Vendedor
 export const CreateVendedorSchema = z.object({
-  colaboradorId: z.string().cuid().optional(),
-  userId: z.string().cuid().optional(),
+  colaboradorId: idEntidade().optional(),
+  userId: idEntidade().optional(),
   nome: z.string().min(2, 'Nome obrigatório').max(200),
   email: z.string().email('Email inválido').optional(),
   telefone: z.string().max(30).optional(),
@@ -325,8 +325,8 @@ export const FilterVendedorSchema = z.object({
 
 // Item de Encomenda
 export const CreateItemEncomendaSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
-  varianteId: z.string().cuid().optional(),
+  produtoId: idEntidade('ID de produto inválido'),
+  varianteId: idEntidade().optional(),
   nomeProduto: z.string().min(1).max(200),
   sku: z.string().max(100).optional(),
   quantidade: z.number().positive('Quantidade deve ser positiva'),
@@ -337,21 +337,21 @@ export const CreateItemEncomendaSchema = z.object({
 
 // Encomenda
 export const CreateEncomendaSchema = z.object({
-  clienteId: z.string().cuid('ID de cliente inválido'),
-  vendedorId: z.string().cuid().optional(),
+  clienteId: idEntidade('ID de cliente inválido'),
+  vendedorId: idEntidade().optional(),
   dataPrevista: z.coerce.date().optional(),
-  enderecoEntregaId: z.string().cuid().optional(),
+  enderecoEntregaId: idEntidade().optional(),
   notas: z.string().max(2000).optional(),
   itens: z.array(CreateItemEncomendaSchema).min(1, 'Encomenda deve ter pelo menos um item'),
 });
 
 export const UpdateEncomendaSchema = z.object({
-  clienteId: z.string().cuid('ID de cliente inválido').optional(),
+  clienteId: idEntidade('ID de cliente inválido').optional(),
   itens: z.array(CreateItemEncomendaSchema).min(1, 'Encomenda deve ter pelo menos um item').optional(),
   dataPrevista: z.coerce.date().optional().nullable(),
-  enderecoEntregaId: z.string().cuid().optional().nullable(),
+  enderecoEntregaId: idEntidade().optional().nullable(),
   notas: z.string().max(2000).optional().nullable(),
-  vendedorId: z.string().cuid().optional().nullable(),
+  vendedorId: idEntidade().optional().nullable(),
 });
 
 export const FilterEncomendaSchema = z.object({
@@ -359,8 +359,8 @@ export const FilterEncomendaSchema = z.object({
   take: z.number().int().min(1).max(100).default(25),
   q: z.string().max(200).optional(),
   status: StatusEncomendaEnum.optional(),
-  clienteId: z.string().cuid().optional(),
-  vendedorId: z.string().cuid().optional(),
+  clienteId: idEntidade().optional(),
+  vendedorId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
   orderBy: z.enum(['dataPrevista', 'total', 'createdAt']).default('createdAt'),
@@ -368,7 +368,7 @@ export const FilterEncomendaSchema = z.object({
 });
 
 export const TransitarEncomendaSchema = z.object({
-  encomendaId: z.string().cuid('ID de encomenda inválido'),
+  encomendaId: idEntidade('ID de encomenda inválido'),
   paraStatus: StatusEncomendaEnum,
   motivo: z.string().max(500).optional(),
   localizacaoId: idEntidade('Localização inválida').optional(), // para reservarStock ao confirmar
@@ -376,16 +376,16 @@ export const TransitarEncomendaSchema = z.object({
 
 /** Confirmar uma encomenda (RASCUNHO → CONFIRMADA): a localização onde o stock é reservado. */
 export const ConfirmarEncomendaSchema = z.object({
-  encomendaId: z.string().cuid('ID de encomenda inválido'),
+  encomendaId: idEntidade('ID de encomenda inválido'),
   localizacaoId: idEntidade('Seleccione a localização onde reservar o stock'),
 });
 export type ConfirmarEncomendaInput = z.infer<typeof ConfirmarEncomendaSchema>;
 
 export const ConverterEncomendaEmVendaSchema = z.object({
-  encomendaId: z.string().cuid('ID de encomenda inválido'),
-  sessaoCaixaId: z.string().cuid().optional(),
+  encomendaId: idEntidade('ID de encomenda inválido'),
+  sessaoCaixaId: idEntidade().optional(),
   /** Localização de stock para baixa directa (fallback se não houver reservas) */
-  localizacaoId: z.string().cuid().optional(),
+  localizacaoId: idEntidade().optional(),
   pagamentos: z
     .array(CreatePagamentoVendaSchema)
     .min(1, 'A venda deve ter pelo menos um pagamento'),
@@ -393,8 +393,8 @@ export const ConverterEncomendaEmVendaSchema = z.object({
 
 // Item de Devolução
 export const CreateItemDevolucaoSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
-  varianteId: z.string().cuid().optional(),
+  produtoId: idEntidade('ID de produto inválido'),
+  varianteId: idEntidade().optional(),
   nomeProduto: z.string().min(1).max(200),
   sku: z.string().max(100).optional(),
   quantidade: z.number().positive('Quantidade deve ser positiva'),
@@ -404,15 +404,15 @@ export const CreateItemDevolucaoSchema = z.object({
 
 // Devolução
 export const CreateDevolucaoSchema = z.object({
-  clienteId: z.string().cuid('ID de cliente inválido'),
-  vendaId: z.string().cuid().optional(),
-  faturaId: z.string().cuid().optional(),
+  clienteId: idEntidade('ID de cliente inválido'),
+  vendaId: idEntidade().optional(),
+  faturaId: idEntidade().optional(),
   motivo: MotivoDevolucaoEnum,
   reembolso: z.boolean().default(false),
-  sessaoCaixaId: z.string().cuid().optional(), // para reembolso em caixa
+  sessaoCaixaId: idEntidade().optional(), // para reembolso em caixa
   observacoes: z.string().max(2000).optional(),
   itens: z.array(CreateItemDevolucaoSchema).min(1, 'Devolução deve ter pelo menos um item'),
-  localizacaoId: z.string().cuid().optional(), // destino do stock devolvido
+  localizacaoId: idEntidade().optional(), // destino do stock devolvido
 });
 
 export const FilterDevolucaoSchema = z.object({
@@ -421,7 +421,7 @@ export const FilterDevolucaoSchema = z.object({
   q: z.string().max(200).optional(),
   status: StatusDevolucaoEnum.optional(),
   motivo: MotivoDevolucaoEnum.optional(),
-  clienteId: z.string().cuid().optional(),
+  clienteId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
   orderBy: z.enum(['createdAt', 'valorTotal']).default('createdAt'),
@@ -430,15 +430,15 @@ export const FilterDevolucaoSchema = z.object({
 
 // Troca
 export const CreateTrocaSchema = z.object({
-  devolucaoId: z.string().cuid('ID de devolução inválido'),
+  devolucaoId: idEntidade('ID de devolução inválido'),
   // Novo item para substituição
   novoItem: CreateItemEncomendaSchema,
-  sessaoCaixaId: z.string().cuid().optional(),
+  sessaoCaixaId: idEntidade().optional(),
   pagamentos: z
     .array(CreatePagamentoVendaSchema)
     .default([]),
   observacoes: z.string().max(2000).optional(),
-  localizacaoId: z.string().cuid().optional(),
+  localizacaoId: idEntidade().optional(),
 });
 
 /**
@@ -446,9 +446,9 @@ export const CreateTrocaSchema = z.object({
  * ecrã exige-a — sem ela o stock devolvido não reentra em lado nenhum.
  */
 export const ProcessarDevolucaoSchema = z.object({
-  id: z.string().cuid('ID inválido'),
-  localizacaoId: z.string().cuid().optional(),
-  sessaoCaixaId: z.string().cuid().optional(),
+  id: idEntidade('ID inválido'),
+  localizacaoId: idEntidade().optional(),
+  sessaoCaixaId: idEntidade().optional(),
 });
 export const ProcessarDevolucaoFormSchema = ProcessarDevolucaoSchema.extend({
   localizacaoId: idEntidade('Seleccione a localização onde o stock devolvido entra'),

@@ -67,6 +67,7 @@ async function submeterECapturar(page: Page, botao: Locator): Promise<{ id: stri
   }
 }
 
+// #747: as duas rotas de /vendas redireccionam para as de /faturacao; ficam aqui como caminho de entrada.
 const FORMULARIOS = [
   { rota: '/faturacao/nova', titulo: 'Nova Fatura' },
   { rota: '/vendas/faturas/nova', titulo: 'Nova Fatura' },
@@ -100,9 +101,9 @@ test.describe('/vendas/faturas/nova — o motivo é obrigatório a 0%', () => {
     await abrir(page, '/vendas/faturas/nova', 'Nova Fatura');
 
     await escolherCliente(page);
-    await page.getByLabel(/Descrição/).first().fill(`Livro escolar (isento) — ${MARCA}`);
-    await page.getByLabel(/Preço Unit/).first().fill('1000');
-    await escolherTaxa(page, page.getByRole('combobox', { name: /^IVA/ }).first(), /^0%/);
+    await page.getByLabel('Descrição da linha 1').fill(`Livro escolar (isento) — ${MARCA}`);
+    await page.getByLabel('Preço unitário linha 1').fill('1000');
+    await escolherTaxa(page, page.getByRole('combobox', { name: 'Taxa IVA linha 1' }), /^0%/);
 
     const motivo = campoMotivo(page).first();
     await expect(motivo).toBeVisible({ timeout: 15_000 });
@@ -117,7 +118,7 @@ test.describe('/vendas/faturas/nova — o motivo é obrigatório a 0%', () => {
     });
     await page.getByRole('button', { name: 'Emitir Fatura' }).click();
     await expect(motivo).toHaveAttribute('aria-invalid', 'true', { timeout: 15_000 });
-    await expect(page).toHaveURL(/\/vendas\/faturas\/nova$/);
+    await expect(page).toHaveURL(/\/faturacao\/nova$/);
     expect(emitidas, 'nenhuma factura emitida sem motivo').toEqual([]);
 
     // Com motivo: emite.

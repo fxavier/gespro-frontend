@@ -2,7 +2,7 @@
 // Partilhado cliente/servidor. Nunca aceitar `where` cru do cliente.
 
 import { z } from 'zod';
-import { inicioDoDia, fimDoDia, parcial } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, parcial, idEntidade } from '@/lib/validations/common';
 
 // ============================================================
 // Enums (espelham os enums Prisma de operacoes.prisma)
@@ -52,7 +52,7 @@ export const CriarTicketSchema = z.object({
   titulo: z.string().min(3, 'Título deve ter pelo menos 3 caracteres').max(300),
   descricao: z.string().min(10, 'Descrição deve ter pelo menos 10 caracteres').max(5000),
   tipo: TipoTicketEnum,
-  categoriaId: z.string().cuid().optional(),
+  categoriaId: idEntidade().optional(),
   subcategoria: z.string().max(100).optional(),
   prioridade: PrioridadeTicketEnum.default('NORMAL'),
   /// Polimorfismo opcional (conflito #18): tipo da entidade de origem
@@ -67,12 +67,12 @@ export const AtualizarTicketSchema = z.object({
   titulo: z.string().min(3).max(300).optional(),
   descricao: z.string().min(10).max(5000).optional(),
   tipo: TipoTicketEnum.optional(),
-  categoriaId: z.string().cuid().nullable().optional(),
+  categoriaId: idEntidade().nullable().optional(),
   subcategoria: z.string().max(100).nullable().optional(),
   prioridade: PrioridadeTicketEnum.optional(),
   atribuidoParaId: z.string().nullable().optional(),
   atribuidoParaNome: z.string().max(200).nullable().optional(),
-  equipeId: z.string().cuid().nullable().optional(),
+  equipeId: idEntidade().nullable().optional(),
   origemTipo: z.string().max(50).nullable().optional(),
   origemId: z.string().nullable().optional(),
   tags: z.array(z.string().max(50)).optional(),
@@ -80,22 +80,22 @@ export const AtualizarTicketSchema = z.object({
 });
 
 export const TransitarTicketSchema = z.object({
-  ticketId: z.string().cuid(),
+  ticketId: idEntidade(),
   estadoAlvo: EstadoTicketEnum,
   descricao: z.string().min(1, 'Descrição da transição obrigatória').max(500),
   visibilidade: VisibilidadeAtividadeTicketEnum.default('PUBLICA'),
 });
 
 export const AtribuirTicketSchema = z.object({
-  ticketId: z.string().cuid(),
+  ticketId: idEntidade(),
   /** Só o id: o nome gravado é sempre o `User.nome` lido no servidor (#169). */
   atribuidoParaId: z.string().min(1, 'Escolha um agente'),
-  equipeId: z.string().cuid().optional(),
+  equipeId: idEntidade().optional(),
   descricao: z.string().max(500).optional(),
 });
 
 export const AvaliarTicketSchema = z.object({
-  ticketId: z.string().cuid(),
+  ticketId: idEntidade(),
   nota: z.number().int().min(1).max(5),
   comentario: z.string().max(1000).optional(),
 });
@@ -104,10 +104,10 @@ export const FiltrarTicketsSchema = z.object({
   estado: EstadoTicketEnum.optional(),
   tipo: TipoTicketEnum.optional(),
   prioridade: PrioridadeTicketEnum.optional(),
-  categoriaId: z.string().cuid().optional(),
+  categoriaId: idEntidade().optional(),
   solicitanteId: z.string().optional(),
   atribuidoParaId: z.string().optional(),
-  equipeId: z.string().cuid().optional(),
+  equipeId: idEntidade().optional(),
   slaEmAtraso: z.boolean().optional(),
   origemTipo: z.string().optional(),
   origemId: z.string().optional(),
@@ -132,7 +132,7 @@ export type FiltrarTicketsInput = z.infer<typeof FiltrarTicketsSchema>;
 // ============================================================
 
 export const AdicionarComentarioTicketSchema = z.object({
-  ticketId: z.string().cuid(),
+  ticketId: idEntidade(),
   descricao: z.string().min(1, 'Comentário não pode ser vazio').max(5000),
   visibilidade: VisibilidadeAtividadeTicketEnum.default('PUBLICA'),
 });

@@ -30,7 +30,7 @@ import { Combobox, FormPage, FormSection, UnsavedChangesGuard } from '@/componen
 import { criarServicoAction, actualizarServicoAction } from '@/server/actions/servicos.actions';
 import type { CategoriaServicoDto, ServicoDetalhe } from '@/server/services/compras/servico.service.interface';
 import { CreateServicoSchema, type CreateServicoInput } from '@/lib/validations/servicos';
-import { TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
+import { TAXA_IVA_NORMAL, TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
 
 const DEFAULT_VALUES: Partial<CreateServicoInput> = {
   codigo: '',
@@ -40,7 +40,7 @@ const DEFAULT_VALUES: Partial<CreateServicoInput> = {
   preco: 0,
   duracaoEstimada: 60,
   unidadeMedida: 'un',
-  taxaIva: 0.16,
+  taxaIva: TAXA_IVA_NORMAL,
   disponivel: true,
   requerAgendamento: true,
   requerTecnico: false,

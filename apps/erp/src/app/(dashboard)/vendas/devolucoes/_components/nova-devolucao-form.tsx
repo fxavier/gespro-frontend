@@ -36,13 +36,14 @@ import { CreateDevolucaoSchema } from '@/lib/validations/vendas';
 import type { CreateDevolucaoInput } from '@/lib/validations/vendas';
 import type { LinhasDevolviveis } from '@/server/services/comercial/devolucao.service';
 import { formatMZN } from '@/lib/format-currency';
+import { TAXA_IVA_NORMAL } from '@/lib/iva';
 
 interface Props {
   clientesIniciais: ComboboxOption[];
   produtosIniciais: ProdutoOpcao[];
 }
 
-const ITEM_VAZIO = { produtoId: '', nomeProduto: '', quantidade: 1, valorUnitario: 0, taxaIva: 0.16 };
+const ITEM_VAZIO = { produtoId: '', nomeProduto: '', quantidade: 1, valorUnitario: 0, taxaIva: TAXA_IVA_NORMAL };
 
 export function NovaDevolucaoForm({ clientesIniciais, produtosIniciais }: Props) {
   const router = useRouter();

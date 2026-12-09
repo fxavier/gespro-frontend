@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { taxaIvaSchema } from '@/lib/iva';
-import { inicioDoDia, fimDoDia, parcial } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, parcial, idEntidade } from '@/lib/validations/common';
 
 // ---- Enums ----
 
@@ -86,7 +86,7 @@ export const CreateServicoSchema = z.object({
   codigo: z.string().min(1, 'Código obrigatório').max(50),
   nome: z.string().min(1, 'Nome obrigatório').max(200),
   descricao: z.string().max(2000).optional(),
-  categoriaServicoId: z.string().cuid().optional(),
+  categoriaServicoId: idEntidade().optional(),
   subcategoria: z.string().max(100).optional(),
   preco: positivoDecimal,
   precoMinimo: z.number().positive().optional(),
@@ -122,7 +122,7 @@ export type CreateServicoInput = z.infer<typeof CreateServicoSchema>;
 export const UpdateServicoSchema = z.object({
   nome: z.string().min(1).max(200).optional(),
   descricao: z.string().max(2000).optional(),
-  categoriaServicoId: z.string().cuid().optional(),
+  categoriaServicoId: idEntidade().optional(),
   subcategoria: z.string().max(100).optional(),
   preco: positivoDecimal.optional(),
   precoMinimo: z.number().positive().optional(),
@@ -156,7 +156,7 @@ export const FilterServicoSchema = z.object({
   requerTecnico: z.boolean().optional(),
   precoMin: z.number().positive().optional(),
   precoMax: z.number().positive().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z.enum(['nome', 'preco', 'totalVendas', 'createdAt']).default('nome'),
   orderDir: z.enum(['asc', 'desc']).default('asc'),
@@ -193,7 +193,7 @@ export const FilterTecnicoServicoSchema = z.object({
   disponivel: z.boolean().optional(),
   nivelTecnico: NivelTecnicoServicoEnum.optional(),
   especialidade: z.string().max(100).optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
 });
 
@@ -202,12 +202,12 @@ export const FilterTecnicoServicoSchema = z.object({
 // =====================================================================
 
 export const CreateAgendamentoServicoSchema = z.object({
-  servicoId: z.string().cuid('ID de serviço inválido'),
+  servicoId: idEntidade('ID de serviço inválido'),
   clienteId: z.string().min(1, 'ID de cliente obrigatório'),
   clienteNome: z.string().min(2).max(150),
   clienteEmail: z.string().email('Email inválido'),
   clienteTelefone: z.string().min(1).max(30),
-  tecnicoId: z.string().cuid().optional(),
+  tecnicoId: idEntidade().optional(),
   dataAgendamento: z.coerce.date(),
   horaInicio: z
     .string()
@@ -229,7 +229,7 @@ export const CreateAgendamentoServicoSchema = z.object({
 export type CreateAgendamentoServicoInput = z.infer<typeof CreateAgendamentoServicoSchema>;
 
 export const UpdateAgendamentoServicoSchema = z.object({
-  tecnicoId: z.string().cuid().optional(),
+  tecnicoId: idEntidade().optional(),
   dataAgendamento: z.coerce.date().optional(),
   horaInicio: z
     .string()
@@ -253,7 +253,7 @@ export const FilterAgendamentoServicoSchema = z.object({
   termo: z.string().max(200).optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z.enum(['dataAgendamento', 'createdAt']).default('dataAgendamento'),
   orderDir: z.enum(['asc', 'desc']).default('asc'),
@@ -264,7 +264,7 @@ export type FilterAgendamentoServicoInput = z.infer<typeof FilterAgendamentoServ
 // ---- Transição de estado de agendamento ----
 
 export const TransitarAgendamentoSchema = z.object({
-  agendamentoId: z.string().cuid(),
+  agendamentoId: idEntidade(),
   novoStatus: StatusAgendamentoEnum,
   notasConclusao: z.string().max(2000).optional(),
   observacoes: z.string().max(1000).optional(),
@@ -275,8 +275,8 @@ export const TransitarAgendamentoSchema = z.object({
 // =====================================================================
 
 export const CreateAvaliacaoServicoSchema = z.object({
-  agendamentoServicoId: z.string().cuid(),
-  servicoId: z.string().cuid(),
+  agendamentoServicoId: idEntidade(),
+  servicoId: idEntidade(),
   nota: z
     .number()
     .min(1, 'Nota mínima: 1')
@@ -298,7 +298,7 @@ export const CreateContratoServicoSchema = z
     codigo: z.string().min(1, 'Código obrigatório').max(50),
     clienteId: z.string().min(1, 'ID de cliente obrigatório'),
     clienteNome: z.string().min(2).max(150),
-    servicosIds: z.array(z.string().cuid()).min(1, 'Pelo menos um serviço'),
+    servicosIds: z.array(idEntidade()).min(1, 'Pelo menos um serviço'),
     dataInicio: z.coerce.date(),
     dataFim: z.coerce.date(),
     renovacaoAutomatica: z.boolean().default(false),
@@ -325,7 +325,7 @@ export const FilterContratoServicoSchema = z.object({
   status: StatusContratoServicoEnum.optional(),
   clienteId: z.string().optional(),
   expirandoEm: z.number().int().positive().optional(), // dias
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z.enum(['dataFim', 'valorMensal', 'createdAt']).default('dataFim'),
   orderDir: z.enum(['asc', 'desc']).default('asc'),

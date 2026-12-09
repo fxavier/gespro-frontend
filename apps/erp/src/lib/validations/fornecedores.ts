@@ -4,7 +4,7 @@
  * Helpers moçambicanos: validarNUIT de src/lib/validacao-nuit.ts
  */
 import { z } from 'zod';
-import { nuit, parcial } from '@/lib/validations/common';
+import { nuit, parcial, idEntidade } from '@/lib/validations/common';
 
 // ---- Enums ----
 
@@ -34,7 +34,7 @@ export const UpdateEnderecoFornecedorSchema = parcial(CreateEnderecoFornecedorSc
 // ---- Contacto ----
 
 export const CreateContactoFornecedorSchema = z.object({
-  fornecedorId: z.string().cuid('ID de fornecedor inválido'),
+  fornecedorId: idEntidade('ID de fornecedor inválido'),
   nome: z.string().min(2, 'Nome obrigatório').max(150),
   cargo: z.string().max(100).optional(),
   email: z.string().email('Email inválido').optional(),
@@ -51,7 +51,7 @@ export const UpdateContactoFornecedorSchema = parcial(CreateContactoFornecedorSc
 // ---- Documento ----
 
 export const CreateDocumentoFornecedorSchema = z.object({
-  fornecedorId: z.string().cuid('ID de fornecedor inválido'),
+  fornecedorId: idEntidade('ID de fornecedor inválido'),
   tipo: TipoDocumentoFornecedorEnum.default('OUTRO'),
   nome: z.string().min(1, 'Nome do documento obrigatório').max(200),
   dataValidade: z.coerce.date().optional(),
@@ -77,7 +77,7 @@ const scoreSchema = z
   .max(5, 'Score máximo: 5');
 
 export const CreateAvaliacaoFornecedorSchema = z.object({
-  fornecedorId: z.string().cuid('ID de fornecedor inválido'),
+  fornecedorId: idEntidade('ID de fornecedor inválido'),
   qualidade: scoreSchema,
   prazo: scoreSchema,
   preco: scoreSchema,
@@ -156,7 +156,7 @@ export const FilterFornecedorSchema = z.object({
   /** true → só os arquivados (deletedAt preenchido); omisso → só os não arquivados. */
   arquivados: z.boolean().optional(),
   // Paginação por cursor
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z
     .enum(['nome', 'createdAt', 'rating', 'totalCompras'])

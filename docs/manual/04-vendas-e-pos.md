@@ -326,16 +326,16 @@ Cada acção pede a sua permissão (o Administrador e o Gestor têm as três; se
 
 **Passos**
 1. Em **Vendas & POS › Faturas**, clique **Nova Fatura**.
-2. Em **Dados da Fatura**: **Cliente \***, **Data de emissão \***, **Data de vencimento \*** (não anterior à de
-   emissão), **Moeda** (MZN — Metical, USD — Dólar ou EUR — Euro) e **Observações**.
-3. Em **Linhas da Fatura**, por linha: **Descrição \***, **Quantidade \***, **Preço Unit. (MT) \***, **Desconto (MT)**
+2. Abre-se o formulário da **Faturação**. Em **Cliente e datas**: **Cliente \***, **Moeda** (MZN — Metical, USD — Dólar
+   ou EUR — Euro), **Data de Emissão \*** e **Data de Vencimento \*** (30 dias por omissão; não anterior à de emissão).
+3. Em **Linhas da Fatura**, por linha: **Descrição \***, quantidade, preço unitário, desconto
    (no máximo quantidade × preço) e **IVA** — **16% (padrão)** ou **0% (isento)**. Numa linha a 0 % preencha o **Motivo
    de isenção \*** (ex.: «Isento nos termos do artigo 9.º do Código do IVA»); sem ele a fatura não é emitida.
    **Adicionar linha** para mais.
 4. Reveja — depois de emitida não se altera — e clique **Emitir Fatura**.
 
 **Resultado**
-- «Fatura emitida com sucesso!»; número da série (ex.: `FAT/2026/000001`), estado **Emitida**. Acima do **Limite de
+- «Fatura emitida com sucesso.»; número da série (ex.: `FAT/2026/000001`), estado **Emitida**. Acima do **Limite de
   Crédito** do cliente, aparece também um aviso — a fatura é emitida na mesma. Só um cliente **Activo** recebe uma
   fatura a crédito.
 - O detalhe mostra **Total**, **Subtotal**, **IVA**, **Vencimento**, as linhas, o **Resumo Financeiro** e o **Hash de
@@ -352,7 +352,7 @@ Cada acção pede a sua permissão (o Administrador e o Gestor têm as três; se
 <!-- captura: 04-vendas-e-pos/faturas.png | /vendas/faturas -->
 ![Lista de faturas](img/04-vendas-e-pos/faturas.png)
 
-<!-- captura: 04-vendas-e-pos/fatura-nova.png | /vendas/faturas/nova -->
+<!-- captura: 04-vendas-e-pos/fatura-nova.png | /faturacao/nova -->
 ![Nova Fatura](img/04-vendas-e-pos/fatura-nova.png)
 
 <!-- captura: 04-vendas-e-pos/fatura-detalhe.png | /vendas/faturas >primeiro -->
@@ -368,19 +368,19 @@ A fatura tem de estar **Emitida**, **Parcialmente Paga**, **Paga** ou **Vencida*
 menos as notas de crédito já emitidas) — o ecrã só mostra essas.
 
 1. Em **Vendas & POS › Notas de Crédito**, clique **Nova Nota de Crédito**.
-2. Em **Dados da Nota de Crédito**: **Factura a creditar \*** (pesquisa pelo número; cada opção mostra número, data e
-   **saldo** creditável), **Data de emissão \*** e **Motivo \*** — Devolução de mercadoria, Produto com defeito, Erro
-   no valor cobrado, Cancelamento de venda, Desconto posterior ou Outro motivo. Numera-se na série activa de notas de
-   crédito do ano da data.
-3. Em **Itens a Creditar**: **Descrição \***, **Quantidade**, **Preço (MT)**, **Desconto (MT)**, **IVA** (a 0 %, o
+2. Abre-se o formulário da **Faturação**. Em **Factura original**: a factura a creditar (pesquisa pelo número; cada
+   opção mostra número, data e **saldo** creditável), **Data de Emissão** e **Motivo** — escreva-o ou escolha uma das
+   sugestões: Devolução de mercadoria, Produto com defeito, Erro no valor cobrado, Cancelamento de venda ou Desconto
+   posterior. Numera-se na série activa de notas de crédito do ano da data.
+3. Em **Linhas da Nota de Crédito**: **Descrição \***, **Quantidade**, **Preço (MT)**, **Desconto (MT)**, **IVA** (a 0 %, o
    **Motivo de isenção \***). Credite só o que está a corrigir.
 4. Clique **Emitir Nota de Crédito**.
 
-**Resultado:** «Nota de crédito emitida com sucesso!»; estado **Emitida**, com ligação à **Fatura Original**. É criado o
+**Resultado:** «Nota de crédito emitida com sucesso.»; estado **Emitida**, com ligação à **Fatura Original**. É criado o
 lançamento de estorno (o inverso do da fatura). A fatura original **não muda** de estado nem de valor. O sistema recusa
 uma nota que, somada às já emitidas, ultrapasse o total da fatura.
 
-<!-- captura: 04-vendas-e-pos/nota-credito-nova.png | /vendas/notas-credito/nova -->
+<!-- captura: 04-vendas-e-pos/nota-credito-nova.png | /faturacao/nota-credito/nova -->
 ![Nova Nota de Crédito](img/04-vendas-e-pos/nota-credito-nova.png)
 
 ### Como emitir uma nota de débito
