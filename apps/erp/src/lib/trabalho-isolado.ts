@@ -39,7 +39,7 @@ function construtorWorker(): typeof Worker {
 }
 
 export interface TipoTrabalho {
-  /** Caminho do worker relativo a `apps/erp` (a raiz do processo). */
+  /** Caminho do worker relativo a `apps/erp/src/lib` (a raiz do processo é `apps/erp`). */
   worker: string;
   /** Prefixo das variáveis de ambiente (`<PREFIXO>_CONCORRENCIA`, `_ESPERA_MS`, `_TECTO_MS`). */
   prefixo: string;
@@ -71,7 +71,9 @@ class Ranhura {
   private obter(): Worker {
     if (this.worker) return this.worker;
     const W = construtorWorker();
-    const w = new W(/* turbopackIgnore: true */ path.join(process.cwd(), this.tipo.worker));
+    // Com o prefixo estático `src/lib` o rastreio do Turbopack fica nessa pasta em vez de avisar
+    // que o projecto inteiro vai para o standalone.
+    const w = new W(path.join(process.cwd(), 'src', 'lib', this.tipo.worker));
     w.unref();
     const morrer = () => {
       if (this.worker === w) this.worker = null;

@@ -16,7 +16,7 @@ import { executarIsolado, type TipoTrabalho } from '@/lib/trabalho-isolado';
 import { serializarArvorePdf } from './arvore-pdf';
 
 const PDF: TipoTrabalho = {
-  worker: 'src/lib/documents/pdf/pdf-worker.mjs',
+  worker: 'documents/pdf/pdf-worker.mjs',
   prefixo: 'PDF_RENDER',
   omissoes: { concorrencia: 1, esperaMs: 20_000, tectoMs: 120_000 },
   ocupado: {

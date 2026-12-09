@@ -15,7 +15,7 @@ import { folhaXlsx, toXlsx } from './xlsx';
 const CELULAS_EM_LINHA = 20_000;
 
 const XLSX_ESCRITA: TipoTrabalho = {
-  worker: 'src/lib/reporting/xlsx-worker.mjs',
+  worker: 'reporting/xlsx-worker.mjs',
   prefixo: 'XLSX_ESCRITA',
   omissoes: { concorrencia: 1, esperaMs: 20_000, tectoMs: 120_000 },
   ocupado: {
