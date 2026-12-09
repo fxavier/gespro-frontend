@@ -21,12 +21,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const ERP = fileURLToPath(new URL('../../../', import.meta.url));
 const CAMINHO_GATE = join(ERP, 'scripts/gate-dominios.mjs');
 
-type Violacao = { ficheiro: string; linha: number; origem: string; destino: string };
-type Resultado = { violacoes: Violacao[]; mortas: string[]; analisados: number };
+type Violacao = { ficheiro: string; linha: number; origem: string; destino: string; sentidoProibido?: true };
+type Resultado = { violacoes: Violacao[]; mortas: string[]; proibidasNasExcecoes: string[]; analisados: number };
 type ModuloGate = {
   verificarFronteiraDominios: (raiz: string, excecoes?: Record<string, string>) => Resultado;
   LISTA_BRANCA: string[];
   EXCECOES: Record<string, string>;
+  SENTIDOS_PROIBIDOS: Record<string, string[]>;
 };
 
 let gate: ModuloGate;
@@ -219,6 +220,94 @@ describe('gate-dominios (#707) — EXCECOES', () => {
   });
 });
 
+describe('gate-dominios (#744) — SENTIDOS_PROIBIDOS: finanças não conhece o comercial', () => {
+  const COMERCIAL = {
+    'comercial/sessao-pos.interface.ts': 'export type S = 1;\n',
+    'comercial/sub/historico.interface.ts': 'export type H = 1;\n',
+  };
+  function soF(corpo: string, excecoes: Record<string, string> = {}) {
+    return gate.verificarFronteiraDominios(arvore({ ...COMERCIAL, 'financas/x.service.ts': corpo }), excecoes);
+  }
+
+  it('o sentido declarado é exactamente financas → comercial', () => {
+    expect(gate.SENTIDOS_PROIBIDOS).toEqual({ financas: ['comercial'] });
+  });
+
+  it.each([
+    ['index por alias (pasta)', "import { a } from '@/server/services/comercial';\n", 'comercial'],
+    ['index por alias (/index)', "import { a } from '@/server/services/comercial/index';\n", 'comercial/index'],
+    ['index relativo', "export * from '../comercial';\n", 'comercial'],
+    ['*.interface', "import type { S } from '../comercial/sessao-pos.interface';\n", 'comercial/sessao-pos.interface'],
+    [
+      '*.interface em subpasta, por alias',
+      "import type { H } from '@/server/services/comercial/sub/historico.interface';\n",
+      'comercial/sub/historico.interface',
+    ],
+    ['service interno', "import { c } from '../comercial/cliente.service';\n", 'comercial/cliente.service'],
+    ['import() de tipo', "type X = import('../comercial/sessao-pos.interface').S;\n", 'comercial/sessao-pos.interface'],
+    ['import só de efeito', "import '@/server/services/comercial';\n", 'comercial'],
+  ])('%s → violação com sentidoProibido', (_nome, corpo, destino) => {
+    const r = soF(corpo);
+    expect(r.violacoes).toEqual([
+      { ficheiro: 'src/server/services/financas/x.service.ts', linha: 1, origem: 'financas/x.service', destino, sentidoProibido: true },
+    ]);
+    expect(r.mortas).toEqual([]);
+    expect(r.proibidasNasExcecoes).toEqual([]);
+  });
+
+  it('nem a LISTA_BRANCA abre um sentido proibido (o sentido é verificado antes do contrato)', () => {
+    // Não há entrada de comercial na LISTA_BRANCA; prova-se a ordem com um sentido proibido cujo
+    // destino É lista branca. A função lê SENTIDOS_PROIBIDOS na chamada; repõe-se no fim.
+    const antes = { ...gate.SENTIDOS_PROIBIDOS };
+    gate.SENTIDOS_PROIBIDOS.comercial = ['inventario'];
+    try {
+      const r = soX("import { s } from '../inventario/stock.service';\nimport { ok } from '../financas/caixa.service';\n");
+      expect(r.violacoes.map((v) => [v.destino, v.sentidoProibido])).toEqual([['inventario/stock.service', true]]);
+    } finally {
+      for (const k of Object.keys(gate.SENTIDOS_PROIBIDOS)) delete gate.SENTIDOS_PROIBIDOS[k];
+      Object.assign(gate.SENTIDOS_PROIBIDOS, antes);
+    }
+  });
+
+  it('uma excepção nesse sentido não desculpa o import e falha por si', () => {
+    const CHAVE = 'financas/x.service → comercial/cliente.service';
+    const r = soF("import { c } from '../comercial/cliente.service';\n", { [CHAVE]: 'motivo' });
+    expect(r.violacoes.map((v) => v.destino)).toEqual(['comercial/cliente.service']);
+    expect(r.proibidasNasExcecoes).toEqual([CHAVE]);
+    expect(r.mortas).toEqual([]);
+  });
+
+  it('uma excepção nesse sentido falha mesmo sem o import existir (e não é dada como morta)', () => {
+    const CHAVE = 'financas/caixa.service → comercial/sessao-pos-caixa';
+    const r = soF("import { ok } from './faturacao.service';\n", { [CHAVE]: 'motivo' });
+    expect(r.violacoes).toEqual([]);
+    expect(r.proibidasNasExcecoes).toEqual([CHAVE]);
+    expect(r.mortas).toEqual([]);
+  });
+
+  it('as EXCECOES reais não têm nenhuma entrada financas → comercial', () => {
+    expect(Object.keys(gate.EXCECOES).filter((k) => /^financas\/.* → comercial\//.test(k))).toEqual([]);
+    expect(gate.verificarFronteiraDominios(ERP).proibidasNasExcecoes).toEqual([]);
+  });
+
+  it.each([
+    ['index de finanças', "import { a } from '@/server/services/financas';\n"],
+    ['*.interface de finanças', "import type { F } from '../financas/faturacao.service.interface';\n"],
+    ['lista branca: caixa.service', "import { cx } from '../financas/caixa.service';\n"],
+    ['lista branca: faturacao.service', "import { f } from '@/server/services/financas/faturacao.service';\n"],
+  ])('o sentido inverso comercial → financas continua aberto pelo contrato: %s', (_nome, corpo) => {
+    const r = soX(corpo);
+    expect(r.violacoes).toEqual([]);
+    expect(r.proibidasNasExcecoes).toEqual([]);
+  });
+
+  it('o sentido inverso NÃO fica aberto para internos: comercial → financas/meio-pagamento continua a falhar sem sentidoProibido', () => {
+    const r = soX("import { a } from '../financas/meio-pagamento.service';\n");
+    expect(r.violacoes).toHaveLength(1);
+    expect(r.violacoes[0].sentidoProibido).toBeUndefined();
+  });
+});
+
 describe('gate-dominios (#707) — processo', () => {
   function correr(args: string[], env: Record<string, string> = {}) {
     const r = spawnSync(process.execPath, [CAMINHO_GATE, ...args], {
@@ -244,7 +333,7 @@ describe('gate-dominios (#707) — processo', () => {
     const r = gate.verificarFronteiraDominios(ERP);
     expect(r.violacoes).toEqual([]);
     expect(r.mortas).toEqual([]);
-    expect(Object.keys(gate.EXCECOES)).toHaveLength(10);
+    expect(Object.keys(gate.EXCECOES)).toHaveLength(8);
   });
 
   it('violação numa árvore (raiz por argv) → 1 com BLOCKER ficheiro:linha', () => {
@@ -256,10 +345,19 @@ describe('gate-dominios (#707) — processo', () => {
     );
   });
 
+  it('sentido proibido numa árvore → 1 com BLOCKER que diz «sentido proibido» (mesmo pelo index)', () => {
+    const raiz = arvore({ 'financas/caixa.service.ts': "import { x } from '@/server/services/comercial';\n" });
+    const r = correr([raiz]);
+    expect(r.status).toBe(1);
+    expect(r.blockers).toContain(
+      'BLOCKER src/server/services/financas/caixa.service.ts:1  →  importa comercial (sentido proibido financas → comercial, sem excepção possível)',
+    );
+  });
+
   it('raiz por GATE_DOMINIOS_ROOT: as EXCECOES reais ficam mortas numa árvore que não as tem → 1', () => {
     const raiz = arvore({ 'comercial/x.service.ts': "import { c } from './cliente.service';\n" });
     const r = correr([], { GATE_DOMINIOS_ROOT: raiz });
     expect(r.status).toBe(1);
-    expect(r.blockers.filter((l) => l.includes('excepção morta'))).toHaveLength(10);
+    expect(r.blockers.filter((l) => l.includes('excepção morta'))).toHaveLength(8);
   });
 });

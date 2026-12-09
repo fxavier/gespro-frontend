@@ -23,7 +23,7 @@ import { resolverContaMeioPagamento, resolverContasPagamentoPOS } from './meio-p
 import { SERIES_INICIAIS } from '@/server/provisioning/tenant-bootstrap';
 import { resolverContaNaturezaNotaDebito, validarContaParaNatureza } from './natureza-nota-debito.service';
 import { registarMovimentoCaixa } from './caixa.service';
-import { registarHistoricoTransacaoEmTx } from '@/server/services/comercial/historico-transacao';
+import { ganchosFaturacao } from './ganchos.interface';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import type { RegistarLancamentoContabilisticoInput } from './contabilidade.interface';
 import type {
@@ -1106,7 +1106,7 @@ export async function emitirDocumentoEmTx(
   });
 
   // #134 — a ficha do cliente: uma entrada por documento, no estado com que nasce.
-  await registarHistoricoTransacaoEmTx(
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
     tx,
     {
       clienteId: input.clienteId,
@@ -1330,7 +1330,7 @@ export async function registarPagamento(
     );
 
     // #134 — cada recebimento é uma entrada nova; a da factura não se altera.
-    await registarHistoricoTransacaoEmTx(
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
       tx,
       {
         clienteId: fatura.clienteId,

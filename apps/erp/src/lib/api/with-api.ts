@@ -1,4 +1,6 @@
 import 'server-only';
+// #744: toda a Route Handler (crons incluídos) carrega a composição dos ganchos entre domínios.
+import '@/server/composicao';
 import { NextResponse, type NextRequest } from 'next/server';
 import type { z } from 'zod';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
