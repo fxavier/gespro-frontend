@@ -20,7 +20,8 @@ export { toXlsx, XLSX_CONTENT_TYPE } from './xlsx';
 
 import { type Dataset, safeFilename } from './dataset';
 import { toCsv } from './csv';
-import { toXlsx, XLSX_CONTENT_TYPE } from './xlsx';
+import { XLSX_CONTENT_TYPE } from './xlsx';
+import { toXlsxIsolado } from './xlsx-isolado';
 
 export type FormatoExport = 'csv' | 'xlsx';
 
@@ -30,9 +31,10 @@ export function isFormatoExport(v: string | null | undefined): v is FormatoExpor
 
 /**
  * Constrói uma `Response` de download a partir de um `Dataset`.
- * Nomeação e content-type correctos por formato (Requisito 1.2).
+ * Nomeação e content-type correctos por formato (Requisito 1.2). O XLSX grande é escrito fora
+ * do event loop (`toXlsxIsolado`, #713).
  */
-export function exportResponse(ds: Dataset, formato: FormatoExport): Response {
+export async function exportResponse(ds: Dataset, formato: FormatoExport): Promise<Response> {
   const base = safeFilename(ds.nome);
 
   if (formato === 'csv') {
@@ -45,7 +47,7 @@ export function exportResponse(ds: Dataset, formato: FormatoExport): Response {
     });
   }
 
-  const body = toXlsx(ds);
+  const body = await toXlsxIsolado(ds);
   return new Response(body as unknown as BodyInit, {
     headers: {
       'Content-Type': XLSX_CONTENT_TYPE,

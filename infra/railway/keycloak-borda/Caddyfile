@@ -3,13 +3,31 @@
 # O Railway publica um domínio inteiro, sem filtro por caminho. Se o domínio
 # fosse do próprio Keycloak, a consola de administração e o realm `master`
 # ficavam na Internet. Por isso o domínio público (auth.<domínio>) é DESTE
-# serviço, e só passa o que o browser e o ERP precisam do realm `gespro`:
-#   /realms/gespro/*  → OIDC, login, conta, e-mails de acções
-#   /resources/*      → CSS, JS e imagens dos temas (inclui o tema gespro)
-# Tudo o resto (/admin, /realms/master, /metrics…) responde 404.
+# serviço, e só passa o que o browser precisa mesmo do realm `gespro`.
 #
-# O ERP fala com o Keycloak pela rede privada (KEYCLOAK_ISSUER_INTERNO e a
-# Admin API), sem passar por aqui.
+# Desde o ADR-0029 o login é do ERP (Direct Access Grant) e o ERP fala com o
+# Keycloak SÓ pela rede privada: token, revoke e Admin API pelo
+# KEYCLOAK_ISSUER_INTERNO, nunca por aqui. O browser só cá chega pelas
+# ligações dos e-mails de acções (convite, palavra-passe provisória,
+# recuperação — `execute-actions-email`), que vivem todas em `login-actions/`
+# e regressam ao ERP pelo `redirect_uri`. Lista fechada (#738, 2026-12-09):
+#   /realms/gespro/.well-known/openid-configuration  → sonda do Railway e
+#                                                      monitor externo
+#   /realms/gespro/protocol/openid-connect/certs     → chaves públicas que a
+#                                                      descoberta anuncia
+#   /realms/gespro/login-actions/*                   → e-mails de acções
+#   /resources/*                                     → CSS, JS e imagens dos
+#                                                      temas (tema gespro)
+# Tudo o resto responde 404, em particular:
+#   /realms/gespro/account                     consola de conta — o produto
+#                                              não a usa (o perfil é do ERP)
+#   /realms/gespro/protocol/openid-connect/auth   formulário de login do
+#   /realms/gespro/protocol/openid-connect/token  Keycloak e endpoint de
+#                                              token: ninguém os usa de fora,
+#                                              e eram uma porta para tentar
+#                                              palavras-passe sem passar pelo
+#                                              limite por IP do ERP (#738)
+#   /admin, /realms/master, /metrics…          ADR-0012 §4
 {
 	admin off
 	# A única entrada pública é a borda do Railway, que termina o TLS e envia
@@ -23,7 +41,7 @@
 }
 
 :{$PORT:8080} {
-	@realm path /realms/gespro /realms/gespro/* /resources/*
+	@realm path /realms/gespro/.well-known/openid-configuration /realms/gespro/protocol/openid-connect/certs /realms/gespro/login-actions/* /resources/*
 	handle @realm {
 		reverse_proxy {$KEYCLOAK_INTERNO:keycloak.railway.internal:8080}
 	}

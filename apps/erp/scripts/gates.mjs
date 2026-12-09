@@ -2,7 +2,7 @@
 /**
  * Gates CI — GestPro
  *
- * Executa os 11 gates de qualidade em sequência:
+ * Executa os 12 gates de qualidade em sequência:
  *   1. Dialog fora de AlertDialog (gate-dialog)
  *   2. 'use client' em page.tsx de listagem/detalhe (gate-use-client)
  *   3. imports de @/data/ em src/app/ (gate-data-imports)
@@ -14,6 +14,7 @@
  *   9. `take: 1000` (ou mais) em page.tsx — KPIs por agregação no serviço (gate-take-1000, #705)
  *   10. Import de serviço interno de outro domínio, fora dos contratos publicados (gate-dominios, ADR-0024 §1, #707)
  *   11. Modelo com dinheiro fora de AUDIT_MODELS sem excepção declarada (gate-auditoria, ADR-0015 §2, #708)
+ *   12. Relação @relation(fields: [fk]) sem índice que comece pela FK (gate-indices-fk, #711)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -40,6 +41,7 @@ const GATES = [
   { name: 'take-1000', script: join(__dirname, 'gate-take-1000.mjs') },
   { name: 'dominios', script: join(__dirname, 'gate-dominios.mjs') },
   { name: 'auditoria', script: join(__dirname, 'gate-auditoria.mjs') },
+  { name: 'indices-fk', script: join(__dirname, 'gate-indices-fk.mjs') },
 ];
 
 let allPassed = true;

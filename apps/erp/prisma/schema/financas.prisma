@@ -344,6 +344,7 @@ model MovimentoCaixa {
   @@index([tenantId, sessaoCaixaId])
   @@index([tenantId, tipo, dataMovimento])
   @@index([tenantId, dataMovimento])
+  @@index([sessaoCaixaId]) // include do Prisma sem tenantId (#711)
 }
 
 // ---------------------------------------------------------------------------
@@ -648,6 +649,7 @@ model PartidaLancamento {
   @@index([tenantId, lancamentoId])
   @@index([tenantId, contaId])
   @@index([tenantId, contaId, tipo])
+  @@index([lancamentoId]) // include do Prisma sem tenantId (#711)
 }
 
 // ---------------------------------------------------------------------------
@@ -712,6 +714,7 @@ model LinhaApuramentoIva {
   apuramento ApuramentoIva @relation(fields: [apuramentoId], references: [id])
 
   @@index([tenantId, apuramentoId])
+  @@index([apuramentoId]) // include do Prisma sem tenantId (#711)
 }
 
 // ---------------------------------------------------------------------------
@@ -784,6 +787,7 @@ model LinhaRegularizacaoInventario {
 
   @@index([tenantId, regularizacaoId])
   @@index([tenantId, produtoId])
+  @@index([regularizacaoId]) // include do Prisma sem tenantId (#711)
 }
 
 // ---------------------------------------------------------------------------
@@ -932,6 +936,7 @@ model LinhaFatura {
   fatura Fatura @relation(fields: [faturaId], references: [id])
 
   @@index([tenantId, faturaId])
+  @@index([faturaId, ordemLinha]) // include do Prisma sem tenantId (#711)
 }
 
 /// Nota de crédito: correcção de factura emitida. Imutável após EMITIDA.
@@ -969,6 +974,7 @@ model NotaCredito {
   @@index([tenantId, status])
   @@index([tenantId, faturaOriginalId])
   @@index([tenantId, dataEmissao])
+  @@index([faturaOriginalId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Linha de nota de crédito. Imutável após emissão.
@@ -992,6 +998,7 @@ model LinhaNotaCredito {
   notaCredito NotaCredito @relation(fields: [notaCreditoId], references: [id])
 
   @@index([tenantId, notaCreditoId])
+  @@index([notaCreditoId, ordemLinha]) // include do Prisma sem tenantId (#711)
 }
 
 /// Nota de débito: cobrança adicional sobre factura existente ou autónoma.
@@ -1030,6 +1037,7 @@ model NotaDebito {
   @@index([tenantId, status])
   @@index([tenantId, clienteId])
   @@index([tenantId, dataEmissao])
+  @@index([faturaReferenciaId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Linha de nota de débito. Imutável após emissão.
@@ -1053,6 +1061,7 @@ model LinhaNotaDebito {
   notaDebito NotaDebito @relation(fields: [notaDebitoId], references: [id])
 
   @@index([tenantId, notaDebitoId])
+  @@index([notaDebitoId, ordemLinha]) // include do Prisma sem tenantId (#711)
 }
 
 /// Conta de crédito por omissão de cada natureza de ND, por tenant (ADR-0039 §1).
@@ -1137,6 +1146,7 @@ model LinhaProforma {
   proforma Proforma @relation(fields: [proformaId], references: [id])
 
   @@index([tenantId, proformaId])
+  @@index([proformaId, ordemLinha]) // include do Prisma sem tenantId (#711)
 }
 
 /// Cotação comercial: proposta de preço para cliente (distinta da RFQ de compras em WS B).
@@ -1193,6 +1203,7 @@ model LinhaCotacaoComercial {
   cotacaoComercial CotacaoComercial @relation(fields: [cotacaoComercialId], references: [id])
 
   @@index([tenantId, cotacaoComercialId])
+  @@index([cotacaoComercialId, ordemLinha]) // include do Prisma sem tenantId (#711)
 }
 
 // ---------------------------------------------------------------------------

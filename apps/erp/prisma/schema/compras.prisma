@@ -488,6 +488,7 @@ model ItemRequisicao {
 
   @@index([tenantId, requisicaoCompraId])
   @@index([produtoId])
+  @@index([requisicaoCompraId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Registo de aprovação de requisição ou pedido de compra (decisão por nível).
@@ -596,6 +597,7 @@ model ItemCotacao {
 
   @@index([tenantId, cotacaoId])
   @@index([produtoId])
+  @@index([cotacaoId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Resposta de um fornecedor a um item específico da cotação.
@@ -695,6 +697,7 @@ model ItemPedidoCompra {
 
   @@index([tenantId, pedidoCompraId])
   @@index([produtoId])
+  @@index([pedidoCompraId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Registo de recebimento de mercadoria (append-only; correc-ções geram novo recebimento).
@@ -719,6 +722,7 @@ model RecebimentoCompra {
   @@index([tenantId, pedidoCompraId])
   @@index([tenantId, createdAt])
   @@index([responsavelId])
+  @@index([pedidoCompraId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Detalhe de item recebido (quantidades aceites/rejeitadas).
@@ -739,6 +743,7 @@ model ItemRecebimento {
 
   @@index([tenantId, recebimentoCompraId])
   @@index([itemPedidoCompraId])
+  @@index([recebimentoCompraId]) // include do Prisma sem tenantId (#711)
 }
 
 // =====================================================================

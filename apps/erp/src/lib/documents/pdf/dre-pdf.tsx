@@ -7,7 +7,7 @@
  */
 import 'server-only';
 import React from 'react';
-import { renderToBuffer } from '@react-pdf/renderer';
+import { renderPdfIsolado } from './render-isolado';
 import type { DRE } from '@/server/services/financas/contabilidade.interface';
 import { formatarData } from '@/lib/format-date';
 import { Document, PaginaDocumento } from './base';
@@ -50,6 +50,5 @@ export function DreDocument({ dados, emissao }: { dados: DadosDrePdf; emissao: E
 
 /** Renderiza a DRE para bytes PDF (Node). A emissão é parâmetro: o documento não lê o relógio. */
 export async function renderDrePdf(dados: DadosDrePdf, emissao: EmissaoMapaPdf): Promise<Uint8Array> {
-  const buffer = await renderToBuffer(<DreDocument dados={dados} emissao={emissao} />);
-  return new Uint8Array(buffer);
+  return renderPdfIsolado(<DreDocument dados={dados} emissao={emissao} />);
 }

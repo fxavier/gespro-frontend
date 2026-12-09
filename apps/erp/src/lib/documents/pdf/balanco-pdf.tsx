@@ -8,7 +8,8 @@
  */
 import 'server-only';
 import React from 'react';
-import { View, Text, renderToBuffer } from '@react-pdf/renderer';
+import { renderPdfIsolado } from './render-isolado';
+import { View, Text } from '@react-pdf/renderer';
 import type { Balanco, MassaBalanco } from '@/server/services/financas/balanco';
 import { Document, PaginaDocumento, estilos } from './base';
 import { CabecalhoMapa, LinhaMapa, RodapeMapa, type EmissaoMapaPdf, type EntidadeMapaPdf } from './mapa-pdf';
@@ -79,6 +80,5 @@ export function BalancoDocument({ dados, emissao }: { dados: DadosBalancoPdf; em
 
 /** Renderiza o balanço para bytes PDF (Node). A emissão é parâmetro: o documento não lê o relógio. */
 export async function renderBalancoPdf(dados: DadosBalancoPdf, emissao: EmissaoMapaPdf): Promise<Uint8Array> {
-  const buffer = await renderToBuffer(<BalancoDocument dados={dados} emissao={emissao} />);
-  return new Uint8Array(buffer);
+  return renderPdfIsolado(<BalancoDocument dados={dados} emissao={emissao} />);
 }
