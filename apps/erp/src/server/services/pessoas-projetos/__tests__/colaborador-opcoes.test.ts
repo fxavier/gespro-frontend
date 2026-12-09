@@ -22,6 +22,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { ColaboradorService } from '@/server/services/pessoas-projetos/rh.service';
+import { apagarTrilho } from '../../../../../test/helpers/apagar-trilho';
 
 const SUFIXO = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const TENANT_ID = `test-tenant-colab-op-${SUFIXO}`;
@@ -145,7 +146,7 @@ beforeAll(async () => {
 afterAll(async () => {
   const tenants = { in: [TENANT_ID, OUTRO_TENANT_ID] };
   // #708: editar o Colaborador passou a deixar trilho (AuditLog, FK para o Tenant).
-  await prismaBase.auditLog.deleteMany({ where: { tenantId: tenants } });
+  await apagarTrilho(prismaBase, tenants.in);
   await prismaBase.colaborador.deleteMany({ where: { tenantId: tenants } });
   await prismaBase.cargo.deleteMany({ where: { tenantId: tenants } });
   await prismaBase.departamento.deleteMany({ where: { tenantId: tenants } });

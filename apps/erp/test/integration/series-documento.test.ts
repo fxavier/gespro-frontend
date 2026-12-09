@@ -24,6 +24,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { comLinhaSegura, comTrancaSegura, criarArbitro } from './helpers/corrida';
 import { nuitUnico } from './helpers/nuit';
+import { apagarTrilho } from '../helpers/apagar-trilho';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -37,20 +38,6 @@ function anoCorrenteMaputo(): number {
   return new Date(Date.now() + 2 * 3_600_000).getUTCFullYear();
 }
 
-/**
- * A audit-extension grava `SerieDocumento` em fire-and-forget: a última escrita pode chegar
- * depois de um `deleteMany` único e prender o `User`/`Tenant` por FK. Apaga até duas voltas
- * seguidas sem linhas (com uma pausa entre elas), com tecto de tentativas.
- */
-async function apagarAuditoria(db: any, where: Record<string, unknown>): Promise<void> {
-  let vaziasSeguidas = 0;
-  for (let i = 0; i < 20 && vaziasSeguidas < 2; i += 1) {
-    const { count } = await db.auditLog.deleteMany({ where });
-    vaziasSeguidas = count === 0 ? vaziasSeguidas + 1 : 0;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
 describe.skipIf(skip)('Séries de documento — DB efémera (Testcontainers)', () => {
   let db: any;
   let arbitro: any;
@@ -62,7 +49,7 @@ describe.skipIf(skip)('Séries de documento — DB efémera (Testcontainers)', (
   const TENANT_B = `tenant-series-b-${sufixo}`;
   const TENANT_C = `tenant-series-c-${sufixo}`;
   // O `userId` do contexto tem de existir: a audit-extension grava `AuditLog.userId` com FK
-  // para `User` (sem ele, a escrita de auditoria falhava a FK em fire-and-forget).
+  // para `User` (sem ele, o trilho fica sem autor).
   const USER_ID = `user-series-${sufixo}`;
   const ANO = anoCorrenteMaputo();
 
@@ -87,7 +74,7 @@ describe.skipIf(skip)('Séries de documento — DB efémera (Testcontainers)', (
     if (arbitro) await arbitro.$disconnect();
     if (!db) return;
     await db.serieDocumento.deleteMany({ where: { tenantId: { in: [TENANT_A, TENANT_B] } } });
-    await apagarAuditoria(db, { OR: [{ tenantId: { in: [TENANT_A, TENANT_B] } }, { userId: USER_ID }] });
+    await apagarTrilho(db, [TENANT_A, TENANT_B]);
     await db.user.deleteMany({ where: { id: USER_ID } });
     await db.tenant.deleteMany({ where: { id: { in: [TENANT_A, TENANT_B] } } });
   });

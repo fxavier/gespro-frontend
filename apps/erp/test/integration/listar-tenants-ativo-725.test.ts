@@ -16,6 +16,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { nuitUnico } from './helpers/nuit';
+import { apagarTrilho } from '../helpers/apagar-trilho';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -53,7 +54,7 @@ describe.skipIf(skip)('#725 — listar tenants por activo/inactivo deriva de Ten
   afterAll(async () => {
     if (!db) return;
     const todos = [ALVO, CONTROLO];
-    await db.auditLog.deleteMany({ where: { tenantId: { in: todos } } });
+    await apagarTrilho(db, todos);
     await db.configuracaoFiscal.deleteMany({ where: { tenantId: { in: todos } } });
     await db.tenant.deleteMany({ where: { id: { in: todos } } });
   });

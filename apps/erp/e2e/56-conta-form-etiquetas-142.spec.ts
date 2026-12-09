@@ -29,6 +29,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { apagarTrilho } from '../test/helpers/apagar-trilho';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'conta-form-etiquetas-142';
@@ -66,11 +67,11 @@ async function tenantDemo(c: Client): Promise<string> {
 }
 
 async function limpar(c: Client, tenantId: string): Promise<void> {
-  await c.query(
-    `DELETE FROM "AuditLog" WHERE "tenantId" = $1 AND entity = 'ContaPGC'
-       AND "entityId" IN (SELECT id FROM "ContaPGC" WHERE "tenantId" = $1 AND codigo = $2)`,
-    [tenantId, CODIGO],
-  );
+  const contas = await c.query<{ id: string }>(`SELECT id FROM "ContaPGC" WHERE "tenantId" = $1 AND codigo = $2`, [
+    tenantId,
+    CODIGO,
+  ]);
+  for (const { id } of contas.rows) await apagarTrilho(c, tenantId, id);
   await c.query(`DELETE FROM "ContaPGC" WHERE "tenantId" = $1 AND codigo = $2`, [tenantId, CODIGO]);
 }
 

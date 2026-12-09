@@ -79,12 +79,6 @@ function auditadoPelaExtensao(model: string | undefined): model is string {
   return !!model && AUDIT_MODELS.has(model) && !AUDITORIA_EXPLICITA.has(model);
 }
 
-/**
- * @deprecated Desde o #749 todos os modelos são auditados na tx da escrita: «críticos» são todos.
- * Só o `audit-extension.test.ts` ainda o importa; sai quando esse teste for revisto.
- */
-export const CRITICAL_ENTITIES: ReadonlySet<string> = AUDIT_MODELS;
-
 type Tx = Prisma.TransactionClient;
 type Delegado = Record<'create' | 'update' | 'delete' | 'findUnique', (a: unknown) => Promise<unknown>>;
 

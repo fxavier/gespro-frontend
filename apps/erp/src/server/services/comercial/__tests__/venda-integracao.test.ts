@@ -26,6 +26,7 @@ import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { vendaService } from '@/server/services/comercial/index';
 import { bootstrapContabilidade } from '@/server/provisioning/tenant-bootstrap';
 import type { CreateVendaInput } from '@/lib/validations/vendas';
+import { apagarTrilho } from '../../../../../test/helpers/apagar-trilho';
 
 // ---------------------------------------------------------------------------
 // IDs de teste (únicos por execução para isolamento)
@@ -160,7 +161,7 @@ afterAll(async () => {
   for (const nivel of niveis.map((n) => n.nivel).sort((a, b) => b - a)) {
     await prismaBase.contaPGC.deleteMany({ where: { tenantId: TENANT_ID, nivel } });
   }
-  await prismaBase.auditLog.deleteMany(W);
+  await apagarTrilho(prismaBase, TENANT_ID);
   await prismaBase.user.deleteMany(W);
   await prismaBase.tenant.delete({ where: { id: TENANT_ID } });
 });
