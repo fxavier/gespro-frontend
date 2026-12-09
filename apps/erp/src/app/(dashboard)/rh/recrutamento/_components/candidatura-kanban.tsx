@@ -8,7 +8,7 @@ type CandidaturaItem = {
   id: string;
   etapa: string;
   posicao: string;
-  candidato: { id: string; nome: string; email: string };
+  candidato: { id: string; nome: string; email: string | null };
   entrevistaCount: number;
   pretensaoSalarial: string | null;
 };
@@ -92,7 +92,9 @@ export function CandidaturaKanban({ candidaturas, vagaId, vagaStatus }: Candidat
                       <p className="text-sm font-medium leading-tight truncate">{c.candidato.nome}</p>
                       <StatusBadge status={c.etapa} className="shrink-0" />
                     </div>
-                    <p className="text-xs text-muted-foreground truncate">{c.candidato.email}</p>
+                    {c.candidato.email && (
+                      <p className="text-xs text-muted-foreground truncate">{c.candidato.email}</p>
+                    )}
                     {c.pretensaoSalarial && (
                       <p className="text-xs text-muted-foreground tabular-nums">
                         MT {parseFloat(c.pretensaoSalarial).toLocaleString('pt-MZ')}

@@ -76,6 +76,14 @@ export const actualizarCandidatoAction = createSafeAction({
   handler: (input, ctx) => CandidatoService.actualizar(input.id, input.data, ctx),
 });
 
+/** #750 — eliminação irreversível dos dados pessoais, com permissão própria. */
+export const anonimizarCandidatoAction = createSafeAction({
+  schema: z.object({ candidatoId: idEntidade() }),
+  permission: 'rh:recrutamento:candidatos:delete',
+  revalidate: { tags: ['rh:recrutamento:candidatos', 'rh:recrutamento:candidaturas'] },
+  handler: ({ candidatoId }, ctx) => CandidatoService.anonimizar(candidatoId, ctx),
+});
+
 export const listarCandidatosAction = createSafeAction({
   schema: FilterCandidatoSchema,
   permission: 'rh:recrutamento:read',

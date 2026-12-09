@@ -55,6 +55,9 @@ export const AUDIT_MODELS = new Set<string>([
   'MovimentoStock', 'SaldoStock',
   // #708 — salário, subsídios e NIB do colaborador (escritas singulares pelo cliente estendido).
   'Colaborador',
+  // #750 — `Candidato`, `Candidatura`, `Entrevista` e `DocumentoColaborador` ficam FORA de propósito:
+  // a extensão copia o estado anterior, e o AuditLog é append-only. O que se elimina a pedido do
+  // titular ficava lá para sempre. Os actos que interessam são escritos pelo serviço, só com ids.
 ]);
 
 /**

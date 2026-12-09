@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { ArrowLeft, Calendar, User } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { CandidaturaService } from '@/server/services/pessoas-projetos/recrutamento.service';
 import { PageHeader, StatusBadge, DetailShell, Timeline } from '@/components/patterns';
 import type { DetailTab, TimelineItem } from '@/components/patterns';
@@ -14,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { MoverEtapaActions } from '../../_components/mover-etapa-actions';
 import { EntrevistaFormInline } from '../../_components/entrevista-form-inline';
 import { AdmitirButton } from '../../_components/admitir-button';
+import { AnonimizarCandidato } from '../../_components/anonimizar-candidato';
+import { formatarData } from '@/lib/format-date';
 import { candidaturaAdmissivel } from '@/lib/state-machines';
 
 interface Props {
@@ -49,8 +52,10 @@ export default async function CandidaturaDetalhePage({ params }: Props) {
     variant: h.etapaNova === 'CONTRATADO' ? 'success' : h.etapaNova === 'REJEITADO' || h.etapaNova === 'DESISTIU' ? 'destructive' : 'default',
   }));
 
-  const podeAdmitir = candidaturaAdmissivel(candidatura);
-  const eTerminal = ['CONTRATADO', 'REJEITADO', 'DESISTIU'].includes(candidatura.etapa);
+  const { anonimizadoEm } = candidatura.candidato;
+  const podeEliminarDados = !anonimizadoEm && (await permissoesDoPedido()).has('rh:recrutamento:candidatos:delete');
+  const podeAdmitir = !anonimizadoEm && candidaturaAdmissivel(candidatura);
+  const eTerminal = !!anonimizadoEm || ['CONTRATADO', 'REJEITADO', 'DESISTIU'].includes(candidatura.etapa);
 
   const tabs: DetailTab[] = [
     {
@@ -58,10 +63,15 @@ export default async function CandidaturaDetalhePage({ params }: Props) {
       label: 'Visão Geral',
       content: (
         <div className="space-y-6">
+          {anonimizadoEm && (
+            <p className="rounded-lg border bg-muted/20 p-4 text-sm text-muted-foreground">
+              Os dados pessoais deste candidato foram eliminados em {formatarData(anonimizadoEm)}.
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <DetailField label="Candidato" value={candidatura.candidato.nome} />
-            <DetailField label="Email" value={candidatura.candidato.email} />
-            <DetailField label="Telefone" value={candidatura.candidato.telefone} />
+            <DetailField label="Email" value={anonimizadoEm ? '—' : candidatura.candidato.email} />
+            <DetailField label="Telefone" value={candidatura.candidato.telefone || '—'} />
             <DetailField label="Vaga" value={`${candidatura.vaga.titulo} (${candidatura.vaga.codigo})`} />
             <DetailField label="Etapa Actual" value={etapaLabel(candidatura.etapa)} />
             <DetailField
@@ -173,7 +183,7 @@ export default async function CandidaturaDetalhePage({ params }: Props) {
         { label: candidatura.candidato.nome },
       ]}
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" asChild>
             <Link href={`/rh/recrutamento/vagas/${candidatura.vagaId}`}>
               <ArrowLeft className="h-4 w-4 mr-1" />
@@ -185,6 +195,13 @@ export default async function CandidaturaDetalhePage({ params }: Props) {
             <MoverEtapaActions
               candidaturaId={candidatura.id}
               etapaActual={candidatura.etapa}
+            />
+          )}
+          {podeEliminarDados && (
+            <AnonimizarCandidato
+              candidatoId={candidatura.candidato.id}
+              nome={candidatura.candidato.nome}
+              vagaId={candidatura.vagaId}
             />
           )}
         </div>
