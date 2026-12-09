@@ -20,7 +20,7 @@ todos os serviços e bases.
 | `erp-db` | Postgres do ERP, com PITR | — | `PGHOST` do serviço | `.railway/railway.ts` |
 | `keycloak` | Keycloak 26.7.0, `start --optimized`, tema `gespro` | **nenhum** | `keycloak.railway.internal:8080` (HTTP) e `:9000` (gestão) | `servicos.ts` |
 | `keycloak-db` | Postgres próprio do Keycloak, com PITR | — | `PGHOST` do serviço | `servicos.ts` |
-| `keycloak-borda` | Caddy: só deixa passar `/realms/gespro/*` e `/resources/*` | `auth.<domínio>` | — | `servicos.ts` |
+| `keycloak-borda` | Caddy: só deixa passar a descoberta OIDC, as `certs`, `login-actions/*` do realm `gespro` e `/resources/*` (#738) | `auth.<domínio>` | — | `servicos.ts` |
 | `valkey` | Valkey 8.1, contadores do rate limiting | **nenhum**, sem proxy TCP | `valkey.railway.internal:6379` | `servicos.ts` |
 | `cron-<rota>` (×5) | uma chamada a `/api/cron/<rota>` no seu horário, e termina | — | — | `servicos.ts` |
 
@@ -30,8 +30,9 @@ Terraform de storage (outro nó) — §Variáveis do ERP.
 
 Porque é que o Keycloak não tem domínio próprio: o Railway publica o domínio **inteiro**, sem filtro
 por caminho, e o ADR-0012 §4 exige que a consola de administração e o realm `master` não estejam na
-Internet. O domínio do login é da `keycloak-borda`, que responde 404 a tudo o que não seja o realm
-`gespro` e os recursos do tema. O ERP fala com o Keycloak pela rede privada (backchannel OIDC e
+Internet. O domínio do login é da `keycloak-borda`, que responde 404 a tudo o que não seja a lista
+fechada do realm `gespro` (descoberta OIDC, `certs`, `login-actions/*` — as ligações dos e-mails de
+acções) e os recursos do tema; a consola de conta, `auth`, `token` e `logout` dão 404 (#738). O ERP fala com o Keycloak pela rede privada (backchannel OIDC e
 Admin API), nunca pela borda.
 
 ## Infrastructure as Code — e porque não `railway.json`
