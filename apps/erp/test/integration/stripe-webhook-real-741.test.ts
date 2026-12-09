@@ -328,19 +328,42 @@ describe.skipIf(skip)('#741 — webhook Stripe com assinatura e payloads reais (
     });
 
     /**
-     * DEFEITO (#741): nesta versão da API o invoice não tem `subscription` — a subscrição vem em
-     * `parent.subscription_details.subscription` (R5). `processarEventoWebhook` lê
-     * `objecto.subscription` para os `invoice.*`, logo resolve o tenant SÓ pelo customer. Uma
-     * Assinatura cujo customer não confere (ou ainda não foi gravado) mas cuja subscrição é nossa
-     * fica sem tenant → 503 em ciclo. `it.fails` até ser corrigido: quando passar, trocar por `it`.
+     * Defeito encontrado por este oráculo (#741, corrigido em c672df7b): nesta versão da API o
+     * invoice não tem `subscription` — a subscrição vem em `parent.subscription_details.subscription`
+     * (R5). Antes, o webhook lia `invoice.subscription` e resolvia o tenant SÓ pelo customer; uma
+     * Assinatura sem customer gravado (ou com outro) ficava em 503 em ciclo. O customer é anulado
+     * para que só a subscrição possa resolver.
      */
-    it.fails('invoice.paid resolve o tenant pela subscrição de parent.subscription_details', async () => {
+    it('invoice.paid resolve o tenant pela subscrição de parent.subscription_details', async () => {
       await repor('LEITURA', { stripeCustomerId: null });
 
       const res = await enviarFixture('invoice.paid');
 
       expect(res.status).toBe(200);
       expect((await ler()).estado).toBe('ATIVA');
+    });
+
+    /**
+     * Caminho legado: forma SINTÉTICA de versões antigas da API (anteriores à `basil`), em que o
+     * invoice trazia `subscription` no topo e não tinha `parent`. Não há fixture oficial desta
+     * forma na versão fixada; deriva-se da fixture real `invoice.paid` movendo a subscrição para o
+     * topo e removendo `parent`. Eventos assim podem chegar de endpoints com versão antiga fixada.
+     */
+    it('invoice.paid legado (subscription no topo, sem parent — forma sintética) também resolve', async () => {
+      await repor('LEITURA', { stripeCustomerId: null });
+      const evento = JSON.parse(fixture('invoice.paid'));
+      evento.id = 'evt_1Pgc76B7WZ01zgkW741inv04';
+      evento.data.object.subscription = SUB;
+      delete evento.data.object.parent;
+      const corpo = JSON.stringify(evento, null, 2);
+
+      const res = await enviar(corpo, assinar(corpo));
+
+      expect(res.status).toBe(200);
+      expect((await ler()).estado).toBe('ATIVA');
+      expect((await eventos()).map((e: any) => e.stripeEventId)).toEqual([
+        'evt_1Pgc76B7WZ01zgkW741inv04',
+      ]);
     });
   });
 
