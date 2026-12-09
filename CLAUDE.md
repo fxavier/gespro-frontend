@@ -585,10 +585,16 @@ nos dois sítios ou não corre em lado nenhum.
 **Auditoria só vê escritas singulares** — a `audit-extension` intercepta `create`/`update`/`delete` de
 **uma** linha. `upsert`, `createMany`, `updateMany` e `deleteMany` passam **sem `AuditLog`**, mesmo em
 modelos listados em `AUDIT_MODELS`. Uma escrita que tem de ficar no trilho usa `findFirst` + a operação
-singular (ex.: `definirContaNaturezaNotaDebito`). E a extensão grava **fora** da tx: os modelos de
+singular (ex.: `definirContaNaturezaNotaDebito`). As escritas pelo `prismaBase` também não passam por ela. Os modelos de
 `AUDITORIA_EXPLICITA` (facturas, NC/ND, caixa, payroll, INSS/IRPS — #708) ela ignora, e o serviço chama
 `registarAuditoriaEmTx(tx, registos, ctx)` (`server/db/auditoria-em-tx.ts`) na mesma tx — escrita nova nesses
 modelos leva a chamada. Os duplos de `tx` dos unitários precisam então de `user.findFirst` e `auditLog.createMany`.
+
+**O trilho vai na tx e não se apaga (#749)** — a extensão grava o `AuditLog` na transacção da escrita; uma escrita solta
+ganha uma tx sua. Se o trilho falhar, a operação falha. `prisma.$transaction([...])` é recusado: usa o callback.
+Na base, triggers recusam `UPDATE`, `DELETE` e `TRUNCATE` em `AuditLog`, e apagar um `User` com trilho também falha (a FK
+faria um `UPDATE`). A única passagem é `set_config('gespro.apagar_trilho_do_tenant', <tenantId>, true)`, na mesma tx do
+`DELETE`; em produção só o `apagarTenantEmTx` a abre. Limpezas de testes precisam dela.
 
 **Páginas-protótipo que parecem reais** — o código antigo lia e escrevia `localStorage` em vez da base (tabelas vazias,
 «guardado» que ninguém lê). O #724 apagou o resto: os `lib/storage/*-storage.ts`, os mocks de `src/data/`, os

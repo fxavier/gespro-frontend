@@ -133,10 +133,15 @@ nunca se travam ([ADR-0032](../decisions/ADR-0032-aplicacao-da-leitura.md)).
 
 | Trilho | O quê | Onde |
 |---|---|---|
-| `AuditLog` (por tenant) | Automático em escritas **singulares** de modelos em `AUDIT_MODELS` (quem, quando, antes/depois). `upsert`/`*Many` **não** são auditados: escritas que têm de ficar no trilho usam `findFirst` + operação singular | `src/server/db/audit-extension.ts`; consulta em `/core-tenancy/auditoria` e `GET /api/audit` |
+| `AuditLog` (por tenant) | Automático em escritas **singulares** de modelos em `AUDIT_MODELS` (quem, quando, antes/depois). `upsert`/`*Many` **não** são auditados: escritas que têm de ficar no trilho usam `findFirst` + operação singular. Gravado na mesma transacção, com `requestId` e `keycloakSub`, e com NIB, BI, NUIT, NISS e salários redigidos | `src/server/db/audit-extension.ts`; consulta em `/core-tenancy/auditoria` e `GET /api/audit` |
 | `AuditoriaPlataforma` (global) | Acções do administrador de plataforma (tenants, planos) | Ver acima |
 | Eventos do Keycloak | Autenticação e administração (90 dias) | Realm `gespro` |
 | Documentos financeiros | Append-only; estorno/nota em vez de `UPDATE` | [ADR-0015](../decisions/ADR-0015-auditoria-documentos-financeiros.md) |
+
+O `AuditLog` é append-only na base (#749): triggers recusam `UPDATE`, `DELETE` e `TRUNCATE`. Só o expurgo de um tenant
+nunca verificado (`apagarTenantEmTx`) abre uma passagem, para o `DELETE` desse tenant e até ao fim da transacção. Isto
+protege contra erros e contra a aplicação; não protege contra quem é dono da base. O `AuditoriaPlataforma` não tem esta
+protecção.
 
 ## Riscos em aberto
 

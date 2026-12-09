@@ -149,3 +149,28 @@ lançamento — o serviço acrescenta um motivo estruturado que a extensão incl
   aplicacional, mas quem tenha acesso de escrita à base de dados pode alterá-lo. Encadeamento por
   resumo criptográfico ou escrita para armazenamento imutável fica registado como evolução, a decidir
   quando houver requisito de conformidade que o exija.
+
+## Adenda — 2026-12-09 (#749): trilho na transacção e imutável na base
+
+Não altera o estado do ADR. Substitui o que acima diz sobre o modo assíncrono e sobre a imutabilidade.
+
+1. **Nada é assíncrono (§1).** A extensão grava o `AuditLog` na mesma transacção da escrita, para todos os
+   modelos que audita, stock incluído. Uma tx revertida não deixa trilho. Uma falha do trilho desfaz a operação.
+   - Dentro de `prisma.$transaction(async (tx) => …)`, cada transacção abre-se num cliente com a sua própria
+     instância da extensão, ligada ao `tx` (`server/db/client.ts`). Usa só API pública do Prisma. A alternativa era
+     ler `__internalParams.transaction`, que não é contrato e pode mudar sem aviso. Passar os modelos todos para
+     auditoria explícita foi recusado pela razão do ADR original: o esquecimento é silencioso.
+   - Fora de uma tx, a extensão abre uma com a escrita e o trilho. Custa mais idas à base por escrita solta, e
+     evita uma alteração gravada sem registo.
+   - `prisma.$transaction([...])` é recusado no cliente estendido: a escrita auditada sairia do lote.
+2. **`requestId` e `keycloakSub` (§3)** são preenchidos pela extensão e pelo `registarAuditoriaEmTx`. O autor lê-se
+   uma vez por contexto de tenant. Sem utilizador (cron, seed), `userId` e `keycloakSub` ficam nulos e o registo existe.
+3. **Append-only na base.** Triggers em `AuditLog` recusam `UPDATE`, `DELETE` e `TRUNCATE`.
+   - Há uma passagem, só para `DELETE`, só para um tenant e só até ao fim da transacção:
+     `set_config('gespro.apagar_trilho_do_tenant', <tenantId>, true)`. Em produção só o `apagarTenantEmTx` a abre
+     (expurgo de registos nunca verificados, ADR-0016).
+   - Um `User` com trilho não se apaga: a FK faria um `UPDATE` (`SET NULL`). Arquiva-se com `deletedAt`.
+   - O expurgo por prazo (§4) continua por fazer. Quando existir, precisa de uma passagem própria, por data.
+   - **Limite**: protege contra erros e contra a aplicação. Não protege contra quem é dono da base, que pode abrir a
+     passagem ou desligar o trigger. Para isso continua a valer a evolução prevista acima (resumo
+     criptográfico encadeado ou armazenamento imutável).
