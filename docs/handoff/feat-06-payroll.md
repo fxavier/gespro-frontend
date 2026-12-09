@@ -100,9 +100,24 @@ Cobertura do motor de cálculo: **100% stmts/lines/funcs, 95.5% branches** (≥9
 
 ## Decisões (e porquês)
 1. **IRPS mensalizado do art. 54** em vez das tabelas de retenção na fonte por
-   dependentes: encaixa na fórmula `base × taxa − parcela` do design; o modelo
-   `EscalaoIRPS.numeroDependentes` já suporta tabelas por dependentes quando se
-   quiser carregar (nova vigência, zero código).
+   dependentes: encaixa na fórmula `base × taxa − parcela` do design. **Tabelas
+   por dependentes (#710):** cada `EscalaoIRPS` pertence a uma coluna
+   (`numeroDependentes`: 0 = tabela geral, n = n dependentes) e cada
+   `Colaborador` tem `numeroDependentes` (omissão 0, editável nos formulários de
+   criar/editar, CHECK ≥ 0 na base). A folha lê numa só consulta os escalões de
+   **todas** as colunas da vigência mais recente aplicável ao mês (uma vigência
+   nova fecha todas as colunas — `criarEscaloesIRPS`) e, por colaborador, usa a
+   maior coluna carregada ≤ `numeroDependentes` (`escolherEscaloesPorDependentes`,
+   em `payroll-calculo.ts`): com as colunas 0..m sem lacunas é a coluna
+   `min(n, m)`; com lacunas cai para a coluna abaixo, nunca acima. Sem coluna
+   aplicável (nenhuma carregada, ou falta a 0 para quem tem 0 dependentes) a
+   folha falha com `TABELA_IRPS_EM_FALTA`. Carregar as outras colunas é dado,
+   não código: nova vigência via `criarEscaloesIRPSAction` com `numeroDependentes`
+   por escalão (o ecrã `/rh/payroll/tabelas/irps/nova` ainda só escreve a
+   coluna 0). **[HUMANO] (#710): a tabela legal de retenção por dependentes está
+   por validar no Boletim da República** — o seed continua a carregar só a coluna
+   0, logo a retenção de quem tem dependentes é ainda a da tabela geral (a mais).
+   A fonte legal de cada coluna vai na `descricao` do escalão.
 2. **⚠ Reforma fiscal 2026**: os valores 2026 não foram fixados por não ser
    possível validar o Boletim da República a partir daqui. A tabela seedada é a
    do CIRPS em vigor pré-reforma, com aviso no seed. **Acção para o orquestrador:

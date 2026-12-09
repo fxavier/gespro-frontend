@@ -111,6 +111,7 @@ describe.skipIf(skip)('Editar colaborador — schema de edição = o que o actua
       subsidioTransporte: decimal(2000),
       subsidioHabitacao: decimal(3000),
       subsidiosOutros: decimal(500),
+      numeroDependentes: igual(3), // #710
       horarioTrabalho: igual('08:00-17:00'),
       localizacao: igual('Sede'),
       nivelAcesso: igual('GERENTE'),

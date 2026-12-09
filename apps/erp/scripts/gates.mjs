@@ -2,7 +2,7 @@
 /**
  * Gates CI — GestPro
  *
- * Executa os 9 gates de qualidade em sequência:
+ * Executa os 11 gates de qualidade em sequência:
  *   1. Dialog fora de AlertDialog (gate-dialog)
  *   2. 'use client' em page.tsx de listagem/detalhe (gate-use-client)
  *   3. imports de @/data/ em src/app/ (gate-data-imports)
@@ -12,7 +12,8 @@
  *   7. Página do dashboard sem permissão de rota — a guarda do proxy não a cobre (gate-rotas, #717)
  *   8. Migração com DDL sem `SET lock_timeout` (gate-lock-timeout, #734)
  *   9. `take: 1000` (ou mais) em page.tsx — KPIs por agregação no serviço (gate-take-1000, #705)
- *   10. Relação @relation(fields: [fk]) sem índice que comece pela FK (gate-indices-fk, #711)
+ *   10. Import de serviço interno de outro domínio, fora dos contratos publicados (gate-dominios, ADR-0024 §1, #707)
+ *   11. Relação @relation(fields: [fk]) sem índice que comece pela FK (gate-indices-fk, #711)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -37,6 +38,7 @@ const GATES = [
   { name: 'rotas', script: join(__dirname, 'gate-rotas.mjs') },
   { name: 'lock-timeout', script: join(__dirname, 'gate-lock-timeout.mjs') },
   { name: 'take-1000', script: join(__dirname, 'gate-take-1000.mjs') },
+  { name: 'dominios', script: join(__dirname, 'gate-dominios.mjs') },
   { name: 'indices-fk', script: join(__dirname, 'gate-indices-fk.mjs') },
 ];
 

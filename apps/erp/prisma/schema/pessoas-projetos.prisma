@@ -436,6 +436,7 @@ model Colaborador {
   subsidioTransporte   Decimal?      @db.Decimal(18, 2)
   subsidioHabitacao    Decimal?      @db.Decimal(18, 2)
   subsidiosOutros      Decimal?      @db.Decimal(18, 2)
+  numeroDependentes    Int           @default(0) // #710 — coluna da tabela de retenção IRPS (CHECK >= 0 na migração)
   localizacao     String?
 
   // Dados Bancários

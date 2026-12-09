@@ -64,6 +64,7 @@ export default async function EditarColaboradorPage({ params }: Props) {
           subsidioTransporte: colaborador.subsidioTransporte?.toString() ?? null,
           subsidioHabitacao: colaborador.subsidioHabitacao?.toString() ?? null,
           subsidiosOutros: colaborador.subsidiosOutros?.toString() ?? null,
+          numeroDependentes: colaborador.numeroDependentes,
         }}
       />
     </div>
