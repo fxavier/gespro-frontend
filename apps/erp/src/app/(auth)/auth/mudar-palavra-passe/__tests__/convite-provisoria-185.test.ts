@@ -24,11 +24,17 @@ vi.mock('@/server/auth/keycloak', () => ({
   definirPalavraPasse: (...a: unknown[]) => definirPalavraPasse(...a),
   procurarPorEmail: (...a: unknown[]) => procurarPorEmail(...a),
 }));
-vi.mock('@/server/security/rate-limiter', () => ({
-  loginLimiter: {
-    check: vi.fn(async () => ({ limited: false, retryAfterSec: 0 })),
-    increment: vi.fn(async () => undefined),
-  },
+// #738: a action lê o IP de `headers()` e passa pelos baldes partilhados do
+// login (`limite-login.ts`). Aqui interessa só o ramo do convite: sem limite.
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
+vi.mock('@/server/security/limite-login', () => ({
+  verificarLimiteLogin: vi.fn(async () => ({
+    limitado: false,
+    porIp: false,
+    porConta: false,
+    retryAfterSec: 0,
+  })),
+  registarFalhaLogin: vi.fn(async () => undefined),
 }));
 vi.mock('@/server/observability/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },

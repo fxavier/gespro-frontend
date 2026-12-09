@@ -369,11 +369,12 @@ alertar no fim da tolerância.
 ```bash
 sh infra/railway/keycloak/ensaio-local.sh     # imagem + realm + borda, contra Postgres 18 efémero
 sh infra/railway/cron/verificar-horarios.sh    # ROTAS_CRON = infra/local/cron/crontab
+sh infra/railway/keycloak-borda/verificar-borda.sh  # lista fechada da borda (#738), upstream falso, segundos
 ```
 
 O ensaio constrói as duas imagens, arranca-as numa rede descartável e falha se: o arranque aceitar
 variáveis em falta; o `.well-known` não responder (também com o `Host` da sonda do Railway,
-`healthcheck.railway.app`); a página de login pela borda não trouxer o tema; o realm tiver um único
+`healthcheck.railway.app`); a página de `login-actions/` pela borda não trouxer o tema (o formulário de login do Keycloak dá 404 na borda desde o #738); o realm tiver um único
 utilizador (`GET /admin/realms/gespro/users` tem de ser `[]`); a conta de serviço faltar; os
 `redirectUris` ou o SMTP não estiverem substituídos; a borda deixar passar `/admin`,
 `/realms/master` ou `/metrics`; a consola não abrir pela porta directa do serviço (o túnel) com os URLs do `KC_HOSTNAME_ADMIN`. No fim apaga contentores, rede e imagens.
@@ -398,16 +399,17 @@ utilizador (`GET /admin/realms/gespro/users` tem de ser `[]`); a conta de servi�
   0.0.0.0/0 ::/0` no `Caddyfile`). É seguro só enquanto a única entrada da borda for a borda do
   Railway, que reescreve esses cabeçalhos — e o Railway não publica as gamas de onde ela liga. Se
   um `X-Forwarded-For` forjado passasse, o IP falso ficava nos eventos de login e enganava o
-  bloqueio por força bruta do Keycloak. **[HUMANO]** no primeiro deploy:
-  um login de cliente falhado com o cabeçalho forjado,
+  bloqueio por força bruta do Keycloak. Desde o #738 o endpoint de token não passa na borda (404),
+  e os logins chegam ao Keycloak pelo ERP, na rede privada; o que resta público e gera eventos é
+  `login-actions/` (os e-mails de acções). **[HUMANO]** no primeiro deploy: uma ligação de acções
+  inválida com o cabeçalho forjado,
 
   ```bash
-  curl -s -H 'X-Forwarded-For: 203.0.113.7' -d grant_type=client_credentials \
-    -d client_id=gespro-erp -d client_secret=errado \
-    https://auth.<domínio>/realms/gespro/protocol/openid-connect/token
+  curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-For: 203.0.113.7' \
+    'https://auth.<domínio>/realms/gespro/login-actions/action-token?key=invalido&client_id=gespro-erp'
   ```
 
-  e ler o `ipAddress` do evento `CLIENT_LOGIN_ERROR` (consola pelo túnel → realm `gespro` →
+  e ler o `ipAddress` do evento `EXECUTE_ACTION_TOKEN_ERROR` (consola pelo túnel → realm `gespro` →
   Events). Tem de ser o IP real de quem fez o pedido —
   se aparecer `203.0.113.7`, a borda do Railway está a passar o cabeçalho do cliente e é preciso
   deixar de confiar em `X-Forwarded-For` (ou restringir `trusted_proxies`). Se o Railway passar a
