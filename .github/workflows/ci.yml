@@ -109,6 +109,10 @@ jobs:
       - name: Run all architecture gates
         run: pnpm gates
 
+      # #736: uma rota de cron nova entra no crontab local E no ROTAS_CRON do Railway.
+      - name: Paridade crontab local ↔ Railway (#736)
+        run: sh infra/railway/cron/verificar-horarios.sh
+
   # ────────────────────────────────────────────────────────────────────────────
   # 2b. SCA — AUDITORIA DE DEPENDÊNCIAS (#553)
   #    `pnpm audit` lê o pnpm-lock.yaml; não precisa de install nem de DB.
