@@ -33,6 +33,9 @@ export type CategoriaProdutoFilter = z.infer<typeof CategoriaProdutoFilterSchema
 
 // ─── Produto ──────────────────────────────────────────────────────────────────
 
+/** Partilhada com o formulário de edição de produto, que tem o seu próprio schema. */
+export const MENSAGEM_TAXA_IVA_PRODUTO = 'Taxa de IVA deve ser 0 (isento) ou 0.16 (16%)';
+
 export const ProdutoCreateSchema = z.object({
   sku: z.string().min(1, 'SKU é obrigatório').max(50),
   codigoBarras: z.string().max(50).optional(),
@@ -43,7 +46,7 @@ export const ProdutoCreateSchema = z.object({
   unidadeMedida: z.string().min(1, 'Unidade de medida é obrigatória').max(20),
   precoVenda: z.coerce.number().nonnegative('Preço de venda deve ser positivo'),
   precoCompra: z.coerce.number().nonnegative('Preço de compra deve ser positivo'),
-  taxaIva: taxaIvaSchema('Taxa de IVA deve ser 0 (isento) ou 0.16 (16%)'),
+  taxaIva: taxaIvaSchema(MENSAGEM_TAXA_IVA_PRODUTO),
   stockMinimo: z.coerce.number().nonnegative().default(0),
   stockMaximo: z.coerce.number().positive().optional(),
   dataValidade: z.coerce.date().optional(),

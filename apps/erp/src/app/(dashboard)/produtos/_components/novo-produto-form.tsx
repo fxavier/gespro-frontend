@@ -29,7 +29,7 @@ import {
 import { FormPage, FormSection, UnsavedChangesGuard, Combobox } from '@/components/patterns';
 import { criarProdutoAction } from '@/server/actions/inventario.actions';
 import { ProdutoCreateSchema, type ProdutoCreate } from '@/lib/validations/produtos';
-import { TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
+import { TAXA_IVA_NORMAL, TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
 import type { CategoriaProdutoDto } from '@/server/services/inventario/catalogo.interface';
 
 type FormState =
@@ -59,7 +59,7 @@ export function NovoProdutoForm({ categorias }: NovoProdutoFormProps) {
       unidadeMedida: 'UN',
       precoVenda: 0,
       precoCompra: 0,
-      taxaIva: 0.16,
+      taxaIva: TAXA_IVA_NORMAL,
       stockMinimo: 0,
       imagens: [],
       ativo: true,
