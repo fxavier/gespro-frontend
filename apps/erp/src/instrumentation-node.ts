@@ -14,13 +14,13 @@ export async function registerNode(): Promise<void> {
   // propósito. O Next guarda a promessa rejeitada: o processo fica vivo e responde
   // 500 a todos os pedidos (/api/health incluído), e o health check impede a
   // instância de entrar ao serviço. Ver src/server/security/arranque-rate-limit.ts.
-  const { verificarDriverRateLimit } = await import('./src/server/security/arranque-rate-limit');
+  const { verificarDriverRateLimit } = await import('./server/security/arranque-rate-limit');
   verificarDriverRateLimit();
 
   // Arrancar sondas de saúde independentemente do OTLP estar ou não configurado.
   // Mesmo sem backend de telemetria, as métricas ficam disponíveis em /api/metrics.
   try {
-    const { startProbes } = await import('./src/server/observability/probes');
+    const { startProbes } = await import('./server/observability/probes');
     startProbes();
   } catch (e) {
     // Sondas não críticas — nunca bloqueiam o arranque
