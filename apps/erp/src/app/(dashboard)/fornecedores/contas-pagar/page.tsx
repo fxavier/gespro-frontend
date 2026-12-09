@@ -41,32 +41,18 @@ const FILTROS_DEFAULT: FiltroContaPagarUrl = {
 // KPIs
 // ─────────────────────────────────────────────────────────────────────────────
 
-const STATUS_EM_DIVIDA = new Set<string>(['ABERTA', 'PARCIALMENTE_PAGA', 'VENCIDA']);
-
 async function ContasPagarKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const [todas, vencidas, liquidadas] = await Promise.all([
-    runWithTenantContext(ctx, () =>
-      contaPagarService.listar({ take: 1000, orderBy: 'dataVencimento', orderDir: 'asc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      contaPagarService.listar({ vencidas: true, take: 1000, orderBy: 'dataVencimento', orderDir: 'asc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      contaPagarService.listar({ status: 'PAGA', take: 1000, orderBy: 'dataVencimento', orderDir: 'asc' }, ctx)
-    ),
-  ]);
+  const kpis = await runWithTenantContext(ctx, () => contaPagarService.kpisContasPagar(ctx));
 
   // Em dívida: tudo o que ainda tem valor por pagar, vencido ou não (#79).
-  const totalPendente = todas.items
-    .filter((c) => STATUS_EM_DIVIDA.has(c.status))
-    .reduce((sum, c) => sum + c.valorRestante, 0);
+  const totalPendente = kpis.valorEmDivida.toNumber();
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard
         title="Total de contas"
-        value={String(todas.items.length)}
+        value={String(kpis.total)}
         icon={<DollarSign className="h-5 w-5" />}
       />
       <KpiCard
@@ -76,12 +62,12 @@ async function ContasPagarKpis({ tenantId, userId }: { tenantId: string; userId:
       />
       <KpiCard
         title="Vencidas"
-        value={String(vencidas.items.length)}
+        value={String(kpis.vencidas)}
         icon={<AlertCircle className="h-5 w-5" />}
       />
       <KpiCard
         title="Liquidadas"
-        value={String(liquidadas.items.length)}
+        value={String(kpis.liquidadas)}
         icon={<CheckCircle className="h-5 w-5" />}
       />
     </div>

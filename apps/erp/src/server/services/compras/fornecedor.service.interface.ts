@@ -14,6 +14,7 @@ import type {
   CreateAvaliacaoFornecedorSchema,
 } from '@/lib/validations/fornecedores';
 import type { Ctx, PaginatedResult } from '@/server/services/types';
+import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 
 export type Dinheiro = number; // Decimal(18,2) em MZN — implementação usa Prisma.Decimal
@@ -111,6 +112,15 @@ export interface AgingContasPagar {
 // Contrato de serviço
 // =====================================================================
 
+/** #705: KPIs da listagem de fornecedores (não arquivados). */
+export interface KpisFornecedores {
+  total: number;
+  ativos: number;
+  preferenciais: number;
+  /** Σ `Fornecedor.totalCompras`. */
+  totalCompras: Prisma.Decimal;
+}
+
 export interface IFornecedorService {
   // ---- CRUD ----
   criar(input: CreateFornecedorInput, ctx: Ctx): Promise<FornecedorDetalhe>;
@@ -121,6 +131,8 @@ export interface IFornecedorService {
   reactivar(id: string, ctx: Ctx): Promise<void>;
   obter(id: string, ctx: Ctx): Promise<FornecedorDetalhe>;
   listar(filtros: FilterFornecedorInput, ctx: Ctx): Promise<PaginatedResult<FornecedorResumo>>;
+  /** #705: KPIs da listagem por agregação, sobre o mesmo `where` do `listar` (só não arquivados). */
+  kpisFornecedores(ctx: Ctx): Promise<KpisFornecedores>;
 
   // ---- Contactos ----
   adicionarContacto(

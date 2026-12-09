@@ -46,34 +46,22 @@ const FILTROS_DEFAULT: FiltroPedidoUrl = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function PedidosKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
-  const [todos, emAndamento, recebidos] = await Promise.all([
-    runWithTenantContext({ tenantId, userId }, () =>
-      comprasService.listarPedidos({ take: 1000, orderBy: 'createdAt', orderDir: 'desc' }, { tenantId, userId })
-    ),
-    runWithTenantContext({ tenantId, userId }, () =>
-      comprasService.listarPedidos(
-        { status: 'ENVIADO', take: 1000, orderBy: 'createdAt', orderDir: 'desc' },
-        { tenantId, userId }
-      )
-    ),
-    runWithTenantContext({ tenantId, userId }, () =>
-      comprasService.listarPedidos(
-        { status: 'RECEBIDO_TOTAL', take: 1000, orderBy: 'createdAt', orderDir: 'desc' },
-        { tenantId, userId }
-      )
-    ),
-  ]);
+  const ctx = { tenantId, userId };
+  const { total, porStatus, valorTotal: valorTotalDecimal } = await runWithTenantContext(ctx, () =>
+    comprasService.kpisPedidos(ctx)
+  );
 
-  const valorTotal = todos.items.reduce((sum, p) => sum + p.valorTotal, 0);
-  const emAndamentoCount = todos.items.filter(
-    (p) => ['ENVIADO', 'CONFIRMADO', 'EM_TRANSITO', 'RECEBIDO_PARCIAL'].includes(p.status)
-  ).length;
+  const valorTotal = valorTotalDecimal.toNumber();
+  const emAndamentoCount = (['ENVIADO', 'CONFIRMADO', 'EM_TRANSITO', 'RECEBIDO_PARCIAL'] as const).reduce(
+    (soma, status) => soma + (porStatus[status] ?? 0),
+    0,
+  );
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard
         title="Total de Pedidos"
-        value={String(todos.items.length)}
+        value={String(total)}
         icon={<FileCheck className="h-5 w-5" />}
       />
       <KpiCard
@@ -83,7 +71,7 @@ async function PedidosKpis({ tenantId, userId }: { tenantId: string; userId: str
       />
       <KpiCard
         title="Recebidos"
-        value={String(recebidos.items.length)}
+        value={String(porStatus.RECEBIDO_TOTAL ?? 0)}
         icon={<CheckCircle className="h-5 w-5" />}
       />
       <KpiCard
