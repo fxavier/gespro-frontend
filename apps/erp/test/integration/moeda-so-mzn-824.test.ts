@@ -7,7 +7,8 @@
  *       deixam rasto: documento, linha, número da série, lançamento, histórico nem trilho;
  *   (b) uma proforma/cotação antiga noutra moeda não se converte e mantém o estado;
  *   (c) sem `moeda` e com `MZN` continua a emitir;
- *   (d) uma factura antiga em USD continua a consultar-se, a receber-se e a creditar-se.
+ *   (d) uma factura antiga em USD continua a consultar-se, a receber-se e a creditar-se;
+ *   (e) a nota de crédito herda a moeda da factura, seja qual for a do pedido.
  *
  * Os documentos antigos noutra moeda nascem pelo serviço em MZN e a moeda é trocada directamente na
  * base: é o que o código anterior deixava — os mesmos montantes, o mesmo lançamento, outra etiqueta
@@ -72,6 +73,17 @@ describe.skipIf(skip)('Só se emite em MZN (#824) — DB efémera (Testcontainer
     const { id } = await noCtx(() => fat.emitirFatura(fatura(), ctx));
     return db.fatura.update({ where: { id }, data: { moeda: 'USD' } });
   }
+
+  /** NC pela totalidade da factura, com a moeda do pedido (ausente fica ausente até ao Zod). */
+  const creditar = (faturaOriginalId: string, moeda?: string) =>
+    noCtx(() =>
+      fat.emitirNotaCredito(
+        val.EmitirNotaCreditoSchema.parse({
+          faturaOriginalId, motivo: 'Correcção', dataEmissao: new Date(), linhas, ...(moeda ? { moeda } : {}),
+        }),
+        ctx,
+      ),
+    );
 
   /** Prepara o caminho (o que tiver de existir antes) e devolve a chamada a provar. */
   async function preparar(caminho: Caminho, moeda?: string): Promise<() => Promise<{ moeda: string }>> {
@@ -198,6 +210,11 @@ describe.skipIf(skip)('Só se emite em MZN (#824) — DB efémera (Testcontainer
     expect(await db.cotacaoComercial.findUnique({ where: { id } })).toMatchObject({ status: 'ACEITE', proformaId: null });
   });
 
+  it('factura MZN com a NC pedida em USD: a NC fica em MZN', async () => {
+    const { id } = await noCtx(() => fat.emitirFatura(fatura(), ctx));
+    expect((await creditar(id, 'USD')).moeda).toBe('MZN');
+  });
+
   describe('factura USD anterior à #824', () => {
     it('consulta-se, lista-se e o PDF mostra a moeda dela', async () => {
       const f = await faturaAntigaUSD();
@@ -221,19 +238,13 @@ describe.skipIf(skip)('Só se emite em MZN (#824) — DB efémera (Testcontainer
       expect(await saldos(lancamentos.map((l: { id: string }) => l.id))).toMatchObject({ '411': '0.00', '123': '1160.00' });
     });
 
-    it('credita-se por inteiro: a NC em USD anula exactamente o lançamento dela', async () => {
+    // Sem moeda, MZN (o que o ecrã envia) ou USD: a NC herda sempre a da factura.
+    it.each([undefined, 'MZN', 'USD'])('credita-se por inteiro com moeda %s no pedido: a NC fica em USD e anula exactamente o lançamento dela', async (moeda) => {
       const f = await faturaAntigaUSD();
       const creditaveis = await noCtx(() => fat.procurarFaturasCreditaveis(f.numero, ctx));
       expect(creditaveis.map((x) => x.id)).toContain(f.id);
 
-      const nc = await noCtx(() =>
-        fat.emitirNotaCredito(
-          val.EmitirNotaCreditoSchema.parse({
-            faturaOriginalId: f.id, motivo: 'Emitida em moeda não suportada', moeda: 'USD', dataEmissao: new Date(), linhas,
-          }),
-          ctx,
-        ),
-      );
+      const nc = await creditar(f.id, moeda);
       expect(nc).toMatchObject({ moeda: 'USD', status: 'EMITIDA' });
       expect(await saldos([f.lancamentoId])).toEqual({ '411': '1160.00', '711': '-1000.00', '44331': '-160.00' });
       expect(await saldos([f.lancamentoId, nc.lancamentoId!])).toEqual({ '411': '0.00', '711': '0.00', '44331': '0.00' });

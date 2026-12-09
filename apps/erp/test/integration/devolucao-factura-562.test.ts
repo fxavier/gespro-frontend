@@ -176,6 +176,7 @@ describe.skipIf(skip)('Devolução ligada à factura, preço da factura e reembo
     const nc = await db.notaCredito.findFirst({ where: { id: depois.notaCreditoId, tenantId: TENANT }, include: { linhas: true } });
     expect(nc, 'processar com reembolso emite NC').toBeTruthy();
     expect(nc.faturaOriginalId).toBe(venda.faturaId);
+    expect(nc.moeda, 'a da factura (#824)').toBe('MZN');
     expect(dec(nc.linhas[0].precoUnitario).toFixed(2)).toBe(precoFacturado.toFixed(2));
     expect(dec(nc.total).toFixed(2)).toBe('1044.00');
     expect(nc.status, 'reembolso liquida a NC').toBe('LIQUIDADA');
