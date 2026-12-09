@@ -29,6 +29,12 @@ on:
     branches:
       - main
 
+# #740 (SEC-06): token mínimo por omissão. Nenhum job comenta, publica nem
+# escreve no repositório (os artefactos não precisam de permissão); alargar só
+# por job, e só com motivo escrito ao lado.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -51,14 +57,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -91,14 +97,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -130,14 +136,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Sem cache: este job não faz install.
@@ -176,14 +182,14 @@ jobs:
       NODE_ENV: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -209,7 +215,7 @@ jobs:
         run: pnpm test:unit:coverage
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-report
@@ -232,14 +238,14 @@ jobs:
       TESTCONTAINERS_RYUK_DISABLED: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -276,7 +282,7 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
       # paralelo com o install; o passo de espera vem antes das migrations.
@@ -284,11 +290,11 @@ jobs:
         run: docker compose up -d
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -326,7 +332,7 @@ jobs:
         run: pnpm db:seed
 
       - name: Cache .next/cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-e2e-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -347,7 +353,7 @@ jobs:
           docker logs --tail 150 gespro-keycloak 2>&1 || true
 
       - name: Upload Playwright report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report
@@ -371,7 +377,7 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
       # paralelo com o install; o passo de espera vem antes das migrations.
@@ -379,11 +385,11 @@ jobs:
         run: docker compose up -d
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -421,7 +427,7 @@ jobs:
         run: pnpm db:seed
 
       - name: Cache .next/cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-a11y-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -451,7 +457,7 @@ jobs:
           docker logs --tail 150 gespro-keycloak 2>&1 || true
 
       - name: Upload axe report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: axe-report
@@ -474,13 +480,13 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -495,7 +501,7 @@ jobs:
         run: pnpm --filter site gate:cores
 
       - name: Cache .next/cache (site)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/site/.next/cache
           key: ${{ runner.os }}-nextjs-site-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/site/src/**', 'apps/site/content/**', 'apps/site/messages/**') }}
@@ -517,7 +523,7 @@ jobs:
         run: npx playwright test
 
       - name: Upload relatório do Playwright (site)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report-site
@@ -543,13 +549,13 @@ jobs:
       # O next build já assume produção internamente.
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -562,7 +568,7 @@ jobs:
         run: npx prisma generate
 
       - name: Cache .next/cache (Turbopack/webpack)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-build-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -616,7 +622,7 @@ jobs:
       DATABASE_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: docker build (ERP)
         run: docker build --progress=plain -t "$IMAGEM" .
@@ -759,7 +765,7 @@ jobs:
       TF_PLUGIN_CACHE_DIR: /home/runner/.terraform.d/plugin-cache
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -783,7 +789,7 @@ jobs:
 
       - name: Setup Terraform
         if: steps.infra.outputs.mudou == 'true'
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
@@ -791,7 +797,7 @@ jobs:
       # Um só download do provider para os dois `init` (e entre corridas).
       - name: Cache de plugins Terraform
         if: steps.infra.outputs.mudou == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TF_PLUGIN_CACHE_DIR }}
           key: ${{ runner.os }}-tf-plugins-${{ env.TF_VERSION }}-${{ hashFiles('infra/**/.terraform.lock.hcl', 'infra/**/versions.tf', 'infra/**/main.tf') }}
