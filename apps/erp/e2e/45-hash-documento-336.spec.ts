@@ -95,6 +95,9 @@ test.describe('#336 — «Hash de integridade» no detalhe da factura', () => {
     // /faturacao/<id> — separador «Detalhes»
     await page.goto(`/faturacao/${id}`);
     await page.waitForLoadState('networkidle');
+    // A taxa da linha é guardada em fracção (0.16) e mostra-se em percentagem.
+    const linha = page.getByRole('row').filter({ hasText: MARCA });
+    await expect(linha.getByRole('cell', { name: '16%', exact: true })).toBeVisible();
     await page.getByRole('tab', { name: /Detalhes/ }).click();
     const hashFaturacao = await hashMostrado(page);
     await expect(page.getByText('Hash de validação')).toHaveCount(0);
