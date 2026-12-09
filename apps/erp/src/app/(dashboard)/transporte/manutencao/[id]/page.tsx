@@ -6,7 +6,7 @@ import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { Wrench, Calendar, Car } from 'lucide-react';
 import { auth } from '@/lib/auth';
-import { prismaBase } from '@/server/db/client';
+import { obterManutencaoViaturaDetalhe } from '@/server/services/operacoes/viatura.service';
 import { TipoManutencaoViatura } from '@prisma/client';
 import { PageHeader, DetailShell } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
@@ -26,32 +26,11 @@ export default async function ManutencaoDetalhePage({ params }: PageProps) {
   const session = await auth();
   if (!session?.user) redirect('/auth/login');
 
-  const { tenantId } = session.user;
+  const { tenantId, id: userId } = session.user;
   const { id } = await params;
 
-  const manutencao = await prismaBase.manutencaoViatura.findFirst({
-    where: { id, tenantId },
-    select: {
-      id: true,
-      viaturaId: true,
-      tipo: true,
-      data: true,
-      quilometragem: true,
-      criterio: true,
-      descricao: true,
-      fornecedor: true,
-      custo: true,
-      pecasSubstituidas: true,
-      responsavel: true,
-      proximaManutencaoData: true,
-      proximaManutencaoKm: true,
-      proximaManutencaoCriterio: true,
-      createdAt: true,
-      viatura: {
-        select: { matricula: true, marca: true, modelo: true },
-      },
-    },
-  });
+  // `tenantId` da sessão tal como a página o lia (sem `exigirSessaoDeTenant`).
+  const manutencao = await obterManutencaoViaturaDetalhe(id, { tenantId: tenantId as string, userId });
 
   if (!manutencao) notFound();
 

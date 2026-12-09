@@ -5,6 +5,7 @@
 
 import 'server-only';
 import { prisma } from '@/server/db/client';
+import type { Ctx } from '@/server/services/types';
 import { calcularEstadoDocumento, calcularEstadoDocumentoMotorista } from './alocacao.service';
 import type {
   IAlertasService,
@@ -207,4 +208,38 @@ function formatarData(data: Date): string {
     month: '2-digit',
     year: 'numeric',
   });
+}
+
+// ============================================================
+// Leitura do painel de transporte (#746 — movida tal e qual da page.tsx)
+// ============================================================
+
+/**
+ * `/transporte` — dados de entrada dos alertas operacionais: viaturas e motoristas com os
+ * documentos, e as manutenções. Três leituras, pela mesma ordem que a página fazia.
+ */
+export async function lerDadosAlertasPainel(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const viaturasComDocs = await prisma.viatura.findMany({
+    where: { tenantId },
+    select: {
+      id: true, matricula: true, marca: true, modelo: true,
+      documentos: { select: { id: true, tipo: true, numero: true, dataValidade: true, estado: true } },
+    },
+  });
+
+  const motoristasComDocs = await prisma.motorista.findMany({
+    where: { tenantId },
+    select: {
+      id: true, nomeCompleto: true,
+      documentos: { select: { id: true, tipo: true, numero: true, dataValidade: true, estado: true } },
+    },
+  });
+
+  const manutencoesParaAlerta = await prisma.manutencaoViatura.findMany({
+    where: { tenantId },
+    select: { id: true, viaturaId: true, tipo: true, proximaManutencaoData: true },
+  });
+
+  return { viaturasComDocs, motoristasComDocs, manutencoesParaAlerta };
 }

@@ -7,7 +7,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { FileText, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import { auth } from '@/lib/auth';
-import { prismaBase } from '@/server/db/client';
+import { listarDocumentosMotoristasPagina } from '@/server/services/operacoes/motorista.service';
 import { EstadoDocumento } from '@prisma/client';
 import { PageHeader } from '@/components/patterns';
 import { Badge } from '@/components/ui/badge';
@@ -46,23 +46,10 @@ export default async function DocumentosMotoristasPage() {
   const session = await auth();
   if (!session?.user) redirect('/auth/login');
 
-  const { tenantId } = session.user;
+  const { tenantId, id: userId } = session.user;
 
-  const documentos = await prismaBase.documentoMotorista.findMany({
-    where: { tenantId },
-    select: {
-      id: true,
-      tipo: true,
-      numero: true,
-      dataEmissao: true,
-      dataValidade: true,
-      entidadeEmissora: true,
-      estado: true,
-      motoristaId: true,
-      motorista: { select: { nomeCompleto: true } },
-    },
-    orderBy: { dataValidade: 'asc' },
-  });
+  // `tenantId` da sessão tal como a página o lia (sem `exigirSessaoDeTenant`).
+  const documentos = await listarDocumentosMotoristasPagina({ tenantId: tenantId as string, userId });
 
   const sorted = [...documentos].sort(
     (a, b) => ESTADO_ORDER[a.estado] - ESTADO_ORDER[b.estado]

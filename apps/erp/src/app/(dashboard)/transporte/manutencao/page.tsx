@@ -1,8 +1,7 @@
 /**
  * Listagem de Manutenções — Server Component (NUNCA 'use client').
  *
- * Não existe listarManutencoes no serviço — usamos prismaBase directamente
- * (sem RLS, mas com where tenantId para isolamento).
+ * As leituras vivem no viatura.service (#746), com o cliente cru e `tenantId` explícito.
  */
 
 import { Suspense } from 'react';
@@ -10,7 +9,10 @@ import Link from 'next/link';
 import { Plus, Wrench, Calendar, DollarSign, AlertTriangle } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
-import { prismaBase } from '@/server/db/client';
+import {
+  listarManutencoesParaKpis,
+  listarManutencoesPagina,
+} from '@/server/services/operacoes/viatura.service';
 import { TipoManutencaoViatura } from '@prisma/client';
 import { Button } from '@/components/ui/button';
 import { PageHeader, FilterBar, KpiCard } from '@/components/patterns';
@@ -37,18 +39,8 @@ const FILTROS_DEFAULT: FiltroManutencaoUrl = {
   order: 'desc',
 };
 
-async function ManutencaoKpis({ tenantId }: { tenantId: string }) {
-  const manutencoes = await prismaBase.manutencaoViatura.findMany({
-    where: { tenantId },
-    select: {
-      id: true,
-      tipo: true,
-      custo: true,
-      proximaManutencaoData: true,
-    },
-    orderBy: { data: 'desc' },
-    take: 500,
-  });
+async function ManutencaoKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
+  const manutencoes = await listarManutencoesParaKpis({ tenantId, userId });
 
   const total = manutencoes.length;
   const preventivas = manutencoes.filter((m) => m.tipo === TipoManutencaoViatura.PREVENTIVA).length;
@@ -74,43 +66,13 @@ async function ManutencaoKpis({ tenantId }: { tenantId: string }) {
 async function ManutencaoTableSection({
   filtros,
   tenantId,
+  userId,
 }: {
   filtros: FiltroManutencaoUrl;
   tenantId: string;
+  userId: string;
 }) {
-  const tipoFiltro = filtros.tipo as TipoManutencaoViatura | undefined;
-
-  const take = filtros.take + 1;
-  const cursor = filtros.cursor ? { id: filtros.cursor } : undefined;
-
-  const rows = await prismaBase.manutencaoViatura.findMany({
-    where: {
-      tenantId,
-      ...(tipoFiltro ? { tipo: tipoFiltro } : {}),
-      ...(filtros.q
-        ? {
-            OR: [
-              { descricao: { contains: filtros.q, mode: 'insensitive' as const } },
-              { viatura: { matricula: { contains: filtros.q, mode: 'insensitive' as const } } },
-            ],
-          }
-        : {}),
-    },
-    select: {
-      id: true,
-      viaturaId: true,
-      tipo: true,
-      data: true,
-      quilometragem: true,
-      descricao: true,
-      custo: true,
-      proximaManutencaoData: true,
-      viatura: { select: { matricula: true } },
-    },
-    orderBy: { [filtros.orderBy]: filtros.order },
-    take,
-    ...(cursor ? { skip: 1, cursor } : {}),
-  });
+  const rows = await listarManutencoesPagina(filtros, { tenantId, userId });
 
   const hasMore = rows.length > filtros.take;
   const items = hasMore ? rows.slice(0, filtros.take) : rows;
@@ -159,7 +121,7 @@ interface PageProps {
 export default async function ManutencaoPage({ searchParams }: PageProps) {
   const { session } = await exigirSessaoDeTenant();
 
-  const { tenantId } = session.user;
+  const { tenantId, id: userId } = session.user;
 
   const rawParams = await searchParams;
   const flatParams = Object.fromEntries(
@@ -189,7 +151,7 @@ export default async function ManutencaoPage({ searchParams }: PageProps) {
       />
 
       <Suspense fallback={<KpiSkeleton count={4} />}>
-        <ManutencaoKpis tenantId={tenantId} />
+        <ManutencaoKpis tenantId={tenantId} userId={userId} />
       </Suspense>
 
       <FilterBar
@@ -202,7 +164,7 @@ export default async function ManutencaoPage({ searchParams }: PageProps) {
         key={JSON.stringify(filtros)}
         fallback={<TableSkeleton rows={10} cols={7} />}
       >
-        <ManutencaoTableSection filtros={filtros} tenantId={tenantId} />
+        <ManutencaoTableSection filtros={filtros} tenantId={tenantId} userId={userId} />
       </Suspense>
     </div>
   );

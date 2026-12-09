@@ -3,7 +3,7 @@
 // Sem máquina de estado formal (estado operacional é administrativo).
 
 import 'server-only';
-import { prisma } from '@/server/db/client';
+import { prisma, prismaBase } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
 import { NotFoundError } from '@/lib/errors';
 import { calcularEstadoDocumentoMotorista } from './alocacao.service';
@@ -280,3 +280,27 @@ export const motoristaService = {
   atualizarDisponibilidade,
   adicionarDocumentoMotorista,
 };
+
+// ============================================================
+// Leituras de página (#746 — movidas tal e qual da page.tsx)
+// ============================================================
+
+/** `/transporte/motoristas/documentos` — todos os documentos de motoristas (cliente cru, `tenantId` explícito). */
+export async function listarDocumentosMotoristasPagina(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prismaBase.documentoMotorista.findMany({
+    where: { tenantId },
+    select: {
+      id: true,
+      tipo: true,
+      numero: true,
+      dataEmissao: true,
+      dataValidade: true,
+      entidadeEmissora: true,
+      estado: true,
+      motoristaId: true,
+      motorista: { select: { nomeCompleto: true } },
+    },
+    orderBy: { dataValidade: 'asc' },
+  });
+}
