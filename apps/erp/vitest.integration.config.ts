@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { coberturaBase } from './vitest.cobertura';
 
 /**
  * Configuração vitest — projecto `integration` (GestPro ERP)
@@ -32,6 +33,11 @@ export default defineConfig({
     // Timeout alargado para arranque do container (~20-30s em CI)
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    // Cobertura (#743): mesmo `include` do unit, para a fusão em CI (vitest.cobertura.ts).
+    coverage: {
+      ...coberturaBase,
+      reportsDirectory: 'coverage/integracao',
+    },
   },
   resolve: {
     alias: {

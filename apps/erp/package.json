@@ -13,6 +13,7 @@
     "test:unit": "vitest run",
     "test:unit:coverage": "vitest run --coverage",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:coverage:fundida": "vitest run --config vitest.fundido.config.ts --merge-reports=coverage/blob --coverage",
     "check": "prisma validate && tsc --noEmit && pnpm run lint && vitest run",
     "e2e": "playwright test --project=e2e",
     "e2e:a11y": "playwright test --project=a11y",
