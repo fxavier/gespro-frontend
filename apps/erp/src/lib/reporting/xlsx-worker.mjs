@@ -9,7 +9,11 @@
  * mudar um é mudar o outro.
  */
 import { parentPort } from 'node:worker_threads';
-import * as XLSX from 'xlsx';
+import { requererExterno } from '../requerer-externo.mjs';
+
+// Por `requererExterno`, não por `import`: no standalone isolado o `node_modules` de `apps/erp`
+// não tem o `xlsx` (ver `requerer-externo.mjs`).
+const XLSX = requererExterno('xlsx').modulo;
 
 // Protocolo de `trabalho-isolado.ts`: `{ id, dados }` → `{ id, ok, resultado | erro }`.
 parentPort.on('message', ({ id, dados }) => {

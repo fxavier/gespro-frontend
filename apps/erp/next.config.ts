@@ -64,10 +64,15 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: monorepoRoot,
 
   // Workers de CPU (#713, `src/lib/trabalho-isolado.ts`): lançados por caminho em runtime, logo
-  // invisíveis ao rastreio — entram à mão. Os pacotes que importam (`react`,
-  // `@react-pdf/renderer`, `xlsx`) são externos, logo já vão no standalone.
+  // invisíveis ao rastreio — entram à mão. Os pacotes que usam (`react`, `@react-pdf/renderer`,
+  // `xlsx`) são externos, logo já vão no standalone; os workers encontram-nos no
+  // `.next/node_modules` com hash por `requerer-externo.mjs`.
   outputFileTracingIncludes: {
-    '/**/*': ['./src/lib/documents/pdf/pdf-worker.mjs', './src/lib/reporting/xlsx-worker.mjs'],
+    '/**/*': [
+      './src/lib/documents/pdf/pdf-worker.mjs',
+      './src/lib/reporting/xlsx-worker.mjs',
+      './src/lib/requerer-externo.mjs',
+    ],
   },
 
   // Fixa a raiz do workspace (existe um package-lock.json perdido em ~/ que
