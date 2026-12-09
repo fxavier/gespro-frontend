@@ -36,6 +36,7 @@ import type { BalanceteVerificacaoResult, RazaoConta } from './contabilidade.int
 import type { CalendarioContabilisticoInput } from '@/lib/validations/plataforma';
 import { bootstrapSeriesDocumento } from '@/server/provisioning/tenant-bootstrap';
 import {
+  INCLUDE_LANCAMENTO,
   TRANSICOES_LANCAMENTO,
   type StatusLancamento,
   type ContaPGC,
@@ -687,7 +688,7 @@ export async function criarConta(input: CriarContaPGCInput, ctx: Ctx): Promise<C
   if (input.contaMaeId) await validarContaMae(input.contaMaeId, ctx);
   return prisma.contaPGC.create({
     data: { tenantId: ctx.tenantId, ...input },
-  }) as unknown as ContaPGC;
+  });
 }
 
 /**
@@ -723,7 +724,7 @@ export async function atualizarConta(input: AtualizarContaPGCInput, ctx: Ctx): P
   // Depois da tranca: uma conta com movimentos ouve «tem movimentos», não «ciclo»/404.
   if (data.contaMaeId) await validarContaMae(data.contaMaeId, ctx, id);
 
-  return prisma.contaPGC.update({ where: { id }, data }) as unknown as ContaPGC;
+  return prisma.contaPGC.update({ where: { id }, data });
 }
 
 export async function desativarConta(id: string, ctx: Ctx): Promise<ContaPGC> {
@@ -733,7 +734,7 @@ export async function desativarConta(id: string, ctx: Ctx): Promise<ContaPGC> {
   if (comUso > 0) {
     throw new BusinessRuleError('CONTA_COM_LANCAMENTOS', 'Conta tem lançamentos — não pode ser desativada');
   }
-  return prisma.contaPGC.update({ where: { id }, data: { ativo: false } }) as unknown as ContaPGC;
+  return prisma.contaPGC.update({ where: { id }, data: { ativo: false } });
 }
 
 /**
@@ -743,11 +744,11 @@ export async function desativarConta(id: string, ctx: Ctx): Promise<ContaPGC> {
 export async function reativarConta(id: string, ctx: Ctx): Promise<ContaPGC> {
   const conta = await prisma.contaPGC.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!conta) throw new NotFoundError('Conta não encontrada');
-  return prisma.contaPGC.update({ where: { id }, data: { ativo: true } }) as unknown as ContaPGC;
+  return prisma.contaPGC.update({ where: { id }, data: { ativo: true } });
 }
 
 export async function obterConta(id: string, ctx: Ctx): Promise<ContaPGC | null> {
-  return prisma.contaPGC.findFirst({ where: { id, tenantId: ctx.tenantId } }) as unknown as ContaPGC | null;
+  return prisma.contaPGC.findFirst({ where: { id, tenantId: ctx.tenantId } });
 }
 
 /**
@@ -808,7 +809,7 @@ export async function obterContaDetalhe(
   });
 
   return {
-    conta: conta as unknown as ContaPGC,
+    conta,
     contaMae: conta.contaMae,
     subContas: conta.subContas,
     debitos,
@@ -861,7 +862,7 @@ export async function listarContas(
         },
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { codigo: 'asc' } },
-  ) as unknown as Promise<PaginacaoContabilidade<ContaPGC>>;
+  );
 }
 
 /** KPI (#104): número de contas do plano do tenant — o universo de `listarContas` sem filtros. */
@@ -873,7 +874,7 @@ export async function arvoreContas(ctx: Ctx): Promise<ContaPGC[]> {
   return prisma.contaPGC.findMany({
     where: { tenantId: ctx.tenantId, ativo: true },
     orderBy: { codigo: 'asc' },
-  }) as unknown as ContaPGC[];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -883,18 +884,18 @@ export async function arvoreContas(ctx: Ctx): Promise<ContaPGC[]> {
 export async function criarDiario(input: CriarDiarioInput, ctx: Ctx): Promise<Diario> {
   return prisma.diario.create({
     data: { tenantId: ctx.tenantId, ...input },
-  }) as unknown as Diario;
+  });
 }
 
 export async function atualizarDiario(input: AtualizarDiarioInput, ctx: Ctx): Promise<Diario> {
   const { id, ...data } = input;
   const diario = await prisma.diario.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!diario) throw new NotFoundError('Diário não encontrado');
-  return prisma.diario.update({ where: { id }, data }) as unknown as Diario;
+  return prisma.diario.update({ where: { id }, data });
 }
 
 export async function obterDiario(id: string, ctx: Ctx): Promise<Diario | null> {
-  return prisma.diario.findFirst({ where: { id, tenantId: ctx.tenantId } }) as unknown as Diario | null;
+  return prisma.diario.findFirst({ where: { id, tenantId: ctx.tenantId } });
 }
 
 export async function contarLancamentosDoDiario(diarioId: string, ctx: Ctx): Promise<number> {
@@ -905,7 +906,7 @@ export async function listarDiarios(ctx: Ctx): Promise<Diario[]> {
   return prisma.diario.findMany({
     where: { tenantId: ctx.tenantId },
     orderBy: { codigo: 'asc' },
-  }) as unknown as Diario[];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -919,7 +920,7 @@ export async function criarCentroCusto(input: CriarCentroCustoInput, ctx: Ctx): 
       ...input,
       orcamento: input.orcamento !== undefined ? new Prisma.Decimal(input.orcamento) : undefined,
     },
-  }) as unknown as CentroCusto;
+  });
 }
 
 export async function atualizarCentroCusto(input: AtualizarCentroCustoInput, ctx: Ctx): Promise<CentroCusto> {
@@ -932,7 +933,7 @@ export async function atualizarCentroCusto(input: AtualizarCentroCustoInput, ctx
       ...data,
       orcamento: data.orcamento !== undefined ? new Prisma.Decimal(data.orcamento) : undefined,
     },
-  }) as unknown as CentroCusto;
+  });
 }
 
 export async function listarCentrosCusto(filtro: FiltroCentroCustoInput, ctx: Ctx): Promise<PaginacaoContabilidade<CentroCusto>> {
@@ -947,7 +948,7 @@ export async function listarCentrosCusto(filtro: FiltroCentroCustoInput, ctx: Ct
         },
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { codigo: 'asc' } },
-  ) as unknown as Promise<PaginacaoContabilidade<CentroCusto>>;
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1020,18 +1021,13 @@ export async function criarLancamento(input: CriarLancamentoInput, ctx: Ctx): Pr
       });
     }
 
-    return tx.lancamento.findFirst({
+    const relido = await tx.lancamento.findFirst({
       where: { id: lancamento.id },
-      include: {
-        partidas: {
-          include: {
-            conta: { select: { id: true, codigo: true, nome: true, natureza: true } },
-            centroCusto: { select: { id: true, codigo: true, nome: true } },
-          },
-        },
-        diario: { select: { id: true, codigo: true, nome: true, tipo: true } },
-      },
-    }) as unknown as LancamentoComPartidas;
+      include: INCLUDE_LANCAMENTO,
+    });
+    // Inalcançável: a linha foi escrita nesta tx (idem nas outras duas releituras, #748).
+    if (!relido) throw new NotFoundError('Lançamento não encontrado');
+    return relido;
   });
 }
 
@@ -1088,15 +1084,17 @@ export async function confirmarLancamento(id: string, ctx: Ctx): Promise<Lancame
   if (!lancamento) throw new NotFoundError('Lançamento não encontrado');
   transitarEstado(lancamento.status as StatusLancamento, 'LANCADO');
   await exigirDiarioDeLancamentoManual(prismaBase, lancamento.diario.tipo, lancamento.periodoId, ctx.tenantId);
-  return prisma.lancamento.update({ where: { id }, data: { status: 'LANCADO' } }) as unknown as Lancamento;
+  return prisma.lancamento.update({ where: { id }, data: { status: 'LANCADO' } });
 }
 
 export async function estornarLancamento(input: EstornarLancamentoInput, ctx: Ctx): Promise<Lancamento> {
   return prismaBase.$transaction(async (tx) => {
     await estornarLancamentoEmTx(tx, input, ctx);
-    return tx.lancamento.findFirst({
+    const relido = await tx.lancamento.findFirst({
       where: { id: input.lancamentoId, tenantId: ctx.tenantId },
-    }) as unknown as Lancamento;
+    });
+    if (!relido) throw new NotFoundError('Lançamento não encontrado');
+    return relido;
   });
 }
 
@@ -1245,7 +1243,7 @@ async function gravarEstornoEmTx(
       'O lançamento já foi estornado ou mudou de estado entretanto.',
     );
   }
-  return estorno as unknown as Lancamento;
+  return estorno;
 }
 
 /**
@@ -1260,9 +1258,7 @@ export async function editarLancamentoRascunho(
   input: EditarLancamentoInput,
   ctx: Ctx,
 ): Promise<LancamentoComPartidas> {
-  return prisma.$transaction(async (txEstendido) => {
-    // Só o tipo muda: em runtime continua a ser o tx ESTENDIDO (auditoria, D5).
-    const tx = txEstendido as unknown as Prisma.TransactionClient;
+  return prisma.$transaction(async (tx) => {
     const atual = await trancarRascunho(tx, input.id, ctx.tenantId);
 
     const periodoDaData = await resolverPeriodo(tx, input.data, ctx.tenantId, ctx.userId);
@@ -1315,18 +1311,12 @@ export async function editarLancamentoRascunho(
       },
     });
 
-    return tx.lancamento.findFirst({
+    const relido = await tx.lancamento.findFirst({
       where: { id: atual.id, tenantId: ctx.tenantId },
-      include: {
-        partidas: {
-          include: {
-            conta: { select: { id: true, codigo: true, nome: true, natureza: true } },
-            centroCusto: { select: { id: true, codigo: true, nome: true } },
-          },
-        },
-        diario: { select: { id: true, codigo: true, nome: true, tipo: true } },
-      },
-    }) as unknown as LancamentoComPartidas;
+      include: INCLUDE_LANCAMENTO,
+    });
+    if (!relido) throw new NotFoundError('Lançamento não encontrado');
+    return relido;
   });
 }
 
@@ -1339,8 +1329,7 @@ export async function anularLancamentoRascunho(
   input: AnularLancamentoInput,
   ctx: Ctx,
 ): Promise<Lancamento> {
-  return prisma.$transaction(async (txEstendido) => {
-    const tx = txEstendido as unknown as Prisma.TransactionClient;
+  return prisma.$transaction(async (tx) => {
     const atual = await trancarRascunho(tx, input.id, ctx.tenantId);
     await trancarPeriodoAberto(tx, atual.periodoId, ctx.tenantId);
     transitarEstado(atual.status, 'ANULADO');
@@ -1348,23 +1337,15 @@ export async function anularLancamentoRascunho(
     return tx.lancamento.update({
       where: { id: atual.id, tenantId: ctx.tenantId },
       data: { status: 'ANULADO', motivoAnulacao: input.motivo },
-    }) as unknown as Lancamento;
+    });
   });
 }
 
 export async function obterLancamento(id: string, ctx: Ctx): Promise<LancamentoComPartidas | null> {
   return prisma.lancamento.findFirst({
     where: { id, tenantId: ctx.tenantId },
-    include: {
-      partidas: {
-        include: {
-          conta: { select: { id: true, codigo: true, nome: true, natureza: true } },
-          centroCusto: { select: { id: true, codigo: true, nome: true } },
-        },
-      },
-      diario: { select: { id: true, codigo: true, nome: true, tipo: true } },
-    },
-  }) as unknown as LancamentoComPartidas | null;
+    include: INCLUDE_LANCAMENTO,
+  });
 }
 
 /**
@@ -1420,18 +1401,10 @@ export async function listarLancamentos(filtro: FiltroLancamentoInput, ctx: Ctx)
             ? { data: { ...(filtro.dataInicio ? { gte: filtro.dataInicio } : {}), ...(filtro.dataFim ? { lte: filtro.dataFim } : {}) } }
             : {}),
         },
-        include: {
-          partidas: {
-            include: {
-              conta: { select: { id: true, codigo: true, nome: true, natureza: true } },
-              centroCusto: { select: { id: true, codigo: true, nome: true } },
-            },
-          },
-          diario: { select: { id: true, codigo: true, nome: true, tipo: true } },
-        },
+        include: INCLUDE_LANCAMENTO,
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { data: 'desc' } },
-  ) as unknown as Promise<PaginacaoContabilidade<LancamentoComPartidas>>;
+  );
 }
 
 /**
@@ -2007,7 +1980,7 @@ export async function criarContaBancaria(input: CriarContaBancariaInput, ctx: Ct
       ...(toleranciaValor !== undefined ? { toleranciaValor: new Prisma.Decimal(toleranciaValor) } : {}),
       saldoAtual: new Prisma.Decimal(0),
     },
-  }) as unknown as ContaBancaria;
+  });
 }
 
 export async function atualizarContaBancaria(input: AtualizarContaBancariaInput, ctx: Ctx): Promise<ContaBancaria> {
@@ -2023,7 +1996,7 @@ export async function atualizarContaBancaria(input: AtualizarContaBancariaInput,
     await validarContaContabilBancaria(data.contaContabilId, ctx.tenantId);
   }
   // O schema Zod não expõe saldoAtual — permanece derivado (Requisito 1.3)
-  return prisma.contaBancaria.update({ where: { id }, data }) as unknown as ContaBancaria;
+  return prisma.contaBancaria.update({ where: { id }, data });
 }
 
 /**
@@ -2035,20 +2008,20 @@ export async function atualizarContaBancaria(input: AtualizarContaBancariaInput,
 export async function definirContaBancariaActiva(id: string, ativo: boolean, ctx: Ctx): Promise<ContaBancaria> {
   const cb = await prisma.contaBancaria.findFirst({ where: { id, tenantId: ctx.tenantId }, select: { id: true } });
   if (!cb) throw new NotFoundError('Conta bancária não encontrada');
-  return prisma.contaBancaria.update({ where: { id: cb.id }, data: { ativo } }) as unknown as ContaBancaria;
+  return prisma.contaBancaria.update({ where: { id: cb.id }, data: { ativo } });
 }
 
 export async function obterContaBancaria(id: string, ctx: Ctx): Promise<ContaBancaria | null> {
   return prisma.contaBancaria.findFirst({
     where: { id, tenantId: ctx.tenantId },
-  }) as unknown as ContaBancaria | null;
+  });
 }
 
 export async function listarContasBancarias(ctx: Ctx): Promise<ContaBancaria[]> {
   return prisma.contaBancaria.findMany({
     where: { tenantId: ctx.tenantId },
     orderBy: { banco: 'asc' },
-  }) as unknown as ContaBancaria[];
+  });
 }
 
 /**
@@ -2120,7 +2093,7 @@ export async function listarExercicios(ctx: Ctx): Promise<ExercicioContabil[]> {
   return prisma.exercicioContabil.findMany({
     where: { tenantId: ctx.tenantId },
     orderBy: { codigo: 'desc' },
-  }) as unknown as ExercicioContabil[];
+  });
 }
 
 export async function listarPeriodos(
@@ -2134,7 +2107,7 @@ export async function listarPeriodos(
       ...(filtro.estado ? { estado: filtro.estado } : {}),
     },
     orderBy: [{ codigo: 'desc' }, { ordem: 'asc' }],
-  }) as unknown as PeriodoContabil[];
+  });
 }
 
 /** Impedimento 8 do fecho (ADR-0042 + adenda, #764): o custo das vendas do período está reconhecido? */
@@ -2337,7 +2310,7 @@ export async function fecharPeriodo(
       },
     });
 
-    return { ok: true, periodo: periodoFechado as unknown as PeriodoContabil };
+    return { ok: true, periodo: periodoFechado };
   });
 }
 
@@ -2435,7 +2408,7 @@ export async function reabrirPeriodo(
       },
     });
 
-    return periodoAberto as unknown as PeriodoContabil;
+    return periodoAberto;
   });
 }
 
@@ -2623,7 +2596,7 @@ export async function registarLancamentoContabilistico(
     );
   }
 
-  return lancamento as unknown as Lancamento;
+  return lancamento;
 }
 
 /**
@@ -2709,7 +2682,7 @@ export async function criarLancamentoEncerramentoEmTx(
     });
   }
 
-  return lancamento as unknown as Lancamento;
+  return lancamento;
 }
 
 /**
@@ -2900,7 +2873,7 @@ export async function criarLancamentoAberturaEmTx(
     });
   }
 
-  return lancamento as unknown as Lancamento;
+  return lancamento;
 }
 
 /**
@@ -3111,7 +3084,7 @@ export async function criarLancamentoAplicacaoResultadoEmTx(
     });
   }
 
-  return lancamento as unknown as Lancamento;
+  return lancamento;
 }
 
 /**
