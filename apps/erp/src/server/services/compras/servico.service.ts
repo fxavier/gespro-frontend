@@ -3,7 +3,7 @@
  */
 import 'server-only';
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
@@ -47,7 +47,7 @@ import type {
   FilterContratoServicoSchema,
 } from '@/lib/validations/servicos';
 
-const db = prisma as unknown as PrismaClient;
+const db = prisma;
 
 // ---------------------------------------------------------------------------
 // Construtores de `where` — partilhados pelas listagens e pelos KPIs (#705).

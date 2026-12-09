@@ -5,7 +5,7 @@
  */
 import 'server-only';
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
@@ -48,14 +48,13 @@ import type {
   CreateRecebimentoCompraInput,
   CreateConfiguracaoWorkflowInput,
 } from '@/lib/validations/compras';
-import type { Ctx } from '@/server/services/types';
+import type { Ctx, TxClient } from '@/server/services/types';
 import { TAXA_IVA_NORMAL, lerTaxaIva } from '@/lib/iva';
 import type { z } from 'zod';
 import type { FilterCotacaoSchema } from '@/lib/validations/compras';
 
-// Cast para PrismaClient: fornece tipagem completa de todos os modelos gerados.
-// A extensão (tenant + audit) continua activa em runtime — só o tipo muda.
-const db = prisma as unknown as PrismaClient;
+// O cliente estendido (tenant + audit).
+const db = prisma;
 
 // ---------------------------------------------------------------------------
 // Construtores de `where` — partilhados pela listagem e pelos KPIs (#705), para
@@ -373,11 +372,10 @@ async function guardarCircuito<T>(
   input: CreateConfiguracaoWorkflowInput,
   ctx: Ctx,
   id: string | null,
-  escrever: (tx: PrismaClient) => Promise<T>,
+  escrever: (tx: TxClient) => Promise<T>,
 ): Promise<T> {
   try {
-    return await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
+    return await prisma.$transaction(async (tx) => {
       if (id) {
         const actual = await tx.configuracaoWorkflow.findFirst({
           where: { id, tenantId: ctx.tenantId },
@@ -423,7 +421,7 @@ async function guardarCircuito<T>(
  * recepção. A sessão não traz o nome; lê-se o `User` pelo `ctx.userId`, no tenant.
  */
 async function nomeDoUtilizador(
-  cliente: { user: Pick<PrismaClient['user'], 'findFirst'> },
+  cliente: { user: Pick<TxClient['user'], 'findFirst'> },
   ctx: Ctx,
 ): Promise<string> {
   const utilizador = await cliente.user.findFirst({
@@ -530,7 +528,7 @@ export const comprasService: IComprasService = {
     const valorTotal = input.itens.reduce((s, i) => s + subtotal(i), 0);
 
     const numero = await prisma.$transaction(async (tx) =>
-      proximoNumeroSerie(tx as unknown as Prisma.TransactionClient, 'REQUISICAO_COMPRA', ctx, input.data ?? new Date()),
+      proximoNumeroSerie(tx, 'REQUISICAO_COMPRA', ctx, input.data ?? new Date()),
     );
 
     const requisicao = await db.requisicaoCompra.create({
@@ -594,8 +592,8 @@ export const comprasService: IComprasService = {
 
     // Criar registos de aprovação para o nível 1
     const aprovacoes = await prisma.$transaction(async (tx) => {
-      await (tx as unknown as PrismaClient).requisicaoCompra.update({ where: { id }, data: { status: 'EM_APROVACAO' } });
-      return (tx as unknown as PrismaClient).aprovacaoCompra.createMany({
+      await tx.requisicaoCompra.update({ where: { id }, data: { status: 'EM_APROVACAO' } });
+      return tx.aprovacaoCompra.createMany({
         data: primeiroNivel.aprovadores.map((ap: { usuarioId: string; email: string }) => ({
           tenantId: ctx.tenantId,
           requisicaoCompraId: id,
@@ -690,9 +688,7 @@ export const comprasService: IComprasService = {
     });
     if (!aprovacao) throw new NotFoundError('Aprovação não encontrada ou já decidida');
 
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
-
+    await prisma.$transaction(async (tx) => {
       // 0. A requisição tem de continuar EM_APROVACAO, lida sob tranca: com QUALQUER_UM, o
       //    registo PENDENTE de um segundo aprovador sobrevive à decisão do primeiro e não pode
       //    reabrir um estado terminal (#108). A tranca serializa decisões concorrentes.
@@ -818,7 +814,7 @@ export const comprasService: IComprasService = {
 
   async criarCotacao(input: CreateCotacaoInput, ctx: Ctx) {
     const numero = await prisma.$transaction(async (tx) =>
-      proximoNumeroSerie(tx as unknown as Prisma.TransactionClient, 'COTACAO_RFQ', ctx, new Date()),
+      proximoNumeroSerie(tx, 'COTACAO_RFQ', ctx, new Date()),
     );
 
     const cotacao = await db.cotacao.create({
@@ -871,8 +867,7 @@ export const comprasService: IComprasService = {
       throw new BusinessRuleError('ESTADO_INVALIDO', 'Cotação não está em estado de resposta');
     }
 
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
+    await prisma.$transaction(async (tx) => {
       const cf = await tx.cotacaoFornecedor.findFirst({
         where: { tenantId: ctx.tenantId, cotacaoId: input.cotacaoId, fornecedorId: input.fornecedorId },
       });
@@ -1050,7 +1045,7 @@ export const comprasService: IComprasService = {
     })));
 
     const numero = await prisma.$transaction(async (tx) =>
-      proximoNumeroSerie(tx as unknown as Prisma.TransactionClient, 'PEDIDO_COMPRA', ctx, input.data ?? new Date()),
+      proximoNumeroSerie(tx, 'PEDIDO_COMPRA', ctx, input.data ?? new Date()),
     );
 
     const pedido = await db.pedidoCompra.create({
@@ -1151,9 +1146,8 @@ export const comprasService: IComprasService = {
     // A numeração tranca a série (FOR UPDATE); só depois se relê o estado da requisição —
     // uma segunda conversão concorrente (duplo clique) espera pela primeira, vê CONVERTIDA
     // e é recusada, com a série reposta pelo rollback.
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
-      const numero = await proximoNumeroSerie(rawTx as unknown as Prisma.TransactionClient, 'PEDIDO_COMPRA', ctx, new Date());
+    return prisma.$transaction(async (tx) => {
+      const numero = await proximoNumeroSerie(tx, 'PEDIDO_COMPRA', ctx, new Date());
       const trancada = await tx.requisicaoCompra.findUnique({ where: { id: requisicaoId } });
       if (!trancada || trancada.tenantId !== ctx.tenantId) throw new NotFoundError('Requisição não encontrada');
       if (trancada.status !== 'APROVADA') {
@@ -1231,8 +1225,7 @@ export const comprasService: IComprasService = {
    * para um fecho não se cruzar com uma recepção em curso.
    */
   async fecharPedidoEmFalta(id: string, motivo: string, ctx: Ctx) {
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
+    await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "PedidoCompra" WHERE id = ${id} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
       const p = await tx.pedidoCompra.findUnique({ where: { id } });
       if (!p || p.tenantId !== ctx.tenantId) throw new NotFoundError('Pedido não encontrado');
@@ -1291,8 +1284,7 @@ export const comprasService: IComprasService = {
    * reconhecimento (D 211 / D 44311 / C 421), na data da recepção.
    */
   async registarRecebimento(input: CreateRecebimentoCompraInput, ctx: Ctx) {
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as PrismaClient;
+    return prisma.$transaction(async (tx) => {
       // Tranca o pedido ANTES de ler o já recebido: duas recepções concorrentes (duplo clique)
       // serializam aqui e a segunda lê o estado deixado pela primeira (#111).
       await tx.$queryRaw`SELECT id FROM "PedidoCompra" WHERE id = ${input.pedidoCompraId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
@@ -1393,7 +1385,7 @@ export const comprasService: IComprasService = {
         // ADR-0003 A8: entradaStock para CADA item aceite (parcial OU total)
         if (itemInput.quantidadeAceita > 0 && itemPedido?.produtoId) {
           await entradaStock(
-            tx as unknown as Prisma.TransactionClient,
+            tx,
             {
               produtoId: itemPedido.produtoId,
               localizacaoDestinoId: itemInput.localizacaoDestinoId,
@@ -1442,7 +1434,7 @@ export const comprasService: IComprasService = {
         const taxaIva = taxas.length === 1 ? new Prisma.Decimal(taxas[0]) : null;
 
         const dataRecepcao = recebimento.data;
-        const numCP = await proximoNumeroSerie(tx as unknown as Prisma.TransactionClient, 'CONTA_PAGAR', ctx, dataRecepcao);
+        const numCP = await proximoNumeroSerie(tx, 'CONTA_PAGAR', ctx, dataRecepcao);
         const descricaoCP = `Recepção de mercadoria do pedido ${pedido.numero}`;
         const fornecedorCP = await tx.fornecedor.findUnique({
           where: { id: pedido.fornecedorId },
@@ -1493,7 +1485,7 @@ export const comprasService: IComprasService = {
         // inventários), que o apuramento não lê: só passa a 4432x dedutível quando o documento do
         // fornecedor for registado (follow-up do bloco fiscal / FaturaFornecedor, ADR-0034 §1).
         const lancamentoId = await lancarReconhecimentoDivida(
-          tx as unknown as Prisma.TransactionClient,
+          tx,
           {
             contaPagarId: contaCriada.id,
             numero: numCP,
