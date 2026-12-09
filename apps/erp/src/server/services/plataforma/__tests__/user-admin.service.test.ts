@@ -7,23 +7,45 @@ const mocks = vi.hoisted(() => {
   // que exercitavam. Os limites têm o seu oráculo em
   // test/integration/limites-plano-98.test.ts.
   const assinaturaFind = vi.fn(async () => null);
+  // #737: as escritas de `User`/`Role` passaram para dentro da tx (com o trilho na mesma tx).
+  // O duplo do `tx` partilha com o cliente cru os MESMOS `vi.fn` de update/delete, para que as
+  // afirmações sobre a escrita (`userUpdate`, `roleDelete`) continuem a provar que ela aconteceu
+  // — agora dentro da tx. As leituras do `registarAuditoriaEmTx` (actor) e do «depois»/afectados
+  // usam a mesma regra do cliente cru (ver `eChamador`); o trilho em si tem o seu oráculo em
+  // test/integration/auditoria-identidade-737.test.ts.
+  const userFindFirst = vi.fn();
+  const userUpdate = vi.fn();
+  const roleFindFirst = vi.fn();
+  const roleDelete = vi.fn();
+  const auditLogCreateMany = vi.fn(async () => ({ count: 1 }));
   const mockTx = {
-    user: { create: vi.fn(), count: vi.fn(async () => 1) },
+    user: {
+      create: vi.fn(),
+      count: vi.fn(async () => 1),
+      update: userUpdate,
+      findFirst: vi.fn((args: any) =>
+        args?.where?.id === 'caller-id'
+          ? Promise.resolve({ id: 'caller-id', keycloakSub: 'kc-sub-caller' })
+          : userFindFirst(args),
+      ),
+    },
     assinatura: { findUnique: assinaturaFind, findFirst: assinaturaFind },
-    userRole: { createMany: vi.fn(), deleteMany: vi.fn() },
-    role: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    userRole: { createMany: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(async () => []) },
+    role: { create: vi.fn(), update: vi.fn(), delete: roleDelete, findFirst: roleFindFirst },
     rolePermission: { createMany: vi.fn(), deleteMany: vi.fn() },
+    auditLog: { createMany: auditLogCreateMany },
   };
   return {
     mockTx,
     assinaturaFind,
-    userFindFirst: vi.fn(),
+    userFindFirst,
     userFindMany: vi.fn(),
     userCount: vi.fn(), // Wave 3: contarAdminsAtivos
-    userUpdate: vi.fn(),
-    roleFindFirst: vi.fn(),
+    userUpdate,
+    roleFindFirst,
     roleFindMany: vi.fn(),
-    roleDelete: vi.fn(),
+    roleDelete,
+    auditLogCreateMany,
     permFindMany: vi.fn(),
     $transaction: vi.fn(async (fn: (tx: typeof mockTx) => unknown) => fn(mockTx)),
   };

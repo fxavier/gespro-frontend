@@ -1,0 +1,159 @@
+/**
+ * Cálculo de comissão — núcleo puro, sem BD nem relógio (#742).
+ *
+ * Extraído tal e qual de `ComissaoService.calcularComissao`, que o chama depois de
+ * ler as regras e a meta mensal. Os testes importam esta função, não uma cópia.
+ *
+ * Regras (por ordem de `regras`, que o chamador entrega já ordenadas por prioridade):
+ *  - Base: 5 %, ou o `percentualBase` da primeira regra FIXA do vendedor.
+ *  - Regras fora de [valorMinimo, valorMaximo] são ignoradas.
+ *  - ESCALONADA: substitui o percentual quando valor ≥ valorMinimo.
+ *  - POR_META: soma `percentualBonus` quando a meta mensal ≥ metaPercentual (omissão 100).
+ *  - POR_CATEGORIA: substitui o percentual e calcula sobre o valor do item da categoria.
+ *  - POR_PERIODO: substitui o percentual se `hoje` (dia civil de Maputo) está no intervalo.
+ *
+ * Sem `server-only`: só depende do Decimal e de `diaCivilMaputo` (client-safe).
+ */
+import { Prisma } from '@prisma/client';
+import type { RegraComissao } from '@prisma/client';
+import { diaCivilMaputo } from '@/lib/periodo-fiscal';
+
+/** Campos da regra que o cálculo lê — um `RegraComissao` da BD serve tal como vem. */
+export type RegraParaCalculoComissao = Pick<
+  RegraComissao,
+  | 'nome'
+  | 'tipo'
+  | 'vendedorId'
+  | 'categoriaId'
+  | 'percentualBase'
+  | 'percentualBonus'
+  | 'valorMinimo'
+  | 'valorMaximo'
+  | 'metaPercentual'
+  | 'dataInicio'
+  | 'dataFim'
+>;
+
+export interface ResultadoCalculoComissao {
+  percentualFinal: Prisma.Decimal;
+  valorComissao: Prisma.Decimal;
+  regrasAplicadas: string[];
+  detalhes: string[];
+}
+
+function dec(v: Prisma.Decimal | null | undefined): string {
+  return v?.toString() ?? '0';
+}
+
+/** `true` se alguma regra pode precisar da meta mensal (o serviço só a lê nesse caso). */
+export function precisaMetaMensal(regras: readonly RegraParaCalculoComissao[]): boolean {
+  return regras.some((r) => r.tipo === 'POR_META' && r.percentualBonus);
+}
+
+/**
+ * @param vendedorId         vendedor da venda (escolhe a regra FIXA base).
+ * @param valorVenda         valor da venda.
+ * @param regras             regras activas do vendedor ou globais, por prioridade ascendente.
+ * @param itens              itens da venda por categoria (só POR_CATEGORIA os lê).
+ * @param metaMensalAtingida percentagem da meta mensal atingida (só POR_META a lê).
+ * @param hoje               dia civil de Maputo `aaaa-mm-dd` (só POR_PERIODO o lê).
+ */
+export function calcularComissaoPura(
+  vendedorId: string,
+  valorVenda: Prisma.Decimal | string | number,
+  regras: readonly RegraParaCalculoComissao[],
+  itens: ReadonlyArray<{ categoriaId: string; valor: Prisma.Decimal | string | number }> | undefined,
+  metaMensalAtingida: number,
+  hoje: string,
+): ResultadoCalculoComissao {
+  const valor = new Prisma.Decimal(valorVenda);
+
+  let percentualFinal = new Prisma.Decimal(5); // padrão 5%
+  let valorComissao = new Prisma.Decimal(0);
+  const regrasAplicadas: string[] = [];
+  const detalhes: string[] = [];
+
+  // Percentual base da primeira regra FIXA do vendedor
+  const regraBase = regras.find((r) => r.tipo === 'FIXA' && r.vendedorId === vendedorId);
+  if (regraBase) {
+    percentualFinal = new Prisma.Decimal(dec(regraBase.percentualBase));
+    regrasAplicadas.push(regraBase.nome);
+    detalhes.push(`Base: ${percentualFinal.toFixed(2)}%`);
+  }
+
+  valorComissao = valor.mul(percentualFinal).div(100);
+  if (regrasAplicadas.length === 0) {
+    regrasAplicadas.push('Comissão Base Padrão');
+    detalhes.push(`Padrão: ${percentualFinal.toFixed(2)}%`);
+  }
+
+  for (const regra of regras) {
+    const valorMinimo = regra.valorMinimo ? new Prisma.Decimal(dec(regra.valorMinimo)) : null;
+    const valorMaximo = regra.valorMaximo ? new Prisma.Decimal(dec(regra.valorMaximo)) : null;
+    const percentualBase = new Prisma.Decimal(dec(regra.percentualBase));
+    const percentualBonus = regra.percentualBonus
+      ? new Prisma.Decimal(dec(regra.percentualBonus))
+      : null;
+
+    if (valorMinimo && valor.lessThan(valorMinimo)) continue;
+    if (valorMaximo && valor.greaterThan(valorMaximo)) continue;
+
+    switch (regra.tipo) {
+      case 'ESCALONADA':
+        if (valorMinimo && valor.greaterThanOrEqualTo(valorMinimo)) {
+          percentualFinal = percentualBase;
+          valorComissao = valor.mul(percentualFinal).div(100);
+          regrasAplicadas.push(regra.nome);
+          detalhes.push(
+            `${regra.nome}: ${percentualFinal.toFixed(2)}% (venda ≥ MT ${valorMinimo.toFixed(2)})`,
+          );
+        }
+        break;
+
+      case 'POR_META':
+        if (percentualBonus) {
+          // Verificar meta mensal do vendedor
+          const metaAtingida = metaMensalAtingida;
+          const metaMinima = regra.metaPercentual ? new Prisma.Decimal(dec(regra.metaPercentual)) : new Prisma.Decimal(100);
+          if (new Prisma.Decimal(metaAtingida).greaterThanOrEqualTo(metaMinima)) {
+            const bonus = valor.mul(percentualBonus).div(100);
+            valorComissao = valorComissao.plus(bonus);
+            percentualFinal = percentualFinal.plus(percentualBonus);
+            regrasAplicadas.push(regra.nome);
+            detalhes.push(
+              `${regra.nome}: +${percentualBonus.toFixed(2)}% (meta ${metaAtingida.toFixed(0)}% ≥ ${metaMinima.toFixed(0)}%)`,
+            );
+          }
+        }
+        break;
+
+      case 'POR_CATEGORIA':
+        if (regra.categoriaId && itens) {
+          const itemDaCategoria = itens.find((i) => i.categoriaId === regra.categoriaId);
+          if (itemDaCategoria) {
+            percentualFinal = percentualBase;
+            valorComissao = new Prisma.Decimal(itemDaCategoria.valor)
+              .mul(percentualFinal)
+              .div(100);
+            regrasAplicadas.push(regra.nome);
+            detalhes.push(`${regra.nome}: ${percentualFinal.toFixed(2)}% por categoria`);
+          }
+        }
+        break;
+
+      case 'POR_PERIODO':
+        if (
+          regra.dataInicio && regra.dataFim &&
+          hoje >= diaCivilMaputo(regra.dataInicio) && hoje <= diaCivilMaputo(regra.dataFim)
+        ) {
+          percentualFinal = percentualBase;
+          valorComissao = valor.mul(percentualFinal).div(100);
+          regrasAplicadas.push(regra.nome);
+          detalhes.push(`${regra.nome}: ${percentualFinal.toFixed(2)}% (período especial)`);
+        }
+        break;
+    }
+  }
+
+  return { percentualFinal, valorComissao, regrasAplicadas, detalhes };
+}
