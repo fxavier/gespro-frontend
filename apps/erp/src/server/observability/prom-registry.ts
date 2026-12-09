@@ -17,13 +17,24 @@ import { Registry, Counter, Histogram, Gauge, collectDefaultMetrics } from 'prom
  *   Mudar de destino de traces/logs é mudar OTEL_EXPORTER_OTLP_ENDPOINT — não código.
  */
 
-export const registry = new Registry();
+// Um só registo por PROCESSO (#714): o Turbopack duplica este módulo entre o chunk do
+// instrumentation hook e os das rotas. Sem o globalThis, as sondas arrancadas pelo hook
+// escreviam num Registry que o /api/metrics nunca lia (valkey_available 0 para sempre).
+const _gp = globalThis as typeof globalThis & { __gespro_prom_registry?: Registry };
+const primeiraCopia = !_gp.__gespro_prom_registry;
+export const registry = (_gp.__gespro_prom_registry ??= new Registry());
 
-// Etiqueta de serviço em todas as métricas deste registo
-registry.setDefaultLabels({ service: 'gespro' });
+if (primeiraCopia) {
+  // Etiqueta de serviço em todas as métricas deste registo
+  registry.setDefaultLabels({ service: 'gespro' });
+  // Métricas de processo (CPU, memória, event loop lag, handles abertos)
+  collectDefaultMetrics({ register: registry });
+}
 
-// Métricas de processo (CPU, memória, event loop lag, handles abertos)
-collectDefaultMetrics({ register: registry });
+/** Reaproveita a métrica já registada por outra cópia do módulo (#714). */
+function unico<T>(nome: string, criar: () => T): T {
+  return (registry.getSingleMetric(nome) as T | undefined) ?? criar();
+}
 
 // ---------------------------------------------------------------------------
 // RED — Rate / Errors / Duration (pedidos HTTP)
@@ -34,35 +45,35 @@ collectDefaultMetrics({ register: registry });
  * tenant_id: identificador do tenant — etiqueta de cardinalidade controlada.
  * NUNCA adicionar user_id nem request_id aqui.
  */
-export const httpRequestsTotal = new Counter({
+export const httpRequestsTotal = unico('http_requests_total', () => new Counter({
   name: 'http_requests_total',
   help: 'Total de pedidos HTTP processados pelo ERP',
   labelNames: ['method', 'route', 'status_code', 'tenant_id'] as const,
   registers: [registry],
-});
+}));
 
 /**
  * Duração dos pedidos HTTP em milissegundos (histograma).
  * Permite calcular p50, p95, p99 por rota e tenant.
  */
-export const httpRequestDurationMs = new Histogram({
+export const httpRequestDurationMs = unico('http_request_duration_ms', () => new Histogram({
   name: 'http_request_duration_ms',
   help: 'Duração dos pedidos HTTP em milissegundos',
   labelNames: ['method', 'route', 'tenant_id'] as const,
   buckets: [10, 50, 100, 200, 500, 800, 1200, 2000, 5000],
   registers: [registry],
-});
+}));
 
 // ---------------------------------------------------------------------------
 // Saúde do Keycloak (ADR-0019 §2 · ADR-0010)
 // ---------------------------------------------------------------------------
 
 /** 1 se o Keycloak responde ao probe de saúde, 0 se não. */
-export const keycloakAvailable = new Gauge({
+export const keycloakAvailable = unico('keycloak_available', () => new Gauge({
   name: 'keycloak_available',
   help: '1 se o Keycloak está acessível (probe de 30 em 30 segundos), 0 se não está',
   registers: [registry],
-});
+}));
 
 /**
  * Latência do probe de saúde do Keycloak em ms.
@@ -70,20 +81,20 @@ export const keycloakAvailable = new Gauge({
  * Nota: isto é a latência do probe de saúde, não do endpoint de token.
  * (renomeado de keycloak_token_duration_ms — era nome enganador)
  */
-export const keycloakHealthProbeDurationMs = new Histogram({
+export const keycloakHealthProbeDurationMs = unico('keycloak_health_probe_duration_ms', () => new Histogram({
   name: 'keycloak_health_probe_duration_ms',
   help: 'Latência do probe de saúde do Keycloak em milissegundos (endpoint /health/live)',
   buckets: [10, 50, 100, 200, 500, 1000, 2000, 5000],
   registers: [registry],
-});
+}));
 
 /** Falhas de autenticação registadas no Keycloak. */
-export const keycloakFailuresTotal = new Counter({
+export const keycloakFailuresTotal = unico('keycloak_failures_total', () => new Counter({
   name: 'keycloak_failures_total',
   help: 'Total de falhas reportadas pelo Keycloak (erros de token, realm indisponível, etc.)',
   labelNames: ['reason'] as const,
   registers: [registry],
-});
+}));
 
 // ---------------------------------------------------------------------------
 // Saúde do Valkey (ADR-0019 §2 · ADR-0014)
@@ -91,31 +102,31 @@ export const keycloakFailuresTotal = new Counter({
 // ---------------------------------------------------------------------------
 
 /** 1 se o Valkey responde ao PING, 0 se não. */
-export const valkeyAvailable = new Gauge({
+export const valkeyAvailable = unico('valkey_available', () => new Gauge({
   name: 'valkey_available',
   help: '1 se o Valkey está acessível (probe PING de 30 em 30 segundos), 0 se não está',
   registers: [registry],
-});
+}));
 
 /** Latência das operações Valkey em ms. */
-export const valkeyOperationDurationMs = new Histogram({
+export const valkeyOperationDurationMs = unico('valkey_operation_duration_ms', () => new Histogram({
   name: 'valkey_operation_duration_ms',
   help: 'Latência de operações Valkey em milissegundos',
   labelNames: ['operation'] as const,
   buckets: [1, 2, 5, 10, 20, 50, 100, 500],
   registers: [registry],
-});
+}));
 
 /**
  * Número de vezes que o limitador de tráfego falhou aberto (fail-open).
  * Quando o Valkey não está disponível, o limitador permite o tráfego em vez
  * de bloquear tudo — é o comportamento seguro, mas deve ser monitorado.
  */
-export const valkeyCircuitBreakerOpenTotal = new Counter({
+export const valkeyCircuitBreakerOpenTotal = unico('valkey_circuit_breaker_open_total', () => new Counter({
   name: 'valkey_circuit_breaker_open_total',
   help: 'Número de vezes que o limitador de tráfego entrou em modo fail-open (Valkey indisponível)',
   registers: [registry],
-});
+}));
 
 // ---------------------------------------------------------------------------
 // Sinais de negócio (ADR-0019 §2)
@@ -123,40 +134,40 @@ export const valkeyCircuitBreakerOpenTotal = new Counter({
 // ---------------------------------------------------------------------------
 
 /** Total de vendas confirmadas por tenant. */
-export const negocioVendasTotal = new Counter({
+export const negocioVendasTotal = unico('negocio_vendas_total', () => new Counter({
   name: 'negocio_vendas_total',
   help: 'Total de vendas processadas por tenant',
   labelNames: ['tenant_id'] as const,
   registers: [registry],
-});
+}));
 
 /** Total de facturas emitidas por tenant. */
-export const negocioFaturasEmitidasTotal = new Counter({
+export const negocioFaturasEmitidasTotal = unico('negocio_faturas_emitidas_total', () => new Counter({
   name: 'negocio_faturas_emitidas_total',
   help: 'Total de facturas emitidas por tenant',
   labelNames: ['tenant_id'] as const,
   registers: [registry],
-});
+}));
 
 /** Total de webhooks Stripe que falharam o processamento. */
-export const negocioStripeWebhookFalhasTotal = new Counter({
+export const negocioStripeWebhookFalhasTotal = unico('negocio_stripe_webhook_falhas_total', () => new Counter({
   name: 'negocio_stripe_webhook_falhas_total',
   help: 'Total de webhooks Stripe que falharam o processamento',
   labelNames: ['event_type', 'tenant_id'] as const,
   registers: [registry],
-});
+}));
 
 /**
  * Gauge que sinaliza tarefas agendadas em falta.
  * 1 = a tarefa não correu na janela esperada; 0 = ok.
  * Definir a zero quando a tarefa corre com sucesso.
  */
-export const negocioTarefasAgendadasEmFalta = new Gauge({
+export const negocioTarefasAgendadasEmFalta = unico('negocio_tarefas_agendadas_em_falta', () => new Gauge({
   name: 'negocio_tarefas_agendadas_em_falta',
   help: '1 se a tarefa agendada não correu na janela esperada, 0 se correu',
   labelNames: ['tarefa', 'tenant_id'] as const,
   registers: [registry],
-});
+}));
 
 // ---------------------------------------------------------------------------
 // Função de registo HTTP (chamada por withApi e createSafeAction)

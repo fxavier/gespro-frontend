@@ -19,6 +19,7 @@ import type {
 import type { RegistarLancamentoContabilisticoInput } from '@/server/services/financas';
 import type { TipoSerieDocumento } from '@/server/services/financas';
 import type { Ctx, TxClient, PaginatedResult } from '@/server/services/types';
+import type { Prisma } from '@prisma/client';
 
 // Assegura que os tipos cross-WS D ficam visíveis nos type tests
 export type { RegistarLancamentoContabilisticoInput, TipoSerieDocumento, TxClient };
@@ -160,11 +161,24 @@ export interface AgingLinha {
 // Contrato do serviço
 // =====================================================================
 
+/** #705: KPIs da listagem de contas a pagar, por agregação. */
+export interface KpisContasPagar {
+  total: number;
+  /** O mesmo predicado de `listar({ vencidas: true })`. */
+  vencidas: number;
+  /** Contas `PAGA`. */
+  liquidadas: number;
+  /** Σ `valorRestante` das contas em `ESTADOS_CONTA_PAGAR_EM_DIVIDA`, vencidas ou não (#79). */
+  valorEmDivida: Prisma.Decimal;
+}
+
 export interface IContaPagarService {
   // ---- ContaPagar ----
   criar(input: CreateContaPagarInput, ctx: Ctx): Promise<ContaPagarDetalhe>;
   obter(id: string, ctx: Ctx): Promise<ContaPagarDetalhe>;
   listar(filtros: FilterContaPagarInput, ctx: Ctx): Promise<PaginatedResult<ContaPagarResumo>>;
+  /** #705: KPIs da listagem por agregação, sobre o mesmo `where` do `listar`. */
+  kpisContasPagar(ctx: Ctx): Promise<KpisContasPagar>;
   cancelar(id: string, motivo: string, ctx: Ctx): Promise<void>;
 
   /**

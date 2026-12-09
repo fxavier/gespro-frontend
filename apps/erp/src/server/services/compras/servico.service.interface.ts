@@ -27,6 +27,7 @@ import type {
   FilterContratoServicoSchema,
 } from '@/lib/validations/servicos';
 import type { Ctx, PaginatedResult } from '@/server/services/types';
+import type { ContagemPorStatus } from './compras.service.interface';
 import type { z } from 'zod';
 
 export type Dinheiro = number; // Decimal(18,2) — implementação usa Prisma.Decimal
@@ -184,6 +185,24 @@ export interface ContratoServicoDto {
 // Contrato do serviço
 // =====================================================================
 
+/** #705: KPIs da listagem de serviços. */
+export interface KpisServicos {
+  total: number;
+  ativos: number;
+  disponiveis: number;
+  /** Σ `Servico.totalVendas` (contagem, não dinheiro). */
+  totalVendas: number;
+}
+
+/** #705: KPIs da listagem de contratos de serviço. */
+export interface KpisContratos {
+  total: number;
+  ativos: number;
+  pausados: number;
+  /** O mesmo predicado de `contratosAExpirar(dias)` / `listarContratos({ expirandoEm })`. */
+  aExpirar: number;
+}
+
 export interface IServicoService {
   // ---- Categorias ----
   criarCategoria(input: CreateCategoriaServicoInput, ctx: Ctx): Promise<CategoriaServicoDto>;
@@ -200,6 +219,8 @@ export interface IServicoService {
   actualizarServico(id: string, input: UpdateServicoInput, ctx: Ctx): Promise<ServicoDetalhe>;
   obterServico(id: string, ctx: Ctx): Promise<ServicoDetalhe>;
   listarServicos(filtros: FilterServicoInput, ctx: Ctx): Promise<PaginatedResult<ServicoResumo>>;
+  /** #705: KPIs da listagem por agregação, sobre o mesmo `where` do `listarServicos`. */
+  kpisServicos(ctx: Ctx): Promise<KpisServicos>;
   arquivarServico(id: string, ctx: Ctx): Promise<void>;
 
   // ---- Técnicos ----
@@ -232,6 +253,8 @@ export interface IServicoService {
     filtros: FilterAgendamentoServicoInput,
     ctx: Ctx,
   ): Promise<PaginatedResult<AgendamentoResumo>>;
+  /** #705: contagens por estado, sobre o mesmo `where` do `listarAgendamentos`. */
+  contarAgendamentosPorStatus(ctx: Ctx): Promise<ContagemPorStatus<StatusAgendamento>>;
   /** Transição de estado com validação via TRANSICOES_AGENDAMENTO. */
   transitarAgendamento(
     id: string,
@@ -261,6 +284,8 @@ export interface IServicoService {
     filtros: z.infer<typeof FilterContratoServicoSchema>,
     ctx: Ctx,
   ): Promise<PaginatedResult<ContratoServicoDto>>;
+  /** #705: KPIs da listagem por agregação; «a expirar» com a antecedência dada em dias. */
+  kpisContratos(diasAntecedencia: number, ctx: Ctx): Promise<KpisContratos>;
   /** Renovar contrato com nova dataFim (baseada em periodicidade). */
   renovarContrato(id: string, ctx: Ctx): Promise<ContratoServicoDto>;
   obterContrato(id: string, ctx: Ctx): Promise<ContratoServicoDto>;

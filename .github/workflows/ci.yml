@@ -582,6 +582,7 @@ jobs:
   #         em /api/ready (o healthcheckPath do Railway).
   #    RATE_LIMIT_MEMORIA_EM_PRODUCAO=1: sem Valkey, a guarda de arranque do
   #    limitador (#552/#655) põe todos os pedidos a 500 — /api/health incluído.
+  #    AMBIENTE_PRODUCAO_INCOMPLETO=1: sem e-mail, S3 nem Stripe, a guarda do #735 idem.
   # ────────────────────────────────────────────────────────────────────────────
   image:
     name: Docker image (build + smoke)
@@ -600,6 +601,11 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      # #714: o hook de instrumentação liga as sondas — a do Valkey prova-se contra um real.
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
     env:
       IMAGEM: gespro-erp:ci
       # --network host: o contentor chega ao Postgres de serviço por localhost.
@@ -626,6 +632,7 @@ jobs:
           docker run -d --name erp-smoke --network host \
             -e NODE_ENV=production \
             -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
             -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
             -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
             -e NEXTAUTH_URL=http://localhost:3000 \
@@ -657,6 +664,73 @@ jobs:
             echo "$rota → $code: $(cat /tmp/corpo 2>/dev/null || true)"
             test "$ok" = "1" || { docker logs erp-smoke; echo "::error::$rota não respondeu 200"; exit 1; }
           done
+
+      # #714: o hook de instrumentação tem de correr NA IMAGEM (standalone). Sem ele, a guarda do
+      # #552 não actua e as sondas nunca correm — e os passos acima passavam na mesma, porque
+      # levam RATE_LIMIT_MEMORIA_EM_PRODUCAO=1.
+      - name: Guarda de arranque do limitador corre na imagem (#714)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-sem-limitador --network host \
+            -e NODE_ENV=production -e PORT=3001 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3001 \
+            "$IMAGEM"
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3001/api/health || true)"
+            [ "$code" != "000" ] && break
+            sleep 2
+          done
+          docker logs erp-sem-limitador 2>&1 | tail -n 20
+          test "$code" = "500" || { echo "::error::sem RATE_LIMIT_DRIVER /api/health deu $code, esperado 500 (#714)"; exit 1; }
+          docker logs erp-sem-limitador 2>&1 | grep -F "[rate-limit] Em produção o limitador tem de ser partilhado" > /dev/null \
+            || { echo "::error::o hook de instrumentação não correu na imagem (#714)"; exit 1; }
+          docker rm -f erp-sem-limitador
+
+      - name: Sondas activas na imagem — valkey_available 1 (#714)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-valkey --network host \
+            -e NODE_ENV=production -e PORT=3002 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
+            -e RATE_LIMIT_DRIVER=valkey -e VALKEY_URL=redis://localhost:6379 \
+            -e METRICS_SECRET=ci-metrics-secret \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3002 \
+            "$IMAGEM"
+          ok=0
+          for _ in $(seq 1 30); do
+            if curl -s -H 'Authorization: Bearer ci-metrics-secret' http://localhost:3002/api/metrics \
+                 | grep -E '^valkey_available(\{[^}]*\})? 1$' > /dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          test "$ok" = "1" || { docker logs erp-valkey 2>&1 | tail -n 40; echo "::error::valkey_available não chegou a 1 em 60 s (#714)"; exit 1; }
+          docker rm -f erp-valkey
+
+      - name: Ambiente incompleto falha e nomeia a variável (#735)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-sem-ambiente --network host \
+            -e NODE_ENV=production -e PORT=3003 -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3003 \
+            "$IMAGEM"
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3003/api/health || true)"
+            [ "$code" != "000" ] && break
+            sleep 2
+          done
+          docker logs erp-sem-ambiente 2>&1 | tail -n 20
+          test "$code" = "500" || { echo "::error::sem STORAGE_DRIVER /api/health deu $code, esperado 500 (#735)"; exit 1; }
+          docker logs erp-sem-ambiente 2>&1 | grep -F "STORAGE_DRIVER tem de ser" > /dev/null \
+            || { echo "::error::a guarda de ambiente não nomeou STORAGE_DRIVER (#735)"; exit 1; }
+          docker rm -f erp-sem-ambiente
 
       - name: Logs do contentor
         if: always()

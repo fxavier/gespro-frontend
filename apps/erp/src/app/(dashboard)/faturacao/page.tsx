@@ -29,22 +29,13 @@ const n = (v: any) => parseFloat(v?.toString() ?? '0');
 
 async function KpisSection({ tenantId, userId }: { tenantId: string; userId: string }) {
   try {
-    const [todasResult, pagasResult, pendenteResult] = await Promise.all([
-      runWithTenantContext({ tenantId, userId }, () =>
-        faturacaoService.listarFaturas({ take: 1000 } as any, { tenantId, userId })
-      ),
-      runWithTenantContext({ tenantId, userId }, () =>
-        faturacaoService.listarFaturas({ status: 'PAGA', take: 1000 } as any, { tenantId, userId })
-      ),
-      runWithTenantContext({ tenantId, userId }, () =>
-        faturacaoService.listarFaturas({ status: 'EMITIDA', take: 1000 } as any, { tenantId, userId })
-      ),
-    ]);
-
-    const totalFaturado = todasResult.items.reduce((s: number, f: any) => s + n(f.total), 0);
-    const totalPago = pagasResult.items.reduce((s: number, f: any) => s + n(f.total), 0);
-    const totalPendente = pendenteResult.items.reduce((s: number, f: any) => s + n(f.total), 0);
-    const nVencidas = todasResult.items.filter((f: any) => f.status === 'VENCIDA').length;
+    const kpis = await runWithTenantContext({ tenantId, userId }, () =>
+      faturacaoService.kpisFaturas({ tenantId, userId })
+    );
+    const totalFaturado = kpis.totalFaturado.toNumber();
+    const totalPago = kpis.totalPago.toNumber();
+    const totalPendente = kpis.totalPendente.toNumber();
+    const nVencidas = kpis.vencidas;
 
     return (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

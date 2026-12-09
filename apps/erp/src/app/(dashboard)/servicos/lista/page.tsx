@@ -46,40 +46,29 @@ const FILTROS_DEFAULT: FiltroServicoUrl = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function ServicosKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
-  const [todos, ativos, disponiveis] = await Promise.all([
-    runWithTenantContext({ tenantId, userId }, () =>
-      servicoService.listarServicos({ take: 1000, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-    ),
-    runWithTenantContext({ tenantId, userId }, () =>
-      servicoService.listarServicos({ ativo: true, take: 1000, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-    ),
-    runWithTenantContext({ tenantId, userId }, () =>
-      servicoService.listarServicos({ disponivel: true, take: 1000, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-    ),
-  ]);
-
-  const totalVendas = todos.items.reduce((sum, s) => sum + s.totalVendas, 0);
+  const ctx = { tenantId, userId };
+  const kpis = await runWithTenantContext(ctx, () => servicoService.kpisServicos(ctx));
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard
         title="Total de Serviços"
-        value={String(todos.items.length)}
+        value={String(kpis.total)}
         icon={<Wrench className="h-5 w-5" />}
       />
       <KpiCard
         title="Serviços Activos"
-        value={String(ativos.items.length)}
+        value={String(kpis.ativos)}
         icon={<CheckCircle className="h-5 w-5" />}
       />
       <KpiCard
         title="Disponíveis"
-        value={String(disponiveis.items.length)}
+        value={String(kpis.disponiveis)}
         icon={<Clock className="h-5 w-5" />}
       />
       <KpiCard
         title="Total de Vendas"
-        value={String(totalVendas)}
+        value={String(kpis.totalVendas)}
         icon={<TrendingUp className="h-5 w-5" />}
       />
     </div>
