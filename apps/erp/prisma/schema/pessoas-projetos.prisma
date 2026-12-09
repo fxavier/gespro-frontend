@@ -747,6 +747,7 @@ model Payroll {
   @@index([tenantId, status])
   @@index([tenantId, colaboradorId])
   @@index([tenantId, folhaId])
+  @@index([folhaId]) // include do Prisma sem tenantId (#711)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1112,6 +1113,7 @@ model ComponenteBOM {
   @@index([tenantId, estruturaProdutoId])
   @@index([tenantId, componenteProdutoId])
   @@index([componentePaiId])
+  @@index([estruturaProdutoId]) // include do Prisma sem tenantId (#711)
 }
 
 model Roteiro {
@@ -1280,6 +1282,7 @@ model ConsumoProducao {
 
   @@index([tenantId, ordemProducaoId])
   @@index([tenantId, produtoId])
+  @@index([ordemProducaoId]) // include do Prisma sem tenantId (#711)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1360,6 +1363,7 @@ model LinhaPayroll {
   payroll Payroll @relation(fields: [payrollId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, payrollId])
+  @@index([payrollId]) // include do Prisma sem tenantId (#711)
 }
 
 // Taxa contributiva do INSS versionada por vigência.

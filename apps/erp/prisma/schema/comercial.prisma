@@ -415,6 +415,7 @@ model ItemVenda {
 
   @@index([tenantId, vendaId])
   @@index([produtoId])
+  @@index([vendaId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Pagamento associado a uma venda — criado na mesma transacção que a Venda.
@@ -431,6 +432,7 @@ model PagamentoVenda {
   venda      Venda               @relation(fields: [vendaId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, vendaId])
+  @@index([vendaId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Trilho de auditoria das transições de estado de Venda — append-only.
@@ -447,6 +449,7 @@ model HistoricoEstadoVenda {
   venda        Venda       @relation(fields: [vendaId], references: [id])
 
   @@index([tenantId, vendaId, createdAt])
+  @@index([vendaId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Regras de cálculo de comissão por vendedor, categoria ou período.
@@ -503,6 +506,7 @@ model Comissao {
   @@index([tenantId, vendaId])
   @@index([tenantId, status])
   @@index([tenantId, pagoEm])
+  @@index([vendaId]) // include do Prisma sem tenantId (#711)
 }
 
 // ── WS-10: Encomendas, Devoluções, Trocas, Vendedores ──────────────────────
@@ -587,6 +591,7 @@ model ItemEncomenda {
 
   @@index([tenantId, encomendaId])
   @@index([produtoId])
+  @@index([encomendaId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Devolução de venda — append-only; correcção da fatura original via nota de crédito.
@@ -643,6 +648,7 @@ model ItemDevolucao {
 
   @@index([tenantId, devolucaoId])
   @@index([produtoId])
+  @@index([devolucaoId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Troca: devolução + nova venda atómica.
