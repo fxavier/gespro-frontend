@@ -3,10 +3,9 @@
  * Vista global de todos os documentos, ordenados por criticidade.
  */
 
-import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { FileText, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
-import { auth } from '@/lib/auth';
+import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { listarDocumentosViaturasPagina } from '@/server/services/operacoes/viatura.service';
 import { EstadoDocumento } from '@prisma/client';
 import { PageHeader } from '@/components/patterns';
@@ -47,13 +46,9 @@ const ESTADO_ORDER: Record<EstadoDocumento, number> = {
 };
 
 export default async function DocumentosViaturaPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/auth/login');
+  const { tenantId, userId } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId } = session.user;
-
-  // `tenantId` da sessão tal como a página o lia (sem `exigirSessaoDeTenant`).
-  const documentos = await listarDocumentosViaturasPagina({ tenantId: tenantId as string, userId });
+  const documentos = await listarDocumentosViaturasPagina({ tenantId, userId });
 
   // Sort by criticidade: EXPIRADO → PROXIMO_EXPIRAR → VALIDO
   const sorted = [...documentos].sort(

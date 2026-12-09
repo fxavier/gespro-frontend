@@ -2,10 +2,10 @@
  * Detalhe de Manutenção de Viatura — Server Component (NUNCA 'use client').
  */
 
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { Wrench, Calendar, Car } from 'lucide-react';
-import { auth } from '@/lib/auth';
+import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { obterManutencaoViaturaDetalhe } from '@/server/services/operacoes/viatura.service';
 import { TipoManutencaoViatura } from '@prisma/client';
 import { PageHeader, DetailShell } from '@/components/patterns';
@@ -23,14 +23,10 @@ interface PageProps {
 }
 
 export default async function ManutencaoDetalhePage({ params }: PageProps) {
-  const session = await auth();
-  if (!session?.user) redirect('/auth/login');
-
-  const { tenantId, id: userId } = session.user;
+  const { tenantId, userId } = await exigirSessaoDeTenant();
   const { id } = await params;
 
-  // `tenantId` da sessão tal como a página o lia (sem `exigirSessaoDeTenant`).
-  const manutencao = await obterManutencaoViaturaDetalhe(id, { tenantId: tenantId as string, userId });
+  const manutencao = await obterManutencaoViaturaDetalhe(id, { tenantId, userId });
 
   if (!manutencao) notFound();
 

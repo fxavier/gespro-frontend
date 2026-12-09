@@ -3,10 +3,9 @@
  * Vista global de todos os documentos, ordenados por criticidade.
  */
 
-import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { FileText, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
-import { auth } from '@/lib/auth';
+import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { listarDocumentosMotoristasPagina } from '@/server/services/operacoes/motorista.service';
 import { EstadoDocumento } from '@prisma/client';
 import { PageHeader } from '@/components/patterns';
@@ -43,13 +42,9 @@ const ESTADO_ORDER: Record<EstadoDocumento, number> = {
 };
 
 export default async function DocumentosMotoristasPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/auth/login');
+  const { tenantId, userId } = await exigirSessaoDeTenant();
 
-  const { tenantId, id: userId } = session.user;
-
-  // `tenantId` da sessão tal como a página o lia (sem `exigirSessaoDeTenant`).
-  const documentos = await listarDocumentosMotoristasPagina({ tenantId: tenantId as string, userId });
+  const documentos = await listarDocumentosMotoristasPagina({ tenantId, userId });
 
   const sorted = [...documentos].sort(
     (a, b) => ESTADO_ORDER[a.estado] - ESTADO_ORDER[b.estado]
