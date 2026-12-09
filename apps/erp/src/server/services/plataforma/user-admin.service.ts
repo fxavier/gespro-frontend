@@ -233,7 +233,8 @@ async function exigirPermissoesDelegaveis(
   mensagem = 'Não pode conceder permissões que não tem',
 ): Promise<void> {
   const actor = await prismaBase.user.findFirst({
-    where: { id: ctx.userId, tenantId: ctx.tenantId, deletedAt: null },
+    // #706: um actor desactivado não domina ninguém, nem na janela de 15 min do JWT.
+    where: { id: ctx.userId, tenantId: ctx.tenantId, deletedAt: null, ativo: true },
     include: USER_INCLUDE,
   });
   const doActor = new Set(actor ? mapUser(actor as unknown as PrismaUserWithRoles).permissoes : []);
@@ -592,7 +593,6 @@ export const userAdminService: IUserAdminService = {
 
   async atribuirRoles(input: AssignRoleInput, ctx: Ctx) {
     const user = await findUser(input.userId, ctx);
-    await exigirAlvoDominado(user, ctx); // #706: o «antes» — não se rebaixa quem tem mais
     await exigirPermissoesDelegaveis(await permissoesDosPapeis(input.roleIds, ctx), ctx); // #181: o «depois»
 
     const roles = await prismaBase.role.findMany({
@@ -615,6 +615,9 @@ export const userAdminService: IUserAdminService = {
         'Não é possível retirar o papel ADMIN ao último administrador da empresa',
       );
     }
+    // #706: o «antes» — não se rebaixa quem tem mais. Depois do ULTIMO_ADMIN, que é a
+    // mensagem mais útil quando as duas recusam (contrato do #176).
+    await exigirAlvoDominado(user, ctx);
 
     await prismaBase.$transaction(async (tx) => {
       await tx.userRole.deleteMany({ where: { userId: input.userId } });
