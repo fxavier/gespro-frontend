@@ -504,9 +504,8 @@ export async function listar(
             : {}),
         },
         select: CONTAGEM_SEL,
-        orderBy: { dataAbertura: 'desc' },
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { dataAbertura: 'desc' } },
   );
   return { items: page.items.map(mapContagem), nextCursor: page.nextCursor };
 }

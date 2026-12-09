@@ -259,10 +259,9 @@ export const CentroTrabalhoService = {
               ? { OR: [{ nome: { contains: filter.search, mode: 'insensitive' } }, { codigo: { contains: filter.search, mode: 'insensitive' } }] }
               : {}),
           },
-          // Como a BOM e o roteiro: os mais recentes primeiro (id desempata, o cursor é por id).
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
-      { cursor: filter.cursor, take: filter.take },
+      // Como a BOM e o roteiro: os mais recentes primeiro (o `paginate` desempata pelo id).
+      { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
     );
   },
 };
@@ -433,9 +432,8 @@ export const EstruturaProdutoService = {
               ? { OR: [{ nome: { contains: filter.search, mode: 'insensitive' } }, { codigo: { contains: filter.search, mode: 'insensitive' } }] }
               : {}),
           },
-          orderBy: { createdAt: 'desc' },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
     );
   },
 };
@@ -557,9 +555,8 @@ export const RoteiroService = {
               ? { OR: [{ nome: { contains: filter.search, mode: 'insensitive' } }, { codigo: { contains: filter.search, mode: 'insensitive' } }] }
               : {}),
           },
-          orderBy: { createdAt: 'desc' },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
     );
   },
 };
@@ -993,10 +990,9 @@ export const OrdemProducaoService = {
               ? { OR: [{ numero: { contains: filter.search, mode: 'insensitive' } }, { nomeProduto: { contains: filter.search, mode: 'insensitive' } }] }
               : {}),
           },
-          orderBy: { createdAt: 'desc' },
           select: { id: true, numero: true, nomeProduto: true, status: true, prioridade: true, progresso: true, dataPrevisaoFim: true },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
     );
   },
 

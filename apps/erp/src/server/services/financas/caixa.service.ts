@@ -398,9 +398,8 @@ export async function listarSessoes(
               }
             : {}),
         },
-        orderBy: { dataAbertura: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataAbertura: 'desc' } },
   )) as unknown as PaginacaoCaixa<SessaoCaixa>;
 
   // #92: sessões ABERTAS mostram entradas/saídas derivadas dos movimentos.
@@ -494,9 +493,8 @@ export async function listarMovimentos(
               }
             : {}),
         },
-        orderBy: { dataMovimento: 'asc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataMovimento: 'asc' } },
   ) as unknown as Promise<PaginacaoCaixa<MovimentoCaixa>>;
 }
 

@@ -85,9 +85,8 @@ export async function listarLocalizacoes(
           deletedAt: null,
         },
         select: LOC_SELECT,
-        orderBy: { nome: 'asc' },
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { nome: 'asc' } },
   );
   return { items: page.items.map(mapLoc), nextCursor: page.nextCursor };
 }
@@ -184,9 +183,8 @@ export async function listarSaldos(
           produto: { select: { sku: true, nome: true, unidadeMedida: true } },
           localizacao: { select: { nome: true } },
         },
-        orderBy: [{ localizacao: { nome: 'asc' } }, { id: 'asc' }],
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: [{ localizacao: { nome: 'asc' } }, { id: 'asc' }] },
   );
   return {
     items: page.items.map((s) => ({
@@ -391,9 +389,8 @@ export async function listarMovimentos(
           } : {}),
         },
         select: MOV_SELECT,
-        orderBy: { createdAt: 'desc' },
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
   );
   return { items: page.items.map(mapMov), nextCursor: page.nextCursor };
 }

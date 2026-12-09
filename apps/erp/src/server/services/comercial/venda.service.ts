@@ -1007,7 +1007,7 @@ export class VendaService implements IVendaService {
   }
 
   async listar(filtros: FilterVendaInput, ctx: Ctx): Promise<PaginatedVendas> {
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.venda.findMany({
           ...args,
@@ -1034,10 +1034,9 @@ export class VendaService implements IVendaService {
                 }
               : {}),
           },
-          orderBy: { [filtros.orderBy]: filtros.order } as Prisma.VendaOrderByWithRelationInput,
           include: { cliente: { select: { nome: true } } },
         }) as Promise<{ id: string }[]>,
-      { cursor: filtros.cursor, take: filtros.take },
+      { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } as Prisma.VendaOrderByWithRelationInput },
     );
 
     return {

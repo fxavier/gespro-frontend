@@ -349,9 +349,8 @@ export const contaPagarService: IContaPagarService = {
       (a) => db.contaPagar.findMany({
         ...a, where,
         include: { fornecedor: { select: { nome: true } } },
-        orderBy: { [orderBy]: orderDir },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({ items: p.items.map(toContaPagarResumo), nextCursor: p.nextCursor }));
   },
 
@@ -562,8 +561,8 @@ export const contaPagarService: IContaPagarService = {
       ...(status ? { status } : {}),
     };
     return paginate(
-      (a) => db.pagamento.findMany({ ...a, where, orderBy: { dataPagamento: 'desc' } }),
-      { cursor, take },
+      (a) => db.pagamento.findMany({ ...a, where }),
+      { cursor, take, orderBy: { dataPagamento: 'desc' } },
     ).then((p: any) => ({ items: p.items.map(toPagamentoDto), nextCursor: p.nextCursor }));
   },
 

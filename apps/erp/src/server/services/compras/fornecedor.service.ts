@@ -205,8 +205,8 @@ export const fornecedorService: IFornecedorService = {
     // cliente cru, com o tenant explícito no `where` (acima).
     const cliente = arquivados ? (prismaBase as unknown as PrismaClient) : db;
     return paginate(
-      (a) => cliente.fornecedor.findMany({ ...a, where, orderBy: { createdAt: 'desc' } }),
-      { cursor, take },
+      (a) => cliente.fornecedor.findMany({ ...a, where }),
+      { cursor, take, orderBy: { createdAt: 'desc' } },
     ).then((p: any) => ({ items: p.items.map(toFornecedorResumo), nextCursor: p.nextCursor }));
   },
 

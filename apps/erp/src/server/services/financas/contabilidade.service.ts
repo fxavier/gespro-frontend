@@ -859,9 +859,8 @@ export async function listarContas(
             ? { OR: [{ nome: { contains: filtro.search, mode: 'insensitive' } }, { codigo: { contains: filtro.search } }] }
             : {}),
         },
-        orderBy: { codigo: 'asc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { codigo: 'asc' } },
   ) as unknown as Promise<PaginacaoContabilidade<ContaPGC>>;
 }
 
@@ -946,9 +945,8 @@ export async function listarCentrosCusto(filtro: FiltroCentroCustoInput, ctx: Ct
           ...(filtro.tipo ? { tipo: filtro.tipo } : {}),
           ...(filtro.ativo !== undefined ? { ativo: filtro.ativo } : {}),
         },
-        orderBy: { codigo: 'asc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { codigo: 'asc' } },
   ) as unknown as Promise<PaginacaoContabilidade<CentroCusto>>;
 }
 
@@ -1431,9 +1429,8 @@ export async function listarLancamentos(filtro: FiltroLancamentoInput, ctx: Ctx)
           },
           diario: { select: { id: true, codigo: true, nome: true, tipo: true } },
         },
-        orderBy: { data: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { data: 'desc' } },
   ) as unknown as Promise<PaginacaoContabilidade<LancamentoComPartidas>>;
 }
 

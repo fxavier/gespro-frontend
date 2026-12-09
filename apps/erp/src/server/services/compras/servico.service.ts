@@ -223,10 +223,9 @@ export const servicoService: IServicoService = {
       (a) => db.servico.findMany({
         ...a, where,
         include: { categoriaServico: { select: { nome: true } } },
-        // `id` desempata: o cursor precisa de uma ordem estável.
-        orderBy: [{ [orderBy]: orderDir }, { id: 'asc' }],
       }),
-      { cursor, take },
+      // `id` desempata: o cursor precisa de uma ordem estável.
+      { cursor, take, orderBy: [{ [orderBy]: orderDir }, { id: 'asc' }] },
     ).then((p: any) => ({ items: p.items.map(toServicoResumo), nextCursor: p.nextCursor }));
   },
 
@@ -257,8 +256,8 @@ export const servicoService: IServicoService = {
       ...(typeof disponivel === 'boolean' ? { disponivel } : {}),
     };
     return paginate(
-      (a) => db.tecnicoServico.findMany({ ...a, where, orderBy: { nome: 'asc' } }),
-      { cursor, take },
+      (a) => db.tecnicoServico.findMany({ ...a, where }),
+      { cursor, take, orderBy: { nome: 'asc' } },
     ).then((p: any) => ({ items: p.items.map(toTecnicoDto), nextCursor: p.nextCursor }));
   },
 
@@ -330,9 +329,8 @@ export const servicoService: IServicoService = {
       (a) => db.agendamentoServico.findMany({
         ...a, where,
         include: { servico: { select: { nome: true } } },
-        orderBy: { dataAgendamento: 'asc' },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { dataAgendamento: 'asc' } },
     ).then((p: any) => ({ items: p.items.map(toAgendamentoResumo), nextCursor: p.nextCursor }));
   },
 
@@ -409,8 +407,8 @@ export const servicoService: IServicoService = {
     const { status, cursor, take = 25 } = filtros as any;
     const where: any = { tenantId: ctx.tenantId, ...(status ? { status } : {}) };
     return paginate(
-      (a) => db.contratoServico.findMany({ ...a, where, orderBy: { dataFim: 'asc' } }),
-      { cursor, take },
+      (a) => db.contratoServico.findMany({ ...a, where }),
+      { cursor, take, orderBy: { dataFim: 'asc' } },
     ).then((p: any) => ({ items: p.items.map(toContratoDto), nextCursor: p.nextCursor }));
   },
 

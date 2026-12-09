@@ -1145,10 +1145,9 @@ export const PayrollService = {
         prisma.folhaPagamento.findMany({
           ...a,
           where,
-          orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }],
           include: { _count: { select: { payrolls: true } } },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }] },
     );
   },
 
@@ -1166,7 +1165,6 @@ export const PayrollService = {
         prisma.payroll.findMany({
           ...a,
           where,
-          orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }, { createdAt: 'desc' }],
           select: {
             id: true,
             colaboradorId: true,
@@ -1178,7 +1176,7 @@ export const PayrollService = {
             colaborador: { select: { nome: true } },
           },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }, { createdAt: 'desc' }] },
     );
   },
 

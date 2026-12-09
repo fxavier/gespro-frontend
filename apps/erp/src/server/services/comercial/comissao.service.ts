@@ -198,7 +198,7 @@ export class ComissaoService implements IComissaoService {
     filtro: FilterRegraComissaoInput,
     ctx: Ctx,
   ): Promise<PaginatedRegrasComissao> {
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.regraComissao.findMany({
           ...args,
@@ -207,9 +207,8 @@ export class ComissaoService implements IComissaoService {
             ...(filtro.vendedorId ? { vendedorId: filtro.vendedorId } : {}),
             ...(filtro.ativa !== undefined ? { ativa: filtro.ativa } : {}),
           },
-          orderBy: { prioridade: 'asc' },
         }) as Promise<{ id: string }[]>,
-      { cursor: filtro.cursor, take: filtro.take },
+      { cursor: filtro.cursor, take: filtro.take, orderBy: { prioridade: 'asc' } },
     );
 
     return {
@@ -391,7 +390,7 @@ export class ComissaoService implements IComissaoService {
   // --- Gestão ---
 
   async listar(filtro: FilterComissaoInput, ctx: Ctx): Promise<PaginatedComissoes> {
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.comissao.findMany({
           ...args,
@@ -407,9 +406,8 @@ export class ComissaoService implements IComissaoService {
                 }
               : {}),
           },
-          orderBy: { [filtro.orderBy]: filtro.order } as Prisma.ComissaoOrderByWithRelationInput,
         }) as Promise<{ id: string }[]>,
-      { cursor: filtro.cursor, take: filtro.take },
+      { cursor: filtro.cursor, take: filtro.take, orderBy: { [filtro.orderBy]: filtro.order } as Prisma.ComissaoOrderByWithRelationInput },
     );
 
     return {
