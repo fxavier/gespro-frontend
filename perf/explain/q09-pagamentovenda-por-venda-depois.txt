@@ -1,12 +1,11 @@
                                                                    QUERY PLAN                                                                    
 -------------------------------------------------------------------------------------------------------------------------------------------------
- Index Scan using "PagamentoVenda_vendaId_idx" on "PagamentoVenda"  (cost=0.42..8.44 rows=1 width=148) (actual time=0.036..0.036 rows=1 loops=1)
-   Index Cond: ("vendaId" = 'caf529c305738629b8ecbd4cb'::text)
+ Index Scan using "PagamentoVenda_vendaId_idx" on "PagamentoVenda"  (cost=0.42..8.44 rows=1 width=148) (actual time=0.033..0.034 rows=1 loops=1)
+   Index Cond: ("vendaId" = 'c733f4036b18460522b247274'::text)
    Buffers: shared hit=4
  Planning:
-   Buffers: shared hit=156 read=1
-   I/O Timings: shared read=1.005
- Planning Time: 2.505 ms
- Execution Time: 0.123 ms
-(8 rows)
+   Buffers: shared hit=157 read=1
+ Planning Time: 1.256 ms
+ Execution Time: 0.110 ms
+(7 rows)
 
