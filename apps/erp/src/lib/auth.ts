@@ -20,7 +20,7 @@ import {
   plataformaAdminDoToken,
 } from '@/server/auth/direct-grant';
 import type { JWT } from 'next-auth/jwt';
-import { loginLimiter } from '@/server/security/rate-limiter';
+import { registarFalhaLogin, verificarLimiteLogin } from '@/server/security/limite-login';
 import { ipDoCliente } from '@/server/security/ip-cliente';
 import { createElement, type ReactElement } from 'react';
 import { redirect } from 'next/navigation';
@@ -244,24 +244,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const palavraPasse = typeof raw?.palavraPasse === 'string' ? raw.palavraPasse : '';
         if (!identificador || !palavraPasse) throw new RecusaLogin('credenciais');
 
-        // Limite antes de tocar no Keycloak (ADR-0029 §4). Duas chaves: o IP
-        // trava quem varre contas, o identificador trava quem martela uma.
+        // Limite antes de tocar no Keycloak (ADR-0029 §4). O IP trava quem
+        // varre contas; a conta trava quem martela uma, mas só nos IPs que já
+        // falharam contra ela (#738). Baldes partilhados com a mudança de
+        // palavra-passe — as chaves e a regra vivem em `limite-login.ts`.
         //
-        // `check` agora e `increment` SÓ na falha — de propósito. Contar
+        // Verificar agora e registar SÓ a falha — de propósito. Contar
         // logins com êxito puniria o escritório inteiro atrás de um NAT e a
         // pessoa que entra em três dispositivos. Força bruta é sobre falhas.
         // IP pelo proxy de confiança, nunca o 1.º valor do XFF (#552).
         const ip = ipDoCliente(req?.headers);
-        const chaveIp = `${ip}::login`;
-        const chaveConta = `${identificador.toLowerCase()}::login`;
-
-        const [porIp, porConta] = await Promise.all([
-          loginLimiter.check(chaveIp),
-          loginLimiter.check(chaveConta),
-        ]);
-        if (porIp.limited || porConta.limited) {
+        const limite = await verificarLimiteLogin(ip, identificador);
+        if (limite.limitado) {
           logger.warn(
-            { ip, identificador, porIp: porIp.limited, porConta: porConta.limited },
+            { ip, identificador, porIp: limite.porIp, porConta: limite.porConta },
             '[auth] tentativas de início de sessão limitadas',
           );
           // «Credenciais» de propósito: dizer «está bloqueado» confirmaria a
@@ -274,10 +270,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           // Indisponibilidade do Keycloak não é tentativa falhada: seria o
           // produto a bloquear-se a si próprio durante uma avaria.
           if (kc.motivo !== 'indisponivel') {
-            await Promise.all([
-              loginLimiter.increment(chaveIp),
-              loginLimiter.increment(chaveConta),
-            ]);
+            await registarFalhaLogin(ip, identificador);
           }
           throw new RecusaLogin(kc.motivo);
         }
