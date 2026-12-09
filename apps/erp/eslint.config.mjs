@@ -20,6 +20,24 @@ const eslintConfig = [
       "local/use-server-needs-safe-action": "error",
     },
   },
+  // #712 (D4): a ordem de uma listagem paginada passa pelo `paginate` (`{ orderBy }` nas
+  // opções), que lhe acrescenta o `id` a desempatar. Um `orderBy` escrito à mão no
+  // `findMany` do callback esconde-o — e com uma ordem não-única o Prisma lê a tabela
+  // inteira do tenant para posicionar o cursor.
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.name='paginate'] > :function CallExpression[callee.property.name='findMany'] > ObjectExpression > Property[key.name='orderBy']",
+          message:
+            "Passa a ordem nas opções do paginate (`{ cursor, take, orderBy }`) e espalha `...args` no findMany: só assim leva o `id` a desempatar (#712).",
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;

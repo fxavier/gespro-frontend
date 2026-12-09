@@ -225,10 +225,9 @@ export const ColaboradorService = {
               ? { OR: [{ nome: { contains: filter.search, mode: 'insensitive' } }, { codigo: { contains: filter.search, mode: 'insensitive' } }] }
               : {}),
           },
-          orderBy: { nome: 'asc' },
           select: { id: true, codigo: true, nome: true, status: true, departamentoId: true, cargoId: true, email: true },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { nome: 'asc' } },
     );
   },
 
@@ -556,10 +555,9 @@ export const AusenciaService = {
             ...(filter.dataInicio ? { dataInicio: { gte: filter.dataInicio } } : {}),
             ...(filter.dataFim ? { dataFim: { lte: filter.dataFim } } : {}),
           },
-          orderBy: { dataInicio: 'desc' },
           select: { id: true, colaboradorId: true, tipo: true, status: true, dataInicio: true, dataFim: true, diasAusencia: true },
         }),
-      { cursor: filter.cursor, take: filter.take ?? 25 },
+      { cursor: filter.cursor, take: filter.take ?? 25, orderBy: { dataInicio: 'desc' } },
     );
   },
 };
@@ -631,9 +629,8 @@ export const AssiduidadeService = {
               : {}),
           },
           include: { colaborador: { select: { nome: true } } },
-          orderBy: { data: 'desc' },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { data: 'desc' } },
     );
   },
 
@@ -773,9 +770,8 @@ export const AvaliacaoService = {
             colaborador: { select: { nome: true } },
             avaliador: { select: { nome: true } },
           },
-          orderBy: { dataInicio: 'desc' },
         }),
-      { cursor: filter.cursor, take: filter.take ?? 25 },
+      { cursor: filter.cursor, take: filter.take ?? 25, orderBy: { dataInicio: 'desc' } },
     );
   },
 
@@ -927,10 +923,9 @@ export const FormacaoService = {
             ...(filter.status ? { status: filter.status as never } : {}),
             ...(filter.search ? { titulo: { contains: filter.search, mode: 'insensitive' } } : {}),
           },
-          orderBy: { dataInicio: 'asc' },
           select: { id: true, titulo: true, status: true, dataInicio: true, dataFim: true, vagasDisponiveis: true, _count: { select: { participantes: true } } },
         }),
-      { cursor: filter.cursor, take: filter.take ?? 25 },
+      { cursor: filter.cursor, take: filter.take ?? 25, orderBy: { dataInicio: 'asc' } },
     );
   },
 

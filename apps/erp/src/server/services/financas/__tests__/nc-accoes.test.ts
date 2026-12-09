@@ -70,11 +70,14 @@ function corresponde(row: Row, where: Row | undefined): boolean {
   return true;
 }
 
-const MODELOS = ['notaCredito', 'fatura', 'periodoContabil', 'apuramentoIva', 'lancamento'] as const;
+// #708: `user` (autor do trilho) e `auditLog` (o trilho, na mesma tx — reverte com ela).
+const MODELOS = ['notaCredito', 'fatura', 'periodoContabil', 'apuramentoIva', 'lancamento', 'user', 'auditLog'] as const;
 type Modelo = (typeof MODELOS)[number];
 
 class Duplo {
-  tabelas: Record<Modelo, Row[]> = { notaCredito: [], fatura: [], periodoContabil: [], apuramentoIva: [], lancamento: [] };
+  tabelas: Record<Modelo, Row[]> = {
+    notaCredito: [], fatura: [], periodoContabil: [], apuramentoIva: [], lancamento: [], user: [], auditLog: [],
+  };
   registo: Entrada[] = [];
 
   semear(modelo: Modelo, r: Row): Row {
@@ -152,6 +155,17 @@ class Duplo {
   readonly periodoContabil = this.tabela('periodoContabil');
   readonly apuramentoIva = this.tabela('apuramentoIva');
   readonly lancamento = this.tabela('lancamento');
+  readonly user = this.tabela('user');
+  /** #708: o trilho é a única escrita em lote permitida — `registarAuditoriaEmTx` grava-o com `createMany`. */
+  readonly auditLog = {
+    ...this.tabela('auditLog'),
+    createMany: async (args: Row) => {
+      const data = args.data as Row[];
+      this.registo.push({ tipo: 'escrita', modelo: 'auditLog', op: 'createMany', data: { linhas: data.length } });
+      this.tabelas.auditLog.push(...data.map((r, i) => ({ id: `audit-${this.tabelas.auditLog.length + i + 1}`, ...r })));
+      return { count: data.length };
+    },
+  };
 
   /** Devolve a linha trancada quando um id e o tenant dela aparecem nos valores do SQL. */
   private linhaTrancada(valores: unknown[]): Row[] {

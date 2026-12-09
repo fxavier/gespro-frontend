@@ -560,14 +560,13 @@ export class DevolucaoService {
       }),
     };
 
-    const result = await paginate<{ id: string }>(
+    const result = await paginate(
       (args) =>
         prismaBase.devolucao.findMany({
           ...args,
           where,
-          orderBy: { [orderBy]: order },
         }) as Promise<{ id: string }[]>,
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: order } },
     );
 
     return {

@@ -101,12 +101,12 @@ export async function listarMovimentos(
   const where = { tenantId: ctx.tenantId, contaBancariaId, estado: { in: [...VISTAS[vista]] } };
   const [bancarios, contabilisticos] = await Promise.all([
     paginate(
-      (a) => prisma.movimentoBancario.findMany({ ...a, where, select: selectBanco, orderBy: [{ dataMovimento: 'desc' }, { id: 'desc' }] }),
-      { cursor: cursores.banco, take: TAMANHO_PAGINA },
+      (a) => prisma.movimentoBancario.findMany({ ...a, where, select: selectBanco }),
+      { cursor: cursores.banco, take: TAMANHO_PAGINA, orderBy: [{ dataMovimento: 'desc' }, { id: 'desc' }] },
     ),
     paginate(
-      (a) => prisma.movimentoContabilistico.findMany({ ...a, where, select: selectContab, orderBy: [{ dataContabilistica: 'desc' }, { id: 'desc' }] }),
-      { cursor: cursores.contabilidade, take: TAMANHO_PAGINA },
+      (a) => prisma.movimentoContabilistico.findMany({ ...a, where, select: selectContab }),
+      { cursor: cursores.contabilidade, take: TAMANHO_PAGINA, orderBy: [{ dataContabilistica: 'desc' }, { id: 'desc' }] },
     ),
   ]);
   return { bancarios, contabilisticos };
@@ -125,9 +125,8 @@ export async function listarSugestoes(contaBancariaId: string, cursor: string | 
           linhasBanco: { select: { movimentoBancario: { select: selectBanco } } },
           linhasContabilidade: { select: { movimentoContabilistico: { select: selectContab } } },
         },
-        orderBy: [{ confianca: 'desc' }, { id: 'asc' }],
       }),
-    { cursor, take: TAMANHO_PAGINA },
+    { cursor, take: TAMANHO_PAGINA, orderBy: [{ confianca: 'desc' }, { id: 'asc' }] },
   );
 }
 

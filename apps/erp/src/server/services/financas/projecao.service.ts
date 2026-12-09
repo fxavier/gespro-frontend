@@ -993,14 +993,13 @@ export async function listarCompromissos(
       : {}),
   };
 
-  return paginate<CompromissoTesouraria>(
+  return paginate(
     (args) =>
       prisma.compromissoTesouraria.findMany({
         ...args,
         where,
-        orderBy: [{ dataPrevista: 'asc' }, { id: 'asc' }],
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: [{ dataPrevista: 'asc' }, { id: 'asc' }] },
   );
 }
 

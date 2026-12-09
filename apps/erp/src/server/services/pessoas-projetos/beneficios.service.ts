@@ -111,7 +111,6 @@ export const BeneficioService = {
               ],
             }),
           },
-          orderBy: { nome: 'asc' },
           select: {
             id: true,
             nome: true,
@@ -126,7 +125,7 @@ export const BeneficioService = {
             _count: { select: { atribuicoes: { where: { status: 'ACTIVO' } } } },
           },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { nome: 'asc' } },
     );
   },
 
@@ -377,7 +376,6 @@ export const BeneficioColaboradorService = {
             colaboradorId,
             ...(filter.status && { status: filter.status as never }),
           },
-          orderBy: { dataInicio: 'desc' },
           include: {
             beneficio: {
               select: {
@@ -391,7 +389,7 @@ export const BeneficioColaboradorService = {
             },
           },
         }),
-      { cursor: filter.cursor, take: filter.take ?? 25 },
+      { cursor: filter.cursor, take: filter.take ?? 25, orderBy: { dataInicio: 'desc' } },
     );
   },
 
@@ -406,14 +404,13 @@ export const BeneficioColaboradorService = {
             ...(filter.beneficioId && { beneficioId: filter.beneficioId }),
             ...(filter.status && { status: filter.status }),
           },
-          orderBy: { dataInicio: 'desc' },
           include: {
             beneficio: {
               select: { id: true, nome: true, tipo: true, periodicidade: true, tributavel: true },
             },
           },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { dataInicio: 'desc' } },
     );
   },
 };

@@ -165,11 +165,10 @@ export async function listarMotoristas(
     (args) =>
       prisma.motorista.findMany({
         where,
-        orderBy: { [filtros.orderBy]: filtros.order },
         select: MOTORISTA_RESUMO_SELECT,
         ...args,
       }),
-    { cursor: filtros.cursor, take: filtros.take },
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } },
   );
 
   return {

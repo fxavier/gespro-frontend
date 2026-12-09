@@ -9,7 +9,9 @@ import { getRequestContext } from './context';
  *
  * Redacção obrigatória de segredos/PII (CLAUDE.md):
  *   password, senha, token*, authorization, *secret*, nuit, bi, apiKey,
- *   accessToken, refreshToken, privateKey, clientSecret
+ *   accessToken, refreshToken, privateKey, clientSecret; e, do Colaborador (#708),
+ *   niss, bancoNib, bancoTitular, salarioBase e os quatro subsídios.
+ * O mesmo redactor serve o trilho de auditoria (`server/db/auditoria-em-tx.ts`, ADR-0015 §3).
  *
  * Nunca logar bodies de request com PII; NUIT/BI mascarados por chave.
  */
@@ -33,6 +35,16 @@ const REDACT_EXACT = new Set([
   'refreshtoken',
   'privatekey',
   'clientsecret',
+  // Colaborador (#708, ADR-0015 §3) — chaves com o nome real do schema, para não apanhar
+  // campos monetários genéricos (`valor`, `total`) dos documentos fiscais.
+  'niss',
+  'banconib',
+  'bancotitular',
+  'salariobase',
+  'subsidioalimentacao',
+  'subsidiotransporte',
+  'subsidiohabitacao',
+  'subsidiosoutros',
 ]);
 
 /**
@@ -41,8 +53,9 @@ const REDACT_EXACT = new Set([
  */
 const REDACT_CONTAINS = ['token', 'secret', 'password', 'senha'];
 
-function shouldRedact(key: string): boolean {
+function shouldRedact(key: string, preservar?: ReadonlySet<string>): boolean {
   const lower = key.toLowerCase();
+  if (preservar?.has(lower)) return false;
   if (REDACT_EXACT.has(lower)) return true;
   return REDACT_CONTAINS.some((s) => lower.includes(s));
 }
@@ -51,13 +64,13 @@ function shouldRedact(key: string): boolean {
  * Redacta recursivamente campos sensíveis de um objecto.
  * Exportado para testes de redacção independentes.
  */
-export function redactObject(obj: unknown, depth = 0): unknown {
+export function redactObject(obj: unknown, depth = 0, preservar?: ReadonlySet<string>): unknown {
   if (depth > 6 || obj === null || typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map((item) => redactObject(item, depth + 1));
+  if (Array.isArray(obj)) return obj.map((item) => redactObject(item, depth + 1, preservar));
 
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
-    result[key] = shouldRedact(key) ? '[REDACTED]' : redactObject(value, depth + 1);
+    result[key] = shouldRedact(key, preservar) ? '[REDACTED]' : redactObject(value, depth + 1, preservar);
   }
   return result;
 }

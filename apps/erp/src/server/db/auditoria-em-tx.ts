@@ -1,0 +1,86 @@
+import 'server-only';
+import type { Prisma } from '@prisma/client';
+import { getRequestContext } from '@/server/observability/context';
+import { redactObject } from '@/server/observability/logger';
+import type { Ctx } from '@/server/services/types';
+
+/**
+ * Trilho de auditoria escrito EXPLICITAMENTE na transacção do chamador (ADR-0015 §1, #708).
+ *
+ * A `audit-extension` só vê escritas singulares do cliente estendido, e grava o `AuditLog` pelo
+ * cliente cru — fora da transacção da mutação. Para os modelos de `AUDITORIA_EXPLICITA` (documentos
+ * fiscais, caixa, payroll), escritos pelo `prismaBase`, em lote ou num `tx` que pode ser de qualquer
+ * dos dois clientes, quem escreve chama este helper na MESMA tx: se a tx fizer rollback, o trilho
+ * vai com ela; se o trilho falhar, a operação falha.
+ *
+ * O formato é o da extensão: `action` CREATE/UPDATE/DELETE, `data = { before, after }` com o estado
+ * anterior e posterior. `operacao` (EMITIR, PAGAR, ANULAR…) acrescenta a intenção de negócio.
+ * O `before`/`after` passa pela redacção do logger (`redigirParaAuditoria`, ADR-0015 §3) — o mesmo
+ * ponto que a extensão usa.
+ */
+export interface RegistoAuditoria {
+  entidade: string;
+  entidadeId: string;
+  accao: 'CREATE' | 'UPDATE' | 'DELETE';
+  antes?: unknown;
+  depois?: unknown;
+  /** Intenção de negócio, em maiúsculas (ex.: `EMITIR`, `PAGAR`, `ANULAR`). */
+  operacao?: string;
+}
+
+/**
+ * O NUIT do Tenant e da ConfiguracaoFiscal é o do EMITENTE — identificação fiscal da empresa, não
+ * dado pessoal, e o que o trilho do #177 tem de provar. Nestas entidades a chave `nuit` não se redige.
+ */
+const PRESERVAR_POR_ENTIDADE: Readonly<Record<string, ReadonlySet<string>>> = {
+  Tenant: new Set(['nuit']),
+  ConfiguracaoFiscal: new Set(['nuit']),
+};
+
+/**
+ * Ponto ÚNICO de redacção do trilho (ADR-0015 §3), partilhado pela `audit-extension` e por
+ * `registarAuditoriaEmTx`: normaliza para JSON (`Decimal`→string, `Date`→ISO, o que o Prisma faria
+ * ao gravar o `Json`) e redige com o redactor do logger. `undefined`/`null` passam como estão.
+ */
+export function redigirParaAuditoria(entidade: string, valor: unknown): Prisma.InputJsonValue | null | undefined {
+  if (valor === undefined) return undefined;
+  if (valor === null) return null;
+  const json = JSON.parse(JSON.stringify(valor)) as unknown;
+  return redactObject(json, 0, PRESERVAR_POR_ENTIDADE[entidade]) as Prisma.InputJsonValue;
+}
+
+export async function registarAuditoriaEmTx(
+  tx: Prisma.TransactionClient,
+  registos: RegistoAuditoria | readonly RegistoAuditoria[],
+  ctx: Ctx,
+): Promise<void> {
+  const lista = Array.isArray(registos) ? registos : [registos as RegistoAuditoria];
+  if (lista.length === 0) return;
+
+  // Autor resolvido no tenant: um `userId` técnico (ex.: o `'cron'` dos automáticos) não é
+  // `User` e partiria a FK — fica `null`, e o registo continua a existir.
+  const autor = await tx.user.findFirst({
+    where: { id: ctx.userId, tenantId: ctx.tenantId },
+    select: { id: true, keycloakSub: true },
+  });
+  const comum = {
+    tenantId: ctx.tenantId,
+    userId: autor?.id ?? null,
+    keycloakSub: autor?.keycloakSub ?? null,
+    requestId: getRequestContext()?.requestId ?? null,
+  };
+
+  await tx.auditLog.createMany({
+    data: lista.map((r) => ({
+      ...comum,
+      entity: r.entidade,
+      entityId: r.entidadeId,
+      action: r.accao,
+      data: {
+        before: redigirParaAuditoria(r.entidade, r.antes) ?? null,
+        after: redigirParaAuditoria(r.entidade, r.depois) ?? null,
+        ...(r.operacao ? { operacao: r.operacao } : {}),
+      },
+    })),
+  });
+}

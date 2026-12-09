@@ -96,16 +96,29 @@ class Duplo {
     },
   };
 
+  /** #708: o trilho de auditoria vai na mesma tx (`registarAuditoriaEmTx`) — reverte com ela. */
+  auditorias: Row[] = [];
+  readonly user = { findFirst: async () => null };
+  readonly auditLog = {
+    createMany: async (args: Row) => {
+      const data = args.data as Row[];
+      this.auditorias.push(...data);
+      return { count: data.length };
+    },
+  };
+
   $transaction = async (fn: unknown) => {
     if (typeof fn !== 'function') throw new Error('duplo: só $transaction interactiva (callback)');
     const antes = this.faturas.map((r) => ({ ...r }));
     const historicosAntes = [...this.historicos];
+    const auditoriasAntes = [...this.auditorias];
     this.profundidade += 1;
     try {
       return await (fn as (tx: Duplo) => Promise<unknown>)(this);
     } catch (e) {
       this.faturas = antes;
       this.historicos = historicosAntes;
+      this.auditorias = auditoriasAntes;
       throw e;
     } finally {
       this.profundidade -= 1;
