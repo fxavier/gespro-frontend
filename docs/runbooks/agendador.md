@@ -83,9 +83,11 @@ criação e variáveis: [`deploy-railway.md`](./deploy-railway.md).
   Railway avisa que a hora pode variar «alguns minutos»: os horários estão espaçados de ≥ 5 min.
 - **Falha**: ao contrário do dublê local, o `chamar.sh` de produção **sai com erro** (resposta
   ≥ 400 ou rede), e a execução fica falhada no Railway em vez de um «ok» enganador.
-- **Retentativa**: duas, com 30 s entre elas, em ligação recusada e 5xx (o `curl --retry`). Seguro
-  porque as rotas são idempotentes; o 409 por `pg_try_advisory_lock` pedido na #572 ainda não
-  existe, e é ele que protege uma retentativa que apanhe a anterior a meio.
+- **Retentativa**: duas, com 30 s entre elas, em ligação recusada e 5xx (o `curl --retry`), e só
+  nos primeiros 90 s (`--retry-max-time`): um timeout de 30 min já não volta a chamar uma rota que
+  ainda está a correr. Cada rota corre sob `pg_try_advisory_lock(hashtext('cron:'||rota))`
+  (`withCron`, #736): uma chamada concorrente — retentativa, réplica ou disparo manual — recebe
+  **409 `CRON_EM_CURSO`** e não corre.
 
 Duas coisas do lado da operação:
 
