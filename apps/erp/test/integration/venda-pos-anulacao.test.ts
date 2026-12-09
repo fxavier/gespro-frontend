@@ -247,6 +247,7 @@ describe.skipIf(skip)('Anular venda POS → nota de crédito com estorno, devolu
     const nc = ncs[0];
     expect(nc.serieDocumento.tipo).toBe('NOTA_CREDITO');
     expect(nc.motivo).toBe(motivo);
+    expect(nc.moeda, 'a da factura (#824)').toBe('MZN');
     expect(dec(nc.subtotal).equals(dec(fatura.subtotal))).toBe(true);
     expect(dec(nc.ivaTotal).equals(dec(fatura.ivaTotal))).toBe(true);
     expect(dec(nc.total).equals(dec(fatura.total))).toBe(true);
