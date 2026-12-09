@@ -227,9 +227,14 @@ async function exigirEmailConfirmadoParaGerirUtilizadores(
  * mesma leitura que concede o acesso, sem a janela de 15 minutos do JWT.
  * Corre ANTES de qualquer escrita (Keycloak incluído).
  */
-async function exigirPermissoesDelegaveis(pedidas: Iterable<string>, ctx: Ctx): Promise<void> {
+async function exigirPermissoesDelegaveis(
+  pedidas: Iterable<string>,
+  ctx: Ctx,
+  mensagem = 'Não pode conceder permissões que não tem',
+): Promise<void> {
   const actor = await prismaBase.user.findFirst({
-    where: { id: ctx.userId, tenantId: ctx.tenantId, deletedAt: null },
+    // #706: um actor desactivado não domina ninguém, nem na janela de 15 min do JWT.
+    where: { id: ctx.userId, tenantId: ctx.tenantId, deletedAt: null, ativo: true },
     include: USER_INCLUDE,
   });
   const doActor = new Set(actor ? mapUser(actor as unknown as PrismaUserWithRoles).permissoes : []);
@@ -237,9 +242,32 @@ async function exigirPermissoesDelegaveis(pedidas: Iterable<string>, ctx: Ctx): 
   if (alheias.length > 0) {
     throw new BusinessRuleError(
       'PERMISSAO_NAO_DELEGAVEL',
-      `Não pode conceder permissões que não tem: ${alheias.sort().join(', ')}.`,
+      `${mensagem}: ${alheias.sort().join(', ')}.`,
     );
   }
+}
+
+/**
+ * #706 — o alvo tem de estar DOMINADO pelo actor: quem repõe a palavra-passe,
+ * edita, desactiva, reactiva ou troca os papéis de um utilizador tem de ter
+ * todas as permissões dele. Sem isto um GESTOR repunha a palavra-passe de um
+ * ADMIN e entrava como ADMIN. O ADMIN domina todos. Corre antes do Keycloak.
+ */
+async function exigirAlvoDominado(alvo: PrismaUserWithRoles, ctx: Ctx): Promise<void> {
+  await exigirPermissoesDelegaveis(
+    mapUser(alvo).permissoes,
+    ctx,
+    'Não pode gerir um utilizador com permissões que não tem',
+  );
+}
+
+/** #706 — o mesmo para papéis: não se edita nem remove um papel com mais do que o actor tem. */
+async function exigirPapelDominado(papel: PrismaRoleWithPerms, ctx: Ctx): Promise<void> {
+  await exigirPermissoesDelegaveis(
+    papel.permissions.map((rp) => rp.permission.code),
+    ctx,
+    'Não pode alterar um papel com permissões que não tem',
+  );
 }
 
 /** Permissões que os papéis `roleIds` (do tenant) conferem, em conjunto. */
@@ -476,6 +504,7 @@ export const userAdminService: IUserAdminService = {
    */
   async reporPalavraPasse(userId: string, ctx: Ctx): Promise<string> {
     const user = await findUser(userId, ctx); // garante que existe e é do tenant
+    await exigirAlvoDominado(user, ctx); // #706
 
     const rl = await inviteLimiter.consume(`${ctx.tenantId}::reposicao`);
     if (rl.limited) {
@@ -492,6 +521,7 @@ export const userAdminService: IUserAdminService = {
 
   async actualizarUtilizador(userId: string, input: UpdateUserInput, ctx: Ctx) {
     const actual = await findUser(userId, ctx); // garante que existe e pertence ao tenant
+    await exigirAlvoDominado(actual, ctx); // #706 (reactivar passa por aqui)
 
     // Reactivação/desactivação escreve NOS DOIS lados (ADR-0013): Keycloak
     // primeiro. Na desactivação qualquer ordem é segura (falhe o lado que
@@ -526,6 +556,7 @@ export const userAdminService: IUserAdminService = {
     if (userId === ctx.userId) {
       throw new BusinessRuleError('AUTO_DESACTIVACAO', 'Não pode desactivar o próprio utilizador');
     }
+    await exigirAlvoDominado(user, ctx); // #706
 
     // Guarda ULTIMO_ADMIN (Wave 3): impede desactivar o último admin activo do tenant
     const temRoleAdmin = user.roles.some((ur) => ur.role.nome === 'ADMIN');
@@ -562,7 +593,7 @@ export const userAdminService: IUserAdminService = {
 
   async atribuirRoles(input: AssignRoleInput, ctx: Ctx) {
     const user = await findUser(input.userId, ctx);
-    await exigirPermissoesDelegaveis(await permissoesDosPapeis(input.roleIds, ctx), ctx); // #181
+    await exigirPermissoesDelegaveis(await permissoesDosPapeis(input.roleIds, ctx), ctx); // #181: o «depois»
 
     const roles = await prismaBase.role.findMany({
       where: { id: { in: input.roleIds }, tenantId: ctx.tenantId },
@@ -584,6 +615,9 @@ export const userAdminService: IUserAdminService = {
         'Não é possível retirar o papel ADMIN ao último administrador da empresa',
       );
     }
+    // #706: o «antes» — não se rebaixa quem tem mais. Depois do ULTIMO_ADMIN, que é a
+    // mensagem mais útil quando as duas recusam (contrato do #176).
+    await exigirAlvoDominado(user, ctx);
 
     await prismaBase.$transaction(async (tx) => {
       await tx.userRole.deleteMany({ where: { userId: input.userId } });
@@ -641,7 +675,7 @@ export const userAdminService: IUserAdminService = {
   },
 
   async actualizarRole(roleId: string, input: UpdateRoleInput, ctx: Ctx) {
-    await findRole(roleId, ctx);
+    await exigirPapelDominado(await findRole(roleId, ctx), ctx); // #706: o ADMIN só o edita o ADMIN
     if (input.permissionCodes !== undefined) {
       await exigirPermissoesDelegaveis(input.permissionCodes, ctx); // #181
     }
@@ -680,6 +714,7 @@ export const userAdminService: IUserAdminService = {
     if (role.isSystem) {
       throw new BusinessRuleError('ROLE_SISTEMA', 'Papéis de sistema não podem ser removidos');
     }
+    await exigirPapelDominado(role, ctx); // #706
 
     // Guarda ULTIMO_ADMIN (Wave 3): se este role for o único a conferir estado ADMIN no tenant,
     // e a sua remoção deixaria o tenant sem admins activos, bloqueia.

@@ -19,6 +19,9 @@ interface NodemailerModule {
     port: number;
     secure: boolean;
     auth: { user: string; pass: string };
+    connectionTimeout: number;
+    greetingTimeout: number;
+    socketTimeout: number;
   }): SmtpTransporter;
 }
 
@@ -46,6 +49,10 @@ function getTransporter(): SmtpTransporter {
     port,
     secure: port === 465,
     auth: { user, pass },
+    // #733: sem tectos, um SMTP lento pendura o envio (o nodemailer espera minutos por omissão).
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
   });
 
   return _transporter;
