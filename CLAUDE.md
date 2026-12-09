@@ -49,10 +49,13 @@ docker compose --profile full up -d --build
 ./infra/local/scripts/ensaio-restauro.sh
 
 # Verificação (tudo tem de estar verde antes de entregar)
-pnpm check                    # prisma validate && tsc --noEmit && eslint . && vitest run
+pnpm check                    # prisma validate && tsc --noEmit && pnpm run lint && vitest run
 pnpm gates                    # gates de arquitectura (ver abaixo)
 pnpm e2e                      # Playwright — fluxos críticos (precisa da app + DB + Keycloak REAL)
 pnpm e2e:a11y                 # axe (WCAG AA)
+# Cobertura (#743): o `pnpm check` não mede nem aplica limiar. `pnpm --filter erp test:unit:coverage` aplica só o
+# limiar unitário; o global e os por pasta aplicam-se à fusão unit+integração, no job `coverage` do CI.
+# Números e política (só sobem; quem sobe a cobertura sobe o limiar) em apps/erp/vitest.cobertura.ts.
 
 # Um único ficheiro de teste (a partir de apps/erp/)
 npx vitest run src/server/services/financas/__tests__/faturacao.test.ts
@@ -255,6 +258,7 @@ do browser não conseguem ler de custom properties — alterar os dois em conjun
 
 ### Integração entre domínios (transaccional)
 FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@relation`** a modelos de outro workstream — mantém cada schema auto-contido e desacopla `tenant.prisma` dos domínios. A consistência é garantida chamando as **funções de contrato** dentro da mesma `$transaction`:
+- **Única excepção declarada**: reconciliação → `ContaBancaria` (5 `@relation` em `reconciliacao.prisma` e os 5 inversos em `financas.prisma`; ADR-0038, adenda 2026-12-09) — o `gate-relation-dominios` recusa qualquer outra.
 - **A/inventário expõe**: `entradaStock`, `baixarStock`, `reservarStock`, `confirmarConsumoStock`, `libertarStock`.
 - **D/finanças expõe**: `registarLancamentoContabilistico` (partida dobrada), `registarMovimentoCaixa`, `proximoNumeroSerie` (numeração atómica `UPDATE...RETURNING FOR UPDATE`, sem lacunas).
 - **D/finanças expõe também (ADR-0041)**: `emitirDocumentoEmTx` (núcleo da emissão, na tx do chamador; `FATURA_RECIBO` nasce `PAGA`) e `construirLancamentoVendaPOS` (D meio de pagamento / C 711 / C 44331) — chamados pelo `faturacaoService` injectado, nunca por import do módulo.
@@ -292,11 +296,18 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
     tem sessão, **antes** da tx (abertura da sessão POS, `vendaService.anular`, `devolucaoService.processar`, `trocaService.criar`, os wrappers públicos).
 
 ### Camadas transversais (envelopam, não alteram contratos)
-- **Observabilidade** (`src/server/observability/*`, `instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
+- **Observabilidade** (`src/server/observability/*`, `src/instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
 - **Segurança** (`src/proxy.ts`, `src/lib/security/headers.ts`, `src/lib/api/cors.ts`) — CSP com nonce por pedido (report-only por omissão; `CSP_ENFORCE=true` em prod só após smoke), HSTS/X-Frame/nosniff/Referrer/Permissions; CORS por allowlist (`ALLOWED_ORIGINS`), **nunca wildcard**; rate-limit em reset/convite/exports. `src/proxy.ts` (convenção `proxy` do Next 16, runtime Node — um só ficheiro, em `src/`, que o `next dev` e o `next build` encontram; o `config` não declara `runtime`) é o **único** dono dos headers de segurança e dos paths públicos.
 - **Documentos/exportação** (`src/lib/documents/*`, `src/lib/reporting/*`) — PDF fiscal via `@react-pdf/renderer` (**só runtime Node**, nunca no cliente) que **reflecte** o documento emitido (append-only, nunca recalcula); export CSV/XLSX com `Decimal`→string lossless. Servidos por Route Handlers (`withApi`), nunca Server Actions.
-  O layout do `@react-pdf` é **CPU síncrona no pedido** (~3,7 ms por linha de tabela; 500 linhas ≈ 2 s com a instância
-  parada para todos) — relatórios longos levam tecto de linhas (ex.: balancete, 422 acima de 3000). Paginação por N
+  O layout do `@react-pdf` é **CPU síncrona** (~3,7 ms por linha de tabela): em processo, um balancete de 3000 linhas
+  parava a instância 11 s. Relatórios (balancete, balanço, DRE, DFC) renderizam por `renderPdfIsolado`
+  (`lib/documents/pdf/render-isolado.ts`, #713): o fio principal expande o documento até aos primitivos e o layout
+  corre num `worker_threads` (`pdf-worker.mjs`, JS fora do bundler) sob semáforo **global** por processo
+  (`lib/trabalho-isolado.ts`; 503 `PDF_OCUPADO` passada a espera); o XLSX grande idem (`xlsx-isolado.ts`). Um
+  documento novo sob o worker só pode ter componentes-função sem hooks e, como prop-função, o `render` de numeração
+  de páginas que devolve texto. O worker é lançado por `process.getBuiltinModule` (um `new Worker` importado faz o
+  Turbopack tentar empacotar o projecto inteiro e o `next build` falha) e entra no standalone por
+  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se. Paginação por N
   linhas fixas só bate com «Página x de N» se nenhuma célula partir linha (`maxLines: 1, textOverflow: 'ellipsis'`).
   A sessão (`auth()`) **não** traz nome nem email do utilizador: para «emitido por», lê o `User` pelo `ctx.userId`.
 - **Notificações** (`src/server/services/plataforma/notificacao.service.ts`, `src/server/email/*`) — padrão "persistir-depois-enviar": grava `Notificacao` (estado `PENDENTE`) dentro da tx, envia email como efeito colateral **fora** da tx; porta `EmailProvider` (smtp/noop).
@@ -362,7 +373,7 @@ a colidir no `@@unique([tenantId, numero])` — e o erro aparece ao utilizador, 
 
 **UI** — **sem modais**: criar/editar/detalhar são rotas dedicadas; única excepção é `AlertDialog` para confirmação destrutiva (confirmar, não recolher dados: um campo de texto é formulário, logo é rota). Zero cores hardcoded (só tokens `@theme`); dark mode obrigatório.
 
-**Build de produção (`output: 'standalone'`)** — apanha o que `pnpm check` e `pnpm dev` não apanham: `useSearchParams()`/`usePathname()` sem `Suspense` boundary partem o prerender (envolve o componente em `<Suspense>`). Corre `pnpm build` antes de entregar mudanças de deploy/routing. O `pnpm start` fixa `--port 3000`; para smoke numa porta livre usa `npx next start -p <porta>`. Em produção (`next start`/standalone) o servidor responde 500 a todos os pedidos (`/api/health` incluído, logo o health check não deixa a instância entrar ao serviço) sem `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (#552); para um smoke de instância única sem Valkey, `RATE_LIMIT_MEMORIA_EM_PRODUCAO=1`.
+**Build de produção (`output: 'standalone'`)** — apanha o que `pnpm check` e `pnpm dev` não apanham: `useSearchParams()`/`usePathname()` sem `Suspense` boundary partem o prerender (envolve o componente em `<Suspense>`). Corre `pnpm build` antes de entregar mudanças de deploy/routing. O `pnpm start` fixa `--port 3000`; para smoke numa porta livre usa `npx next start -p <porta>`. Em produção (`next start`/standalone) o servidor responde 500 a todos os pedidos (`/api/health` incluído, logo o health check não deixa a instância entrar ao serviço) sem `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (#552); para um smoke de instância única sem Valkey, `RATE_LIMIT_MEMORIA_EM_PRODUCAO=1`. O mesmo para o ambiente (#735, `arranque-ambiente.ts`): sem `EMAIL_PROVIDER=smtp`, `STORAGE_DRIVER=s3`, `STRIPE_*`, `KEYCLOAK_*`, `CRON_SECRET` ou `AUTH_SECRET`, 500 com as variáveis em falta nomeadas no log; smoke/perf/pilha local: `AMBIENTE_PRODUCAO_INCOMPLETO=1`.
 
 **Guarda de página no proxy (#717)** — a permissão de cada página decide-se no `src/proxy.ts` (permissões efectivas, papel ∩ módulos), não só no `layout.tsx`: o layout e a página renderizam em paralelo e um pedido RSC forjado salta o layout — sem a guarda no proxy, até um GET normal levava os dados da página no payload. Recusado ⇒ reescrita para `/sem-acesso`. Rota nova do dashboard entra em `PERMISSAO_POR_ROTA` (e no `prefixosRota` do módulo) ou nas excepções do `gate-rotas`, com a razão; «fora do mapa» só esconde da barra lateral, não fecha a página.
 
@@ -370,6 +381,9 @@ a colidir no `@@unique([tenantId, numero])` — e o erro aparece ao utilizador, 
 O proxy vive **em `apps/erp/src/`** e só aí: com a app em `src/app`, o `next dev` só procura `src/proxy.ts`,
 enquanto o `next build` também o encontrava na raiz de `apps/erp`. Um proxy fora de `src/` dá dev, E2E e smokes sem
 cabeçalhos nem redireccionamentos e produção com eles — foi assim até ao #530/#540.
+O **hook de instrumentação** segue a mesma regra: `apps/erp/src/instrumentation.ts` (+ `instrumentation-node.ts`).
+Na raiz de `apps/erp`, o `next build` compilava-o para `.next/server/` mas o standalone não o levava — a imagem de
+produção arrancava sem a guarda do #552, sem sondas e sem OpenTelemetry, e o smoke não via (#714, #692).
 
 **Fronteira `'use client'` no servidor** — tudo o que um módulo `'use client'` exporta chega a um Server
 Component como *referência de cliente*, incluindo constantes: `cookies().get(COOKIE)` com `COOKIE` importado
@@ -498,9 +512,9 @@ abrem um `DropdownMenu` (rato, toque e teclado). ⌘B/Ctrl+B alterna.
   actions de subscrição declaram a bandeira de propósito.
 - O estado de acesso vem da **sessão** (`session.user.acesso`), re-resolvido no intervalo do
   ADR-0011 — nunca se lê a `Assinatura` por pedido.
-- `ConfiguracaoFiscal.statusAtivo` **não decide o acesso**, mas ainda não morreu: o #38 tirou só o
-  `planoAssinatura`, e o `desactivar`/`reactivar` da plataforma e o provisionamento continuam a
-  escrevê-lo (e o `listar` filtra por ele). Não o leias para decidir nada. Os dois donos do acesso são
+- A `ConfiguracaoFiscal` já não guarda estado de acesso: o #38 tirou o `planoAssinatura` e o #725 o
+  `statusAtivo` (o filtro «activo» da plataforma lê `Tenant.deletedAt`). Não reintroduzas uma cópia
+  para «facilitar» uma consulta — foi assim que duas fontes divergiram. Os dois donos do acesso são
   `Assinatura.estado` e `Tenant.deletedAt`, e quem os arbitra é `estadoDeAcesso()`, em
   `lib/state-machines.ts` — a única, também para os crons e para tenants sem Assinatura (#35).
   A plataforma mostra os dois motivos em separado em `/plataforma/tenants`.
@@ -571,16 +585,22 @@ nos dois sítios ou não corre em lado nenhum.
 **Auditoria só vê escritas singulares** — a `audit-extension` intercepta `create`/`update`/`delete` de
 **uma** linha. `upsert`, `createMany`, `updateMany` e `deleteMany` passam **sem `AuditLog`**, mesmo em
 modelos listados em `AUDIT_MODELS`. Uma escrita que tem de ficar no trilho usa `findFirst` + a operação
-singular (ex.: `definirContaNaturezaNotaDebito`).
+singular (ex.: `definirContaNaturezaNotaDebito`). E a extensão grava **fora** da tx: os modelos de
+`AUDITORIA_EXPLICITA` (facturas, NC/ND, caixa, payroll, INSS/IRPS — #708) ela ignora, e o serviço chama
+`registarAuditoriaEmTx(tx, registos, ctx)` (`server/db/auditoria-em-tx.ts`) na mesma tx — escrita nova nesses
+modelos leva a chamada. Os duplos de `tx` dos unitários precisam então de `user.findFirst` e `auditLog.createMany`.
 
-**Páginas-protótipo que parecem reais** — algumas páginas antigas são `'use client'` e leem/escrevem
-`localStorage` em vez da base (tabelas vazias, «guardado» que ninguém lê). Antes de corrigir um sintoma numa
-página, confirma que ela chega ao servidor: `git grep -l localStorage -- 'apps/erp/src/app/**/page.tsx'`
-(hoje: `projetos/lista/{novo,[id]/editar}`; o «registo» do balancete em `localStorage` saiu com a #282). Os tipos de
-contabilidade reais estão nos `*.interface.ts` dos serviços (os de protótipo, `src/types/contabilidade.ts`, saíram
-com o gerador `lib/contabilidade/balancete.ts`, #282).
+**Páginas-protótipo que parecem reais** — o código antigo lia e escrevia `localStorage` em vez da base (tabelas vazias,
+«guardado» que ninguém lê). O #724 apagou o resto: os `lib/storage/*-storage.ts`, os mocks de `src/data/`, os
+componentes `auth/`, `configuracoes/` e `dashboard/` sem importadores e o `AuthProvider` (`lib/auth-context.tsx`), que
+montava um tenant fictício em toda a app — **não há `useAuth()`**: a sessão vem do `next-auth` e as permissões de
+`usePermissions`. `git grep -l "localStorage\." -- apps/erp/src` devolve só preferências de UI e testes; se voltar a
+devolver uma página, confirma que ela chega ao servidor antes de corrigir um sintoma nela. Os tipos de contabilidade
+reais estão nos `*.interface.ts` dos serviços.
 
-**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — sete, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717). Manter a zero.
+**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — treze, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/` **e** `prisma/`), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717), ou uma migração (a partir de 2026-12-09) com DDL sem `SET lock_timeout = '5s';` no topo (`gate-lock-timeout`, #734), ou um `take: 1000` (ou mais) numa `page.tsx` — KPIs fazem-se no serviço com `count`/`aggregate`/`groupBy` sobre o `where` da listagem (`gate-take-1000`, #705), ou um serviço que importe de outro domínio algo que não seja o `index.ts`, um `*.interface.ts` ou um dos quatro pontos de entrada da lista branca — `stock`, `caixa`, `faturacao`, `contabilidade.service` (`gate-dominios`, ADR-0024 §1; `import type` conta; as violações antigas estão em `EXCECOES` com o motivo, e uma excepção que deixou de existir também falha), ou um modelo com dinheiro (`Decimal` de escala 2) fora de `AUDIT_MODELS` sem excepção com motivo em `EXCECOES` (`gate-auditoria`, ADR-0015 §2, #708), ou uma relação `@relation(fields: [fk])` sem `@@index`/`@@unique` que comece pela FK nem excepção com motivo em `EXCECOES`, ou uma excepção morta (`gate-indices-fk`, #711 — o `include` do Prisma filtra só pela FK, e o índice `(tenantId, fk)` não serve), ou uma `@relation` (ou campo inverso) entre ficheiros de schema de domínios diferentes, fora da fundação `tenant`/`auth` e das excepções em `EXCECOES`, ou uma excepção morta (`gate-relation-dominios`, #745). Manter a zero.
+
+**Tecto de avisos de lint (ADR-0024 §4)** — o `lint` do ERP corre `eslint . --max-warnings <N>` (`apps/erp/package.json`; o `pnpm check` e o CI usam esse script): o tecto **só desce** — quem corrige avisos baixa o N no mesmo PR, e subi-lo nunca é a correcção.
 
 ## Convenções detalhadas (normativas)
 

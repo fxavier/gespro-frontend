@@ -51,13 +51,14 @@ const linhaComDesconto = fc
 
 describe('#570 — linha de documento = linha do POS', () => {
   it('exemplos: 0,5 × 2,01 = 1,01 e 1,125 × 10,04 = 11,30', () => {
-    expect(linha(0.5, 2.01, 0, 0).subtotal).toBe(1.01);
-    expect(linha(1.125, 10.04, 0, 0).subtotal).toBe(11.3);
+    // #723: o transform devolve strings a 2 casas (tipo), o valor é o mesmo.
+    expect(linha(0.5, 2.01, 0, 0).subtotal).toBe('1.01');
+    expect(linha(1.125, 10.04, 0, 0).subtotal).toBe('11.30');
   });
 
   it('fronteira #617: desconto = q × p ⇒ subtotal, IVA e total 0', () => {
     const l = linha(2, 22.59, 45.18);
-    expect([l.subtotal, l.ivaItem, l.total]).toEqual([0, 0, 0]);
+    expect([l.subtotal, l.ivaItem, l.total]).toEqual(['0.00', '0.00', '0.00']);
   });
 
   it('sem desconto: subtotal, IVA e total iguais a calcularTotaisVendaPOS de uma linha', () => {
@@ -66,9 +67,9 @@ describe('#570 — linha de documento = linha do POS', () => {
         const l = linha(q, p, 0, t);
         const [pos] = calcularTotaisVendaPOS([{ quantidade: q, precoUnitario: p, taxaIva: t }]).linhas;
         expect([l.subtotal, l.ivaItem, l.total]).toEqual([
-          pos.subtotal.toNumber(),
-          pos.ivaItem.toNumber(),
-          pos.total.toNumber(),
+          pos.subtotal.toFixed(2),
+          pos.ivaItem.toFixed(2),
+          pos.total.toFixed(2),
         ]);
       }),
       { numRuns: 2000 },
@@ -88,9 +89,9 @@ describe('#570 — linha de documento = linha do POS', () => {
           },
         ]).linhas[0];
         expect([l.subtotal, l.ivaItem, l.total]).toEqual([
-          exacta.subtotal.toNumber(),
-          exacta.ivaItem.toNumber(),
-          exacta.total.toNumber(),
+          exacta.subtotal.toFixed(2),
+          exacta.ivaItem.toFixed(2),
+          exacta.total.toFixed(2),
         ]);
       }),
       { numRuns: 2000 },

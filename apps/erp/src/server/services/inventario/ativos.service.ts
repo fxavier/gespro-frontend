@@ -159,9 +159,9 @@ async function listarCategorias(filter: CategoriaAtivoFilter, ctx: Ctx): Promise
         ...(filter.ativa !== undefined ? { ativa: filter.ativa } : {}),
         deletedAt: null,
       },
-      select: CAT_SEL, orderBy: { nome: 'asc' },
+      select: CAT_SEL,
     }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { nome: 'asc' } },
   );
   return { items: page.items.map(mapCategoria), nextCursor: page.nextCursor };
 }
@@ -233,9 +233,8 @@ async function listarAtivos(filter: AtivoFilter, ctx: Ctx): Promise<PaginatedRes
         deletedAt: null,
       },
       select: ATIVO_SEL,
-      orderBy: { [filter.orderBy]: filter.orderDir },
     }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { [filter.orderBy]: filter.orderDir } },
   );
   return { items: page.items.map((a) => mapAtivo(a as Parameters<typeof mapAtivo>[0])), nextCursor: page.nextCursor };
 }

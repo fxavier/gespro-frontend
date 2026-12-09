@@ -1,14 +1,13 @@
                                                                                         QUERY PLAN                                                                                        
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.42..6.64 rows=51 width=333) (actual time=0.605..0.626 rows=51 loops=1)
-   Buffers: shared hit=26
-   ->  Index Scan Backward using "MovimentoStock_tenantId_createdAt_id_idx" on "MovimentoStock" m  (cost=0.42..49231.54 rows=404089 width=333) (actual time=0.603..0.622 rows=51 loops=1)
+ Limit  (cost=0.42..6.67 rows=51 width=324) (actual time=0.036..0.286 rows=51 loops=1)
+   Buffers: shared hit=54
+   ->  Index Scan Backward using "MovimentoStock_tenantId_createdAt_id_idx" on "MovimentoStock" m  (cost=0.42..49027.53 rows=399942 width=324) (actual time=0.035..0.280 rows=51 loops=1)
          Index Cond: ("tenantId" = 'cca2100ef69ac393c5a6c6e51'::text)
-         Buffers: shared hit=26
+         Buffers: shared hit=54
  Planning:
-   Buffers: shared hit=300 read=1 dirtied=1
-   I/O Timings: shared read=0.027
- Planning Time: 2.680 ms
- Execution Time: 0.761 ms
-(10 rows)
+   Buffers: shared hit=299
+ Planning Time: 2.510 ms
+ Execution Time: 0.374 ms
+(9 rows)
 

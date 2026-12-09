@@ -38,6 +38,8 @@ function cliente(): S3Client {
     region,
     endpoint,
     forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
+    // #733: tectos explícitos — sem eles um S3 lento prende o pedido indefinidamente.
+    requestHandler: { connectionTimeout: 5_000, requestTimeout: 30_000 },
   });
   return clienteS3;
 }

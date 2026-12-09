@@ -40,7 +40,6 @@ export const GET = withApi(
             ...(entity ? { entity } : {}),
             ...(userId ? { userId } : {}),
           },
-          orderBy: { createdAt: 'desc' },
           select: {
             id: true,
             entity: true,
@@ -53,7 +52,7 @@ export const GET = withApi(
             user: { select: { id: true, nome: true, email: true } },
           },
         }),
-      { cursor, take },
+      { cursor, take, orderBy: { createdAt: 'desc' } },
     );
 
     return NextResponse.json({ data: page });

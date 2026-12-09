@@ -52,6 +52,7 @@ import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import { CLIENTE_CONSUMIDOR_FINAL } from '@/lib/consumidor-final';
 import { exigirClienteParaCredito } from '@/lib/cliente-credito';
 import type { IComissaoService } from './comissao.interface';
+import { exigirSessoesDaVendaPOSEmTx } from './sessao-pos-caixa';
 import {
   TRANSICOES_VENDA,
   ARESTAS_SO_ANULACAO_VENDA,
@@ -265,9 +266,9 @@ export function linhaDocumentoFiscal(
     // Na factura o desconto é um valor, não uma percentagem.
     desconto: bruto.minus(l.subtotal).toDecimalPlaces(2).toNumber(),
     taxaIva: l.taxaIva,
-    subtotal: l.subtotal.toNumber(),
-    ivaItem: l.ivaItem.toNumber(),
-    total: l.total.toNumber(),
+    subtotal: l.subtotal.toFixed(2),
+    ivaItem: l.ivaItem.toFixed(2),
+    total: l.total.toFixed(2),
     ...(Number(l.taxaIva) === 0 ? { motivoIsencao } : {}),
     ordemLinha,
   };
@@ -484,6 +485,10 @@ export class VendaService implements IVendaService {
     const { subtotal: subtotalTotal, ivaTotal: ivaTotalAcc, total } = totais;
     return prisma.$transaction(async (tx) => {
       let avisos: string[] = [];
+      // 3. #730: sessão POS e caixa ainda abertos e de quem vende — sob tranca, antes do número.
+      if (input.sessaoPOSId) {
+        await exigirSessoesDaVendaPOSEmTx(tx as TxClient, input.sessaoPOSId, input.sessaoCaixaId ?? '', ctx);
+      }
       // 3a. Crédito exige cliente identificado (ADR-0041 §4) — antes de gastar qualquer número.
       const clienteCredito = posACredito ? await _clienteDoCredito(tx as Prisma.TransactionClient, input, ctx) : null;
 
@@ -1002,7 +1007,7 @@ export class VendaService implements IVendaService {
   }
 
   async listar(filtros: FilterVendaInput, ctx: Ctx): Promise<PaginatedVendas> {
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.venda.findMany({
           ...args,
@@ -1029,10 +1034,9 @@ export class VendaService implements IVendaService {
                 }
               : {}),
           },
-          orderBy: { [filtros.orderBy]: filtros.order } as Prisma.VendaOrderByWithRelationInput,
           include: { cliente: { select: { nome: true } } },
         }) as Promise<{ id: string }[]>,
-      { cursor: filtros.cursor, take: filtros.take },
+      { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } as Prisma.VendaOrderByWithRelationInput },
     );
 
     return {

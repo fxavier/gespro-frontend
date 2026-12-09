@@ -128,6 +128,7 @@ describe.skipIf(skip)('spec 22 · I4 — CRUD de compromissos é isolado por ten
         planoId: 'PROFISSIONAL',
         provincia: 'Maputo Cidade',
         captchaToken: 'dev',
+        aceitaTermos: true,
       },
       { ip: `41.222.44.${10 + ordinal}`, idempotencyKey: `i4-${rotulo}-${marca}` },
     );

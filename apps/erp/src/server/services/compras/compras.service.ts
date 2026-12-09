@@ -26,6 +26,8 @@ import type {
   StatusRequisicaoCompra,
   StatusCotacao,
   StatusPedidoCompra,
+  ContagemPorStatus,
+  KpisPedidosCompra,
 } from './compras.service.interface';
 import {
   TRANSICOES_REQUISICAO,
@@ -54,6 +56,31 @@ import type { FilterCotacaoSchema } from '@/lib/validations/compras';
 // Cast para PrismaClient: fornece tipagem completa de todos os modelos gerados.
 // A extensão (tenant + audit) continua activa em runtime — só o tipo muda.
 const db = prisma as unknown as PrismaClient;
+
+// ---------------------------------------------------------------------------
+// Construtores de `where` — partilhados pela listagem e pelos KPIs (#705), para
+// que um KPI conte exactamente o que a listagem mostraria sem paginação.
+// ---------------------------------------------------------------------------
+
+type CriteriosCotacao = Partial<Pick<z.infer<typeof FilterCotacaoSchema>, 'status' | 'q'>>;
+
+function whereCotacoes({ status, q }: CriteriosCotacao, ctx: Ctx): Prisma.CotacaoWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(status ? { status } : {}),
+    ...(q ? { numero: { contains: q, mode: 'insensitive' } } : {}),
+  };
+}
+
+type CriteriosPedido = Partial<Pick<FilterPedidoCompraInput, 'status' | 'fornecedorId'>>;
+
+function wherePedidos({ status, fornecedorId }: CriteriosPedido, ctx: Ctx): Prisma.PedidoCompraWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(status ? { status } : {}),
+    ...(fornecedorId ? { fornecedorId } : {}),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Contas PGC-NIRF usadas na contabilização das compras (códigos do seed
@@ -619,9 +646,8 @@ export const comprasService: IComprasService = {
     return paginate(
       (a) => db.requisicaoCompra.findMany({
         ...a, where, include: { aprovacoes: true },
-        orderBy: { [orderBy]: orderDir },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({ items: p.items.map(toRequisicaoResumo), nextCursor: p.nextCursor }));
   },
 
@@ -961,17 +987,13 @@ export const comprasService: IComprasService = {
 
   async listarCotacoes(filtros: z.infer<typeof FilterCotacaoSchema>, ctx: Ctx) {
     const { status, q, cursor, take = 25, orderBy = 'createdAt', orderDir = 'desc' } = filtros;
-    const where: any = {
-      tenantId: ctx.tenantId,
-      ...(status ? { status } : {}),
-      ...(q ? { numero: { contains: q, mode: 'insensitive' } } : {}),
-    };
+    const where = whereCotacoes({ status, q }, ctx);
     return paginate(
       (a) => db.cotacao.findMany({
-        ...a, where, orderBy: { [orderBy]: orderDir },
+        ...a, where,
         include: { fornecedores: { select: { status: true } } },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({
       items: p.items.map((c: any): CotacaoResumo => ({
         id: c.id, numero: c.numero, data: c.data, status: c.status,
@@ -982,6 +1004,21 @@ export const comprasService: IComprasService = {
       })),
       nextCursor: p.nextCursor,
     }));
+  },
+
+  async contarCotacoesPorStatus(ctx: Ctx): Promise<ContagemPorStatus<StatusCotacao>> {
+    const grupos = await db.cotacao.groupBy({
+      by: ['status'],
+      where: whereCotacoes({}, ctx),
+      _count: { _all: true },
+    });
+    const porStatus: Partial<Record<StatusCotacao, number>> = {};
+    let total = 0;
+    for (const g of grupos) {
+      porStatus[g.status as StatusCotacao] = g._count._all;
+      total += g._count._all;
+    }
+    return { total, porStatus };
   },
 
   /** #110: as cotações ADJUDICADAS desta requisição (nunca as de outra) para a conversão. */
@@ -1218,19 +1255,32 @@ export const comprasService: IComprasService = {
 
   async listarPedidos(filtros: FilterPedidoCompraInput, ctx: Ctx) {
     const { status, fornecedorId, cursor, take = 25, orderBy = 'createdAt', orderDir = 'desc' } = filtros;
-    const where: any = {
-      tenantId: ctx.tenantId,
-      ...(status ? { status } : {}),
-      ...(fornecedorId ? { fornecedorId } : {}),
-    };
+    const where = wherePedidos({ status, fornecedorId }, ctx);
     return paginate(
       (a) => db.pedidoCompra.findMany({
         ...a, where,
         include: { fornecedor: { select: { nome: true } } },
-        orderBy: { [orderBy]: orderDir },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({ items: p.items.map(toPedidoResumo), nextCursor: p.nextCursor }));
+  },
+
+  async kpisPedidos(ctx: Ctx): Promise<KpisPedidosCompra> {
+    const grupos = await db.pedidoCompra.groupBy({
+      by: ['status'],
+      where: wherePedidos({}, ctx),
+      _count: { _all: true },
+      _sum: { valorTotal: true },
+    });
+    const porStatus: Partial<Record<StatusPedidoCompra, number>> = {};
+    let total = 0;
+    let valorTotal = new Prisma.Decimal(0);
+    for (const g of grupos) {
+      porStatus[g.status as StatusPedidoCompra] = g._count._all;
+      total += g._count._all;
+      valorTotal = valorTotal.plus(g._sum.valorTotal ?? 0);
+    }
+    return { total, porStatus, valorTotal };
   },
 
   // ---- Recebimento de Mercadoria ----

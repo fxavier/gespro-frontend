@@ -91,9 +91,8 @@ export const EquipaService = {
               : {}),
           },
           include: { _count: { select: { membros: true } } },
-          orderBy: { nome: 'asc' },
         }),
-      { cursor: filter.cursor, take: filter.take }
+      { cursor: filter.cursor, take: filter.take, orderBy: { nome: 'asc' } }
     );
   },
 
@@ -253,10 +252,9 @@ export const ProjetoService = {
               ? { OR: [{ nome: { contains: filter.search, mode: 'insensitive' } }, { codigo: { contains: filter.search, mode: 'insensitive' } }] }
               : {}),
           },
-          orderBy: { createdAt: 'desc' },
           select: { id: true, codigo: true, nome: true, status: true, prioridade: true, dataFimPrevista: true, progresso: true },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
     );
   },
 
@@ -499,9 +497,8 @@ export const TarefaService = {
             ...(filter.prioridade ? { prioridade: filter.prioridade } : {}),
             ...(filter.responsavelId ? { responsavelId: filter.responsavelId } : {}),
           },
-          orderBy: [{ status: 'asc' }, { posicao: 'asc' }],
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: [{ status: 'asc' }, { posicao: 'asc' }] },
     );
   },
 };
@@ -614,9 +611,8 @@ export const TimesheetService = {
                 }
               : {}),
           },
-          orderBy: { data: 'desc' },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { data: 'desc' } },
     );
   },
 };

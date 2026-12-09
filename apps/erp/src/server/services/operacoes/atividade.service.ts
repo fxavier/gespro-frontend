@@ -291,11 +291,10 @@ async function listarAtividades(
     (args) =>
       prisma.atividade.findMany({
         where,
-        orderBy: { [filtros.orderBy]: filtros.order },
         select: ATIVIDADE_RESUMO_SELECT,
         ...args,
       }),
-    { cursor: filtros.cursor, take: filtros.take },
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } },
   );
 
   return {

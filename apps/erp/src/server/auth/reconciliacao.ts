@@ -1,7 +1,7 @@
 import 'server-only';
 import { prismaBase } from '@/server/db/client';
 import { logger } from '@/server/observability/logger';
-import { kcConfig } from './keycloak';
+import { kcConfig, TECTO_ADMIN_MS } from './keycloak';
 
 /**
  * Reconciliação identidade↔autorização — ADR-0013 §3, revisto: compara
@@ -72,6 +72,7 @@ export async function reconciliarIdentidades(): Promise<RelatorioReconciliacao> 
   // Token da conta de serviço via o mesmo caminho do resto do ERP.
   const tokenRes = await fetch(`${cfg.issuerInterno}/protocol/openid-connect/token`, {
     method: 'POST',
+    signal: AbortSignal.timeout(TECTO_ADMIN_MS),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'client_credentials',
@@ -84,7 +85,10 @@ export async function reconciliarIdentidades(): Promise<RelatorioReconciliacao> 
   }
   const { access_token } = (await tokenRes.json()) as { access_token: string };
   const fetchAdmin = (caminho: string) =>
-    fetch(`${cfg.adminBase}${caminho}`, { headers: { Authorization: `Bearer ${access_token}` } });
+    fetch(`${cfg.adminBase}${caminho}`, {
+      headers: { Authorization: `Bearer ${access_token}` },
+      signal: AbortSignal.timeout(TECTO_ADMIN_MS),
+    });
 
   const [doRealm, locais] = await Promise.all([
     listarUtilizadoresRealm(fetchAdmin),

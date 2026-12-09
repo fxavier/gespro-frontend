@@ -132,6 +132,7 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
         planoId: 'PROFISSIONAL',
         provincia: 'Maputo Cidade',
         captchaToken: 'dev',
+        aceitaTermos: true,
       },
       { ip: `41.42.0.${seq}`, idempotencyKey: `chave-42-${TS}-${seq}` },
     );

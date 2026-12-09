@@ -72,6 +72,9 @@ x-erp-ambiente: &erp-ambiente
   # Rate limiting distribuído (ADR-0014, w8-cache): adaptador Valkey partilhado
   # pelas duas instâncias. É o que torna o limite verificável entre instâncias.
   RATE_LIMIT_DRIVER: valkey
+  # #735: armazenamento local e sem Stripe — a guarda de ambiente de produção
+  # aceita-o por escrito (só na pilha local de referência).
+  AMBIENTE_PRODUCAO_INCOMPLETO: "1"
   # Anti-abuso (ADR-0016). Sem estas, os contentores correm em modo produção com
   # CAPTCHA_PROVIDER por definir → `captcha_nao_configurado` → o registo público
   # é SEMPRE recusado, e a pilha de referência não consegue correr o seu próprio

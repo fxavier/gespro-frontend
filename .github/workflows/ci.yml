@@ -4,7 +4,7 @@
 # Todos os jobs têm de ser verdes para que o merge seja permitido (branch protection).
 #
 # Branch protection requerida (configurar em Settings → Branches → main):
-#   Required status checks: lint-type, gates, sca, test, integration, e2e, a11y, site, build, image, terraform
+#   Required status checks: lint-type, gates, sca, test, integration, coverage, e2e, a11y, site, build, image, terraform
 #   Require branches to be up to date before merging: ✓
 #   Restrict who can push to matching branches: maintainers
 #
@@ -51,14 +51,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -91,14 +91,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -108,6 +108,10 @@ jobs:
 
       - name: Run all architecture gates
         run: pnpm gates
+
+      # #736: uma rota de cron nova entra no crontab local E no ROTAS_CRON do Railway.
+      - name: Paridade crontab local ↔ Railway (#736)
+        run: sh infra/railway/cron/verificar-horarios.sh
 
   # ────────────────────────────────────────────────────────────────────────────
   # 2b. SCA — AUDITORIA DE DEPENDÊNCIAS (#553)
@@ -126,14 +130,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Sem cache: este job não faz install.
@@ -145,7 +149,8 @@ jobs:
   # 3. TESTES UNITÁRIOS + COBERTURA
   #    vitest —project unit com service Postgres 17.
   #    Inclui os testes de integração legados (src/**/__tests__/*integration*)
-  #    que já usam o tenant de seed. Falha se a cobertura ficar abaixo do limiar.
+  #    que já usam o tenant de seed. Falha se a cobertura ficar abaixo do limiar
+  #    UNITÁRIO (vitest.config.ts); o limiar global aplica-se à fusão (job coverage).
   # ────────────────────────────────────────────────────────────────────────────
   test:
     name: Unit tests + coverage
@@ -172,14 +177,14 @@ jobs:
       NODE_ENV: test
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -200,17 +205,26 @@ jobs:
         run: pnpm db:seed
 
       - name: Run unit tests with coverage
-        # vitest.config.ts cobre src/**/*.test.ts (unit + integração legada com skipIf)
+        # vitest.config.ts cobre src/**/*.test.ts (unit + integração legada com skipIf).
+        # O blob leva a cobertura para a fusão com a integração (job coverage, #743).
         working-directory: apps/erp
-        run: pnpm test:unit:coverage
+        run: pnpm test:unit:coverage --reporter=default --reporter=blob --outputFile.blob=coverage/blob/unit.json
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage-report
-          path: apps/erp/coverage/
+          path: apps/erp/coverage/unit/
           retention-days: 14
+
+      - name: Upload blob de cobertura (unit)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-blob-unit
+          path: apps/erp/coverage/blob/unit.json
+          if-no-files-found: error
+          retention-days: 3
 
   # ────────────────────────────────────────────────────────────────────────────
   # 4. TESTES DE INTEGRAÇÃO (Testcontainers)
@@ -228,14 +242,14 @@ jobs:
       TESTCONTAINERS_RYUK_DISABLED: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -248,9 +262,64 @@ jobs:
         run: npx prisma generate
 
       - name: Run integration tests (Testcontainers)
-        # vitest.integration.config.ts: globalSetup inicia Postgres efémero via Testcontainers
+        # vitest.integration.config.ts: globalSetup inicia Postgres efémero via Testcontainers.
+        # Sem limiares aqui: a cobertura sai em blob e é fundida com a unitária (job coverage, #743).
         working-directory: apps/erp
-        run: pnpm vitest run --config vitest.integration.config.ts
+        run: pnpm vitest run --config vitest.integration.config.ts --coverage --reporter=default --reporter=blob --outputFile.blob=coverage/blob/integracao.json
+
+      - name: Upload blob de cobertura (integração)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cobertura-blob-integracao
+          path: apps/erp/coverage/blob/integracao.json
+          if-no-files-found: error
+          retention-days: 3
+
+  # ────────────────────────────────────────────────────────────────────────────
+  # 4b. COBERTURA FUNDIDA (unit + integração, #743)
+  #    `vitest --merge-reports` junta os dois blobs (mapas istanbul já filtrados
+  #    pelo mesmo include, vitest.cobertura.ts) e aplica os limiares globais e
+  #    por pasta de vitest.fundido.config.ts. É aqui que a cobertura falha o merge.
+  # ────────────────────────────────────────────────────────────────────────────
+  coverage:
+    name: Coverage (unit + integração)
+    runs-on: ubuntu-latest
+    needs: [test, integration]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download blobs de cobertura
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cobertura-blob-*
+          path: apps/erp/coverage/blob
+          merge-multiple: true
+
+      - name: Fundir e aplicar os limiares
+        working-directory: apps/erp
+        run: pnpm test:coverage:fundida
+
+      - name: Upload relatório de cobertura fundida
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-report-fundida
+          path: apps/erp/coverage/fundida/
+          retention-days: 14
 
   # ────────────────────────────────────────────────────────────────────────────
   # 5. E2E (Playwright — 5 fluxos críticos)
@@ -272,7 +341,7 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
       # paralelo com o install; o passo de espera vem antes das migrations.
@@ -280,11 +349,11 @@ jobs:
         run: docker compose up -d
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -322,7 +391,7 @@ jobs:
         run: pnpm db:seed
 
       - name: Cache .next/cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-e2e-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -343,7 +412,7 @@ jobs:
           docker logs --tail 150 gespro-keycloak 2>&1 || true
 
       - name: Upload Playwright report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report
@@ -367,7 +436,7 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
       # paralelo com o install; o passo de espera vem antes das migrations.
@@ -375,11 +444,11 @@ jobs:
         run: docker compose up -d
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         # Lê a versão do campo "packageManager" em package.json (sem pin aqui)
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -417,7 +486,7 @@ jobs:
         run: pnpm db:seed
 
       - name: Cache .next/cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-a11y-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -447,7 +516,7 @@ jobs:
           docker logs --tail 150 gespro-keycloak 2>&1 || true
 
       - name: Upload axe report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: axe-report
@@ -470,13 +539,13 @@ jobs:
       CI: 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -491,7 +560,7 @@ jobs:
         run: pnpm --filter site gate:cores
 
       - name: Cache .next/cache (site)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/site/.next/cache
           key: ${{ runner.os }}-nextjs-site-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/site/src/**', 'apps/site/content/**', 'apps/site/messages/**') }}
@@ -513,7 +582,7 @@ jobs:
         run: npx playwright test
 
       - name: Upload relatório do Playwright (site)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report-site
@@ -539,13 +608,13 @@ jobs:
       # O next build já assume produção internamente.
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -558,7 +627,7 @@ jobs:
         run: npx prisma generate
 
       - name: Cache .next/cache (Turbopack/webpack)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/erp/.next/cache
           key: ${{ runner.os }}-nextjs-build-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
@@ -571,6 +640,17 @@ jobs:
           NODE_ENV: production
         run: pnpm exec turbo run build --filter=erp
 
+      # #713: os workers de CPU (PDF/XLSX) carregam-se a partir de uma cópia do standalone FORA
+      # da árvore do repositório. Dentro dela o Node sobe até ao node_modules real e o worker
+      # «funciona» por acidente; na imagem só há o que o standalone leva.
+      - name: Workers no standalone isolado (#713)
+        run: |
+          set -euo pipefail
+          copia="$RUNNER_TEMP/standalone-713"
+          rm -rf "$copia" && mkdir -p "$copia"
+          cp -a apps/erp/.next/standalone/. "$copia/"
+          node apps/erp/scripts/verificar-workers-standalone-713.mjs "$copia"
+
   # ────────────────────────────────────────────────────────────────────────────
   # 8b. IMAGEM DE PRODUÇÃO (Dockerfile) — #577, #574
   #    Constrói a MESMA imagem que o Railway constrói (.railway/railway.ts),
@@ -582,6 +662,7 @@ jobs:
   #         em /api/ready (o healthcheckPath do Railway).
   #    RATE_LIMIT_MEMORIA_EM_PRODUCAO=1: sem Valkey, a guarda de arranque do
   #    limitador (#552/#655) põe todos os pedidos a 500 — /api/health incluído.
+  #    AMBIENTE_PRODUCAO_INCOMPLETO=1: sem e-mail, S3 nem Stripe, a guarda do #735 idem.
   # ────────────────────────────────────────────────────────────────────────────
   image:
     name: Docker image (build + smoke)
@@ -600,16 +681,28 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      # #714: o hook de instrumentação liga as sondas — a do Valkey prova-se contra um real.
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
     env:
       IMAGEM: gespro-erp:ci
       # --network host: o contentor chega ao Postgres de serviço por localhost.
       DATABASE_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: docker build (ERP)
         run: docker build --progress=plain -t "$IMAGEM" .
+
+      # #713: os workers de CPU (PDF/XLSX) carregam-se NA IMAGEM (/app é o standalone isolado).
+      - name: Workers de PDF/XLSX carregam na imagem (#713)
+        run: |
+          docker run --rm \
+            -v "$PWD/apps/erp/scripts/verificar-workers-standalone-713.mjs:/tmp/verificar-713.mjs:ro" \
+            "$IMAGEM" node /tmp/verificar-713.mjs /app
 
       - name: Node da imagem = NODE_VERSION do CI
         run: |
@@ -626,6 +719,7 @@ jobs:
           docker run -d --name erp-smoke --network host \
             -e NODE_ENV=production \
             -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
             -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
             -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
             -e NEXTAUTH_URL=http://localhost:3000 \
@@ -658,6 +752,73 @@ jobs:
             test "$ok" = "1" || { docker logs erp-smoke; echo "::error::$rota não respondeu 200"; exit 1; }
           done
 
+      # #714: o hook de instrumentação tem de correr NA IMAGEM (standalone). Sem ele, a guarda do
+      # #552 não actua e as sondas nunca correm — e os passos acima passavam na mesma, porque
+      # levam RATE_LIMIT_MEMORIA_EM_PRODUCAO=1.
+      - name: Guarda de arranque do limitador corre na imagem (#714)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-sem-limitador --network host \
+            -e NODE_ENV=production -e PORT=3001 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3001 \
+            "$IMAGEM"
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3001/api/health || true)"
+            [ "$code" != "000" ] && break
+            sleep 2
+          done
+          docker logs erp-sem-limitador 2>&1 | tail -n 20
+          test "$code" = "500" || { echo "::error::sem RATE_LIMIT_DRIVER /api/health deu $code, esperado 500 (#714)"; exit 1; }
+          docker logs erp-sem-limitador 2>&1 | grep -F "[rate-limit] Em produção o limitador tem de ser partilhado" > /dev/null \
+            || { echo "::error::o hook de instrumentação não correu na imagem (#714)"; exit 1; }
+          docker rm -f erp-sem-limitador
+
+      - name: Sondas activas na imagem — valkey_available 1 (#714)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-valkey --network host \
+            -e NODE_ENV=production -e PORT=3002 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
+            -e RATE_LIMIT_DRIVER=valkey -e VALKEY_URL=redis://localhost:6379 \
+            -e METRICS_SECRET=ci-metrics-secret \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3002 \
+            "$IMAGEM"
+          ok=0
+          for _ in $(seq 1 30); do
+            if curl -s -H 'Authorization: Bearer ci-metrics-secret' http://localhost:3002/api/metrics \
+                 | grep -E '^valkey_available(\{[^}]*\})? 1$' > /dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          test "$ok" = "1" || { docker logs erp-valkey 2>&1 | tail -n 40; echo "::error::valkey_available não chegou a 1 em 60 s (#714)"; exit 1; }
+          docker rm -f erp-valkey
+
+      - name: Ambiente incompleto falha e nomeia a variável (#735)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-sem-ambiente --network host \
+            -e NODE_ENV=production -e PORT=3003 -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3003 \
+            "$IMAGEM"
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3003/api/health || true)"
+            [ "$code" != "000" ] && break
+            sleep 2
+          done
+          docker logs erp-sem-ambiente 2>&1 | tail -n 20
+          test "$code" = "500" || { echo "::error::sem STORAGE_DRIVER /api/health deu $code, esperado 500 (#735)"; exit 1; }
+          docker logs erp-sem-ambiente 2>&1 | grep -F "STORAGE_DRIVER tem de ser" > /dev/null \
+            || { echo "::error::a guarda de ambiente não nomeou STORAGE_DRIVER (#735)"; exit 1; }
+          docker rm -f erp-sem-ambiente
+
       - name: Logs do contentor
         if: always()
         run: docker logs erp-smoke 2>&1 | tail -n 200 || true
@@ -681,7 +842,7 @@ jobs:
       TF_PLUGIN_CACHE_DIR: /home/runner/.terraform.d/plugin-cache
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -705,7 +866,7 @@ jobs:
 
       - name: Setup Terraform
         if: steps.infra.outputs.mudou == 'true'
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
@@ -713,7 +874,7 @@ jobs:
       # Um só download do provider para os dois `init` (e entre corridas).
       - name: Cache de plugins Terraform
         if: steps.infra.outputs.mudou == 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TF_PLUGIN_CACHE_DIR }}
           key: ${{ runner.os }}-tf-plugins-${{ env.TF_VERSION }}-${{ hashFiles('infra/**/.terraform.lock.hcl', 'infra/**/versions.tf', 'infra/**/main.tf') }}

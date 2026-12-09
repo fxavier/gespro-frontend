@@ -2,7 +2,7 @@
 /**
  * Gates CI — GestPro
  *
- * Executa os 7 gates de qualidade em sequência:
+ * Executa os 13 gates de qualidade em sequência:
  *   1. Dialog fora de AlertDialog (gate-dialog)
  *   2. 'use client' em page.tsx de listagem/detalhe (gate-use-client)
  *   3. imports de @/data/ em src/app/ (gate-data-imports)
@@ -10,6 +10,12 @@
  *   5. Escrita directa em Lancamento/PartidaLancamento fora de contabilidade.service (gate-periodo)
  *   6. Integridade do catálogo de módulos por tenant (gate-modulos)
  *   7. Página do dashboard sem permissão de rota — a guarda do proxy não a cobre (gate-rotas, #717)
+ *   8. Migração com DDL sem `SET lock_timeout` (gate-lock-timeout, #734)
+ *   9. `take: 1000` (ou mais) em page.tsx — KPIs por agregação no serviço (gate-take-1000, #705)
+ *   10. Import de serviço interno de outro domínio, fora dos contratos publicados (gate-dominios, ADR-0024 §1, #707)
+ *   11. Modelo com dinheiro fora de AUDIT_MODELS sem excepção declarada (gate-auditoria, ADR-0015 §2, #708)
+ *   12. Relação @relation(fields: [fk]) sem índice que comece pela FK (gate-indices-fk, #711)
+ *   13. @relation entre ficheiros de schema de domínios diferentes, fora da fundação e das excepções (gate-relation-dominios, #745)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -32,6 +38,12 @@ const GATES = [
   { name: 'periodo', script: join(__dirname, 'gate-periodo.mjs') },
   { name: 'modulos', script: join(__dirname, 'gate-modulos.mjs') },
   { name: 'rotas', script: join(__dirname, 'gate-rotas.mjs') },
+  { name: 'lock-timeout', script: join(__dirname, 'gate-lock-timeout.mjs') },
+  { name: 'take-1000', script: join(__dirname, 'gate-take-1000.mjs') },
+  { name: 'dominios', script: join(__dirname, 'gate-dominios.mjs') },
+  { name: 'auditoria', script: join(__dirname, 'gate-auditoria.mjs') },
+  { name: 'indices-fk', script: join(__dirname, 'gate-indices-fk.mjs') },
+  { name: 'relation-dominios', script: join(__dirname, 'gate-relation-dominios.mjs') },
 ];
 
 let allPassed = true;

@@ -23,7 +23,8 @@
  */
 import 'server-only';
 import React from 'react';
-import { View, Text, renderToBuffer } from '@react-pdf/renderer';
+import { renderPdfIsolado } from './render-isolado';
+import { View, Text } from '@react-pdf/renderer';
 import { Prisma } from '@prisma/client';
 import type { ColunaDFC, DFC, LinhaRubricaDFC, RubricaResumo, SeccaoDFC } from '@/server/services/financas/dfc.interface';
 import { formatMZN } from '@/lib/format-currency';
@@ -294,6 +295,5 @@ export function DfcDocument({ dfc, geradoEm }: { dfc: DFC; geradoEm: Date }) {
 
 /** Renderiza a DFC para bytes PDF (Node). `geradoEm` é parâmetro: o documento não lê o relógio. */
 export async function renderDfcPdf(dfc: DFC, geradoEm: Date): Promise<Uint8Array> {
-  const buffer = await renderToBuffer(<DfcDocument dfc={dfc} geradoEm={geradoEm} />);
-  return new Uint8Array(buffer);
+  return renderPdfIsolado(<DfcDocument dfc={dfc} geradoEm={geradoEm} />);
 }

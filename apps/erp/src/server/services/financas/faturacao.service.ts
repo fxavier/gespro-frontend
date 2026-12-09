@@ -24,6 +24,7 @@ import { SERIES_INICIAIS } from '@/server/provisioning/tenant-bootstrap';
 import { resolverContaNaturezaNotaDebito, validarContaParaNatureza } from './natureza-nota-debito.service';
 import { registarMovimentoCaixa } from './caixa.service';
 import { registarHistoricoTransacaoEmTx } from '@/server/services/comercial/historico-transacao';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import type { RegistarLancamentoContabilisticoInput } from './contabilidade.interface';
 import type {
   CriarSerieDocumentoInput,
@@ -48,6 +49,7 @@ import { formatarData } from '@/lib/format-date';
 import { vencimentoJaPassou } from '@/lib/periodo-fiscal';
 import { exigirClienteAtivoParaCredito } from '@/lib/cliente-credito';
 import { motivoIsencaoEmFalta } from '@/lib/nota-debito';
+import { arredondarLinha, somarLinhas } from '@/lib/vendas-totais';
 import {
   motivoIsencaoAutomatico,
   serializarDocumentoParaHash,
@@ -142,15 +144,31 @@ function transitarCotacao(atual: StatusCotacaoComercial, alvo: StatusCotacaoCome
   }
 }
 
+/**
+ * #723: o núcleo não confia nos totais do chamador — recalcula cada linha pela regra única
+ * (`arredondarLinha` sobre q·p − desconto) e recusa a divergência. O documento é append-only:
+ * um total que não bate com as linhas não se corrige depois.
+ */
+function exigirTotaisDasLinhas(linhas: EmitirFaturaInput['linhas']): void {
+  linhas.forEach((l, i) => {
+    const base = new Prisma.Decimal(String(l.quantidade)).mul(String(l.precoUnitario)).minus(String(l.desconto));
+    const esperado = arredondarLinha(base, l.taxaIva);
+    if (
+      !esperado.subtotal.equals(l.subtotal) ||
+      !esperado.ivaItem.equals(l.ivaItem) ||
+      !esperado.total.equals(l.total)
+    ) {
+      throw new BusinessRuleError(
+        'TOTAIS_NAO_BATEM',
+        `Os totais da linha ${i + 1} não batem com a quantidade, o preço, o desconto e a taxa de IVA.`,
+      );
+    }
+  });
+}
+
 /** Calcula subtotais de linhas (input já transformado pelo Zod) */
 function calcularTotaisLinhas(linhas: EmitirFaturaInput['linhas']) {
-  let subtotal = new Prisma.Decimal(0);
-  let ivaTotal = new Prisma.Decimal(0);
-
-  for (const l of linhas) {
-    subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-    ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-  }
+  const { subtotal, ivaTotal } = somarLinhas(linhas);
 
   return {
     subtotal,
@@ -965,6 +983,7 @@ export async function emitirDocumentoEmTx(
 ): Promise<FaturaCompleta> {
   const { tipoSerie = 'FATURA', pagamentos } = opcoes;
   exigirMotivoIsencao(input.linhas);
+  exigirTotaisDasLinhas(input.linhas);
   const totais = calcularTotaisLinhas(input.linhas);
   const ZERO = new Prisma.Decimal(0);
   if (pagamentos) {
@@ -1018,9 +1037,9 @@ export async function emitirDocumentoEmTx(
     precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
     desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
     taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-    subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-    ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-    total: new Prisma.Decimal(l.total.toFixed(2)),
+    subtotal: new Prisma.Decimal(l.subtotal),
+    ivaItem: new Prisma.Decimal(l.ivaItem),
+    total: new Prisma.Decimal(l.total),
     motivoIsencao: motivoIsencaoDaLinha(l),
     ordemLinha: l.ordemLinha ?? i,
   }));
@@ -1102,13 +1121,20 @@ export async function emitirDocumentoEmTx(
     ctx,
   );
 
-  return tx.fatura.findFirst({
+  const emitida = (await tx.fatura.findFirst({
     where: { id: fatura.id },
     include: {
       linhas: { orderBy: { ordemLinha: 'asc' } },
       serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
     },
-  }) as unknown as FaturaCompleta;
+  })) as unknown as FaturaCompleta;
+  // ADR-0015 §1 (#708): a emissão (com as linhas) fica no trilho, na mesma tx.
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'Fatura', entidadeId: fatura.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
+    ctx,
+  );
+  return emitida;
 }
 
 export async function obterFatura(id: string, ctx: Ctx): Promise<FaturaCompleta | null> {
@@ -1121,27 +1147,65 @@ export async function obterFatura(id: string, ctx: Ctx): Promise<FaturaCompleta 
   }) as unknown as FaturaCompleta | null;
 }
 
+/** Critérios de `listarFaturas` sem paginação: o `where` serve a listagem e os KPIs (#705). */
+type CriteriosFaturas = Partial<Pick<FiltroFaturaInput, 'clienteId' | 'status' | 'dataEmissaoInicio' | 'dataEmissaoFim' | 'search'>>;
+
+function whereFaturas(filtro: CriteriosFaturas, ctx: Ctx): Prisma.FaturaWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(filtro.clienteId ? { clienteId: filtro.clienteId } : {}),
+    ...(filtro.status ? { status: filtro.status } : {}),
+    ...(filtro.dataEmissaoInicio || filtro.dataEmissaoFim
+      ? { dataEmissao: { ...(filtro.dataEmissaoInicio ? { gte: filtro.dataEmissaoInicio } : {}), ...(filtro.dataEmissaoFim ? { lte: filtro.dataEmissaoFim } : {}) } }
+      : {}),
+    ...(filtro.search ? { OR: [{ numero: { contains: filtro.search } }] } : {}),
+  };
+}
+
+export interface KpisFaturas {
+  /** Σ `total` de todas as facturas (o mesmo universo de `listarFaturas({})`). */
+  totalFaturado: Prisma.Decimal;
+  /** Σ `total` das facturas `PAGA`. */
+  totalPago: Prisma.Decimal;
+  /** Σ `total` das facturas `EMITIDA`. */
+  totalPendente: Prisma.Decimal;
+  /** Número de facturas `VENCIDA`. */
+  vencidas: number;
+}
+
+/**
+ * KPIs da faturação por agregação na base (#705): um `groupBy` por estado, em vez de
+ * carregar até 1000 facturas com as linhas e somar em JS (errado acima de 1000).
+ */
+export async function kpisFaturas(ctx: Ctx): Promise<KpisFaturas> {
+  const grupos = await prisma.fatura.groupBy({
+    by: ['status'],
+    where: whereFaturas({}, ctx),
+    _sum: { total: true },
+    _count: { _all: true },
+  });
+  const zero = new Prisma.Decimal(0);
+  const somaDe = (status: StatusFatura) => grupos.find((g) => g.status === status)?._sum.total ?? zero;
+  return {
+    totalFaturado: grupos.reduce((acc, g) => acc.plus(g._sum.total ?? zero), zero),
+    totalPago: new Prisma.Decimal(somaDe('PAGA')),
+    totalPendente: new Prisma.Decimal(somaDe('EMITIDA')),
+    vencidas: grupos.find((g) => g.status === 'VENCIDA')?._count._all ?? 0,
+  };
+}
+
 export async function listarFaturas(filtro: FiltroFaturaInput, ctx: Ctx): Promise<PaginacaoFaturacao<FaturaCompleta>> {
   return paginate(
     (a) =>
       prisma.fatura.findMany({
         ...a,
-        where: {
-          tenantId: ctx.tenantId,
-          ...(filtro.clienteId ? { clienteId: filtro.clienteId } : {}),
-          ...(filtro.status ? { status: filtro.status } : {}),
-          ...(filtro.dataEmissaoInicio || filtro.dataEmissaoFim
-            ? { dataEmissao: { ...(filtro.dataEmissaoInicio ? { gte: filtro.dataEmissaoInicio } : {}), ...(filtro.dataEmissaoFim ? { lte: filtro.dataEmissaoFim } : {}) } }
-            : {}),
-          ...(filtro.search ? { OR: [{ numero: { contains: filtro.search } }] } : {}),
-        },
+        where: whereFaturas(filtro, ctx),
         include: {
           linhas: { orderBy: { ordemLinha: 'asc' } },
           serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<FaturaCompleta>>;
 }
 
@@ -1251,7 +1315,7 @@ export async function registarPagamento(
       );
     }
 
-    await tx.fatura.update({
+    const paga = await tx.fatura.update({
       where: { id: fatura.id },
       data: {
         totalPago: novoTotalPago,
@@ -1259,6 +1323,11 @@ export async function registarPagamento(
         dataPagamento: novoStatus === 'PAGA' ? input.dataPagamento : null,
       },
     });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'Fatura', entidadeId: fatura.id, accao: 'UPDATE', operacao: 'PAGAR', antes: fatura, depois: paga },
+      ctx,
+    );
 
     // #134 — cada recebimento é uma entrada nova; a da factura não se altera.
     await registarHistoricoTransacaoEmTx(
@@ -1308,7 +1377,13 @@ export async function marcarVencida(faturaId: string, ctx: Ctx): Promise<Fatura>
         ),
       };
     }
-    return { fatura: (await tx.fatura.update({ where: { id: faturaId }, data: { status: 'VENCIDA' } })) as unknown as Fatura };
+    const vencida = await tx.fatura.update({ where: { id: faturaId }, data: { status: 'VENCIDA' } });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'Fatura', entidadeId: faturaId, accao: 'UPDATE', operacao: 'MARCAR_VENCIDA', antes: fatura, depois: vencida },
+      ctx,
+    );
+    return { fatura: vencida as unknown as Fatura };
   });
   if ('recusa' in r) throw r.recusa;
   return r.fatura;
@@ -1383,12 +1458,7 @@ export async function emitirNotaCreditoEmTx(
     throw new BusinessRuleError('FATURA_CANCELADA', 'Não é possível emitir NC para factura cancelada');
   }
 
-  let subtotal = new Prisma.Decimal(0);
-  let ivaTotal = new Prisma.Decimal(0);
-  for (const l of input.linhas) {
-    subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-    ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-  }
+  const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
   // Nunca se credita mais do que a factura: Σ NC não canceladas + esta ≤ total. Com a factura
   // trancada acima, duas NC concorrentes não passam ambas esta verificação (ADR-0041 §8).
@@ -1442,9 +1512,9 @@ export async function emitirNotaCreditoEmTx(
           precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
           desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
           taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-          subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-          ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-          total: new Prisma.Decimal(l.total.toFixed(2)),
+          subtotal: new Prisma.Decimal(l.subtotal),
+          ivaItem: new Prisma.Decimal(l.ivaItem),
+          total: new Prisma.Decimal(l.total),
           motivoIsencao: motivoIsencaoDaLinha(l),
           ordemLinha: l.ordemLinha ?? i,
         },
@@ -1471,13 +1541,19 @@ export async function emitirNotaCreditoEmTx(
     data: { lancamentoId: lancamentoNC.id },
   });
 
-  return tx.notaCredito.findFirst({
+  const emitida = (await tx.notaCredito.findFirst({
     where: { id: nc.id },
     include: {
       linhas: { orderBy: { ordemLinha: 'asc' } },
       faturaOriginal: { select: { id: true, numero: true, total: true } },
     },
-  }) as unknown as NotaCreditoCompleta;
+  })) as unknown as NotaCreditoCompleta;
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
+    ctx,
+  );
+  return emitida;
 }
 
 export async function obterNotaCredito(id: string, ctx: Ctx): Promise<NotaCreditoCompleta | null> {
@@ -1509,9 +1585,8 @@ export async function listarNotasCredito(filtro: FiltroNotaCreditoInput, ctx: Ct
           // factura que corrige, e a listagem precisa dele para mostrar o nome.
           faturaOriginal: { select: { id: true, numero: true, total: true, clienteId: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<NotaCreditoCompleta>>;
 }
 
@@ -1557,7 +1632,7 @@ async function compensarNaFaturaOriginalEmTx(
   const novoStatus: StatusFatura = saldo.minus(valor).lessThanOrEqualTo(0) ? 'PAGA' : 'PARCIALMENTE_PAGA';
   if (novoStatus !== fatura.status) transitarFatura(fatura.status as StatusFatura, novoStatus);
 
-  await tx.fatura.update({
+  const compensada = await tx.fatura.update({
     where: { id: fatura.id },
     data: {
       totalPago: totalPago.plus(valor),
@@ -1565,6 +1640,11 @@ async function compensarNaFaturaOriginalEmTx(
       dataPagamento: novoStatus === 'PAGA' ? data : null,
     },
   });
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'Fatura', entidadeId: fatura.id, accao: 'UPDATE', operacao: 'COMPENSAR_NC', antes: fatura, depois: compensada },
+    ctx,
+  );
 }
 
 /**
@@ -1655,7 +1735,7 @@ async function liquidarNotaCreditoNucleoEmTx(
     }
   }
 
-  return tx.notaCredito.update({
+  const liquidada = await tx.notaCredito.update({
     where: { id: nc.id },
     data: {
       status: 'LIQUIDADA',
@@ -1663,7 +1743,13 @@ async function liquidarNotaCreditoNucleoEmTx(
       dataLiquidacao: plano.data,
       lancamentoLiquidacaoId,
     },
-  }) as unknown as NotaCredito;
+  });
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nc, depois: liquidada },
+    ctx,
+  );
+  return liquidada as unknown as NotaCredito;
 }
 
 /**
@@ -1907,11 +1993,17 @@ export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx):
       }
     }
 
-    return tx.notaCredito.update({
+    const cancelada = await tx.notaCredito.update({
       where: { id: nc.id },
       // NC legada sem lançamento: nada a estornar, a coluna fica como está (null).
       data: { status: 'CANCELADA', motivoCancelamento: motivo, ...(lancamentoEstornoId ? { lancamentoEstornoId } : {}) },
-    }) as unknown as NotaCredito;
+    });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nc, depois: cancelada },
+      ctx,
+    );
+    return cancelada as unknown as NotaCredito;
   });
 }
 
@@ -1978,12 +2070,7 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
     await exigirPeriodoSemIvaApurado(tx, input.dataEmissao, ctx.tenantId, undefined, SO_APURAMENTO);
     const { numero, serieDocumentoId } = await numerarDocumento(tx, 'NOTA_DEBITO', ctx, input.dataEmissao);
 
-    let subtotal = new Prisma.Decimal(0);
-    let ivaTotal = new Prisma.Decimal(0);
-    for (const l of input.linhas) {
-      subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-      ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-    }
+    const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
     const nd = await tx.notaDebito.create({
       data: {
@@ -2019,9 +2106,9 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
             precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
             desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
             taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-            subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-            ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-            total: new Prisma.Decimal(l.total.toFixed(2)),
+            subtotal: new Prisma.Decimal(l.subtotal),
+            ivaItem: new Prisma.Decimal(l.ivaItem),
+            total: new Prisma.Decimal(l.total),
             motivoIsencao: motivoIsencaoDaLinha(l),
             ordemLinha: l.ordemLinha ?? i,
           },
@@ -2050,13 +2137,19 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
       data: { lancamentoId: lancamentoND.id },
     });
 
-    return tx.notaDebito.findFirst({
+    const emitida = (await tx.notaDebito.findFirst({
       where: { id: nd.id },
       include: {
         linhas: { orderBy: { ordemLinha: 'asc' } },
         faturaReferencia: { select: { id: true, numero: true, total: true } },
       },
-    }) as unknown as NotaDebitoCompleta;
+    })) as unknown as NotaDebitoCompleta;
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
+      ctx,
+    );
+    return emitida;
   });
 }
 
@@ -2084,9 +2177,8 @@ export async function listarNotasDebito(filtro: FiltroNotaDebitoInput, ctx: Ctx)
           linhas: { orderBy: { ordemLinha: 'asc' } },
           faturaReferencia: { select: { id: true, numero: true, total: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<NotaDebitoCompleta>>;
 }
 
@@ -2154,7 +2246,13 @@ export async function liquidarNotaDebito(
       );
     }
 
-    return tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA' } }) as unknown as NotaDebito;
+    const liquidada = await tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA' } });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nd, depois: liquidada },
+      ctx,
+    );
+    return liquidada as unknown as NotaDebito;
   });
 }
 
@@ -2195,10 +2293,16 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
       }
     }
 
-    return tx.notaDebito.update({
+    const cancelada = await tx.notaDebito.update({
       where: { id: nd.id },
       data: { status: 'CANCELADA', motivoCancelamento: motivo },
-    }) as unknown as NotaDebito;
+    });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nd, depois: cancelada },
+      ctx,
+    );
+    return cancelada as unknown as NotaDebito;
   });
 }
 
@@ -2214,12 +2318,7 @@ export async function criarProforma(input: CriarProformaInput, ctx: Ctx): Promis
 
     const { numero, serieDocumentoId } = await numerarDocumento(tx, 'PROFORMA', ctx, input.dataEmissao);
 
-    let subtotal = new Prisma.Decimal(0);
-    let ivaTotal = new Prisma.Decimal(0);
-    for (const l of input.linhas) {
-      subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-      ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-    }
+    const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
     const proforma = await tx.proforma.create({
       data: {
@@ -2252,9 +2351,9 @@ export async function criarProforma(input: CriarProformaInput, ctx: Ctx): Promis
             precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
             desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
             taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-            subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-            ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-            total: new Prisma.Decimal(l.total.toFixed(2)),
+            subtotal: new Prisma.Decimal(l.subtotal),
+            ivaItem: new Prisma.Decimal(l.ivaItem),
+            total: new Prisma.Decimal(l.total),
             ordemLinha: l.ordemLinha ?? i,
           },
         }),
@@ -2317,9 +2416,9 @@ export async function converterProformaEmFatura(id: string, ctx: Ctx): Promise<F
           precoUnitario: l.precoUnitario.toNumber(),
           desconto: l.desconto.toNumber(),
           taxaIva: l.taxaIva.toNumber(),
-          subtotal: l.subtotal.toNumber(),
-          ivaItem: l.ivaItem.toNumber(),
-          total: l.total.toNumber(),
+          subtotal: l.subtotal.toFixed(2),
+          ivaItem: l.ivaItem.toFixed(2),
+          total: l.total.toFixed(2),
           ...(l.taxaIva.isZero() ? { motivoIsencao } : {}),
           ordemLinha: l.ordemLinha,
         })),
@@ -2365,9 +2464,8 @@ export async function listarProformas(filtro: FiltroProformaInput, ctx: Ctx): Pr
           ...(filtro.status ? { status: filtro.status } : {}),
         },
         include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<ProformaCompleta>>;
 }
 
@@ -2383,12 +2481,7 @@ export async function criarCotacaoComercial(input: CriarCotacaoComercialInput, c
 
     const { numero, serieDocumentoId } = await numerarDocumento(tx, 'COTACAO_COMERCIAL', ctx, input.dataEmissao);
 
-    let subtotal = new Prisma.Decimal(0);
-    let ivaTotal = new Prisma.Decimal(0);
-    for (const l of input.linhas) {
-      subtotal = subtotal.plus(new Prisma.Decimal(l.subtotal.toFixed(2)));
-      ivaTotal = ivaTotal.plus(new Prisma.Decimal(l.ivaItem.toFixed(2)));
-    }
+    const { subtotal, ivaTotal } = somarLinhas(input.linhas);
 
     const cotacao = await tx.cotacaoComercial.create({
       data: {
@@ -2422,9 +2515,9 @@ export async function criarCotacaoComercial(input: CriarCotacaoComercialInput, c
             precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
             desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
             taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-            subtotal: new Prisma.Decimal(l.subtotal.toFixed(2)),
-            ivaItem: new Prisma.Decimal(l.ivaItem.toFixed(2)),
-            total: new Prisma.Decimal(l.total.toFixed(2)),
+            subtotal: new Prisma.Decimal(l.subtotal),
+            ivaItem: new Prisma.Decimal(l.ivaItem),
+            total: new Prisma.Decimal(l.total),
             ordemLinha: l.ordemLinha ?? i,
           },
         }),
@@ -2558,9 +2651,8 @@ export async function listarCotacoesComerciais(filtro: FiltroCotacaoComercialInp
           ...(filtro.status ? { status: filtro.status } : {}),
         },
         include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<CotacaoComercialCompleta>>;
 }
 

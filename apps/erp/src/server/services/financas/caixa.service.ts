@@ -1,6 +1,7 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma, prismaBase } from '@/server/db/client';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { totaisSessaoCaixa, type TotaisSessaoCaixa } from '@/lib/caixa-movimentos';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
@@ -152,7 +153,7 @@ export async function abrirSessao(
     });
 
     // Registar movimento de abertura
-    await tx.movimentoCaixa.create({
+    const movAbertura = await tx.movimentoCaixa.create({
       data: {
         tenantId: ctx.tenantId,
         sessaoCaixaId: sessao.id,
@@ -162,6 +163,16 @@ export async function abrirSessao(
         responsavelId: ctx.userId,
       },
     });
+
+    // ADR-0015 §1 (#708): a abertura fica no trilho, na mesma tx.
+    await registarAuditoriaEmTx(
+      tx,
+      [
+        { entidade: 'SessaoCaixa', entidadeId: sessao.id, accao: 'CREATE', operacao: 'ABRIR', depois: sessao },
+        { entidade: 'MovimentoCaixa', entidadeId: movAbertura.id, accao: 'CREATE', operacao: 'ABRIR', depois: movAbertura },
+      ],
+      ctx,
+    );
 
     return sessao as SessaoCaixa;
   });
@@ -217,7 +228,7 @@ export async function fecharSessao(
     });
 
     // Registar movimento de fechamento
-    await tx.movimentoCaixa.create({
+    const movFecho = await tx.movimentoCaixa.create({
       data: {
         tenantId: ctx.tenantId,
         sessaoCaixaId: sessao.id,
@@ -227,6 +238,15 @@ export async function fecharSessao(
         responsavelId: ctx.userId,
       },
     });
+
+    await registarAuditoriaEmTx(
+      tx,
+      [
+        { entidade: 'SessaoCaixa', entidadeId: sessao.id, accao: 'UPDATE', operacao: 'FECHAR', antes: sessao, depois: sessaoFechada },
+        { entidade: 'MovimentoCaixa', entidadeId: movFecho.id, accao: 'CREATE', operacao: 'FECHAR', depois: movFecho },
+      ],
+      ctx,
+    );
 
     return sessaoFechada as SessaoCaixa;
   });
@@ -272,14 +292,20 @@ export async function cancelarSessao(
       );
     }
 
-    return tx.sessaoCaixa.update({
+    const cancelada = await tx.sessaoCaixa.update({
       where: { id: sessaoCaixaId },
       data: {
         status: 'CANCELADA',
         dataFechamento: new Date(),
         observacoes: motivo,
       },
-    }) as unknown as SessaoCaixa;
+    });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'SessaoCaixa', entidadeId: sessaoCaixaId, accao: 'UPDATE', operacao: 'CANCELAR', antes: sessao, depois: cancelada },
+      ctx,
+    );
+    return cancelada as unknown as SessaoCaixa;
   });
 }
 
@@ -398,9 +424,8 @@ export async function listarSessoes(
               }
             : {}),
         },
-        orderBy: { dataAbertura: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataAbertura: 'desc' } },
   )) as unknown as PaginacaoCaixa<SessaoCaixa>;
 
   // #92: sessões ABERTAS mostram entradas/saídas derivadas dos movimentos.
@@ -443,6 +468,12 @@ export async function registarSangria(input: SangriaInput, ctx: Ctx): Promise<Mo
       },
     });
 
+    await registarAuditoriaEmTx(
+      tx as unknown as Prisma.TransactionClient,
+      { entidade: 'MovimentoCaixa', entidadeId: mov.id, accao: 'CREATE', operacao: 'SANGRIA', depois: mov },
+      ctx,
+    );
+
     return mov as unknown as MovimentoCaixa;
   });
 }
@@ -469,6 +500,12 @@ export async function registarReforco(input: ReforcoInput, ctx: Ctx): Promise<Mo
       },
     });
 
+    await registarAuditoriaEmTx(
+      tx as unknown as Prisma.TransactionClient,
+      { entidade: 'MovimentoCaixa', entidadeId: mov.id, accao: 'CREATE', operacao: 'REFORCO', depois: mov },
+      ctx,
+    );
+
     return mov as unknown as MovimentoCaixa;
   });
 }
@@ -494,9 +531,8 @@ export async function listarMovimentos(
               }
             : {}),
         },
-        orderBy: { dataMovimento: 'asc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataMovimento: 'asc' } },
   ) as unknown as Promise<PaginacaoCaixa<MovimentoCaixa>>;
 }
 
@@ -561,6 +597,11 @@ export async function registarMovimentoCaixa(
       observacoes: input.observacoes ?? null,
     },
   });
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'MovimentoCaixa', entidadeId: mov.id, accao: 'CREATE', operacao: input.tipo, depois: mov },
+    ctx,
+  );
 
   return mov as unknown as MovimentoCaixa;
 }

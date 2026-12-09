@@ -84,7 +84,7 @@ O primeiro passo é administrativo, não é código (R1).
 | QR Code | `Fatura.qrCode` | Escrito sempre `null` (`faturacao.service.ts:1047`) |
 | NUIT congelado | `Fatura.nuitCliente`, `ContaPagar.nuitFornecedor` | Existe |
 | Motivo de isenção | `LinhaFatura.motivoIsencao` | Existe (texto livre, sem código normalizado) |
-| Auditoria de documentos | ADR-0015 | Síncrona e transaccional |
+| Auditoria de documentos | ADR-0015, `registarAuditoriaEmTx` (#708) | Síncrona e transaccional em `Fatura`, `NotaCredito` e `NotaDebito` (linhas no registo do pai); `Proforma`/`CotacaoComercial` só nas escritas singulares do cliente estendido (cancelar), pela `audit-extension`, fora da tx — a criação, pelo `prismaBase`, não fica no trilho |
 | Plano de contas | `ContaPGC`, PGC-NIRF | Existe (base do GeneralLedger) |
 | Apuramento de IVA | `ApuramentoIva` (ADR-0034) | Existe |
 | Exportação para a AT | — | **Nenhuma** |

@@ -279,6 +279,7 @@ describe.skipIf(skip)('spec 22 — tenant sintético semeado pelos serviços (or
         planoId: 'PROFISSIONAL',
         provincia: 'Maputo Cidade',
         captchaToken: 'dev',
+        aceitaTermos: true,
       },
       { ip: '41.222.33.44', idempotencyKey: `oraculo-22-${marca}` },
     );

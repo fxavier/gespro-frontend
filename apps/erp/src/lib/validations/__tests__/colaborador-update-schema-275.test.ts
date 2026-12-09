@@ -39,6 +39,7 @@ const EDITAVEIS = [
   'subsidioTransporte',
   'subsidioHabitacao',
   'subsidiosOutros',
+  'numeroDependentes', // #710 — o actualizar grava-o (coluna da tabela de retenção IRPS)
   'horarioTrabalho',
   'localizacao',
   'nivelAcesso',
@@ -94,6 +95,7 @@ const TODOS_EDITAVEIS = {
   subsidioTransporte: 2000,
   subsidioHabitacao: 3000,
   subsidiosOutros: 500,
+  numeroDependentes: 2,
   horarioTrabalho: '08:00-17:00',
   localizacao: 'Sede',
   nivelAcesso: 'GERENTE',
@@ -167,4 +169,14 @@ describe('UpdateColaboradorSchema alinhado com ColaboradorService.actualizar (#2
       expect(r.success, `«${campo}» foi aceite: ${JSON.stringify(r.data)}`).toBe(false);
     });
   }
+});
+
+describe('numeroDependentes na edição (#710)', () => {
+  it('recusa negativos e fraccionários; aceita 0', () => {
+    expect(schema.safeParse({ numeroDependentes: -1 }).success).toBe(false);
+    expect(schema.safeParse({ numeroDependentes: 1.5 }).success).toBe(false);
+    const r = schema.safeParse({ numeroDependentes: 0 });
+    expect(r.success).toBe(true);
+    expect(r.data).toEqual({ numeroDependentes: 0 });
+  });
 });

@@ -95,6 +95,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // #708: editar o Colaborador passou a deixar trilho (AuditLog, FK para o Tenant).
+  await prismaBase.auditLog.deleteMany({ where: { tenantId: TENANT_ID } });
   await prismaBase.colaborador.deleteMany({ where: { tenantId: TENANT_ID } });
   await prismaBase.user.deleteMany({ where: { tenantId: TENANT_ID } });
   await prismaBase.tenant.deleteMany({ where: { id: TENANT_ID } });

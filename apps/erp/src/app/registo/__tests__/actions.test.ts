@@ -60,6 +60,7 @@ const DADOS = {
   planoId: 'PROFISSIONAL',
   provincia: 'Maputo Cidade',
   captchaToken: 'token-do-widget',
+  aceitaTermos: true,
 } as unknown as RegistoTenantInput;
 
 function sucesso(extra: Partial<Record<string, unknown>> = {}) {

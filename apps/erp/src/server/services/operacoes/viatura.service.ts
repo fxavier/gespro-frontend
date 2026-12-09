@@ -193,11 +193,10 @@ async function listarViaturas(
     (args) =>
       prisma.viatura.findMany({
         where,
-        orderBy: { [filtros.orderBy]: filtros.order },
         select: VIATURA_RESUMO_SELECT,
         ...args,
       }),
-    { cursor: filtros.cursor, take: filtros.take },
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } },
   );
 
   return {

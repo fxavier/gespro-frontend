@@ -74,16 +74,14 @@ export const auditService: IAuditService = {
     };
 
     return paginate(
-      async ({ take: t, cursor: c, skip }) => {
+      async (args) => {
         const logs = await prismaBase.auditLog.findMany({
-          take: t,
-          ...(c ? { cursor: c, skip } : {}),
+          ...args,
           where,
-          orderBy: { createdAt: 'desc' },
         });
         return enrichWithUserNome(logs as unknown as PrismaLog[]);
       },
-      { cursor, take },
+      { cursor, take, orderBy: { createdAt: 'desc' } },
     );
   },
 

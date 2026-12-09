@@ -22,6 +22,7 @@ import type {
   AgingLinha,
   StatusContaPagar,
   StatusPagamento,
+  KpisContasPagar,
 } from './conta-pagar.service.interface';
 import {
   ESTADOS_CONTA_PAGAR_EM_DIVIDA,
@@ -39,6 +40,30 @@ import type {
 import type { Ctx } from '@/server/services/types';
 
 const db = prisma as unknown as PrismaClient;
+
+type CriteriosContaPagar = Partial<Pick<FilterContaPagarInput, 'status' | 'fornecedorId' | 'vencidas'>>;
+
+/**
+ * `where` do `listar`, partilhado com os KPIs (#705).
+ * Vencida = em dívida e com vencimento antes do dia civil de hoje em Maputo
+ * (o mesmo predicado de `vencimentoJaPassou`), quer já esteja marcada VENCIDA quer não.
+ */
+function whereContasPagar(
+  { status, fornecedorId, vencidas }: CriteriosContaPagar,
+  ctx: Ctx,
+): Prisma.ContaPagarWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(status ? { status } : {}),
+    ...(fornecedorId ? { fornecedorId } : {}),
+    ...(vencidas
+      ? {
+          dataVencimento: { lt: inicioDoDiaCivilMaputo() },
+          status: { in: [...ESTADOS_CONTA_PAGAR_EM_DIVIDA] },
+        }
+      : {}),
+  };
+}
 
 // =====================================================================
 // Funções puras — exportadas para testes
@@ -332,27 +357,36 @@ export const contaPagarService: IContaPagarService = {
 
   async listar(filtros: FilterContaPagarInput, ctx: Ctx) {
     const { status, fornecedorId, vencidas, cursor, take = 25, orderBy = 'dataVencimento', orderDir = 'asc' } = filtros;
-    // Vencida = em dívida e com vencimento antes do dia civil de hoje em Maputo
-    // (o mesmo predicado de `vencimentoJaPassou`), quer já esteja marcada VENCIDA quer não.
-    const where: any = {
-      tenantId: ctx.tenantId,
-      ...(status ? { status } : {}),
-      ...(fornecedorId ? { fornecedorId } : {}),
-      ...(vencidas
-        ? {
-            dataVencimento: { lt: inicioDoDiaCivilMaputo() },
-            status: { in: [...ESTADOS_CONTA_PAGAR_EM_DIVIDA] },
-          }
-        : {}),
-    };
+    const where = whereContasPagar({ status, fornecedorId, vencidas }, ctx);
     return paginate(
       (a) => db.contaPagar.findMany({
         ...a, where,
         include: { fornecedor: { select: { nome: true } } },
-        orderBy: { [orderBy]: orderDir },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({ items: p.items.map(toContaPagarResumo), nextCursor: p.nextCursor }));
+  },
+
+  async kpisContasPagar(ctx: Ctx): Promise<KpisContasPagar> {
+    const [grupos, vencidas] = await Promise.all([
+      db.contaPagar.groupBy({
+        by: ['status'],
+        where: whereContasPagar({}, ctx),
+        _count: { _all: true },
+        _sum: { valorRestante: true },
+      }),
+      db.contaPagar.count({ where: whereContasPagar({ vencidas: true }, ctx) }),
+    ]);
+    const emDivida = new Set<string>(ESTADOS_CONTA_PAGAR_EM_DIVIDA);
+    let total = 0;
+    let liquidadas = 0;
+    let valorEmDivida = new Prisma.Decimal(0);
+    for (const g of grupos) {
+      total += g._count._all;
+      if (g.status === 'PAGA') liquidadas = g._count._all;
+      if (emDivida.has(g.status)) valorEmDivida = valorEmDivida.plus(g._sum.valorRestante ?? 0);
+    }
+    return { total, vencidas, liquidadas, valorEmDivida };
   },
 
   async cancelar(id: string, motivo: string, ctx: Ctx): Promise<void> {
@@ -562,8 +596,8 @@ export const contaPagarService: IContaPagarService = {
       ...(status ? { status } : {}),
     };
     return paginate(
-      (a) => db.pagamento.findMany({ ...a, where, orderBy: { dataPagamento: 'desc' } }),
-      { cursor, take },
+      (a) => db.pagamento.findMany({ ...a, where }),
+      { cursor, take, orderBy: { dataPagamento: 'desc' } },
     ).then((p: any) => ({ items: p.items.map(toPagamentoDto), nextCursor: p.nextCursor }));
   },
 

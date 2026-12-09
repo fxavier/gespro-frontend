@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { coberturaBase, limiaresUnit } from './vitest.cobertura';
 
 /**
  * Configuração vitest — projecto `unit` (GestPro ERP)
@@ -13,7 +14,9 @@ import { defineConfig } from 'vitest/config';
  *   pnpm test:integration  →  vitest run --config vitest.integration.config.ts
  *
  * Cobertura:
- *   pnpm test:unit:coverage  →  falha o job se os limiares não forem atingidos.
+ *   pnpm test:unit:coverage    →  falha abaixo do limiar unitário (limiaresUnit).
+ *   pnpm test:coverage:fundida →  funde com a integração e aplica os limiares globais e
+ *                                 por pasta (limiaresFundidos) — job `coverage` do CI.
  */
 export default defineConfig({
   test: {
@@ -31,31 +34,12 @@ export default defineConfig({
     // outro — não subir mais este valor sem investigar.
     hookTimeout: 30_000,
 
-    // Cobertura: foca em código de servidor e utilitários.
-    // Os limiares falham o job de CI se a cobertura descer abaixo dos valores.
-    // Aumentar progressivamente conforme a cobertura sobe (spec 15, task 2.3).
+    // Cobertura (#743): `include`/`exclude` partilhados com a integração (vitest.cobertura.ts).
+    // Aqui só o limiar unitário; o global e os por pasta aplicam-se à fusão (vitest.fundido.config.ts).
     coverage: {
-      provider: 'v8',
-      reporter: ['text', 'html', 'lcov', 'json-summary'],
-      reportsDirectory: 'coverage',
-      include: ['src/server/**/*.ts', 'src/lib/**/*.ts', 'src/hooks/**/*.ts'],
-      exclude: [
-        'src/**/*.test.ts',
-        'src/**/*.test.tsx',
-        'src/**/*.d.ts',
-        'src/**/__tests__/**',
-        'node_modules/**',
-      ],
-      thresholds: {
-        // Baseline medida em 2026-07-20 (src/server + src/lib + src/hooks):
-        //   lines 21.2% · statements 20.5% · branches 15.8% · functions 16.2%
-        // Valores abaixo da baseline para que o job passe e suba gradualmente.
-        // DEVE subir ~5pp por trimestre à medida que se adicionam testes.
-        lines: 18,
-        functions: 14,
-        branches: 13,
-        statements: 18,
-      },
+      ...coberturaBase,
+      reportsDirectory: 'coverage/unit',
+      thresholds: limiaresUnit,
     },
   },
   resolve: {

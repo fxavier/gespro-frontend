@@ -13,10 +13,19 @@ import { withApi } from '@/lib/api/with-api';
 import { prismaBase } from '@/server/db/client';
 import { logger } from '@/server/observability/logger';
 
+const TECTO_READY_MS = 2_000;
+
 export const GET = withApi(
   async (_req, _ctx) => {
     try {
-      await prismaBase.$queryRaw`SELECT 1`;
+      // #734: tecto de 2 s — com a base parada ou o pool esgotado, a sonda responde 503 depressa
+      // em vez de pendurar o orquestrador.
+      await Promise.race([
+        prismaBase.$queryRaw`SELECT 1`,
+        new Promise((_, rejeitar) =>
+          setTimeout(() => rejeitar(new Error('SELECT 1 excedeu 2 s')), TECTO_READY_MS).unref(),
+        ),
+      ]);
       return NextResponse.json(
         { status: 'ready', db: 'ok', timestamp: new Date().toISOString() },
         { status: 200 },

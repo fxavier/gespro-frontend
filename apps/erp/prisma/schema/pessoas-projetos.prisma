@@ -436,6 +436,7 @@ model Colaborador {
   subsidioTransporte   Decimal?      @db.Decimal(18, 2)
   subsidioHabitacao    Decimal?      @db.Decimal(18, 2)
   subsidiosOutros      Decimal?      @db.Decimal(18, 2)
+  numeroDependentes    Int           @default(0) // #710 — coluna da tabela de retenção IRPS (CHECK >= 0 na migração)
   localizacao     String?
 
   // Dados Bancários
@@ -747,6 +748,7 @@ model Payroll {
   @@index([tenantId, status])
   @@index([tenantId, colaboradorId])
   @@index([tenantId, folhaId])
+  @@index([folhaId]) // include do Prisma sem tenantId (#711)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1112,6 +1114,7 @@ model ComponenteBOM {
   @@index([tenantId, estruturaProdutoId])
   @@index([tenantId, componenteProdutoId])
   @@index([componentePaiId])
+  @@index([estruturaProdutoId]) // include do Prisma sem tenantId (#711)
 }
 
 model Roteiro {
@@ -1280,6 +1283,7 @@ model ConsumoProducao {
 
   @@index([tenantId, ordemProducaoId])
   @@index([tenantId, produtoId])
+  @@index([ordemProducaoId]) // include do Prisma sem tenantId (#711)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1360,6 +1364,7 @@ model LinhaPayroll {
   payroll Payroll @relation(fields: [payrollId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, payrollId])
+  @@index([payrollId]) // include do Prisma sem tenantId (#711)
 }
 
 // Taxa contributiva do INSS versionada por vigência.

@@ -43,7 +43,9 @@ const txMock = vi.hoisted(() => ({
   colaborador: { findMany: vi.fn() },
   registoAssiduidade: { groupBy: vi.fn() },
   ausencia: { groupBy: vi.fn() },
-  user: { findMany: vi.fn() },
+  // #708: `findFirst` resolve o autor do trilho; `auditLog.createMany` grava-o na mesma tx.
+  user: { findMany: vi.fn(), findFirst: vi.fn() },
+  auditLog: { createMany: vi.fn() },
   comissao: { findMany: vi.fn() },
   tenant: { findUnique: vi.fn() },
   // #95 — o processamento carrega os benefícios do mês em lote (beneficiosDoMes)
@@ -291,9 +293,9 @@ const TABELA_INSS_ROW = {
 };
 
 const ESCALOES_ROWS = [
-  { ordem: 1, limiteInferior: D(0), limiteSuperior: D(3500), taxa: D('0.10'), parcelaAbater: D(0), vigenciaInicio: new Date('2024-01-01') },
-  { ordem: 2, limiteInferior: D(3500), limiteSuperior: D(14000), taxa: D('0.15'), parcelaAbater: D(175), vigenciaInicio: new Date('2024-01-01') },
-  { ordem: 3, limiteInferior: D(14000), limiteSuperior: null, taxa: D('0.20'), parcelaAbater: D(875), vigenciaInicio: new Date('2024-01-01') },
+  { ordem: 1, limiteInferior: D(0), limiteSuperior: D(3500), taxa: D('0.10'), parcelaAbater: D(0), numeroDependentes: 0, vigenciaInicio: new Date('2024-01-01') },
+  { ordem: 2, limiteInferior: D(3500), limiteSuperior: D(14000), taxa: D('0.15'), parcelaAbater: D(175), numeroDependentes: 0, vigenciaInicio: new Date('2024-01-01') },
+  { ordem: 3, limiteInferior: D(14000), limiteSuperior: null, taxa: D('0.20'), parcelaAbater: D(875), numeroDependentes: 0, vigenciaInicio: new Date('2024-01-01') },
 ];
 
 describe('PayrollService.processarFolhaMes', () => {
@@ -338,6 +340,7 @@ describe('PayrollService.processarFolhaMes', () => {
         subsidioTransporte: null,
         subsidioHabitacao: null,
         subsidiosOutros: null,
+        numeroDependentes: 0, // #710 — o Prisma devolve-o sempre (NOT NULL DEFAULT 0)
         email: 'a@demo.mz',
       },
     ]);
@@ -387,6 +390,7 @@ describe('PayrollService.processarFolhaMes', () => {
         subsidioTransporte: null,
         subsidioHabitacao: null,
         subsidiosOutros: null,
+        numeroDependentes: 0, // #710 — o Prisma devolve-o sempre (NOT NULL DEFAULT 0)
         email: 'a@demo.mz',
       },
     ]);
@@ -700,6 +704,7 @@ describe('ajustarLinhaManual — LIQUIDO_NEGATIVO', () => {
           subsidioTransporte: null,
           subsidioHabitacao: null,
           subsidiosOutros: null,
+          numeroDependentes: 0, // #710 — o Prisma devolve-o sempre (NOT NULL DEFAULT 0)
           email: 'a@demo.mz',
         },
       });

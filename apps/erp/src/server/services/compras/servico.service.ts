@@ -20,7 +20,10 @@ import type {
   AvaliacaoServicoDto,
   ContratoServicoDto,
   StatusAgendamento,
+  KpisServicos,
+  KpisContratos,
 } from './servico.service.interface';
+import type { ContagemPorStatus } from './compras.service.interface';
 import { TRANSICOES_AGENDAMENTO } from './servico.service.interface';
 import type {
   CreateCategoriaServicoInput,
@@ -45,6 +48,72 @@ import type {
 } from '@/lib/validations/servicos';
 
 const db = prisma as unknown as PrismaClient;
+
+// ---------------------------------------------------------------------------
+// Construtores de `where` — partilhados pelas listagens e pelos KPIs (#705).
+// ---------------------------------------------------------------------------
+
+type CriteriosServico = Partial<
+  Pick<FilterServicoInput, 'ativo' | 'disponivel' | 'categoriaServicoId' | 'tipoServico' | 'termo'>
+>;
+
+function whereServicos(
+  { ativo, disponivel, categoriaServicoId, tipoServico, termo }: CriteriosServico,
+  ctx: Ctx,
+): Prisma.ServicoWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(typeof ativo === 'boolean' ? { ativo } : {}),
+    ...(typeof disponivel === 'boolean' ? { disponivel } : {}),
+    ...(categoriaServicoId ? { categoriaServicoId } : {}),
+    ...(tipoServico ? { tipoServico } : {}),
+    ...(termo ? {
+      OR: [
+        { nome: { contains: termo, mode: 'insensitive' } },
+        { codigo: { contains: termo, mode: 'insensitive' } },
+        { descricao: { contains: termo, mode: 'insensitive' } },
+      ],
+    } : {}),
+  };
+}
+
+type CriteriosAgendamento = Partial<Pick<FilterAgendamentoServicoInput, 'status' | 'servicoId' | 'termo'>>;
+
+function whereAgendamentos(
+  { status, servicoId, termo }: CriteriosAgendamento,
+  ctx: Ctx,
+): Prisma.AgendamentoServicoWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(status ? { status } : {}),
+    ...(servicoId ? { servicoId } : {}),
+    ...(termo
+      ? {
+          OR: [
+            { codigo: { contains: termo, mode: 'insensitive' } },
+            { clienteNome: { contains: termo, mode: 'insensitive' } },
+            { servico: { nome: { contains: termo, mode: 'insensitive' } } },
+          ],
+        }
+      : {}),
+  };
+}
+
+type CriteriosContrato = Partial<Pick<z.infer<typeof FilterContratoServicoSchema>, 'status' | 'expirandoEm'>>;
+
+/**
+ * `where` dos contratos. `expirandoEm` (dias) é o predicado de `contratosAExpirar`: contrato
+ * ATIVO com `dataFim` até hoje + N dias (inclui os que já passaram a data e continuam ATIVO).
+ */
+function whereContratos({ status, expirandoEm }: CriteriosContrato, ctx: Ctx): Prisma.ContratoServicoWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(status ? { status } : {}),
+    ...(typeof expirandoEm === 'number'
+      ? { status: 'ATIVO', dataFim: { lte: new Date(Date.now() + expirandoEm * 86_400_000) } }
+      : {}),
+  };
+}
 
 function transitarAgendamento(atual: StatusAgendamento, alvo: StatusAgendamento): void {
   const permitidos = TRANSICOES_AGENDAMENTO[atual] ?? [];
@@ -205,29 +274,33 @@ export const servicoService: IServicoService = {
       ativo, disponivel, categoriaServicoId, tipoServico, termo,
       orderBy = 'nome', orderDir = 'asc', cursor, take = 25,
     } = filtros as any;
-    const where: any = {
-      tenantId: ctx.tenantId,
-      ...(typeof ativo === 'boolean' ? { ativo } : {}),
-      ...(typeof disponivel === 'boolean' ? { disponivel } : {}),
-      ...(categoriaServicoId ? { categoriaServicoId } : {}),
-      ...(tipoServico ? { tipoServico } : {}),
-      ...(termo ? {
-        OR: [
-          { nome: { contains: termo, mode: 'insensitive' } },
-          { codigo: { contains: termo, mode: 'insensitive' } },
-          { descricao: { contains: termo, mode: 'insensitive' } },
-        ],
-      } : {}),
-    };
+    const where = whereServicos({ ativo, disponivel, categoriaServicoId, tipoServico, termo }, ctx);
     return paginate(
       (a) => db.servico.findMany({
         ...a, where,
         include: { categoriaServico: { select: { nome: true } } },
-        // `id` desempata: o cursor precisa de uma ordem estável.
-        orderBy: [{ [orderBy]: orderDir }, { id: 'asc' }],
       }),
-      { cursor, take },
+      // `id` desempata: o cursor precisa de uma ordem estável.
+      { cursor, take, orderBy: [{ [orderBy]: orderDir }, { id: 'asc' }] },
     ).then((p: any) => ({ items: p.items.map(toServicoResumo), nextCursor: p.nextCursor }));
+  },
+
+  async kpisServicos(ctx: Ctx): Promise<KpisServicos> {
+    const [agregado, ativos, disponiveis] = await Promise.all([
+      db.servico.aggregate({
+        where: whereServicos({}, ctx),
+        _count: { _all: true },
+        _sum: { totalVendas: true },
+      }),
+      db.servico.count({ where: whereServicos({ ativo: true }, ctx) }),
+      db.servico.count({ where: whereServicos({ disponivel: true }, ctx) }),
+    ]);
+    return {
+      total: agregado._count._all,
+      ativos,
+      disponiveis,
+      totalVendas: agregado._sum.totalVendas ?? 0,
+    };
   },
 
   async arquivarServico(id: string, ctx: Ctx) {
@@ -257,8 +330,8 @@ export const servicoService: IServicoService = {
       ...(typeof disponivel === 'boolean' ? { disponivel } : {}),
     };
     return paginate(
-      (a) => db.tecnicoServico.findMany({ ...a, where, orderBy: { nome: 'asc' } }),
-      { cursor, take },
+      (a) => db.tecnicoServico.findMany({ ...a, where }),
+      { cursor, take, orderBy: { nome: 'asc' } },
     ).then((p: any) => ({ items: p.items.map(toTecnicoDto), nextCursor: p.nextCursor }));
   },
 
@@ -312,28 +385,29 @@ export const servicoService: IServicoService = {
 
   async listarAgendamentos(filtros: FilterAgendamentoServicoInput, ctx: Ctx) {
     const { status, servicoId, termo, cursor, take = 25 } = filtros as any;
-    const where: any = {
-      tenantId: ctx.tenantId,
-      ...(status ? { status } : {}),
-      ...(servicoId ? { servicoId } : {}),
-      ...(termo
-        ? {
-            OR: [
-              { codigo: { contains: termo, mode: 'insensitive' } },
-              { clienteNome: { contains: termo, mode: 'insensitive' } },
-              { servico: { nome: { contains: termo, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-    };
+    const where = whereAgendamentos({ status, servicoId, termo }, ctx);
     return paginate(
       (a) => db.agendamentoServico.findMany({
         ...a, where,
         include: { servico: { select: { nome: true } } },
-        orderBy: { dataAgendamento: 'asc' },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { dataAgendamento: 'asc' } },
     ).then((p: any) => ({ items: p.items.map(toAgendamentoResumo), nextCursor: p.nextCursor }));
+  },
+
+  async contarAgendamentosPorStatus(ctx: Ctx): Promise<ContagemPorStatus<StatusAgendamento>> {
+    const grupos = await db.agendamentoServico.groupBy({
+      by: ['status'],
+      where: whereAgendamentos({}, ctx),
+      _count: { _all: true },
+    });
+    const porStatus: Partial<Record<StatusAgendamento, number>> = {};
+    let total = 0;
+    for (const g of grupos) {
+      porStatus[g.status as StatusAgendamento] = g._count._all;
+      total += g._count._all;
+    }
+    return { total, porStatus };
   },
 
   async transitarAgendamento(id: string, novoStatus: StatusAgendamento, notasConclusao: string | undefined, ctx: Ctx) {
@@ -406,12 +480,30 @@ export const servicoService: IServicoService = {
   },
 
   async listarContratos(filtros: z.infer<typeof FilterContratoServicoSchema>, ctx: Ctx) {
-    const { status, cursor, take = 25 } = filtros as any;
-    const where: any = { tenantId: ctx.tenantId, ...(status ? { status } : {}) };
+    const { status, expirandoEm, cursor, take = 25 } = filtros as any;
+    const where = whereContratos({ status, expirandoEm }, ctx);
     return paginate(
-      (a) => db.contratoServico.findMany({ ...a, where, orderBy: { dataFim: 'asc' } }),
-      { cursor, take },
+      (a) => db.contratoServico.findMany({ ...a, where }),
+      { cursor, take, orderBy: { dataFim: 'asc' } },
     ).then((p: any) => ({ items: p.items.map(toContratoDto), nextCursor: p.nextCursor }));
+  },
+
+  async kpisContratos(diasAntecedencia: number, ctx: Ctx): Promise<KpisContratos> {
+    const [grupos, aExpirar] = await Promise.all([
+      db.contratoServico.groupBy({
+        by: ['status'],
+        where: whereContratos({}, ctx),
+        _count: { _all: true },
+      }),
+      db.contratoServico.count({ where: whereContratos({ expirandoEm: diasAntecedencia }, ctx) }),
+    ]);
+    const contar = (status: string) => grupos.find((g) => g.status === status)?._count._all ?? 0;
+    return {
+      total: grupos.reduce((soma, g) => soma + g._count._all, 0),
+      ativos: contar('ATIVO'),
+      pausados: contar('PAUSADO'),
+      aExpirar,
+    };
   },
 
   async obterContrato(id: string, ctx: Ctx) {
@@ -435,12 +527,8 @@ export const servicoService: IServicoService = {
   },
 
   async contratosAExpirar(diasAntecedencia: number, ctx: Ctx) {
-    const limite = new Date(Date.now() + diasAntecedencia * 86_400_000);
     const contratos = await db.contratoServico.findMany({
-      where: {
-        tenantId: ctx.tenantId, status: 'ATIVO',
-        dataFim: { lte: limite },
-      },
+      where: whereContratos({ expirandoEm: diasAntecedencia }, ctx),
     });
     return contratos.map(toContratoDto);
   },

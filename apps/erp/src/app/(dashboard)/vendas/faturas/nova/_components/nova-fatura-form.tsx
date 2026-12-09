@@ -62,9 +62,9 @@ const linhaVazia = () => ({
   desconto: 0,
   taxaIva: 0.16 as number,
   ordemLinha: 0,
-  subtotal: 0,
-  ivaItem: 0,
-  total: 0,
+  subtotal: '0',
+  ivaItem: '0',
+  total: '0',
 });
 
 

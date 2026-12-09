@@ -4,10 +4,15 @@
 # Constrói as duas imagens, arranca-as numa rede Docker descartável com um
 # Postgres efémero (a mesma major do `postgres()` do Railway) e prova:
 #   1. o realm `gespro` responde no .well-known — pela borda e pelo serviço,
-#      também com o Host da sonda do Railway (healthcheck.railway.app);
+#      também com o Host da sonda do Railway (healthcheck.railway.app) — e o
+#      tema gespro chega pela borda pelo único caminho de páginas que ela deixa
+#      passar, `login-actions/` (os e-mails de acções), com o CSS por /resources;
 #   2. o realm importado NÃO tem utilizadores (só a conta de serviço, que a
 #      Admin API não lista) — nenhum *@demo.mz, nenhum plataforma@gespro.mz;
-#   3. a borda recusa /admin e /realms/master (ADR-0012 §4);
+#   3. a borda recusa /admin e /realms/master (ADR-0012 §4) e, desde o #738,
+#      a consola de conta, o formulário de login e o endpoint de token do realm
+#      gespro; as travessias que o Caddy encaminha o Keycloak recusa;
+#      (o oráculo fino da lista fechada é keycloak-borda/verificar-borda.sh);
 #   3b. a consola abre pela porta do serviço (o túnel SSH) com KC_HOSTNAME_ADMIN;
 #   4. o arranque recusa-se sem as variáveis obrigatórias.
 # No fim apaga contentores, rede e imagens. Corre da raiz do repositório:
@@ -87,9 +92,17 @@ emissor="$(curl -fsS -H 'X-Forwarded-Proto: https' \
   | sed -E 's/.*"issuer":"([^"]+)".*/\1/')"
 [ "$emissor" = "http://localhost:$porta_borda/realms/gespro" ] || falhar "issuer inesperado: $emissor"
 echo "   issuer = $emissor"
-pagina_login="$(curl -fsS -H 'X-Forwarded-Proto: https' \
-  "http://127.0.0.1:$porta_borda/realms/gespro/protocol/openid-connect/auth?client_id=gespro-erp&response_type=code&scope=openid&code_challenge_method=S256&code_challenge=E9Melhoue1OOS8K6aLdhqH6QxBCj0b5Pr2-zNUvlx9Q&redirect_uri=https%3A%2F%2Fapp.exemplo.invalid%2Fapi%2Fauth%2Fcallback%2Fkeycloak")"
-echo "$pagina_login" | grep -q 'gespro.css' || falhar "a página de login pela borda não traz o tema gespro"
+# Desde o #738 o formulário de login do Keycloak não passa na borda: o tema
+# prova-se pela página que um e-mail de acções abre (aqui com um token
+# inválido — a página de erro é do mesmo tema) e pelo CSS servido em /resources.
+pagina_accao="$(curl -sS -H 'X-Forwarded-Proto: https' \
+  "http://127.0.0.1:$porta_borda/realms/gespro/login-actions/action-token?key=invalido&client_id=gespro-erp")"
+echo "$pagina_accao" | grep -q 'gespro.css' || falhar "a página de login-actions pela borda não traz o tema gespro"
+css="$(echo "$pagina_accao" | grep -o '/resources/[^"]*gespro\.css' | head -1)"
+[ -n "$css" ] || falhar "o tema gespro não é servido por /resources"
+codigo_css="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$porta_borda$css")"
+[ "$codigo_css" = 200 ] || falhar "o CSS do tema pela borda deu $codigo_css ($css)"
+echo "   login-actions → tema gespro; $css → 200"
 
 echo "== 2. utilizadores do realm gespro (Admin API)"
 token="$(curl -fsS -X POST "http://127.0.0.1:$porta_kc/realms/master/protocol/openid-connect/token" \
@@ -113,13 +126,39 @@ echo "$conta_servico" | grep -q 'service-account-gespro-erp' || falhar "conta de
 smtp="$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$porta_kc/admin/realms/gespro" \
   | sed -E 's/.*"smtpServer":\{([^}]*)\}.*/\1/')"
 echo "$smtp" | grep -q '"host":"smtp.exemplo.invalid"' || falhar "smtpServer sem o host substituído"
-echo "   conta de serviço presente; redirectUris e SMTP substituídos"
+forca_bruta="$(curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:$porta_kc/admin/realms/gespro")"
+echo "$forca_bruta" | grep -q '"permanentLockout":false' || falhar "o realm importado não tem permanentLockout false (#738)"
+echo "$forca_bruta" | grep -q '"failureFactor":30' || falhar "o realm importado não tem failureFactor 30 (#738)"
+echo "   conta de serviço presente; redirectUris e SMTP substituídos; força bruta temporária (failureFactor 30)"
+# O passo [HUMANO] do XFF forjado (deploy-railway.md §Limitações) lê o
+# EXECUTE_ACTION_TOKEN_ERROR que a ligação inválida do passo 1 deixou.
+eventos="$(curl -fsS -H "Authorization: Bearer $token" \
+  "http://127.0.0.1:$porta_kc/admin/realms/gespro/events?type=EXECUTE_ACTION_TOKEN_ERROR&max=5")"
+echo "$eventos" | grep -q '"ipAddress"' || falhar "a ligação de acções inválida não deixou EXECUTE_ACTION_TOKEN_ERROR com ipAddress"
+echo "   EXECUTE_ACTION_TOKEN_ERROR registado (ipAddress $(echo "$eventos" | sed -E 's/.*"ipAddress":"([^"]+)".*/\1/'))"
 
 echo "== 3. borda recusa a consola e o realm master"
-for caminho in /admin/ /admin/master/console/ /realms/master/.well-known/openid-configuration /metrics; do
+for caminho in /admin/ /admin/master/console/ /realms/master/.well-known/openid-configuration /metrics \
+  /realms/gespro/account /realms/gespro/account/ \
+  '/realms/gespro/protocol/openid-connect/auth?client_id=gespro-erp&response_type=code' \
+  /realms/gespro/protocol/openid-connect/token /realms/gespro/protocol/openid-connect/logout; do
   codigo="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$porta_borda$caminho")"
   echo "   $caminho → $codigo"
   [ "$codigo" = "404" ] || falhar "a borda deixou passar $caminho"
+done
+codigo="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d grant_type=password -d client_id=gespro-erp \
+  "http://127.0.0.1:$porta_borda/realms/gespro/protocol/openid-connect/token")"
+echo "   POST /realms/gespro/protocol/openid-connect/token → $codigo"
+[ "$codigo" = "404" ] || falhar "a borda deixou passar o POST ao endpoint de token"
+# Travessias que o matcher do Caddy deixa passar (`login-actions/*`): o
+# Keycloak recusa-as — `;` e caminhos por normalizar dão 400, e só descodifica
+# uma vez. Nenhuma pode abrir a consola de conta.
+for caminho in '/realms/gespro/login-actions/..;/account' \
+  /realms/gespro/login-actions/%252e%252e/account \
+  '/realms/gespro/login-actions/%2e%2e;/account'; do
+  codigo="$(curl -s --path-as-is -o /dev/null -w '%{http_code}' "http://127.0.0.1:$porta_borda$caminho")"
+  echo "   $caminho → $codigo"
+  case "$codigo" in 400|404) ;; *) falhar "a travessia $caminho deu $codigo" ;; esac
 done
 
 echo "== 4. consola pelo «túnel» (porta directa ao serviço, como o ssh -L)"
@@ -128,4 +167,4 @@ echo "$consola" | grep -q "localhost:$porta_kc" || falhar "a consola não usa o 
 echo "$consola" | grep -q "localhost:$porta_borda/admin" && falhar "a consola aponta a /admin no domínio público"
 echo "   /admin/master/console/ → 200, URLs em localhost:$porta_kc"
 
-echo "OK: realm de produção sem utilizadores de demonstração; borda fechada à administração"
+echo "OK: realm de produção sem utilizadores de demonstração; borda fechada à administração e ao login do Keycloak"

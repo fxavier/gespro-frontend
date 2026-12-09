@@ -17,6 +17,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
 import { diaCivilMaputo } from '@/lib/periodo-fiscal';
+import { calcularComissaoPura, precisaMetaMensal } from './comissao-calculo';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { Ctx, TxClient } from '@/server/services/types';
 import {
@@ -198,7 +199,7 @@ export class ComissaoService implements IComissaoService {
     filtro: FilterRegraComissaoInput,
     ctx: Ctx,
   ): Promise<PaginatedRegrasComissao> {
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.regraComissao.findMany({
           ...args,
@@ -207,9 +208,8 @@ export class ComissaoService implements IComissaoService {
             ...(filtro.vendedorId ? { vendedorId: filtro.vendedorId } : {}),
             ...(filtro.ativa !== undefined ? { ativa: filtro.ativa } : {}),
           },
-          orderBy: { prioridade: 'asc' },
         }) as Promise<{ id: string }[]>,
-      { cursor: filtro.cursor, take: filtro.take },
+      { cursor: filtro.cursor, take: filtro.take, orderBy: { prioridade: 'asc' } },
     );
 
     return {
@@ -240,96 +240,23 @@ export class ComissaoService implements IComissaoService {
       orderBy: { prioridade: 'asc' },
     });
 
-    let percentualFinal = new Prisma.Decimal(5); // padrão 5%
-    let valorComissao = new Prisma.Decimal(0);
-    const regrasAplicadas: string[] = [];
-    const detalhes: string[] = [];
-
-    // Percentual base da primeira regra FIXA do vendedor
-    const regraBase = regras.find((r) => r.tipo === 'FIXA' && r.vendedorId === vendedorId);
-    if (regraBase) {
-      percentualFinal = new Prisma.Decimal(dec(regraBase.percentualBase));
-      regrasAplicadas.push(regraBase.nome);
-      detalhes.push(`Base: ${percentualFinal.toFixed(2)}%`);
-    }
-
-    valorComissao = valor.mul(percentualFinal).div(100);
-    if (regrasAplicadas.length === 0) {
-      regrasAplicadas.push('Comissão Base Padrão');
-      detalhes.push(`Padrão: ${percentualFinal.toFixed(2)}%`);
-    }
+    // Meta mensal só se alguma regra POR_META a pode usar (antes era lida dentro do ciclo).
+    const metaMensalAtingida = precisaMetaMensal(regras)
+      ? await this._calcularMetaMensal(vendedorId, tenantId)
+      : 0;
 
     // Vigência por dia civil de Maputo (#352): cobre também as regras gravadas à
     // meia-noite UTC pelo schema antigo, sem migração.
     const hoje = diaCivilMaputo(new Date());
 
-    for (const regra of regras) {
-      const valorMinimo = regra.valorMinimo ? new Prisma.Decimal(dec(regra.valorMinimo)) : null;
-      const valorMaximo = regra.valorMaximo ? new Prisma.Decimal(dec(regra.valorMaximo)) : null;
-      const percentualBase = new Prisma.Decimal(dec(regra.percentualBase));
-      const percentualBonus = regra.percentualBonus
-        ? new Prisma.Decimal(dec(regra.percentualBonus))
-        : null;
-
-      if (valorMinimo && valor.lessThan(valorMinimo)) continue;
-      if (valorMaximo && valor.greaterThan(valorMaximo)) continue;
-
-      switch (regra.tipo) {
-        case 'ESCALONADA':
-          if (valorMinimo && valor.greaterThanOrEqualTo(valorMinimo)) {
-            percentualFinal = percentualBase;
-            valorComissao = valor.mul(percentualFinal).div(100);
-            regrasAplicadas.push(regra.nome);
-            detalhes.push(
-              `${regra.nome}: ${percentualFinal.toFixed(2)}% (venda ≥ MT ${valorMinimo.toFixed(2)})`,
-            );
-          }
-          break;
-
-        case 'POR_META':
-          if (percentualBonus) {
-            // Verificar meta mensal do vendedor
-            const metaAtingida = await this._calcularMetaMensal(vendedorId, tenantId);
-            const metaMinima = regra.metaPercentual ? new Prisma.Decimal(dec(regra.metaPercentual)) : new Prisma.Decimal(100);
-            if (new Prisma.Decimal(metaAtingida).greaterThanOrEqualTo(metaMinima)) {
-              const bonus = valor.mul(percentualBonus).div(100);
-              valorComissao = valorComissao.plus(bonus);
-              percentualFinal = percentualFinal.plus(percentualBonus);
-              regrasAplicadas.push(regra.nome);
-              detalhes.push(
-                `${regra.nome}: +${percentualBonus.toFixed(2)}% (meta ${metaAtingida.toFixed(0)}% ≥ ${metaMinima.toFixed(0)}%)`,
-              );
-            }
-          }
-          break;
-
-        case 'POR_CATEGORIA':
-          if (regra.categoriaId && itens) {
-            const itemDaCategoria = itens.find((i) => i.categoriaId === regra.categoriaId);
-            if (itemDaCategoria) {
-              percentualFinal = percentualBase;
-              valorComissao = new Prisma.Decimal(itemDaCategoria.valor)
-                .mul(percentualFinal)
-                .div(100);
-              regrasAplicadas.push(regra.nome);
-              detalhes.push(`${regra.nome}: ${percentualFinal.toFixed(2)}% por categoria`);
-            }
-          }
-          break;
-
-        case 'POR_PERIODO':
-          if (
-            regra.dataInicio && regra.dataFim &&
-            hoje >= diaCivilMaputo(regra.dataInicio) && hoje <= diaCivilMaputo(regra.dataFim)
-          ) {
-            percentualFinal = percentualBase;
-            valorComissao = valor.mul(percentualFinal).div(100);
-            regrasAplicadas.push(regra.nome);
-            detalhes.push(`${regra.nome}: ${percentualFinal.toFixed(2)}% (período especial)`);
-          }
-          break;
-      }
-    }
+    const { percentualFinal, valorComissao, regrasAplicadas, detalhes } = calcularComissaoPura(
+      vendedorId,
+      valor,
+      regras,
+      itens,
+      metaMensalAtingida,
+      hoje,
+    );
 
     return {
       vendedorId,
@@ -391,7 +318,7 @@ export class ComissaoService implements IComissaoService {
   // --- Gestão ---
 
   async listar(filtro: FilterComissaoInput, ctx: Ctx): Promise<PaginatedComissoes> {
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.comissao.findMany({
           ...args,
@@ -407,9 +334,8 @@ export class ComissaoService implements IComissaoService {
                 }
               : {}),
           },
-          orderBy: { [filtro.orderBy]: filtro.order } as Prisma.ComissaoOrderByWithRelationInput,
         }) as Promise<{ id: string }[]>,
-      { cursor: filtro.cursor, take: filtro.take },
+      { cursor: filtro.cursor, take: filtro.take, orderBy: { [filtro.orderBy]: filtro.order } as Prisma.ComissaoOrderByWithRelationInput },
     );
 
     return {

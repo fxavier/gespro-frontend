@@ -96,6 +96,7 @@ export default async function RegistoPage({
             provincias={getProvincias()}
             utm={utm}
             turnstileSiteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ''}
+            urlSite={urlSite()}
           />
         </div>
 

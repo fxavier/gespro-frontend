@@ -2,11 +2,12 @@
  * Oráculo do nó 1.7 (spec 26, ADR-0051 §4) — escrito pelo VERIFICADOR; alterá-lo do lado de quem
  * implementa é BLOCKER.
  *
- * Contrato: no cliente, `usePermissions` e o shim `auth-context` deixam de ler
- * `session.user.permissions` (papel, sem módulos) e passam a ler as permissões EFECTIVAS
+ * Contrato: no cliente, `usePermissions` deixa de ler
+ * `session.user.permissions` (papel, sem módulos) e passa a ler as permissões EFECTIVAS
  * (papel ∩ módulo) de `PermissoesEfectivasProvider`, alimentado pelo layout (Server Component →
  * prop → Client Provider). O provider vive em `src/components/providers/permissoes-efectivas-provider.tsx`
  * e exporta `PermissoesEfectivasProvider({ permissoes: string[] })` e `usePermissoesEfectivas()`.
+ * (O shim `useAuth` de `lib/auth-context.tsx`, que também lia daqui, foi apagado no #724.)
  *
  * Ficheiro `.ts` e não `.tsx`: o `include` do vitest unitário é `src/**\/*.test.ts`. Sem Testing
  * Library nem jsdom no projecto — render no servidor (`react-dom/server`), como o oráculo #102/#103 do
@@ -114,24 +115,5 @@ describe('usePermissions lê as permissões efectivas, não as da sessão', () =
       return;
     }
     for (const p of DA_SESSAO) expect(html).not.toContain(p);
-  });
-});
-
-describe('auth-context (shim useAuth) — usuario.permissoes são as efectivas', () => {
-  it('dentro do provider, usuario.permissoes = permissões efectivas', async () => {
-    const { AuthProvider, useAuth } = await import('@/lib/auth-context');
-    const { PermissoesEfectivasProvider } = await provider();
-    const Sonda = () => createElement('pre', null, JSON.stringify(useAuth().usuario?.permissoes ?? null));
-    const html = renderToStaticMarkup(
-      createElement(
-        PermissoesEfectivasProvider as any,
-        { permissoes: EFECTIVAS },
-        createElement(AuthProvider, null, createElement(Sonda)),
-      ),
-    );
-    const m = html.match(/<pre>([\s\S]*)<\/pre>/);
-    expect(m).not.toBeNull();
-    const permissoes = JSON.parse(m![1].replace(/&quot;/g, '"'));
-    expect([...(permissoes ?? [])].sort()).toEqual([...EFECTIVAS].sort());
   });
 });

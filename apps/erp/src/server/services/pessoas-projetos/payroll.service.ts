@@ -15,6 +15,7 @@
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
+import { registarAuditoriaEmTx, type RegistoAuditoria } from '@/server/db/auditoria-em-tx';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
 import type { Ctx } from '@/server/services/types';
@@ -30,11 +31,12 @@ import type { RegistarLancamentoContabilisticoInput } from '@/server/services/fi
 import {
   calcularPayroll,
   calcularDescontoFalta,
+  escolherEscaloesPorDependentes,
   valorizarHorasExtras,
+  type EscalaoIRPSColuna,
   type EntradaCalculoPayroll,
   type ResultadoCalculoPayroll,
   type TabelaINSSVigente,
-  type EscalaoIRPSVigente,
 } from './payroll-calculo';
 import { TRANSICOES_PAYROLL, type StatusPayroll, type ReciboDados } from './payroll.interface';
 import { transitar } from './rh.service';
@@ -245,7 +247,7 @@ async function obterTabelasVigentes(
   tx: Tx,
   ref: Date,
   tenantId: string,
-): Promise<{ inss: TabelaINSSVigente; irps: EscalaoIRPSVigente[] }> {
+): Promise<TabelasVigentes> {
   const tabelaInss = await tx.tabelaINSS.findFirst({
     where: {
       tenantId,
@@ -258,10 +260,11 @@ async function obterTabelasVigentes(
     throw new BusinessRuleError('TABELA_INSS_EM_FALTA', 'Não existe tabela INSS vigente para o período');
   }
 
+  // #710 — todas as colunas (0 = tabela geral; n = n dependentes) numa só leitura
+  // por folha; a coluna de cada colaborador escolhe-se em `montarEntrada`.
   const escaloes = await tx.escalaoIRPS.findMany({
     where: {
       tenantId,
-      numeroDependentes: 0,
       vigenciaInicio: { lte: ref },
       OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: ref } }],
     },
@@ -270,7 +273,8 @@ async function obterTabelasVigentes(
   if (escaloes.length === 0) {
     throw new BusinessRuleError('TABELA_IRPS_EM_FALTA', 'Não existem escalões IRPS vigentes para o período');
   }
-  // Só a vigência mais recente aplicável
+  // Só a vigência mais recente aplicável (a mesma para todas as colunas: uma
+  // vigência nova fecha as colunas todas — `criarEscaloesIRPS`)
   const vigenciaTop = escaloes[0].vigenciaInicio.getTime();
   const vigentes = escaloes.filter((e) => e.vigenciaInicio.getTime() === vigenciaTop);
 
@@ -281,6 +285,7 @@ async function obterTabelasVigentes(
       tetoIncidencia: tabelaInss.tetoIncidencia,
     },
     irps: vigentes.map((e) => ({
+      numeroDependentes: e.numeroDependentes,
       ordem: e.ordem,
       limiteInferior: e.limiteInferior,
       limiteSuperior: e.limiteSuperior,
@@ -288,6 +293,12 @@ async function obterTabelasVigentes(
       parcelaAbater: e.parcelaAbater,
     })),
   };
+}
+
+/** Tabelas da vigência do mês; `irps` traz todas as colunas de dependentes. */
+interface TabelasVigentes {
+  inss: TabelaINSSVigente;
+  irps: EscalaoIRPSColuna[];
 }
 
 // ---------------------------------------------------------------------------
@@ -301,6 +312,8 @@ interface ColaboradorSnapshot {
   subsidioTransporte: Prisma.Decimal | null;
   subsidioHabitacao: Prisma.Decimal | null;
   subsidiosOutros: Prisma.Decimal | null;
+  /** #710 — escolhe a coluna da tabela de retenção IRPS */
+  numeroDependentes: number;
   email: string;
 }
 
@@ -416,7 +429,7 @@ async function beneficiosDoMes(
 /** Monta a entrada do motor a partir de snapshots pré-agregados — SEM I/O. */
 function montarEntrada(
   col: ColaboradorSnapshot,
-  tabelas: { inss: TabelaINSSVigente; irps: EscalaoIRPSVigente[] },
+  tabelas: TabelasVigentes,
   snapshot: { horasExtras: Prisma.Decimal; diasFalta: number; comissoes: Prisma.Decimal },
   linhasManuais: LinhaManual[] = [],
   beneficios: BeneficiosColaborador = { proventos: [], descontos: [] },
@@ -475,7 +488,7 @@ function montarEntrada(
     proventosBeneficio: beneficios.proventos,
     descontosDiversos,
     tabelaInss: tabelas.inss,
-    escaloesIrps: tabelas.irps,
+    escaloesIrps: escolherEscaloesPorDependentes(tabelas.irps, col.numeroDependentes),
   };
 }
 
@@ -538,8 +551,10 @@ async function gravarPayroll(
     resultado: ResultadoCalculoPayroll;
     payrollExistenteId?: string;
     linhasManuais?: LinhaManual[];
+    /** Estado anterior, para o trilho (#708); sem ele o registo leva só o `after`. */
+    antes?: unknown;
   },
-): Promise<string> {
+): Promise<{ payrollId: string; auditoria: RegistoAuditoria }> {
   const { tenantId, resultado: r, entrada: e } = params;
   const data = {
     tenantId,
@@ -578,23 +593,34 @@ async function gravarPayroll(
     payrollId = criado.id;
   }
 
-  await tx.linhaPayroll.createMany({
-    data: r.linhas
-      // Linhas manuais já existem na BD (manual=true); os seus valores entram
-      // no cálculo via `entrada`, mas as linhas calculadas que são apenas a
-      // projecção de um ajuste manual são filtradas para não duplicar.
-      .filter((l) => !isProjeccaoDeLinhaManual(l, params.linhasManuais ?? []))
-      .map((l) => ({
-        tenantId,
-        payrollId,
-        tipo: l.tipo,
-        natureza: l.natureza,
-        descricao: l.descricao,
-        valor: l.valor,
-        manual: false,
-      })),
-  });
-  return payrollId;
+  const linhas = r.linhas
+    // Linhas manuais já existem na BD (manual=true); os seus valores entram
+    // no cálculo via `entrada`, mas as linhas calculadas que são apenas a
+    // projecção de um ajuste manual são filtradas para não duplicar.
+    .filter((l) => !isProjeccaoDeLinhaManual(l, params.linhasManuais ?? []))
+    .map((l) => ({
+      tenantId,
+      payrollId,
+      tipo: l.tipo,
+      natureza: l.natureza,
+      descricao: l.descricao,
+      valor: l.valor,
+      manual: false,
+    }));
+  await tx.linhaPayroll.createMany({ data: linhas });
+  // ADR-0015 §1 (#708): o trilho do payroll e das linhas calculadas (em lote, por isso no
+  // `after` do pai). Quem chama grava-o na tx, junto com os dos outros colaboradores.
+  return {
+    payrollId,
+    auditoria: {
+      entidade: 'Payroll',
+      entidadeId: payrollId,
+      accao: params.payrollExistenteId ? 'UPDATE' : 'CREATE',
+      operacao: 'CALCULAR',
+      antes: params.antes,
+      depois: { id: payrollId, ...data, linhasCalculadas: linhas },
+    },
+  };
 }
 
 /**
@@ -617,7 +643,24 @@ function isProjeccaoDeLinhaManual(
   return false;
 }
 
-async function actualizarTotaisFolha(tx: Tx, folhaId: string, tenantId: string): Promise<void> {
+/** Registos de trilho das transições em lote (`updateMany`) dos payrolls de uma folha (#708). */
+function transicoesPayroll(
+  payrolls: ReadonlyArray<{ id: string }>,
+  de: string,
+  para: string,
+  operacao: string,
+): RegistoAuditoria[] {
+  return payrolls.map((p) => ({
+    entidade: 'Payroll',
+    entidadeId: p.id,
+    accao: 'UPDATE' as const,
+    operacao,
+    antes: { status: de },
+    depois: { status: para },
+  }));
+}
+
+async function actualizarTotaisFolha(tx: Tx, folhaId: string, tenantId: string) {
   const agg = await tx.payroll.aggregate({
     where: { tenantId, folhaId, status: { in: ['PENDENTE', 'PROCESSADO', 'PAGO'] } },
     _sum: {
@@ -630,7 +673,7 @@ async function actualizarTotaisFolha(tx: Tx, folhaId: string, tenantId: string):
       custoTotalEntidade: true,
     },
   });
-  await tx.folhaPagamento.update({
+  return tx.folhaPagamento.update({
     where: { id: folhaId },
     data: {
       totalBruto: agg._sum.salarioBruto ?? ZERO,
@@ -661,6 +704,7 @@ async function recalcularPayrollNoTx(tx: Tx, payrollId: string, ctx: Ctx): Promi
           subsidioTransporte: true,
           subsidioHabitacao: true,
           subsidiosOutros: true,
+          numeroDependentes: true,
           email: true,
         },
       },
@@ -702,7 +746,8 @@ async function recalcularPayrollNoTx(tx: Tx, payrollId: string, ctx: Ctx): Promi
     );
   }
 
-  await gravarPayroll(tx, {
+  const { colaborador: _colaborador, ...antes } = payroll;
+  const { auditoria } = await gravarPayroll(tx, {
     tenantId: ctx.tenantId,
     folhaId: payroll.folhaId,
     colaboradorId: payroll.colaboradorId,
@@ -712,8 +757,17 @@ async function recalcularPayrollNoTx(tx: Tx, payrollId: string, ctx: Ctx): Promi
     resultado,
     payrollExistenteId: payroll.id,
     linhasManuais,
+    antes,
   });
-  await actualizarTotaisFolha(tx, payroll.folhaId, ctx.tenantId);
+  const folha = await actualizarTotaisFolha(tx, payroll.folhaId, ctx.tenantId);
+  await registarAuditoriaEmTx(
+    tx,
+    [
+      { ...auditoria, operacao: 'RECALCULAR' },
+      { entidade: 'FolhaPagamento', entidadeId: folha.id, accao: 'UPDATE', operacao: 'RECALCULAR', depois: folha },
+    ],
+    ctx,
+  );
 }
 
 /**
@@ -828,6 +882,7 @@ export const PayrollService = {
           subsidioTransporte: true,
           subsidioHabitacao: true,
           subsidiosOutros: true,
+          numeroDependentes: true,
           email: true,
         },
       });
@@ -871,6 +926,7 @@ export const PayrollService = {
       }
 
       let total = 0;
+      const auditorias: RegistoAuditoria[] = [];
       for (const col of colaboradores) {
         const payrollExistente = payrollPorColaborador.get(col.id);
         // Imutável após PROCESSADO — não tocar
@@ -886,7 +942,7 @@ export const PayrollService = {
           comissoes: comissoes.get(col.id) ?? ZERO,
         }, linhasManuais, beneficios.get(col.id));
         const resultado = calcularPayroll(entrada);
-        await gravarPayroll(tx, {
+        const { auditoria } = await gravarPayroll(tx, {
           tenantId: ctx.tenantId,
           folhaId: folha.id,
           colaboradorId: col.id,
@@ -896,11 +952,29 @@ export const PayrollService = {
           resultado,
           payrollExistenteId: payrollExistente?.id,
           linhasManuais,
+          antes: payrollExistente,
         });
+        auditorias.push(auditoria);
         total += 1;
       }
 
-      await actualizarTotaisFolha(tx, folha.id, ctx.tenantId);
+      const folhaComTotais = await actualizarTotaisFolha(tx, folha.id, ctx.tenantId);
+      // ADR-0015 §1 (#708): a folha e cada payroll calculado ficam no trilho, na mesma tx.
+      await registarAuditoriaEmTx(
+        tx,
+        [
+          {
+            entidade: 'FolhaPagamento',
+            entidadeId: folha.id,
+            accao: existente ? 'UPDATE' : 'CREATE',
+            operacao: 'PROCESSAR',
+            antes: existente,
+            depois: folhaComTotais,
+          },
+          ...auditorias,
+        ],
+        ctx,
+      );
       return { folhaId: folha.id, totalColaboradores: total };
     }, { timeout: 60_000 }); // lote mensal: escrita por colaborador dentro da tx
   },
@@ -947,11 +1021,15 @@ export const PayrollService = {
         ctx,
       );
 
+      const aProcessar = await tx.payroll.findMany({
+        where: { tenantId: ctx.tenantId, folhaId, status: 'PENDENTE' },
+        select: { id: true },
+      });
       await tx.payroll.updateMany({
         where: { tenantId: ctx.tenantId, folhaId, status: 'PENDENTE' },
         data: { status: 'PROCESSADO' },
       });
-      await tx.folhaPagamento.update({
+      const processada = await tx.folhaPagamento.update({
         where: { id: folhaId },
         data: {
           status: 'PROCESSADO',
@@ -960,6 +1038,14 @@ export const PayrollService = {
           processadoPorId: ctx.userId,
         },
       });
+      await registarAuditoriaEmTx(
+        tx,
+        [
+          { entidade: 'FolhaPagamento', entidadeId: folhaId, accao: 'UPDATE', operacao: 'APROVAR', antes: folha, depois: processada },
+          ...transicoesPayroll(aProcessar, 'PENDENTE', 'PROCESSADO', 'APROVAR'),
+        ],
+        ctx,
+      );
       return { lancamentoId: lancamento.id };
     });
   },
@@ -1024,14 +1110,26 @@ export const PayrollService = {
         );
       }
 
+      const aPagar = await tx.payroll.findMany({
+        where: { tenantId: ctx.tenantId, folhaId: folha.id, status: 'PROCESSADO' },
+        select: { id: true },
+      });
       await tx.payroll.updateMany({
         where: { tenantId: ctx.tenantId, folhaId: folha.id, status: 'PROCESSADO' },
         data: { status: 'PAGO', dataPagamento },
       });
-      await tx.folhaPagamento.update({
+      const paga = await tx.folhaPagamento.update({
         where: { id: folha.id },
         data: { status: 'PAGO', dataPagamento, lancamentoPagamentoId: lancamento.id },
       });
+      await registarAuditoriaEmTx(
+        tx,
+        [
+          { entidade: 'FolhaPagamento', entidadeId: folha.id, accao: 'UPDATE', operacao: 'PAGAR', antes: folha, depois: paga },
+          ...transicoesPayroll(aPagar, 'PROCESSADO', 'PAGO', 'PAGAR'),
+        ],
+        ctx,
+      );
     });
   },
 
@@ -1076,14 +1174,33 @@ export const PayrollService = {
         }
       }
 
+      const aCancelar = await tx.payroll.findMany({
+        where: { tenantId: ctx.tenantId, folhaId, status: { in: ['PENDENTE', 'PROCESSADO'] } },
+        select: { id: true, status: true },
+      });
       await tx.payroll.updateMany({
         where: { tenantId: ctx.tenantId, folhaId, status: { in: ['PENDENTE', 'PROCESSADO'] } },
         data: { status: 'CANCELADO' },
       });
-      await tx.folhaPagamento.update({
+      const cancelada = await tx.folhaPagamento.update({
         where: { id: folhaId },
         data: { status: 'CANCELADO', observacoes: motivo },
       });
+      await registarAuditoriaEmTx(
+        tx,
+        [
+          { entidade: 'FolhaPagamento', entidadeId: folhaId, accao: 'UPDATE', operacao: 'CANCELAR', antes: folha, depois: cancelada },
+          ...aCancelar.map((p) => ({
+            entidade: 'Payroll',
+            entidadeId: p.id,
+            accao: 'UPDATE' as const,
+            operacao: 'CANCELAR',
+            antes: { status: p.status },
+            depois: { status: 'CANCELADO' },
+          })),
+        ],
+        ctx,
+      );
     });
   },
 
@@ -1115,7 +1232,7 @@ export const PayrollService = {
           'Só é possível ajustar um payroll pendente (após processamento os valores são imutáveis)',
         );
       }
-      await tx.linhaPayroll.create({
+      const linha = await tx.linhaPayroll.create({
         data: {
           tenantId: ctx.tenantId,
           payrollId: input.payrollId,
@@ -1126,6 +1243,11 @@ export const PayrollService = {
           manual: true,
         },
       });
+      await registarAuditoriaEmTx(
+        tx,
+        { entidade: 'LinhaPayroll', entidadeId: linha.id, accao: 'CREATE', operacao: 'AJUSTE_MANUAL', depois: linha },
+        ctx,
+      );
       await recalcularPayrollNoTx(tx, input.payrollId, ctx);
     });
   },
@@ -1145,10 +1267,9 @@ export const PayrollService = {
         prisma.folhaPagamento.findMany({
           ...a,
           where,
-          orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }],
           include: { _count: { select: { payrolls: true } } },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }] },
     );
   },
 
@@ -1166,7 +1287,6 @@ export const PayrollService = {
         prisma.payroll.findMany({
           ...a,
           where,
-          orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }, { createdAt: 'desc' }],
           select: {
             id: true,
             colaboradorId: true,
@@ -1178,7 +1298,7 @@ export const PayrollService = {
             colaborador: { select: { nome: true } },
           },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }, { createdAt: 'desc' }] },
     );
   },
 
@@ -1319,6 +1439,7 @@ export const PayrollService = {
         where: { tenantId: ctx.tenantId, vigenciaFim: null },
         orderBy: { vigenciaInicio: 'desc' },
       });
+      const auditorias: RegistoAuditoria[] = [];
       if (anterior) {
         if (anterior.vigenciaInicio >= input.vigenciaInicio) {
           throw new BusinessRuleError(
@@ -1326,9 +1447,17 @@ export const PayrollService = {
             'A nova vigência tem de começar depois da vigência actual',
           );
         }
-        await tx.tabelaINSS.update({
+        const fechada = await tx.tabelaINSS.update({
           where: { id: anterior.id },
           data: { vigenciaFim: new Date(input.vigenciaInicio.getTime() - 1) },
+        });
+        auditorias.push({
+          entidade: 'TabelaINSS',
+          entidadeId: anterior.id,
+          accao: 'UPDATE',
+          operacao: 'FECHAR_VIGENCIA',
+          antes: anterior,
+          depois: fechada,
         });
       }
       const nova = await tx.tabelaINSS.create({
@@ -1340,9 +1469,10 @@ export const PayrollService = {
           tetoIncidencia: input.tetoIncidencia !== undefined ? D(String(input.tetoIncidencia)) : null,
           descricao: input.descricao,
         },
-        select: { id: true },
       });
-      return nova;
+      auditorias.push({ entidade: 'TabelaINSS', entidadeId: nova.id, accao: 'CREATE', operacao: 'NOVA_VIGENCIA', depois: nova });
+      await registarAuditoriaEmTx(tx, auditorias, ctx);
+      return { id: nova.id };
     });
   },
 
@@ -1354,6 +1484,7 @@ export const PayrollService = {
         where: { tenantId: ctx.tenantId, vigenciaFim: null },
       });
       const fimAnterior = new Date(input.vigenciaInicio.getTime() - 1);
+      const auditorias: RegistoAuditoria[] = [];
       for (const e of vigentes) {
         if (e.vigenciaInicio >= input.vigenciaInicio) {
           throw new BusinessRuleError(
@@ -1361,10 +1492,18 @@ export const PayrollService = {
             'A nova vigência tem de começar depois da vigência actual',
           );
         }
-        await tx.escalaoIRPS.update({ where: { id: e.id }, data: { vigenciaFim: fimAnterior } });
+        const fechado = await tx.escalaoIRPS.update({ where: { id: e.id }, data: { vigenciaFim: fimAnterior } });
+        auditorias.push({
+          entidade: 'EscalaoIRPS',
+          entidadeId: e.id,
+          accao: 'UPDATE',
+          operacao: 'FECHAR_VIGENCIA',
+          antes: e,
+          depois: fechado,
+        });
       }
       for (const e of input.escaloes) {
-        await tx.escalaoIRPS.create({
+        const novo = await tx.escalaoIRPS.create({
           data: {
             tenantId: ctx.tenantId,
             vigenciaInicio: input.vigenciaInicio,
@@ -1377,7 +1516,9 @@ export const PayrollService = {
             descricao: input.descricao,
           },
         });
+        auditorias.push({ entidade: 'EscalaoIRPS', entidadeId: novo.id, accao: 'CREATE', operacao: 'NOVA_VIGENCIA', depois: novo });
       }
+      await registarAuditoriaEmTx(tx, auditorias, ctx);
       return { total: input.escaloes.length };
     });
   },

@@ -45,6 +45,8 @@ export interface ProvisionarTenantInput {
   keycloakSub: string;
   planoId: PlanoId;
   provincia: string;
+  /** Versão dos Termos aceite no registo público (#727); a plataforma, que cria por contrato, omite. */
+  termosVersao?: string;
 }
 
 export interface ResultadoProvisionamento {
@@ -201,7 +203,12 @@ async function executarProvisionamento(
     async (tx) => {
       // 1. Tenant
       const tenant = await tx.tenant.create({
-        data: { nome: input.empresa.nome, slug, nuit: input.empresa.nuit },
+        data: {
+          nome: input.empresa.nome,
+          slug,
+          nuit: input.empresa.nuit,
+          ...(input.termosVersao ? { termosVersao: input.termosVersao, termosAceitesEm: agora } : {}),
+        },
         select: { id: true, slug: true },
       });
       const tenantId = tenant.id;
@@ -210,7 +217,6 @@ async function executarProvisionamento(
       await tx.configuracaoFiscal.create({
         data: {
           tenantId,
-          statusAtivo: true,
           email: input.admin.email,
           provincia: input.provincia,
           moedaBase: 'MZN',

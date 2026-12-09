@@ -262,6 +262,8 @@ model MovimentoStock {
 
   @@index([tenantId, produtoId, createdAt])
   @@index([tenantId, tipo, createdAt])
+  // I1 (#712): a listagem ordena por (createdAt, id) — o `paginate` desempata pelo id.
+  @@index([tenantId, createdAt, id])
   @@index([tenantId, localizacaoOrigemId])
   @@index([tenantId, localizacaoDestinoId])
   @@index([tenantId, documentoReferenciaId, documentoReferenciaTipo])
@@ -611,6 +613,7 @@ model ItemContagemStock {
   @@index([tenantId, contagemId, status])
   @@index([tenantId, produtoId])
   @@index([tenantId, contagemId])
+  @@index([contagemId]) // include do Prisma sem tenantId (#711)
 }
 
 // ─── Inventário Físico ────────────────────────────────────────────────────────

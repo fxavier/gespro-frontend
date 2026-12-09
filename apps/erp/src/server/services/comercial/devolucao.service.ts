@@ -348,9 +348,9 @@ export async function notaCreditoDaDevolucaoEmTx(
         taxaIva: Number(item.taxaIva),
         ...(Number(item.taxaIva) === 0 ? { motivoIsencao } : {}),
         ordemLinha: idx + 1,
-        subtotal: Number(item.subtotal),
-        ivaItem: Number(item.ivaItem),
-        total: Number(item.total),
+        subtotal: item.subtotal.toFixed(2),
+        ivaItem: item.ivaItem.toFixed(2),
+        total: item.total.toFixed(2),
       })),
     },
     ctx,
@@ -560,14 +560,13 @@ export class DevolucaoService {
       }),
     };
 
-    const result = await paginate<{ id: string }>(
+    const result = await paginate(
       (args) =>
         prismaBase.devolucao.findMany({
           ...args,
           where,
-          orderBy: { [orderBy]: order },
         }) as Promise<{ id: string }[]>,
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: order } },
     );
 
     return {

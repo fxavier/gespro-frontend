@@ -207,3 +207,35 @@ inventado até haver dados reais: `limiarConfianca` por omissão em 90 é uma hi
    mapeamento descrição → conta PGC fica para o nó Reconciliation.
 4. MT940/CAMT.053: a arquitectura abre caminho (`OrigemExtracto`, `ParserExtrato`), mas nenhum banco
    moçambicano foi ainda verificado como fornecedor destes formatos.
+
+## Adenda — 2026-12-09 (#745): a `@relation` reconciliação → `ContaBancaria` é uma excepção declarada
+
+A regra da casa é que uma FK entre domínios é **escalar** (`<x>Id String` + índice), nunca
+`@relation` a um modelo de outro ficheiro de schema (CLAUDE.md, «Integração entre domínios»). A
+reconciliação bancária não a cumpre: `reconciliacao.prisma` declara `contaBancaria ContaBancaria
+@relation(...)` em cinco modelos, e `ContaBancaria` (`financas.prisma`) tem os cinco campos inversos.
+Até hoje ninguém o tinha escrito; a revisão de 2026-12-06 (ARQ-03) encontrou-a como a única relação
+entre domínios fora da fundação `tenant`/`auth`.
+
+**Decisão: fica como está, e passa a ser uma excepção declarada.**
+
+- **Porquê.** A reconciliação não é um workstream com fronteira própria: é um subdomínio de finanças,
+  e a conta bancária é o seu núcleo — o §1 deste ADR põe os movimentos «por conta bancária», e o §6
+  guarda a configuração do motor em colunas da própria `ContaBancaria`. Passar a escalar
+  tiraria cinco *foreign keys* da base e, com elas, a integridade referencial de dados financeiros
+  (movimentos, correspondências e períodos a apontar para uma conta que deixou de existir), em troca
+  de um ganho de arrumação do schema.
+- **O que cobre.** Exactamente dez campos, com a chave `Modelo.campo -> Destino`:
+  - em `reconciliacao.prisma`, `contaBancaria -> ContaBancaria` em `ImportacaoExtracto`,
+    `MovimentoBancario`, `MovimentoContabilistico`, `CorrespondenciaBancaria` e `PeriodoReconciliacao`;
+  - em `financas.prisma`, os inversos `ContaBancaria.importacoesExtracto`, `.movimentosBancarios`,
+    `.movimentosContabilisticos`, `.correspondencias` e `.periodosReconciliacao`.
+
+  Nada mais: outra relação da reconciliação para finanças (lançamentos, contas PGC) continua escalar.
+- **Como se impede a próxima.** O gate `gate-relation-dominios` (`apps/erp/scripts/`, 13.º do
+  `pnpm gates`) lê os ficheiros de `prisma/schema/` e recusa qualquer campo com tipo de modelo cujo
+  destino esteja noutro ficheiro, salvo para os modelos de fundação (`tenant.prisma`, `auth.prisma`)
+  e para estes dez, listados em `EXCECOES` com este motivo. Uma excepção que deixe de existir também
+  o falha. Acrescentar uma entrada exige uma decisão escrita como esta.
+
+O estado do ADR não muda.
