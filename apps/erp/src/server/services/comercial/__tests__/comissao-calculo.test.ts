@@ -1,331 +1,517 @@
 /**
- * Property + unit tests — cálculo de comissão (WS C)
+ * #742 (TST-07) — oráculo do cálculo de comissão REAL (`calcularComissaoPura`, `comissao-calculo.ts`).
  *
- * Testa a lógica de cálculo de comissão independentemente da BD (funções puras).
- * Cobre: base, escalões, meta, categoria, período, bónus 10% meta mensal.
+ * Antes este ficheiro reimplementava o cálculo numa cópia local e passava fosse qual fosse o
+ * serviço. Agora importa a função de produção que o `ComissaoService.calcularComissao` chama
+ * (a delegação está provada no fim do ficheiro, com a BD dobrada).
+ *
+ * Contrato (o do serviço, não o da cópia antiga):
+ *   - As regras chegam JÁ filtradas (activas, do vendedor ou globais) e ordenadas por prioridade:
+ *     a função não filtra por `ativa` nem por vendedor nas regras especiais — isso é do chamador.
+ *   - Base: 5 % («Comissão Base Padrão»), ou o `percentualBase` da primeira FIXA DO PRÓPRIO
+ *     vendedor; a FIXA de outro vendedor nunca é base.
+ *   - Limites: uma regra fora de [valorMinimo, valorMaximo] (inclusivos) é ignorada. Os limites
+ *     são `Decimal` da BD; `0` é um valor (um `Decimal` é sempre verdadeiro), `null` é «sem limite».
+ *   - ESCALONADA substitui o percentual só se tiver `valorMinimo` e a venda o atingir.
+ *   - POR_META soma `percentualBonus` ao percentual e `valor × bónus / 100` à comissão.
+ *   - POR_PERIODO compara dias civis de Maputo (`hoje` é `aaaa-mm-dd`).
+ *   - Devolve `Prisma.Decimal` e as linhas de `detalhes`.
+ *
+ * Escrito pelo verificador; um agente de implementação que o altere é BLOCKER.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fc from 'fast-check';
 import { Prisma } from '@prisma/client';
 
-// Alias para usar Decimal do runtime Prisma nos testes
 const Decimal = Prisma.Decimal;
 
-// ---------------------------------------------------------------------------
-// Lógica extraída (funções puras — não dependem de Prisma)
-// ---------------------------------------------------------------------------
+// --- BD dobrada (só para a prova de delegação; o núcleo puro não a usa) ---------------------
+const bd = vi.hoisted(() => ({
+  regras: [] as unknown[],
+  somaValorBaseMes: null as string | null,
+}));
 
-interface RegraCalculo {
-  id: string;
-  nome: string;
-  tipo: 'FIXA' | 'ESCALONADA' | 'POR_META' | 'POR_CATEGORIA' | 'POR_PERIODO';
-  vendedorId: string | null;
-  categoriaId: string | null;
-  percentualBase: number;
-  percentualBonus: number | null;
-  valorMinimo: number | null;
-  valorMaximo: number | null;
-  metaPercentual: number | null;
-  dataInicio: Date | null;
-  dataFim: Date | null;
-  prioridade: number;
-  ativa: boolean;
-}
-
-/**
- * Calcula comissão com base nas regras fornecidas (pura — sem BD).
- * Retorna { percentualFinal, valorComissao, regrasAplicadas }.
- */
-function calcularComissaoPura(
-  vendedorId: string,
-  valorVenda: number,
-  regras: RegraCalculo[],
-  itens: Array<{ categoriaId: string; valor: number }> = [],
-  metaMensalAtingida = 0,
-): { percentualFinal: number; valorComissao: number; regrasAplicadas: string[] } {
-  const valor = new Decimal(valorVenda);
-  let percentualFinal = new Decimal(5); // padrão 5%
-  let valorComissao = valor.mul(percentualFinal).div(100);
-  const regrasAplicadas: string[] = ['Base'];
-  const hoje = new Date();
-
-  // Regra base FIXA do vendedor
-  const regraBase = regras
-    .filter((r) => r.ativa && r.tipo === 'FIXA' && r.vendedorId === vendedorId)
-    .sort((a, b) => a.prioridade - b.prioridade)[0];
-
-  if (regraBase) {
-    percentualFinal = new Decimal(regraBase.percentualBase);
-    valorComissao = valor.mul(percentualFinal).div(100);
-    regrasAplicadas[0] = regraBase.nome;
-  }
-
-  // Regras especiais por prioridade
-  const ativas = regras
-    .filter((r) => r.ativa && r.tipo !== 'FIXA')
-    .sort((a, b) => a.prioridade - b.prioridade);
-
-  for (const regra of ativas) {
-    const vMin = regra.valorMinimo ? new Decimal(regra.valorMinimo) : null;
-    const vMax = regra.valorMaximo ? new Decimal(regra.valorMaximo) : null;
-    if (vMin && valor.lessThan(vMin)) continue;
-    if (vMax && valor.greaterThan(vMax)) continue;
-
-    switch (regra.tipo) {
-      case 'ESCALONADA': {
-        if (vMin && valor.greaterThanOrEqualTo(vMin)) {
-          percentualFinal = new Decimal(regra.percentualBase);
-          valorComissao = valor.mul(percentualFinal).div(100);
-          regrasAplicadas.push(regra.nome);
-        }
-        break;
-      }
-      case 'POR_META': {
-        const metaMin = regra.metaPercentual ?? 100;
-        if (metaMensalAtingida >= metaMin && regra.percentualBonus != null) {
-          const bonus = valor.mul(new Decimal(regra.percentualBonus)).div(100);
-          valorComissao = valorComissao.plus(bonus);
-          percentualFinal = percentualFinal.plus(new Decimal(regra.percentualBonus));
-          regrasAplicadas.push(regra.nome);
-        }
-        break;
-      }
-      case 'POR_CATEGORIA': {
-        if (regra.categoriaId) {
-          const item = itens.find((i) => i.categoriaId === regra.categoriaId);
-          if (item) {
-            const percCateg = new Decimal(regra.percentualBase);
-            valorComissao = new Decimal(item.valor).mul(percCateg).div(100);
-            percentualFinal = percCateg;
-            regrasAplicadas.push(regra.nome);
-          }
-        }
-        break;
-      }
-      case 'POR_PERIODO': {
-        if (regra.dataInicio && regra.dataFim && hoje >= regra.dataInicio && hoje <= regra.dataFim) {
-          percentualFinal = new Decimal(regra.percentualBase);
-          valorComissao = valor.mul(percentualFinal).div(100);
-          regrasAplicadas.push(regra.nome);
-        }
-        break;
-      }
-    }
-  }
-
-  return {
-    percentualFinal: percentualFinal.toNumber(),
-    valorComissao: valorComissao.toNumber(),
-    regrasAplicadas,
+vi.mock('@/server/db/client', () => {
+  const regraComissao = { findMany: vi.fn(async () => bd.regras) };
+  const comissao = {
+    aggregate: vi.fn(async () => ({
+      _sum: { valorComissao: null, valorBase: bd.somaValorBaseMes },
+    })),
+    findMany: vi.fn(async () => []),
   };
-}
+  const cliente = { regraComissao, comissao };
+  return { prisma: cliente, prismaBase: cliente };
+});
+
+// Espião sobre a função REAL: a delegação chama-a e o resultado é o dela.
+vi.mock('../comissao-calculo', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../comissao-calculo')>();
+  return { ...real, calcularComissaoPura: vi.fn(real.calcularComissaoPura) };
+});
+
+import {
+  calcularComissaoPura,
+  precisaMetaMensal,
+  type RegraParaCalculoComissao,
+} from '../comissao-calculo';
+import { comissaoService } from '../comissao.service';
+import { prisma } from '@/server/db/client';
 
 // ---------------------------------------------------------------------------
 // Dados de teste
 // ---------------------------------------------------------------------------
 
-const VENDEDOR_ID = 'vendedor-01';
+const VENDEDOR = 'cvendedor742';
+const OUTRO_VENDEDOR = 'coutro742';
+const HOJE = '2026-06-15';
 
-const regraBase: RegraCalculo = {
-  id: 'r1', nome: 'Base 5%', tipo: 'FIXA',
-  vendedorId: VENDEDOR_ID, categoriaId: null,
-  percentualBase: 5, percentualBonus: null, valorMinimo: null, valorMaximo: null,
-  metaPercentual: null, dataInicio: null, dataFim: null, prioridade: 1, ativa: true,
-};
+function regra(p: Partial<Omit<RegraParaCalculoComissao, 'percentualBase' | 'percentualBonus' | 'valorMinimo' | 'valorMaximo' | 'metaPercentual'>> & {
+  percentualBase?: number | string;
+  percentualBonus?: number | string | null;
+  valorMinimo?: number | string | null;
+  valorMaximo?: number | string | null;
+  metaPercentual?: number | string | null;
+}): RegraParaCalculoComissao {
+  const d = (v: number | string | null | undefined) => (v == null ? null : new Decimal(v));
+  return {
+    nome: p.nome ?? 'Regra',
+    tipo: p.tipo ?? 'FIXA',
+    vendedorId: p.vendedorId === undefined ? VENDEDOR : p.vendedorId,
+    categoriaId: p.categoriaId ?? null,
+    percentualBase: new Decimal(p.percentualBase ?? 5),
+    percentualBonus: d(p.percentualBonus),
+    valorMinimo: d(p.valorMinimo),
+    valorMaximo: d(p.valorMaximo),
+    metaPercentual: d(p.metaPercentual),
+    dataInicio: p.dataInicio ?? null,
+    dataFim: p.dataFim ?? null,
+  };
+}
 
-const regraEscalonada: RegraCalculo = {
-  id: 'r2', nome: 'Escalonada 7%', tipo: 'ESCALONADA',
-  vendedorId: VENDEDOR_ID, categoriaId: null,
-  percentualBase: 7, percentualBonus: null, valorMinimo: 50000, valorMaximo: null,
-  metaPercentual: null, dataInicio: null, dataFim: null, prioridade: 2, ativa: true,
-};
+const regraBase = regra({ nome: 'Base 5%', tipo: 'FIXA', percentualBase: 5 });
+const regraEscalonada = regra({
+  nome: 'Escalonada 7%', tipo: 'ESCALONADA', percentualBase: 7, valorMinimo: 50000,
+});
+const regraMeta = regra({
+  nome: 'Bónus Meta', tipo: 'POR_META', percentualBase: 5, percentualBonus: 2, metaPercentual: 100,
+});
 
-const regraMeta: RegraCalculo = {
-  id: 'r3', nome: 'Bónus Meta', tipo: 'POR_META',
-  vendedorId: VENDEDOR_ID, categoriaId: null,
-  percentualBase: 5, percentualBonus: 2, valorMinimo: null, valorMaximo: null,
-  metaPercentual: 100, dataInicio: null, dataFim: null, prioridade: 3, ativa: true,
-};
+function calcular(
+  valor: number | string,
+  regras: RegraParaCalculoComissao[],
+  opts: { itens?: Array<{ categoriaId: string; valor: number | string }>; meta?: number; hoje?: string } = {},
+) {
+  return calcularComissaoPura(VENDEDOR, valor, regras, opts.itens, opts.meta ?? 0, opts.hoje ?? HOJE);
+}
+
+// ---------------------------------------------------------------------------
+// Exemplo fixo — bónus de 10 % (critério de aceitação do #742)
+// ---------------------------------------------------------------------------
+
+describe('exemplo fixo: FIXA 5 % + bónus de meta 10 %', () => {
+  const bonus10 = regra({
+    nome: 'Bónus Meta 10%', tipo: 'POR_META', percentualBase: 5, percentualBonus: 10, metaPercentual: 100,
+  });
+
+  it('venda de 20 000 MT com a meta a 100 % → 15 % e 3 000,00 MT exactos', () => {
+    const r = calcular('20000', [regraBase, bonus10], { meta: 100 });
+    expect(r.percentualFinal.toFixed(6)).toBe('15.000000');
+    expect(r.valorComissao.toFixed(2)).toBe('3000.00');
+    expect(r.regrasAplicadas).toEqual(['Base 5%', 'Bónus Meta 10%']);
+    expect(r.detalhes).toEqual(['Base: 5.00%', 'Bónus Meta 10%: +10.00% (meta 100% ≥ 100%)']);
+  });
+
+  it('meta a 99,99 % → sem bónus: 5 % e 1 000,00 MT', () => {
+    const r = calcular('20000', [regraBase, bonus10], { meta: 99.99 });
+    expect(r.percentualFinal.toFixed(6)).toBe('5.000000');
+    expect(r.valorComissao.toFixed(2)).toBe('1000.00');
+    expect(r.regrasAplicadas).toEqual(['Base 5%']);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 
-describe('calcularComissao (lógica pura)', () => {
-  it('aplica base de 5% por defeito', () => {
-    const { percentualFinal, valorComissao } = calcularComissaoPura(
-      VENDEDOR_ID, 10000, [regraBase], [], 0,
-    );
-    expect(percentualFinal).toBe(5);
-    expect(valorComissao).toBeCloseTo(500, 2);
+describe('calcularComissaoPura', () => {
+  it('sem FIXA do vendedor → 5 % «Comissão Base Padrão»', () => {
+    const r = calcular(10000, []);
+    expect(r.percentualFinal.toString()).toBe('5');
+    expect(r.valorComissao.toString()).toBe('500');
+    expect(r.regrasAplicadas).toEqual(['Comissão Base Padrão']);
+    expect(r.detalhes).toEqual(['Padrão: 5.00%']);
   });
 
-  it('escalão 7% aplica-se quando venda >= valorMinimo', () => {
-    const { percentualFinal, valorComissao } = calcularComissaoPura(
-      VENDEDOR_ID, 60000, [regraBase, regraEscalonada], [], 0,
-    );
-    expect(percentualFinal).toBe(7);
-    expect(valorComissao).toBeCloseTo(4200, 2);
+  it('FIXA do vendedor define a base', () => {
+    const r = calcular(10000, [regra({ nome: 'Base 6%', percentualBase: 6 })]);
+    expect(r.percentualFinal.toString()).toBe('6');
+    expect(r.valorComissao.toString()).toBe('600');
+    expect(r.regrasAplicadas).toEqual(['Base 6%']);
   });
 
-  it('escalão 7% NÃO se aplica quando venda < valorMinimo', () => {
-    const { percentualFinal, valorComissao } = calcularComissaoPura(
-      VENDEDOR_ID, 30000, [regraBase, regraEscalonada], [], 0,
-    );
-    expect(percentualFinal).toBe(5);
-    expect(valorComissao).toBeCloseTo(1500, 2);
+  it('escalão 7 % aplica-se quando venda ≥ valorMinimo', () => {
+    const r = calcular(60000, [regraBase, regraEscalonada]);
+    expect(r.percentualFinal.toString()).toBe('7');
+    expect(r.valorComissao.toString()).toBe('4200');
+    expect(r.detalhes[1]).toBe('Escalonada 7%: 7.00% (venda ≥ MT 50000.00)');
   });
 
-  it('bónus de meta aplica-se quando metaMensalAtingida >= metaPercentual', () => {
-    const { percentualFinal, regrasAplicadas } = calcularComissaoPura(
-      VENDEDOR_ID, 10000, [regraBase, regraMeta], [], 110,
-    );
-    expect(percentualFinal).toBe(7); // 5 base + 2 bónus
-    expect(regrasAplicadas).toContain('Bónus Meta');
+  it('escalão 7 % NÃO se aplica quando venda < valorMinimo', () => {
+    const r = calcular(30000, [regraBase, regraEscalonada]);
+    expect(r.percentualFinal.toString()).toBe('5');
+    expect(r.valorComissao.toString()).toBe('1500');
   });
 
-  it('bónus de meta NÃO se aplica quando meta insuficiente', () => {
-    const { percentualFinal, regrasAplicadas } = calcularComissaoPura(
-      VENDEDOR_ID, 10000, [regraBase, regraMeta], [], 80,
-    );
-    expect(percentualFinal).toBe(5);
-    expect(regrasAplicadas).not.toContain('Bónus Meta');
+  it('bónus de meta NÃO se aplica com meta insuficiente', () => {
+    const r = calcular(10000, [regraBase, regraMeta], { meta: 80 });
+    expect(r.percentualFinal.toString()).toBe('5');
+    expect(r.regrasAplicadas).not.toContain('Bónus Meta');
   });
 
-  it('regra por categoria aplica percentual específico', () => {
-    const regraCateg: RegraCalculo = {
-      id: 'r4', nome: 'Categoria Premium', tipo: 'POR_CATEGORIA',
-      vendedorId: VENDEDOR_ID, categoriaId: 'cat-premium',
-      percentualBase: 10, percentualBonus: null, valorMinimo: null, valorMaximo: null,
-      metaPercentual: null, dataInicio: null, dataFim: null, prioridade: 2, ativa: true,
-    };
-
-    const itens = [{ categoriaId: 'cat-premium', valor: 5000 }];
-    const { valorComissao, regrasAplicadas } = calcularComissaoPura(
-      VENDEDOR_ID, 10000, [regraBase, regraCateg], itens, 0,
-    );
-    expect(valorComissao).toBeCloseTo(500, 2); // 10% de 5000
-    expect(regrasAplicadas).toContain('Categoria Premium');
+  it('POR_META sem metaPercentual exige 100 %', () => {
+    const semMinimo = regra({ nome: 'Meta s/ mínimo', tipo: 'POR_META', percentualBonus: 2 });
+    expect(calcular(10000, [regraBase, semMinimo], { meta: 99 }).percentualFinal.toString()).toBe('5');
+    expect(calcular(10000, [regraBase, semMinimo], { meta: 100 }).percentualFinal.toString()).toBe('7');
   });
 
-  it('regra por período aplica-se dentro do intervalo', () => {
-    const ontem = new Date(Date.now() - 86400000);
-    const amanha = new Date(Date.now() + 86400000);
-    const regraPeriodo: RegraCalculo = {
-      id: 'r5', nome: 'Período Especial', tipo: 'POR_PERIODO',
-      vendedorId: VENDEDOR_ID, categoriaId: null,
-      percentualBase: 8, percentualBonus: null, valorMinimo: null, valorMaximo: null,
-      metaPercentual: null, dataInicio: ontem, dataFim: amanha, prioridade: 2, ativa: true,
-    };
-
-    const { percentualFinal } = calcularComissaoPura(
-      VENDEDOR_ID, 10000, [regraBase, regraPeriodo], [], 0,
-    );
-    expect(percentualFinal).toBe(8);
+  it('regra por categoria calcula sobre o valor do item da categoria', () => {
+    const categ = regra({
+      nome: 'Categoria Premium', tipo: 'POR_CATEGORIA', categoriaId: 'cat-premium', percentualBase: 10,
+    });
+    const r = calcular(10000, [regraBase, categ], {
+      itens: [{ categoriaId: 'outra', valor: 1000 }, { categoriaId: 'cat-premium', valor: 5000 }],
+    });
+    expect(r.percentualFinal.toString()).toBe('10');
+    expect(r.valorComissao.toString()).toBe('500'); // 10 % de 5 000
+    expect(r.regrasAplicadas).toContain('Categoria Premium');
   });
 
-  it('regra por período NÃO se aplica fora do intervalo', () => {
-    const dataPassada1 = new Date(Date.now() - 7 * 86400000);
-    const dataPassada2 = new Date(Date.now() - 3 * 86400000);
-    const regraPeriodo: RegraCalculo = {
-      id: 'r5', nome: 'Período Passado', tipo: 'POR_PERIODO',
-      vendedorId: VENDEDOR_ID, categoriaId: null,
-      percentualBase: 8, percentualBonus: null, valorMinimo: null, valorMaximo: null,
-      metaPercentual: null, dataInicio: dataPassada1, dataFim: dataPassada2, prioridade: 2, ativa: true,
-    };
-
-    const { percentualFinal } = calcularComissaoPura(
-      VENDEDOR_ID, 10000, [regraBase, regraPeriodo], [], 0,
-    );
-    expect(percentualFinal).toBe(5); // regra base mantém-se
+  it('regra por categoria sem item da categoria (ou sem itens) não se aplica', () => {
+    const categ = regra({
+      nome: 'Categoria Premium', tipo: 'POR_CATEGORIA', categoriaId: 'cat-premium', percentualBase: 10,
+    });
+    expect(calcular(10000, [regraBase, categ]).valorComissao.toString()).toBe('500');
+    expect(
+      calcular(10000, [regraBase, categ], { itens: [{ categoriaId: 'outra', valor: 9000 }] })
+        .valorComissao.toString(),
+    ).toBe('500');
   });
 
-  it('regra inativa não é aplicada', () => {
-    const regraInativa = { ...regraEscalonada, ativa: false };
-    const { percentualFinal } = calcularComissaoPura(
-      VENDEDOR_ID, 60000, [regraBase, regraInativa], [], 0,
-    );
-    expect(percentualFinal).toBe(5); // escalão ignorado
+  it('venda de 0 → comissão 0', () => {
+    expect(calcular(0, [regraBase]).valorComissao.isZero()).toBe(true);
   });
 
-  it('comissão é sempre não-negativa', () => {
-    const { valorComissao } = calcularComissaoPura(VENDEDOR_ID, 0, [regraBase], [], 0);
-    expect(valorComissao).toBeGreaterThanOrEqual(0);
+  it('a ordem das regras é a prioridade: a última que se aplica decide o percentual', () => {
+    const esc8 = regra({ nome: 'Esc 8%', tipo: 'ESCALONADA', percentualBase: 8, valorMinimo: 1000 });
+    const esc6 = regra({ nome: 'Esc 6%', tipo: 'ESCALONADA', percentualBase: 6, valorMinimo: 1000 });
+    expect(calcular(5000, [regraBase, esc8, esc6]).percentualFinal.toString()).toBe('6');
+    expect(calcular(5000, [regraBase, esc6, esc8]).percentualFinal.toString()).toBe('8');
   });
 });
 
 // ---------------------------------------------------------------------------
-// Property tests
+// Divergência 1 — vendedor: a base é só a FIXA do próprio vendedor
+// ---------------------------------------------------------------------------
+
+describe('vendedor da regra FIXA', () => {
+  it('a FIXA de outro vendedor nunca é base, mesmo sendo a primeira', () => {
+    const alheia = regra({ nome: 'Base alheia 9%', percentualBase: 9, vendedorId: OUTRO_VENDEDOR });
+    const r = calcular(10000, [alheia]);
+    expect(r.percentualFinal.toString()).toBe('5');
+    expect(r.regrasAplicadas).toEqual(['Comissão Base Padrão']);
+  });
+
+  it('com a alheia à frente, a base é a do próprio vendedor', () => {
+    const alheia = regra({ nome: 'Base alheia 9%', percentualBase: 9, vendedorId: OUTRO_VENDEDOR });
+    const propria = regra({ nome: 'Base própria 6%', percentualBase: 6 });
+    const r = calcular(10000, [alheia, propria]);
+    expect(r.percentualFinal.toString()).toBe('6');
+    expect(r.valorComissao.toString()).toBe('600');
+    expect(r.regrasAplicadas).toEqual(['Base própria 6%']);
+  });
+
+  it('duas FIXA do vendedor → vale a primeira (maior prioridade)', () => {
+    const r = calcular(10000, [
+      regra({ nome: 'Primeira 6%', percentualBase: 6 }),
+      regra({ nome: 'Segunda 8%', percentualBase: 8 }),
+    ]);
+    expect(r.percentualFinal.toString()).toBe('6');
+    expect(r.regrasAplicadas).toEqual(['Primeira 6%']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Divergência 4 — limites como Decimal: 0 é valor, null é «sem limite»; limites inclusivos
+// ---------------------------------------------------------------------------
+
+describe('limites [valorMinimo, valorMaximo]', () => {
+  it('ESCALONADA com valorMinimo = 0 aplica-se a qualquer venda', () => {
+    const esc = regra({ nome: 'Esc desde 0', tipo: 'ESCALONADA', percentualBase: 7, valorMinimo: 0 });
+    expect(calcular('0.01', [regraBase, esc]).percentualFinal.toString()).toBe('7');
+    expect(calcular(0, [regraBase, esc]).regrasAplicadas).toContain('Esc desde 0');
+  });
+
+  it('ESCALONADA sem valorMinimo (null) nunca se aplica', () => {
+    const esc = regra({ nome: 'Esc sem mínimo', tipo: 'ESCALONADA', percentualBase: 7 });
+    const r = calcular(1_000_000, [regraBase, esc]);
+    expect(r.percentualFinal.toString()).toBe('5');
+    expect(r.regrasAplicadas).not.toContain('Esc sem mínimo');
+  });
+
+  it('valorMinimo é inclusivo: venda = mínimo aplica, mínimo − 0,01 não', () => {
+    expect(calcular('50000', [regraBase, regraEscalonada]).percentualFinal.toString()).toBe('7');
+    expect(calcular('49999.99', [regraBase, regraEscalonada]).percentualFinal.toString()).toBe('5');
+  });
+
+  it('valorMaximo é inclusivo: venda = máximo aplica, máximo + 0,01 exclui', () => {
+    const esc = regra({
+      nome: 'Esc 1k-10k', tipo: 'ESCALONADA', percentualBase: 7, valorMinimo: 1000, valorMaximo: 10000,
+    });
+    expect(calcular('10000', [regraBase, esc]).percentualFinal.toString()).toBe('7');
+    expect(calcular('10000.01', [regraBase, esc]).percentualFinal.toString()).toBe('5');
+  });
+
+  it('o tecto exclui qualquer tipo de regra (aqui, POR_META)', () => {
+    const meta = regra({
+      nome: 'Meta até 5k', tipo: 'POR_META', percentualBonus: 2, metaPercentual: 100, valorMaximo: 5000,
+    });
+    expect(calcular(5000, [regraBase, meta], { meta: 100 }).percentualFinal.toString()).toBe('7');
+    expect(calcular(5001, [regraBase, meta], { meta: 100 }).percentualFinal.toString()).toBe('5');
+  });
+
+  it('valorMaximo null = sem tecto', () => {
+    const esc = regra({ nome: 'Esc sem tecto', tipo: 'ESCALONADA', percentualBase: 7, valorMinimo: 1 });
+    expect(calcular('999999999.99', [regraBase, esc]).percentualFinal.toString()).toBe('7');
+  });
+
+  it('valorMaximo = 0 é um tecto de 0: exclui qualquer venda positiva (não é «sem tecto»)', () => {
+    const esc = regra({
+      nome: 'Esc tecto 0', tipo: 'ESCALONADA', percentualBase: 7, valorMinimo: 0, valorMaximo: 0,
+    });
+    expect(calcular('0.01', [regraBase, esc]).percentualFinal.toString()).toBe('5');
+    expect(calcular(0, [regraBase, esc]).percentualFinal.toString()).toBe('7');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Divergência 5 — POR_PERIODO por dia civil de Maputo
+// ---------------------------------------------------------------------------
+
+describe('POR_PERIODO — dias civis de Maputo', () => {
+  // Junho de 2026 gravado pelo schema novo (instantes de Maputo) e pelo antigo (meia-noite UTC).
+  const nova = regra({
+    nome: 'Junho', tipo: 'POR_PERIODO', percentualBase: 8,
+    dataInicio: new Date('2026-05-31T22:00:00.000Z'), dataFim: new Date('2026-06-30T21:59:59.999Z'),
+  });
+  const legada = regra({
+    nome: 'Junho legada', tipo: 'POR_PERIODO', percentualBase: 8,
+    dataInicio: new Date('2026-06-01T00:00:00.000Z'), dataFim: new Date('2026-06-30T00:00:00.000Z'),
+  });
+
+  it.each([
+    ['2026-05-31', '5'],
+    ['2026-06-01', '8'],
+    ['2026-06-15', '8'],
+    ['2026-06-30', '8'],
+    ['2026-07-01', '5'],
+  ])('hoje %s → %s %%', (hoje, esperado) => {
+    expect(calcular(10000, [regraBase, nova], { hoje }).percentualFinal.toString()).toBe(esperado);
+    expect(calcular(10000, [regraBase, legada], { hoje }).percentualFinal.toString()).toBe(esperado);
+  });
+
+  it('sem dataInicio ou sem dataFim não se aplica', () => {
+    const semFim = regra({
+      nome: 'Sem fim', tipo: 'POR_PERIODO', percentualBase: 8, dataInicio: new Date('2026-01-01T00:00:00Z'),
+    });
+    expect(calcular(10000, [regraBase, semFim]).percentualFinal.toString()).toBe('5');
+  });
+
+  it('detalhe do período especial', () => {
+    expect(calcular(10000, [regraBase, nova]).detalhes).toEqual([
+      'Base: 5.00%',
+      'Junho: 8.00% (período especial)',
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// precisaMetaMensal
+// ---------------------------------------------------------------------------
+
+describe('precisaMetaMensal', () => {
+  it('só com POR_META com bónus', () => {
+    expect(precisaMetaMensal([regraBase, regraEscalonada])).toBe(false);
+    expect(precisaMetaMensal([regraBase, regra({ tipo: 'POR_META', percentualBonus: null })])).toBe(false);
+    expect(precisaMetaMensal([regraBase, regraMeta])).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property tests (semântica real)
 // ---------------------------------------------------------------------------
 
 describe('[property] cálculo de comissão', () => {
-  const positiveArb = fc
-    .float({ min: 1, max: 1000000, noNaN: true, noDefaultInfinity: true })
-    .map((n) => Math.round(n * 100) / 100);
+  // Cêntimos inteiros → string decimal exacta (sem floats).
+  const valorArb = fc.integer({ min: 1, max: 100_000_000 }).map((c) => new Decimal(c).div(100));
+  const pctArb = fc.integer({ min: 0, max: 10000 }).map((c) => new Decimal(c).div(100)); // 0..100 %
 
-  it('[property] valorComissao ≥ 0 para qualquer valor de venda', () => {
-    fc.assert(
-      fc.property(positiveArb, (valor) => {
-        const { valorComissao } = calcularComissaoPura(VENDEDOR_ID, valor, [regraBase], [], 0);
-        expect(valorComissao).toBeGreaterThanOrEqual(0);
-      }),
-    );
-  });
+  const regraEspecialArb = fc.record({
+    tipo: fc.constantFrom('FIXA', 'ESCALONADA', 'POR_META', 'POR_PERIODO') as fc.Arbitrary<
+      RegraParaCalculoComissao['tipo']
+    >,
+    vendedorId: fc.constantFrom<string | null>(VENDEDOR, OUTRO_VENDEDOR, null),
+    percentualBase: pctArb,
+    percentualBonus: fc.option(pctArb, { nil: null }),
+    valorMinimo: fc.option(valorArb, { nil: null }),
+    valorMaximo: fc.option(valorArb, { nil: null }),
+  }).map((r) => ({
+    ...regra({ nome: `R-${r.tipo}`, tipo: r.tipo, vendedorId: r.vendedorId }),
+    percentualBase: r.percentualBase,
+    percentualBonus: r.percentualBonus,
+    valorMinimo: r.valorMinimo,
+    valorMaximo: r.valorMaximo,
+    dataInicio: new Date('2026-06-01T00:00:00Z'),
+    dataFim: new Date('2026-06-30T00:00:00Z'),
+  }));
 
-  it('[property] percentualFinal > 0 se houver regra base ativa', () => {
-    fc.assert(
-      fc.property(positiveArb, (valor) => {
-        const { percentualFinal } = calcularComissaoPura(VENDEDOR_ID, valor, [regraBase], [], 0);
-        expect(percentualFinal).toBeGreaterThan(0);
-      }),
-    );
-  });
-
-  it('[property] comissão escalonada ≥ comissão base para valor >= limiar', () => {
+  it('[property] devolve Decimal, comissão ≥ 0 e comissão = valor × percentual / 100 (sem POR_CATEGORIA)', () => {
     fc.assert(
       fc.property(
-        fc.float({ min: 50000, max: 1000000, noNaN: true, noDefaultInfinity: true }),
-        (valor) => {
-          const { valorComissao: base } = calcularComissaoPura(
-            VENDEDOR_ID, valor, [regraBase], [], 0,
+        valorArb,
+        fc.array(regraEspecialArb, { maxLength: 6 }),
+        fc.integer({ min: 0, max: 200 }),
+        (valor, regras, meta) => {
+          const r = calcularComissaoPura(VENDEDOR, valor, regras, undefined, meta, HOJE);
+          expect(r.valorComissao).toBeInstanceOf(Decimal);
+          expect(r.percentualFinal).toBeInstanceOf(Decimal);
+          expect(r.valorComissao.isNegative()).toBe(false);
+          expect(r.valorComissao.toDecimalPlaces(8).toString()).toBe(
+            valor.mul(r.percentualFinal).div(100).toDecimalPlaces(8).toString(),
           );
-          const { valorComissao: escalonado } = calcularComissaoPura(
-            VENDEDOR_ID, valor, [regraBase, regraEscalonada], [], 0,
-          );
-          expect(escalonado).toBeGreaterThanOrEqual(base);
+          expect(r.detalhes.length).toBe(r.regrasAplicadas.length);
         },
       ),
     );
   });
 
-  it('[property] bónus de meta aumenta o valor da comissão', () => {
+  it('[property] só FIXA de outros vendedores → sempre 5 % padrão', () => {
     fc.assert(
-      fc.property(positiveArb, (valor) => {
-        const { valorComissao: semBonus } = calcularComissaoPura(
-          VENDEDOR_ID, valor, [regraBase], [], 0,
-        );
-        const { valorComissao: comBonus } = calcularComissaoPura(
-          VENDEDOR_ID, valor, [regraBase, regraMeta], [], 100,
-        );
-        expect(comBonus).toBeGreaterThanOrEqual(semBonus);
+      fc.property(valorArb, fc.array(pctArb, { minLength: 1, maxLength: 4 }), (valor, pcts) => {
+        const alheias = pcts.map((p, i) => ({
+          ...regra({ nome: `Alheia ${i}`, vendedorId: OUTRO_VENDEDOR }),
+          percentualBase: p,
+        }));
+        const r = calcularComissaoPura(VENDEDOR, valor, alheias, undefined, 0, HOJE);
+        expect(r.percentualFinal.toString()).toBe('5');
+        expect(r.regrasAplicadas).toEqual(['Comissão Base Padrão']);
       }),
     );
   });
 
-  it('[property] comissão é monótona — mais vendas = mais comissão (mesmas regras)', () => {
+  it('[property] escalonada 7 % ≥ base 5 % para venda ≥ limiar', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 5_000_000, max: 100_000_000 }), (cent) => {
+        const valor = new Decimal(cent).div(100);
+        const base = calcular(valor.toString(), [regraBase]).valorComissao;
+        const esc = calcular(valor.toString(), [regraBase, regraEscalonada]).valorComissao;
+        expect(esc.greaterThanOrEqualTo(base)).toBe(true);
+      }),
+    );
+  });
+
+  it('[property] bónus de meta soma exactamente valor × bónus / 100', () => {
+    fc.assert(
+      fc.property(valorArb, pctArb, (valor, bonus) => {
+        const metaR = { ...regraMeta, percentualBonus: bonus };
+        const sem = calcular(valor.toString(), [regraBase], { meta: 100 }).valorComissao;
+        const com = calcular(valor.toString(), [regraBase, metaR], { meta: 100 }).valorComissao;
+        expect(com.minus(sem).toString()).toBe(valor.mul(bonus).div(100).toString());
+      }),
+    );
+  });
+
+  it('[property] monótona no valor da venda (mesmas regras)', () => {
     fc.assert(
       fc.property(
-        fc.tuple(positiveArb, positiveArb).filter(([a, b]) => a < b),
-        ([valorPequeno, valorGrande]) => {
-          const { valorComissao: comMenor } = calcularComissaoPura(
-            VENDEDOR_ID, valorPequeno, [regraBase], [], 0,
-          );
-          const { valorComissao: comMaior } = calcularComissaoPura(
-            VENDEDOR_ID, valorGrande, [regraBase], [], 0,
-          );
-          expect(comMaior).toBeGreaterThanOrEqual(comMenor);
+        fc.tuple(valorArb, valorArb).filter(([a, b]) => a.lessThan(b)),
+        ([menor, maior]) => {
+          const cMenor = calcular(menor.toString(), [regraBase, regraMeta], { meta: 100 }).valorComissao;
+          const cMaior = calcular(maior.toString(), [regraBase, regraMeta], { meta: 100 }).valorComissao;
+          expect(cMaior.greaterThanOrEqualTo(cMenor)).toBe(true);
         },
       ),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Delegação — ComissaoService.calcularComissao chama a função pura (BD dobrada)
+// ---------------------------------------------------------------------------
+
+describe('ComissaoService.calcularComissao delega em calcularComissaoPura', () => {
+  const ctx = { tenantId: 'tenant-742', userId: VENDEDOR };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(calcularComissaoPura).mockClear();
+    vi.mocked(prisma.regraComissao.findMany).mockClear();
+    vi.mocked(prisma.comissao.aggregate).mockClear();
+    bd.somaValorBaseMes = null;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lê as regras activas do vendedor ou globais por prioridade e devolve o resultado da pura', async () => {
+    // 22h30 UTC de 30/06 = 00h30 de 01/07 em Maputo.
+    vi.setSystemTime(new Date('2026-06-30T22:30:00.000Z'));
+    const bonus10 = regra({
+      nome: 'Bónus Meta 10%', tipo: 'POR_META', percentualBonus: 10, metaPercentual: 100, vendedorId: null,
+    });
+    bd.regras = [regraBase, bonus10];
+    bd.somaValorBaseMes = '100000'; // meta padrão 100 000 MT → 100 %
+
+    const r = await comissaoService.calcularComissao(VENDEDOR, 'venda-1', '20000', undefined, ctx);
+
+    expect(prisma.regraComissao.findMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: 'tenant-742',
+        ativa: true,
+        OR: [{ vendedorId: VENDEDOR }, { vendedorId: null }],
+      },
+      orderBy: { prioridade: 'asc' },
+    });
+    expect(calcularComissaoPura).toHaveBeenCalledTimes(1);
+    const [vend, valor, regras, itens, meta, hoje] = vi.mocked(calcularComissaoPura).mock.calls[0];
+    expect(vend).toBe(VENDEDOR);
+    expect(new Decimal(valor).toString()).toBe('20000');
+    expect(regras).toBe(bd.regras);
+    expect(itens).toBeUndefined();
+    expect(meta).toBe(100);
+    expect(hoje).toBe('2026-07-01');
+
+    expect(r).toEqual({
+      vendedorId: VENDEDOR,
+      vendaId: 'venda-1',
+      valorBase: '20000',
+      percentualAplicado: '15',
+      valorComissao: '3000',
+      regrasAplicadas: ['Base 5%', 'Bónus Meta 10%'],
+      detalhes: 'Base: 5.00%\nBónus Meta 10%: +10.00% (meta 100% ≥ 100%)',
+    });
+  });
+
+  it('sem POR_META com bónus não lê a meta mensal e passa 0', async () => {
+    vi.setSystemTime(new Date('2026-06-15T10:00:00.000Z'));
+    bd.regras = [regraBase, regraEscalonada];
+    const itens = [{ categoriaId: 'c1', valor: '100' }];
+
+    await comissaoService.calcularComissao(VENDEDOR, 'venda-2', '60000', itens, ctx);
+
+    expect(prisma.comissao.aggregate).not.toHaveBeenCalled();
+    const [, , , itensPassados, meta, hoje] = vi.mocked(calcularComissaoPura).mock.calls[0];
+    expect(itensPassados).toBe(itens);
+    expect(meta).toBe(0);
+    expect(hoje).toBe('2026-06-15');
   });
 });
