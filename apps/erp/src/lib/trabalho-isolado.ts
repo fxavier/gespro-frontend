@@ -25,8 +25,18 @@
  */
 import 'server-only';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
 import { AppError } from '@/lib/errors';
+
+/**
+ * O construtor `Worker` vem do `process.getBuiltinModule`, não de um `import`, de propósito: o
+ * Turbopack analisa `new Worker(x)` de `node:worker_threads` como referência a módulo e, com um
+ * caminho dinâmico, tenta empacotar o projecto inteiro — o `next build` falha com «Unknown module
+ * type» em `docker-entrypoint.sh`, migrações SQL… (o comentário `turbopackIgnore` não chega).
+ */
+function construtorWorker(): typeof Worker {
+  return process.getBuiltinModule('node:worker_threads').Worker;
+}
 
 export interface TipoTrabalho {
   /** Caminho do worker relativo a `apps/erp` (a raiz do processo). */
@@ -60,7 +70,8 @@ class Ranhura {
 
   private obter(): Worker {
     if (this.worker) return this.worker;
-    const w = new Worker(path.join(process.cwd(), this.tipo.worker));
+    const W = construtorWorker();
+    const w = new W(/* turbopackIgnore: true */ path.join(process.cwd(), this.tipo.worker));
     w.unref();
     const morrer = () => {
       if (this.worker === w) this.worker = null;

@@ -384,3 +384,40 @@ groups:
         annotations:
           summary: "Taxa de erro acima de 50% do budget SLO (0,5%)"
           description: "A taxa de erro excede 0,5% na última hora, mais de metade do budget permitido pelo SLO de 99,5%. Taxa actual: {{ $values.A.Value | humanizePercentage }}."
+
+      - uid: "gespro-event-loop-bloqueado"
+        title: "Event Loop do ERP Bloqueado"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              # #713 (PERF-06): nodejs_eventloop_lag_p99_seconds vem do collectDefaultMetrics
+              # (prom-registry.ts, monitorEventLoopDelay; o histograma é reposto a cada raspagem,
+              # logo o p99 é o do intervalo). Por instância: uma réplica parada não se dilui na média.
+              # Um render PDF/XLSX em processo (fora de trabalho-isolado.ts) é o suspeito habitual:
+              # um balancete de 3000 linhas segurava o loop ~11 s.
+              expr: "max by (instance) (nodejs_eventloop_lag_p99_seconds{job=\"gespro-erp\"}) > 0.2"
+              instant: true
+              refId: A
+          - refId: C
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: "__expr__"
+            model:
+              conditions:
+                - evaluator: { params: [0], type: "gt" }
+                  operator: { type: "and" }
+                  query: { params: [A] }
+                  reducer: { params: [], type: "last" }
+              expression: A
+              refId: C
+              type: classic_conditions
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Event loop do ERP com atraso p99 acima de 200 ms há 5 minutos"
+          description: "A instância {{ $labels.instance }} tem o event loop atrasado (p99 {{ $values.A.Value }} s): POS, webhooks e /api/health esperam por CPU síncrona. Procurar trabalho pesado no pedido (PDF/XLSX fora de src/lib/trabalho-isolado.ts, ciclos sobre milhares de linhas)."

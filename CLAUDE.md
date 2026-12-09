@@ -295,8 +295,15 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - **Observabilidade** (`src/server/observability/*`, `src/instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
 - **Segurança** (`src/proxy.ts`, `src/lib/security/headers.ts`, `src/lib/api/cors.ts`) — CSP com nonce por pedido (report-only por omissão; `CSP_ENFORCE=true` em prod só após smoke), HSTS/X-Frame/nosniff/Referrer/Permissions; CORS por allowlist (`ALLOWED_ORIGINS`), **nunca wildcard**; rate-limit em reset/convite/exports. `src/proxy.ts` (convenção `proxy` do Next 16, runtime Node — um só ficheiro, em `src/`, que o `next dev` e o `next build` encontram; o `config` não declara `runtime`) é o **único** dono dos headers de segurança e dos paths públicos.
 - **Documentos/exportação** (`src/lib/documents/*`, `src/lib/reporting/*`) — PDF fiscal via `@react-pdf/renderer` (**só runtime Node**, nunca no cliente) que **reflecte** o documento emitido (append-only, nunca recalcula); export CSV/XLSX com `Decimal`→string lossless. Servidos por Route Handlers (`withApi`), nunca Server Actions.
-  O layout do `@react-pdf` é **CPU síncrona no pedido** (~3,7 ms por linha de tabela; 500 linhas ≈ 2 s com a instância
-  parada para todos) — relatórios longos levam tecto de linhas (ex.: balancete, 422 acima de 3000). Paginação por N
+  O layout do `@react-pdf` é **CPU síncrona** (~3,7 ms por linha de tabela): em processo, um balancete de 3000 linhas
+  parava a instância 11 s. Relatórios (balancete, balanço, DRE, DFC) renderizam por `renderPdfIsolado`
+  (`lib/documents/pdf/render-isolado.ts`, #713): o fio principal expande o documento até aos primitivos e o layout
+  corre num `worker_threads` (`pdf-worker.mjs`, JS fora do bundler) sob semáforo **global** por processo
+  (`lib/trabalho-isolado.ts`; 503 `PDF_OCUPADO` passada a espera); o XLSX grande idem (`xlsx-isolado.ts`). Um
+  documento novo sob o worker só pode ter componentes-função sem hooks e, como prop-função, o `render` de numeração
+  de páginas que devolve texto. O worker é lançado por `process.getBuiltinModule` (um `new Worker` importado faz o
+  Turbopack tentar empacotar o projecto inteiro e o `next build` falha) e entra no standalone por
+  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se. Paginação por N
   linhas fixas só bate com «Página x de N» se nenhuma célula partir linha (`maxLines: 1, textOverflow: 'ellipsis'`).
   A sessão (`auth()`) **não** traz nome nem email do utilizador: para «emitido por», lê o `User` pelo `ctx.userId`.
 - **Notificações** (`src/server/services/plataforma/notificacao.service.ts`, `src/server/email/*`) — padrão "persistir-depois-enviar": grava `Notificacao` (estado `PENDENTE`) dentro da tx, envia email como efeito colateral **fora** da tx; porta `EmailProvider` (smtp/noop).
