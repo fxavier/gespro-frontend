@@ -1,5 +1,5 @@
 import 'server-only';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { tenantExtension } from './tenant-extension';
 import { createAuditExtension } from './audit-extension';
@@ -28,9 +28,48 @@ export const prismaBase = globalForPrisma.prismaBase ?? new PrismaClient({ adapt
 
 // Cliente estendido: multi-tenant + auditoria.
 // A ordem importa: tenantExtension injeta tenantId → auditExtension lê o contexto.
-export const prisma = prismaBase
-  .$extends(tenantExtension)
-  .$extends(createAuditExtension(prismaBase));
+const comTenant = prismaBase.$extends(tenantExtension);
+const solto = comTenant.$extends(createAuditExtension({ solta: prismaBase }));
+
+/**
+ * `prisma.$transaction` (#749). Uma query extension não sabe, por API pública, se corre dentro de
+ * uma transacção. Em vez de ler o `__internalParams` do Prisma, cada transacção abre-se num cliente
+ * com a SUA `audit-extension`, ligada ao `tx` dela: o trilho e o `before` usam a mesma ligação da
+ * escrita, e o rollback leva os dois.
+ *
+ * Só a forma de callback. Na de lista, a escrita auditada abriria a sua própria transacção e saía
+ * do lote sem erro nenhum — por isso recusa-se.
+ */
+function transaccaoAuditada(corpo: unknown, opcoes?: Parameters<typeof prismaBase.$transaction>[1]): Promise<unknown> {
+  if (typeof corpo !== 'function') {
+    throw new Error('prisma.$transaction([...]) não é suportado no cliente estendido: usa a forma de callback');
+  }
+  let txActual: Prisma.TransactionClient | undefined;
+  const cliente = comTenant.$extends(
+    createAuditExtension({
+      tx: () => {
+        if (!txActual) throw new Error('auditoria: escrita antes de a transacção abrir');
+        return txActual;
+      },
+    }),
+  );
+  return cliente.$transaction(async (tx) => {
+    txActual = tx as unknown as Prisma.TransactionClient;
+    return corpo(tx);
+  }, opcoes);
+}
+
+// O tipo é o de `solto`: a assinatura não muda, e mais uma camada de tipos do `$extends` pesa no `tsc`.
+export const prisma = solto.$extends({
+  name: 'transaccao-auditada',
+  client: { $transaction: transaccaoAuditada as () => unknown },
+}) as unknown as typeof solto;
+
+// Se o Prisma deixar de honrar a substituição, as escritas auditadas dentro de uma transacção
+// passariam a correr fora dela. O processo não arranca nesse estado.
+if ((prisma.$transaction as unknown) !== transaccaoAuditada) {
+  throw new Error('client.ts: o Prisma não aplicou o $transaction auditado (#749)');
+}
 
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prismaBase = prismaBase;

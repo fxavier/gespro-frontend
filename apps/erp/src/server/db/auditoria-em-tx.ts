@@ -7,9 +7,8 @@ import type { Ctx } from '@/server/services/types';
 /**
  * Trilho de auditoria escrito EXPLICITAMENTE na transacção do chamador (ADR-0015 §1, #708).
  *
- * A `audit-extension` só vê escritas singulares do cliente estendido, e grava o `AuditLog` pelo
- * cliente cru — fora da transacção da mutação. Para os modelos de `AUDITORIA_EXPLICITA` (documentos
- * fiscais, caixa, payroll), escritos pelo `prismaBase`, em lote ou num `tx` que pode ser de qualquer
+ * A `audit-extension` só vê escritas singulares do cliente estendido. Para os modelos de
+ * `AUDITORIA_EXPLICITA` (documentos fiscais, caixa, payroll), escritos pelo `prismaBase`, em lote ou num `tx` que pode ser de qualquer
  * dos dois clientes, quem escreve chama este helper na MESMA tx: se a tx fizer rollback, o trilho
  * vai com ela; se o trilho falhar, a operação falha.
  *
@@ -20,7 +19,7 @@ import type { Ctx } from '@/server/services/types';
  */
 export interface RegistoAuditoria {
   entidade: string;
-  entidadeId: string;
+  entidadeId: string | null;
   accao: 'CREATE' | 'UPDATE' | 'DELETE';
   antes?: unknown;
   depois?: unknown;
@@ -63,8 +62,21 @@ export async function registarAuditoriaEmTx(
     where: { id: ctx.userId, tenantId: ctx.tenantId },
     select: { id: true, keycloakSub: true },
   });
+  await gravarTrilhoEmTx(tx, lista, ctx.tenantId, autor);
+}
+
+/** Autor do acto, já resolvido no tenant; `null` sem sessão (cron, seed, `userId` técnico). */
+export type AutorAuditoria = { id: string; keycloakSub: string } | null;
+
+/** Única escrita de `AuditLog` fora dos dois serviços do exercício: helper e `audit-extension`. */
+export async function gravarTrilhoEmTx(
+  tx: Pick<Prisma.TransactionClient, 'auditLog'>,
+  lista: readonly RegistoAuditoria[],
+  tenantId: string,
+  autor: AutorAuditoria,
+): Promise<void> {
   const comum = {
-    tenantId: ctx.tenantId,
+    tenantId,
     userId: autor?.id ?? null,
     keycloakSub: autor?.keycloakSub ?? null,
     requestId: getRequestContext()?.requestId ?? null,
