@@ -1,6 +1,7 @@
 import 'server-only';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { getTenantContext } from './tenant-extension';
+import { redigirParaAuditoria } from './auditoria-em-tx';
 
 // Prisma.InputJsonValue é exportado pelo cliente gerado.
 type JsonSafe = Prisma.InputJsonValue;
@@ -125,7 +126,7 @@ export function createAuditExtension(base: PrismaClient) {
               entity: model,
               entityId: (result as { id?: string }).id,
               action: 'CREATE',
-              data: { after: result as JsonSafe },
+              data: { after: redigirParaAuditoria(model, result) as JsonSafe },
             },
           });
 
@@ -164,7 +165,10 @@ export function createAuditExtension(base: PrismaClient) {
               entity: model,
               entityId: (result as { id?: string }).id,
               action: 'UPDATE',
-              data: { before: before as JsonSafe, after: result as JsonSafe },
+              data: {
+                before: redigirParaAuditoria(model, before) as JsonSafe,
+                after: redigirParaAuditoria(model, result) as JsonSafe,
+              },
             },
           });
 
@@ -204,7 +208,7 @@ export function createAuditExtension(base: PrismaClient) {
               entity: model,
               entityId,
               action: 'DELETE',
-              data: { before: before as JsonSafe, after: null },
+              data: { before: redigirParaAuditoria(model, before) as JsonSafe, after: null },
             },
           });
 

@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Prisma } from '@prisma/client';
 import { getRequestContext } from '@/server/observability/context';
+import { redactObject } from '@/server/observability/logger';
 import type { Ctx } from '@/server/services/types';
 
 /**
@@ -14,7 +15,8 @@ import type { Ctx } from '@/server/services/types';
  *
  * O formato é o da extensão: `action` CREATE/UPDATE/DELETE, `data = { before, after }` com o estado
  * anterior e posterior. `operacao` (EMITIR, PAGAR, ANULAR…) acrescenta a intenção de negócio.
- * Sem redacção — a extensão também não a faz (ponto aberto do #708, ADR-0015 §3).
+ * O `before`/`after` passa pela redacção do logger (`redigirParaAuditoria`, ADR-0015 §3) — o mesmo
+ * ponto que a extensão usa.
  */
 export interface RegistoAuditoria {
   entidade: string;
@@ -26,10 +28,25 @@ export interface RegistoAuditoria {
   operacao?: string;
 }
 
-/** `Decimal`→string, `Date`→ISO — o que o Prisma faria ao gravar o `Json`, feito aqui uma vez. */
-function paraJson(valor: unknown): Prisma.InputJsonValue | null {
-  if (valor === undefined || valor === null) return null;
-  return JSON.parse(JSON.stringify(valor)) as Prisma.InputJsonValue;
+/**
+ * O NUIT do Tenant e da ConfiguracaoFiscal é o do EMITENTE — identificação fiscal da empresa, não
+ * dado pessoal, e o que o trilho do #177 tem de provar. Nestas entidades a chave `nuit` não se redige.
+ */
+const PRESERVAR_POR_ENTIDADE: Readonly<Record<string, ReadonlySet<string>>> = {
+  Tenant: new Set(['nuit']),
+  ConfiguracaoFiscal: new Set(['nuit']),
+};
+
+/**
+ * Ponto ÚNICO de redacção do trilho (ADR-0015 §3), partilhado pela `audit-extension` e por
+ * `registarAuditoriaEmTx`: normaliza para JSON (`Decimal`→string, `Date`→ISO, o que o Prisma faria
+ * ao gravar o `Json`) e redige com o redactor do logger. `undefined`/`null` passam como estão.
+ */
+export function redigirParaAuditoria(entidade: string, valor: unknown): Prisma.InputJsonValue | null | undefined {
+  if (valor === undefined) return undefined;
+  if (valor === null) return null;
+  const json = JSON.parse(JSON.stringify(valor)) as unknown;
+  return redactObject(json, 0, PRESERVAR_POR_ENTIDADE[entidade]) as Prisma.InputJsonValue;
 }
 
 export async function registarAuditoriaEmTx(
@@ -60,8 +77,8 @@ export async function registarAuditoriaEmTx(
       entityId: r.entidadeId,
       action: r.accao,
       data: {
-        before: paraJson(r.antes),
-        after: paraJson(r.depois),
+        before: redigirParaAuditoria(r.entidade, r.antes) ?? null,
+        after: redigirParaAuditoria(r.entidade, r.depois) ?? null,
         ...(r.operacao ? { operacao: r.operacao } : {}),
       },
     })),
