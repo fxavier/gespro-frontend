@@ -39,6 +39,8 @@ const RELACOES: Record<string, Record<string, { alvo: string; fkLocal?: string; 
 const TABELAS = [
   'contaBancaria', 'contaPGC', 'sessaoCaixa', 'movimentoCaixa', 'pagamento', 'contaPagar',
   'fornecedor', 'lancamento',
+  // #708: autor e trilho de auditoria (`registarAuditoriaEmTx`, na mesma tx — reverte com ela).
+  'user', 'auditLog',
 ] as const;
 
 export type NomeTabela = (typeof TABELAS)[number];
@@ -254,6 +256,16 @@ export class DuploPrisma {
         self.aplicarUpdate(row, args.data);
         self.escritas++;
         return self.projectar(modelo, row, args);
+      },
+      createMany: async (args: Row) => {
+        const linhas = (Array.isArray(args.data) ? args.data : [args.data]) as Row[];
+        for (const data of linhas) {
+          const base: Row = { id: randomUUID(), createdAt: new Date() };
+          if (escopado && self.tenantAtual) base.tenantId = self.tenantAtual;
+          tabela().push(normalizarDecimais({ ...base, ...data }));
+        }
+        self.escritas += linhas.length;
+        return { count: linhas.length };
       },
       updateMany: async (args: Row) => {
         const where = self.whereComTenant(args.where, escopado);

@@ -43,7 +43,9 @@ const txMock = vi.hoisted(() => ({
   colaborador: { findMany: vi.fn() },
   registoAssiduidade: { groupBy: vi.fn() },
   ausencia: { groupBy: vi.fn() },
-  user: { findMany: vi.fn() },
+  // #708: `findFirst` resolve o autor do trilho; `auditLog.createMany` grava-o na mesma tx.
+  user: { findMany: vi.fn(), findFirst: vi.fn() },
+  auditLog: { createMany: vi.fn() },
   comissao: { findMany: vi.fn() },
   tenant: { findUnique: vi.fn() },
   // #95 — o processamento carrega os benefícios do mês em lote (beneficiosDoMes)

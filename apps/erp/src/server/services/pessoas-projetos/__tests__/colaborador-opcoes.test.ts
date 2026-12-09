@@ -144,6 +144,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const tenants = { in: [TENANT_ID, OUTRO_TENANT_ID] };
+  // #708: editar o Colaborador passou a deixar trilho (AuditLog, FK para o Tenant).
+  await prismaBase.auditLog.deleteMany({ where: { tenantId: tenants } });
   await prismaBase.colaborador.deleteMany({ where: { tenantId: tenants } });
   await prismaBase.cargo.deleteMany({ where: { tenantId: tenants } });
   await prismaBase.departamento.deleteMany({ where: { tenantId: tenants } });

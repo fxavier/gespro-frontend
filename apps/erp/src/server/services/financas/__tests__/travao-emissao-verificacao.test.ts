@@ -128,6 +128,9 @@ function novaTx() {
     linhaProforma: { create: vi.fn(async () => ({ id: 'lpf-1' })) },
     cotacaoComercial: { create: vi.fn(doc('cc-1')), findFirst: vi.fn(doc('cc-1')) },
     linhaCotacaoComercial: { create: vi.fn(async () => ({ id: 'lcc-1' })) },
+    // #708: o trilho de auditoria vai na mesma tx (`registarAuditoriaEmTx`): autor + createMany.
+    user: { findFirst: vi.fn(async () => null) },
+    auditLog: { createMany: vi.fn(async ({ data }: any) => ({ count: data.length })) },
   };
 }
 
