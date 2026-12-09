@@ -210,6 +210,10 @@ export async function proxy(req: NextRequest) {
       ...Object.fromEntries(req.headers.entries()),
       // Propaga o nonce ao layout RSC para uso em <Script nonce={nonce}>
       'x-nonce': nonce,
+      // O Next tira o nonce dos SEUS scripts (bootstrap, RSC inline) do
+      // cabeçalho CSP do PEDIDO, não da resposta (`getScriptNonceFromHeaders`).
+      // Sem isto, com a CSP aplicada, a página não hidrata (#739).
+      ...cabecalhoCsp(securityHeaders),
     }),
   };
 
@@ -230,6 +234,13 @@ export async function proxy(req: NextRequest) {
 
   applyHeaders(response, securityHeaders);
   return response;
+}
+
+/** Só o cabeçalho CSP (aplicado ou report-only) do conjunto, para o pedido. */
+function cabecalhoCsp(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([nome]) => nome.toLowerCase().startsWith('content-security-policy')),
+  );
 }
 
 /**
