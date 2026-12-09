@@ -210,9 +210,10 @@ export async function proxy(req: NextRequest) {
       ...Object.fromEntries(req.headers.entries()),
       // Propaga o nonce ao layout RSC para uso em <Script nonce={nonce}>
       'x-nonce': nonce,
-      // O Next tira o nonce dos SEUS scripts (bootstrap, RSC inline) do
-      // cabeçalho CSP do PEDIDO, não da resposta (`getScriptNonceFromHeaders`).
-      // Sem isto, com a CSP aplicada, a página não hidrata (#739).
+      // O Next lê o nonce dos SEUS scripts (bootstrap, RSC inline) do
+      // cabeçalho CSP do PEDIDO (`getScriptNonceFromHeaders`). No Next 16.4.6
+      // os scripts já saem com nonce sem esta linha (medido no #739: 22/22);
+      // fica como o padrão documentado do Next, para não depender disso.
       ...cabecalhoCsp(securityHeaders),
     }),
   };

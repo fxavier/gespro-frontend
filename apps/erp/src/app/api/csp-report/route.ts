@@ -15,8 +15,9 @@ import {
 /**
  * POST /api/csp-report — destino das violações da CSP (#739, SEC-05).
  *
- * É para aqui que apontam o `report-uri` e o grupo `csp-endpoint` do
- * `report-to` (`src/lib/security/headers.ts`). Público por natureza: quem
+ * É para aqui que aponta o `report-uri` da política
+ * (`src/lib/security/headers.ts`; o `report-to` saiu por não entregar — ver
+ * lá). Aceita também `reports+json` para o dia em que voltar. Público por natureza: quem
  * envia é o browser, sem sessão — por isso está em `PUBLIC_PATHS` no
  * `src/proxy.ts`. A protecção é própria:
  *   · limite por IP (`cspReportLimiter`, 120/min) → 429;
