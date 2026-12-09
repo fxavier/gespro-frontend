@@ -596,6 +596,20 @@ function extrairCustomerId(valor: unknown): string | null {
   return null;
 }
 
+/**
+ * Subscrição de uma factura. Na versão da API do SDK instalado a factura já não
+ * tem `subscription`: a referência vive em `parent.subscription_details.subscription`
+ * (id ou objecto expandido). Sem isto o `subscriptionId` saía sempre `null` e o
+ * tenant só se resolvia pelo customer (#741). O campo antigo fica como recurso
+ * para eventos de versões anteriores da API que o Stripe ainda reentregue.
+ */
+function extrairSubscricaoDaFactura(factura: Stripe.Invoice): string | null {
+  const actual = extrairCustomerId(factura.parent?.subscription_details?.subscription);
+  if (actual) return actual;
+  const legado = (factura as Stripe.Invoice & { subscription?: unknown }).subscription;
+  return extrairCustomerId(legado);
+}
+
 /** Resolve o tenant a partir das referências Stripe que NÓS guardámos. */
 async function resolverTenant(
   customerId: string | null,
@@ -683,9 +697,12 @@ export async function processarEventoWebhook(evento: Stripe.Event): Promise<Resu
   // feito campo a campo, com verificação de tipo em cada extracção.
   const objecto = evento.data.object as unknown as Record<string, unknown>;
   const customerId = extrairCustomerId(objecto.customer);
-  const subscriptionId =
-    evento.type.startsWith('customer.subscription')
-      ? (typeof objecto.id === 'string' ? objecto.id : null)
+  const subscriptionId = evento.type.startsWith('customer.subscription')
+    ? typeof objecto.id === 'string'
+      ? objecto.id
+      : null
+    : evento.type.startsWith('invoice.')
+      ? extrairSubscricaoDaFactura(evento.data.object as Stripe.Invoice)
       : extrairCustomerId(objecto.subscription);
 
   const alvo = await resolverTenant(customerId, subscriptionId);
