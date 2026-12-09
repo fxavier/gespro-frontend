@@ -114,6 +114,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.12.1",
+    "@babel/parser": "^7.29.7",
     "@eslint/eslintrc": "^3",
     "@gespro/eslint-config": "workspace:*",
     "@gespro/tsconfig": "workspace:*",
