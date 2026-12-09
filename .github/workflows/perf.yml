@@ -51,6 +51,8 @@ jobs:
       # responde 500 a todos os pedidos (/api/ready incluído). Aqui é UMA
       # instância e não há Valkey: aceite por escrito.
       RATE_LIMIT_MEMORIA_EM_PRODUCAO: '1'
+      # #735: sem e-mail, S3 nem Stripe — a guarda de ambiente aceita-o por escrito.
+      AMBIENTE_PRODUCAO_INCOMPLETO: '1'
       CI: 'true'
     steps:
       - name: Checkout

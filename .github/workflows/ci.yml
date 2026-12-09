@@ -582,6 +582,7 @@ jobs:
   #         em /api/ready (o healthcheckPath do Railway).
   #    RATE_LIMIT_MEMORIA_EM_PRODUCAO=1: sem Valkey, a guarda de arranque do
   #    limitador (#552/#655) põe todos os pedidos a 500 — /api/health incluído.
+  #    AMBIENTE_PRODUCAO_INCOMPLETO=1: sem e-mail, S3 nem Stripe, a guarda do #735 idem.
   # ────────────────────────────────────────────────────────────────────────────
   image:
     name: Docker image (build + smoke)
@@ -631,6 +632,7 @@ jobs:
           docker run -d --name erp-smoke --network host \
             -e NODE_ENV=production \
             -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
             -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
             -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
             -e NEXTAUTH_URL=http://localhost:3000 \
@@ -671,6 +673,7 @@ jobs:
           set -euo pipefail
           docker run -d --name erp-sem-limitador --network host \
             -e NODE_ENV=production -e PORT=3001 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
             -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
             -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
             -e NEXTAUTH_URL=http://localhost:3001 \
@@ -692,6 +695,7 @@ jobs:
           set -euo pipefail
           docker run -d --name erp-valkey --network host \
             -e NODE_ENV=production -e PORT=3002 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
             -e RATE_LIMIT_DRIVER=valkey -e VALKEY_URL=redis://localhost:6379 \
             -e METRICS_SECRET=ci-metrics-secret \
             -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
@@ -706,6 +710,27 @@ jobs:
           done
           test "$ok" = "1" || { docker logs erp-valkey 2>&1 | tail -n 40; echo "::error::valkey_available não chegou a 1 em 60 s (#714)"; exit 1; }
           docker rm -f erp-valkey
+
+      - name: Ambiente incompleto falha e nomeia a variável (#735)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-sem-ambiente --network host \
+            -e NODE_ENV=production -e PORT=3003 -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3003 \
+            "$IMAGEM"
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3003/api/health || true)"
+            [ "$code" != "000" ] && break
+            sleep 2
+          done
+          docker logs erp-sem-ambiente 2>&1 | tail -n 20
+          test "$code" = "500" || { echo "::error::sem STORAGE_DRIVER /api/health deu $code, esperado 500 (#735)"; exit 1; }
+          docker logs erp-sem-ambiente 2>&1 | grep -F "STORAGE_DRIVER tem de ser" > /dev/null \
+            || { echo "::error::a guarda de ambiente não nomeou STORAGE_DRIVER (#735)"; exit 1; }
+          docker rm -f erp-sem-ambiente
 
       - name: Logs do contentor
         if: always()

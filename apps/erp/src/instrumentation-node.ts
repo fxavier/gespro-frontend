@@ -14,6 +14,9 @@ export async function registerNode(): Promise<void> {
   // propósito. O Next guarda a promessa rejeitada: o processo fica vivo e responde
   // 500 a todos os pedidos (/api/health incluído), e o health check impede a
   // instância de entrar ao serviço. Ver src/server/security/arranque-rate-limit.ts.
+  // #735: o mesmo para o ambiente incompleto (EMAIL_PROVIDER, STORAGE_DRIVER, segredos).
+  const { verificarAmbienteProducao } = await import('./server/security/arranque-ambiente');
+  verificarAmbienteProducao();
   const { verificarDriverRateLimit } = await import('./server/security/arranque-rate-limit');
   verificarDriverRateLimit();
 
