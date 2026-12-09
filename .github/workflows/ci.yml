@@ -29,6 +29,12 @@ on:
     branches:
       - main
 
+# #740 (SEC-06): token mínimo por omissão. Nenhum job comenta, publica nem
+# escreve no repositório (os artefactos não precisam de permissão); alargar só
+# por job, e só com motivo escrito ao lado.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -112,6 +118,17 @@ jobs:
       # #736: uma rota de cron nova entra no crontab local E no ROTAS_CRON do Railway.
       - name: Paridade crontab local ↔ Railway (#736)
         run: sh infra/railway/cron/verificar-horarios.sh
+
+      # #740: actions de terceiros só por SHA completo e workflows com permissions explícitas.
+      - name: Cadeia de fornecimento das workflows (#740)
+        run: |
+          set -e
+          if grep -nE '^\s*-?\s*uses:\s*[^.][^@]*@' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}( |$)'; then
+            echo "::error::Action sem SHA completo (acima)."; exit 1
+          fi
+          for f in .github/workflows/*.yml; do
+            grep -qE '^permissions:' "$f" || { echo "::error file=$f::Sem 'permissions:' no topo."; exit 1; }
+          done
 
   # ────────────────────────────────────────────────────────────────────────────
   # 2b. SCA — AUDITORIA DE DEPENDÊNCIAS (#553)
