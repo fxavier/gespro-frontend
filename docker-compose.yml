@@ -72,6 +72,11 @@ x-erp-ambiente: &erp-ambiente
   # Rate limiting distribuído (ADR-0014, w8-cache): adaptador Valkey partilhado
   # pelas duas instâncias. É o que torna o limite verificável entre instâncias.
   RATE_LIMIT_DRIVER: valkey
+  # CSP aplicada (#739), como no Railway: a pilha de referência corre a imagem
+  # de produção e é aqui que um script sem nonce tem de partir primeiro, não em
+  # produção. As violações chegam a /api/csp-report (log `csp.violacao`). Para
+  # diagnosticar em report-only: CSP_ENFORCE=false no .env da raiz.
+  CSP_ENFORCE: ${CSP_ENFORCE:-true}
   # #735: armazenamento local e sem Stripe — a guarda de ambiente de produção
   # aceita-o por escrito (só na pilha local de referência).
   AMBIENTE_PRODUCAO_INCOMPLETO: "1"

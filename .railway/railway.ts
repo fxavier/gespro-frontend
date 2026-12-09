@@ -98,6 +98,11 @@ export default defineRailway((ctx, project) => {
       ALLOWED_ORIGINS: `${URL_ERP},${URL_SITE}`,
       // Um salto de proxy à frente (a borda do Railway) — #552/#655.
       TRUSTED_PROXY_HOPS: "1",
+      // CSP aplicada, não report-only (#739, SEC-05). As violações chegam a
+      // /api/csp-report e ficam no log (`csp.violacao`) e na métrica
+      // `csp_violacoes_total`. /registo leva a excepção do Turnstile
+      // (src/app/registo/csp.ts), aplicada pelo proxy nos dois modos.
+      CSP_ENFORCE: "true",
       AUTH_SESSION_MAX_AGE: "900",
       KEYCLOAK_SSO_MAX_SECONDS: "43200",
       // Segredos do próprio ERP: postos à mão no serviço, selados.
