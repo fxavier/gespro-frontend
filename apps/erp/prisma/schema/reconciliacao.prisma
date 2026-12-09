@@ -142,6 +142,7 @@ model MovimentoBancario {
   @@index([tenantId, contaBancariaId, referenciaNormalizada])
   @@index([tenantId, contaBancariaId, dataMovimento])
   @@index([tenantId, correspondenciaAtivaId])
+  @@index([importacaoId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Projecção de uma partida de lançamento sobre a conta bancária, com estado de
@@ -237,6 +238,7 @@ model LinhaCorrespondenciaBanco {
 
   @@unique([tenantId, correspondenciaId, movimentoBancarioId])
   @@index([tenantId, movimentoBancarioId])
+  @@index([correspondenciaId]) // include do Prisma sem tenantId (#711)
 }
 
 /// Lado contabilístico de uma correspondência.
@@ -252,6 +254,7 @@ model LinhaCorrespondenciaContabilidade {
 
   @@unique([tenantId, correspondenciaId, movimentoContabilisticoId])
   @@index([tenantId, movimentoContabilisticoId])
+  @@index([correspondenciaId]) // include do Prisma sem tenantId (#711)
 }
 
 // ---------------------------------------------------------------------------
