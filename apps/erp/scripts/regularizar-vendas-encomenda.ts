@@ -21,6 +21,8 @@
  * Idempotente: uma venda já com `faturaId` não volta a ser seleccionada.
  */
 import 'dotenv/config';
+// #744: a emissão escreve a ficha do cliente pelo gancho que a composição regista.
+import '../src/server/composicao';
 import { prismaBase } from '../src/server/db/client';
 import {
   regularizarVendasEncomenda,

@@ -1,4 +1,7 @@
 import 'server-only';
+// #744: toda a Server Action carrega a composição dos ganchos entre domínios (fecho de caixa,
+// emissão). Sem ela, finanças recusa com GANCHOS_FINANCAS_NAO_REGISTADOS.
+import '@/server/composicao';
 import type { z } from 'zod';
 import { revalidatePath, updateTag } from 'next/cache';
 import { auth } from '@/lib/auth';
