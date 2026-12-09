@@ -77,6 +77,8 @@ describe.skipIf(!hasDB)('Wave 3 integração — guarda ULTIMO_ADMIN', () => {
   let adminUserId: string;
   let adminRoleId: string;
   let callerCtx: { tenantId: string; userId: string };
+  let callerId: string | undefined;
+  let superRoleId: string | undefined;
 
   beforeAll(async () => {
     const svcModule = await import('../user-admin.service');
@@ -102,11 +104,40 @@ describe.skipIf(!hasDB)('Wave 3 integração — guarda ULTIMO_ADMIN', () => {
     if (!adminUser) throw new Error('Utilizador admin@demo.mz não encontrado.');
     adminUserId = adminUser.id;
 
-    callerCtx = { tenantId, userId: 'caller-ficticio' };
+    // #706: o actor tem de DOMINAR o alvo (ter todas as permissões dele), e um id fictício
+    // não tem permissão nenhuma — a recusa PERMISSAO_NAO_DELEGAVEL chegava antes da guarda
+    // ULTIMO_ADMIN. O actor é um utilizador descartável com TODAS as permissões do ADMIN, mas
+    // por um papel que não se chama ADMIN: domina o admin demo e não conta como admin activo,
+    // logo o admin demo continua a ser o único e a guarda dispara.
+    const sufixo = Date.now();
+    const permsAdmin = await prismaBase.rolePermission.findMany({ where: { roleId: adminRoleId } });
+    const superRole = await prismaBase.role.create({
+      data: { tenantId, nome: `W3_SUPER_${sufixo}` },
+    });
+    superRoleId = superRole.id;
+    await prismaBase.rolePermission.createMany({
+      data: permsAdmin.map((rp) => ({ roleId: superRole.id, permissionId: rp.permissionId })),
+    });
+    const caller = await prismaBase.user.create({
+      data: {
+        tenantId,
+        nome: 'Caller W3',
+        // #706: um actor inactivo não domina ninguém — tem de estar activo.
+        ativo: true,
+        email: `w3-caller-${sufixo}@test.mz`,
+        keycloakSub: `kc-w3-caller-${sufixo}`,
+      },
+    });
+    callerId = caller.id;
+    await prismaBase.userRole.create({ data: { userId: caller.id, roleId: superRole.id } });
+
+    callerCtx = { tenantId, userId: caller.id };
   });
 
   afterAll(async () => {
     const { prismaBase: pb } = await import('@/server/db/client');
+    if (callerId) await pb.user.delete({ where: { id: callerId } }).catch(() => undefined);
+    if (superRoleId) await pb.role.delete({ where: { id: superRoleId } }).catch(() => undefined);
     await pb.$disconnect();
   });
 
@@ -155,7 +186,7 @@ describe.skipIf(!hasDB)('Wave 3 integração — guarda ULTIMO_ADMIN', () => {
     }
 
     // A acção deve passar sem lançar ULTIMO_ADMIN
-    // (poderia lançar AUTO_DESACTIVACAO se userId === operador.id, mas usamos callerCtx fictício)
+    // (poderia lançar AUTO_DESACTIVACAO se userId === operador.id; o caller é o utilizador descartável)
     await expect(
       userAdminService.desactivarUtilizador(operador.id, callerCtx),
     ).resolves.toBeUndefined();
