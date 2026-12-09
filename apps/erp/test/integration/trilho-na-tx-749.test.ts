@@ -239,9 +239,12 @@ describe.skipIf(skip)('Trilho na transacção da escrita (#749) — DB efémera'
       const u = await db.user.create({
         data: { tenantId: TENANT, nome: 'Arq', email: `arq-${TS}@test.mz`, keycloakSub: `kc-arq-${TS}`, deletedAt: new Date() },
       });
-      const { id } = await diario();
-      await noTenant(() => prisma.diario.update({ where: { id }, data: { nome: 'x' } }), u.id);
-      expect(await trilho(id)).toMatchObject([{ userId: u.id, keycloakSub: `kc-arq-${TS}` }]);
+      const [solta, emTx] = [await diario(), await diario()];
+      await noTenant(() => prisma.diario.update({ where: { id: solta.id }, data: { nome: 'x' } }), u.id);
+      await noTenant(() => prisma.$transaction((tx: any) => tx.diario.update({ where: { id: emTx.id }, data: { nome: 'x' } })), u.id);
+      for (const { id } of [solta, emTx]) {
+        expect(await trilho(id)).toMatchObject([{ userId: u.id, keycloakSub: `kc-arq-${TS}` }]);
+      }
     });
 
     it('dois pedidos com autores diferentes não trocam de autor, mesmo em paralelo', async () => {
@@ -440,6 +443,18 @@ describe.skipIf(skip)('Trilho na transacção da escrita (#749) — DB efémera'
       await expect(noTenant(() => prisma.$transaction((tx: any) => tx.diario[op](args)))).rejects.toMatchObject({ code: 'P2025' });
       expect(await db.diario.findUnique({ where: { id: alheio.id } })).toEqual(alheio);
       expect(await trilho(alheio.id)).toEqual([]);
+    });
+
+    it('soft delete: um Colaborador arquivado não aparece no findFirst, e o update por id passa e deixa trilho', async () => {
+      const dados = { ...(await dadosMinimos(db, 'Colaborador', TENANT)), deletedAt: new Date(), nome: 'arquivado' };
+      const { id } = await db.colaborador.create({ data: dados });
+      expect(await noTenant(() => prisma.colaborador.findFirst({ where: { id } }))).toBeNull();
+      await noTenant(() => prisma.colaborador.update({ where: { id }, data: { nome: 'solta' } }));
+      await noTenant(() => prisma.$transaction((tx: any) => tx.colaborador.update({ where: { id }, data: { nome: 'em tx' } })));
+      expect((await trilho(id)).map((r) => [r.data.before.nome, r.data.after.nome])).toEqual([
+        ['arquivado', 'solta'],
+        ['solta', 'em tx'],
+      ]);
     });
 
     it('P2002, P2003 e P2025 chegam iguais aos do cliente cru (classe, código e meta)', async () => {
