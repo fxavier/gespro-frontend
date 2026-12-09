@@ -112,8 +112,8 @@ async function listarAbastecimentos(
   };
 
   const page = await paginate(
-    (args) => prisma.abastecimento.findMany({ where, orderBy: { [filtros.orderBy]: filtros.order }, select: ABASTECIMENTO_SELECT, ...args }),
-    { cursor: filtros.cursor, take: filtros.take },
+    (args) => prisma.abastecimento.findMany({ where, select: ABASTECIMENTO_SELECT, ...args }),
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } },
   );
 
   // ponytail: cast necessário — paginate<T> infere T={id:string} com select complexo

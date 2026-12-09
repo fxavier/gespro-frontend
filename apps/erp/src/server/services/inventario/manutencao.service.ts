@@ -89,9 +89,9 @@ async function listarManutencoes(filter: ManutencaoAtivoFilter, ctx: Ctx): Promi
           },
         } : {}),
       },
-      select: MAN_SEL, orderBy: { dataAgendada: 'desc' },
+      select: MAN_SEL,
     }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { dataAgendada: 'desc' } },
   );
   return { items: page.items.map(mapMan), nextCursor: page.nextCursor };
 }

@@ -58,7 +58,6 @@ export const ComunicacaoService = {
                 }
               : {}),
           },
-          orderBy: { data: 'desc' },
           select: {
             id: true,
             tipo: true,
@@ -69,7 +68,7 @@ export const ComunicacaoService = {
             createdAt: true,
           },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { data: 'desc' } },
     );
   },
 

@@ -117,9 +117,9 @@ async function listarInventarios(filter: InventarioFisicoFilter, ctx: Ctx): Prom
           },
         } : {}),
       },
-      select: INV_SEL, orderBy: { createdAt: 'desc' },
+      select: INV_SEL,
     }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
   );
   return { items: page.items.map(mapInv), nextCursor: page.nextCursor };
 }

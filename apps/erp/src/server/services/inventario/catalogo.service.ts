@@ -95,9 +95,8 @@ export async function listarCategorias(
           ...(filter.ativo !== undefined ? { ativo: filter.ativo } : {}),
         },
         select: CATEGORIA_SELECT,
-        orderBy: { createdAt: 'desc' },
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
   );
   return { items: page.items.map(mapCategoria), nextCursor: page.nextCursor };
 }
@@ -187,9 +186,8 @@ export async function listarProdutos(
           deletedAt: null,
         },
         select: PRODUTO_SELECT,
-        orderBy: { [orderField]: orderDir },
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { [orderField]: orderDir } },
   );
   return { items: page.items.map(mapProduto), nextCursor: page.nextCursor };
 }

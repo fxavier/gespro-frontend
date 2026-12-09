@@ -85,9 +85,8 @@ export async function listarLocalizacoes(
           deletedAt: null,
         },
         select: LOC_SELECT,
-        orderBy: { nome: 'asc' },
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { nome: 'asc' } },
   );
   return { items: page.items.map(mapLoc), nextCursor: page.nextCursor };
 }
@@ -184,9 +183,8 @@ export async function listarSaldos(
           produto: { select: { sku: true, nome: true, unidadeMedida: true } },
           localizacao: { select: { nome: true } },
         },
-        orderBy: [{ localizacao: { nome: 'asc' } }, { id: 'asc' }],
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: [{ localizacao: { nome: 'asc' } }, { id: 'asc' }] },
   );
   return {
     items: page.items.map((s) => ({
@@ -350,6 +348,13 @@ export async function listarMovimentos(
   filter: MovimentoStockFilter,
   ctx: Ctx,
 ): Promise<PaginatedResult<MovimentoStockDto>> {
+  // #712 (Q06/Q07): o cursor do Prisma vira `(createdAt = X AND id <= Y) OR createdAt < X`, que o
+  // Postgres não usa como limite do índice I1 — percorria todas as linhas acima do cursor. O tecto
+  // `createdAt <= X` é redundante (não muda o resultado) e põe a página funda a ler só 51 linhas.
+  const ancora = filter.cursor
+    ? await prisma.movimentoStock.findFirst({ where: { id: filter.cursor }, select: { createdAt: true } })
+    : null;
+  const ate = ancora && (!filter.dataFim || ancora.createdAt < filter.dataFim) ? ancora.createdAt : filter.dataFim;
   const page = await paginate(
     (args) =>
       prisma.movimentoStock.findMany({
@@ -383,17 +388,16 @@ export async function listarMovimentos(
                 ],
               }
             : {}),
-          ...(filter.dataInicio || filter.dataFim ? {
+          ...(filter.dataInicio || ate ? {
             createdAt: {
               ...(filter.dataInicio ? { gte: filter.dataInicio } : {}),
-              ...(filter.dataFim ? { lte: filter.dataFim } : {}),
+              ...(ate ? { lte: ate } : {}),
             },
           } : {}),
         },
         select: MOV_SELECT,
-        orderBy: { createdAt: 'desc' },
       }),
-    { cursor: filter.cursor, take: filter.take },
+    { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
   );
   return { items: page.items.map(mapMov), nextCursor: page.nextCursor };
 }

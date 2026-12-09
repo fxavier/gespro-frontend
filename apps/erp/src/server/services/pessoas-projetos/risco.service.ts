@@ -152,7 +152,6 @@ export const RiscoService = {
               ? { titulo: { contains: filter.search, mode: 'insensitive' as const } }
               : {}),
           },
-          orderBy: [{ severidade: 'desc' }, { createdAt: 'desc' }],
           select: {
             id: true,
             titulo: true,
@@ -166,7 +165,7 @@ export const RiscoService = {
             createdAt: true,
           },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: [{ severidade: 'desc' }, { createdAt: 'desc' }] },
     );
   },
 

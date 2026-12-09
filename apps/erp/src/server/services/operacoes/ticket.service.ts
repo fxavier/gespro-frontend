@@ -246,8 +246,8 @@ async function listarTickets(
   const where = whereTickets(filtros, ctx, agora);
 
   const page = await paginate(
-    (args) => prisma.ticket.findMany({ where, orderBy: { [filtros.orderBy]: filtros.order }, select: TICKET_RESUMO_SELECT, ...args }),
-    { cursor: filtros.cursor, take: filtros.take },
+    (args) => prisma.ticket.findMany({ where, select: TICKET_RESUMO_SELECT, ...args }),
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } },
   );
 
   return {
@@ -691,11 +691,10 @@ async function listarArtigos(
   const page = await paginate(
     (args) => prisma.baseConhecimento.findMany({
       where,
-      orderBy: { [filtros.orderBy ?? 'createdAt']: filtros.order ?? 'desc' },
       select: { id: true, titulo: true, resumo: true, categoria: true, visibilidade: true, estado: true, util: true, visualizacoes: true, createdAt: true },
       ...args,
     }),
-    { cursor: filtros.cursor, take: filtros.take },
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy ?? 'createdAt']: filtros.order ?? 'desc' } },
   );
 
   return { items: page.items.map(mapArtigo), nextCursor: page.nextCursor };

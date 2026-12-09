@@ -1196,9 +1196,8 @@ export async function listarFaturas(filtro: FiltroFaturaInput, ctx: Ctx): Promis
           linhas: { orderBy: { ordemLinha: 'asc' } },
           serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<FaturaCompleta>>;
 }
 
@@ -1561,9 +1560,8 @@ export async function listarNotasCredito(filtro: FiltroNotaCreditoInput, ctx: Ct
           // factura que corrige, e a listagem precisa dele para mostrar o nome.
           faturaOriginal: { select: { id: true, numero: true, total: true, clienteId: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<NotaCreditoCompleta>>;
 }
 
@@ -2131,9 +2129,8 @@ export async function listarNotasDebito(filtro: FiltroNotaDebitoInput, ctx: Ctx)
           linhas: { orderBy: { ordemLinha: 'asc' } },
           faturaReferencia: { select: { id: true, numero: true, total: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<NotaDebitoCompleta>>;
 }
 
@@ -2407,9 +2404,8 @@ export async function listarProformas(filtro: FiltroProformaInput, ctx: Ctx): Pr
           ...(filtro.status ? { status: filtro.status } : {}),
         },
         include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<ProformaCompleta>>;
 }
 
@@ -2595,9 +2591,8 @@ export async function listarCotacoesComerciais(filtro: FiltroCotacaoComercialInp
           ...(filtro.status ? { status: filtro.status } : {}),
         },
         include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<CotacaoComercialCompleta>>;
 }
 

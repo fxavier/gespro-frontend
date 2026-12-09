@@ -89,7 +89,6 @@ export const QualidadeService = {
             ...(filter.status ? { status: filter.status as never } : {}),
             ...(filter.tipo ? { tipo: filter.tipo as never } : {}),
           },
-          orderBy: { createdAt: 'desc' },
           select: {
             id: true,
             tipo: true,
@@ -103,7 +102,7 @@ export const QualidadeService = {
             createdAt: true,
           },
         }),
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
     );
   },
 
