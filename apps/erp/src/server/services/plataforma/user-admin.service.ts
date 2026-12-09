@@ -1,5 +1,6 @@
 import 'server-only';
 import { prismaBase } from '@/server/db/client';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import {
   garantirUtilizador,
   dispararEmailAccoes,
@@ -109,6 +110,39 @@ const USER_INCLUDE = {
 const ROLE_INCLUDE = {
   permissions: { include: { permission: true } },
 } as const;
+
+// ---------------------------------------------------------------------------
+// Trilho de auditoria (#737, SEC-03)
+// ---------------------------------------------------------------------------
+
+/**
+ * #737 — este serviço escreve tudo pelo `prismaBase`, que a `audit-extension` não vê: o trilho
+ * de `User`/`Role`/`UserRole`/`RolePermission` é escrito aqui, à mão, por `registarAuditoriaEmTx`,
+ * na MESMA tx da escrita (`AUDITORIA_EXPLICITA`). Só depois de todas as verificações passarem.
+ *
+ * Os retratos são listas de campos ESCOLHIDOS (allow-list), nunca o objecto inteiro: a
+ * palavra-passe temporária vive numa variável local e não há caminho para ela entrar aqui —
+ * nem por acidente, através de um objecto que a carregue.
+ */
+function retratoUtilizador(u: PrismaUserWithRoles) {
+  return {
+    id: u.id,
+    nome: u.nome,
+    email: u.email,
+    ativo: u.ativo,
+    papeis: u.roles.map((ur) => ({ id: ur.role.id, nome: ur.role.nome })),
+  };
+}
+
+function retratoPapel(r: PrismaRoleWithPerms) {
+  return {
+    id: r.id,
+    nome: r.nome,
+    descricao: r.descricao,
+    isSystem: r.isSystem,
+    permissoes: r.permissions.map((rp) => rp.permission.code).sort(),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Helpers internos
@@ -461,6 +495,25 @@ export const userAdminService: IUserAdminService = {
         await tx.userRole.createMany({
           data: input.roleIds.map((roleId) => ({ userId: u.id, roleId })),
         });
+        // #737: o modo de acesso, nunca a palavra-passe (que nem passa por esta função).
+        await registarAuditoriaEmTx(
+          tx,
+          {
+            entidade: 'User',
+            entidadeId: u.id,
+            accao: 'CREATE',
+            operacao: 'CRIAR',
+            depois: {
+              id: u.id,
+              nome: u.nome,
+              email: u.email,
+              ativo: u.ativo,
+              papeis: roles.map((r) => ({ id: r.id, nome: r.nome })),
+              metodoAcesso: porPalavraPasse ? 'palavra-passe' : 'convite',
+            },
+          },
+          ctx,
+        );
         return u.id;
       });
     } catch (erro) {
@@ -514,6 +567,24 @@ export const userAdminService: IUserAdminService = {
 
     const nova = gerarPalavraPasseInicial();
     await definirPalavraPasse(user.keycloakSub, nova, { temporaria: true });
+
+    // #737: só o Keycloak mudou — o trilho vai numa tx própria, depois de a reposição passar.
+    // Regista o acto e o alvo; o valor (`nova`) não entra em nenhum dos retratos.
+    const retrato = retratoUtilizador(user);
+    await prismaBase.$transaction((tx) =>
+      registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'User',
+          entidadeId: user.id,
+          accao: 'UPDATE',
+          operacao: 'REPOR_PALAVRA_PASSE',
+          antes: retrato,
+          depois: { ...retrato, mudancaObrigatoriaNoAcesso: true },
+        },
+        ctx,
+      ),
+    );
     return nova;
   },
 
@@ -541,8 +612,29 @@ export const userAdminService: IUserAdminService = {
     if (input.ativo !== undefined) data.ativo = input.ativo;
 
     if (Object.keys(data).length > 0) {
-      // update por id: o findUser acima já validou o tenant (regra CLAUDE.md).
-      await prismaBase.user.update({ where: { id: userId }, data });
+      // #737: a operação diz a intenção — (des)activar pesa mais do que mudar o nome.
+      const operacao =
+        input.ativo !== undefined && input.ativo !== actual.ativo
+          ? input.ativo
+            ? 'REACTIVAR'
+            : 'DESACTIVAR'
+          : 'ACTUALIZAR';
+      await prismaBase.$transaction(async (tx) => {
+        // update por id: o findUser acima já validou o tenant (regra CLAUDE.md).
+        const u = await tx.user.update({ where: { id: userId }, data });
+        await registarAuditoriaEmTx(
+          tx,
+          {
+            entidade: 'User',
+            entidadeId: userId,
+            accao: 'UPDATE',
+            operacao,
+            antes: retratoUtilizador(actual),
+            depois: { ...retratoUtilizador(actual), nome: u.nome, ativo: u.ativo },
+          },
+          ctx,
+        );
+      });
     }
     return mapUser(await findUser(userId, ctx));
   },
@@ -574,9 +666,23 @@ export const userAdminService: IUserAdminService = {
     // Reversível (#179): só `ativo = false` — `deletedAt` é eliminação, e as
     // leituras que o filtram tornariam o utilizador inalcançável para sempre.
     await definirActivo(user.keycloakSub, false);
-    await prismaBase.user.update({
-      where: { id: userId },
-      data: { ativo: false },
+    await prismaBase.$transaction(async (tx) => {
+      const u = await tx.user.update({
+        where: { id: userId },
+        data: { ativo: false },
+      });
+      await registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'User',
+          entidadeId: userId,
+          accao: 'UPDATE',
+          operacao: 'DESACTIVAR',
+          antes: retratoUtilizador(user),
+          depois: { ...retratoUtilizador(user), ativo: u.ativo },
+        },
+        ctx,
+      );
     });
   },
 
@@ -622,6 +728,21 @@ export const userAdminService: IUserAdminService = {
       await tx.userRole.createMany({
         data: input.roleIds.map((roleId) => ({ userId: input.userId, roleId })),
       });
+      await registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'User',
+          entidadeId: input.userId,
+          accao: 'UPDATE',
+          operacao: 'ATRIBUIR_PAPEIS',
+          antes: retratoUtilizador(user),
+          depois: {
+            ...retratoUtilizador(user),
+            papeis: roles.map((r) => ({ id: r.id, nome: r.nome })),
+          },
+        },
+        ctx,
+      );
     });
 
     return mapUser(await findUser(input.userId, ctx));
@@ -666,6 +787,23 @@ export const userAdminService: IUserAdminService = {
           skipDuplicates: true,
         });
       }
+      await registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'Role',
+          entidadeId: r.id,
+          accao: 'CREATE',
+          operacao: 'CRIAR',
+          depois: {
+            id: r.id,
+            nome: r.nome,
+            descricao: r.descricao,
+            isSystem: r.isSystem,
+            permissoes: allPerms.map((p) => p.code).sort(),
+          },
+        },
+        ctx,
+      );
       return r;
     });
 
@@ -673,7 +811,8 @@ export const userAdminService: IUserAdminService = {
   },
 
   async actualizarRole(roleId: string, input: UpdateRoleInput, ctx: Ctx) {
-    await exigirPapelDominado(await findRole(roleId, ctx), ctx); // #706: o ADMIN só o edita o ADMIN
+    const antes = await findRole(roleId, ctx);
+    await exigirPapelDominado(antes, ctx); // #706: o ADMIN só o edita o ADMIN
     if (input.permissionCodes !== undefined) {
       await exigirPermissoesDelegaveis(input.permissionCodes, ctx); // #181
     }
@@ -702,6 +841,24 @@ export const userAdminService: IUserAdminService = {
           });
         }
       }
+
+      // #737: o «depois» lido na própria tx — é o que fica gravado no commit.
+      const depois = await tx.role.findFirst({
+        where: { id: roleId, tenantId: ctx.tenantId },
+        include: ROLE_INCLUDE,
+      });
+      await registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'Role',
+          entidadeId: roleId,
+          accao: 'UPDATE',
+          operacao: 'ACTUALIZAR',
+          antes: retratoPapel(antes),
+          depois: depois ? retratoPapel(depois as unknown as PrismaRoleWithPerms) : null,
+        },
+        ctx,
+      );
     });
 
     return mapRole(await findRole(roleId, ctx));
@@ -728,7 +885,23 @@ export const userAdminService: IUserAdminService = {
     }
 
     // Cascade: RolePermission + UserRole eliminados pelo onDelete: Cascade do schema
-    await prismaBase.role.delete({ where: { id: roleId } });
+    await prismaBase.$transaction(async (tx) => {
+      // #737: quem perde o papel com a cascata fica no trilho — a cascata não deixa outro rasto.
+      const afectados = await tx.userRole.findMany({ where: { roleId }, select: { userId: true } });
+      await tx.role.delete({ where: { id: roleId } });
+      await registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'Role',
+          entidadeId: roleId,
+          accao: 'DELETE',
+          operacao: 'REMOVER',
+          antes: { ...retratoPapel(role), utilizadores: afectados.map((a) => a.userId).sort() },
+          depois: null,
+        },
+        ctx,
+      );
+    });
   },
 
   // ---- Catálogo de Permissões ----
