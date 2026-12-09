@@ -113,7 +113,7 @@ serviço no [runbook de deploy §Variáveis](../runbooks/deploy-railway.md#vari�
 | Base | `DATABASE_URL`, `DIRECT_URL` (referências ao `erp-db`) |
 | Sessão e URLs | `AUTH_SECRET`, `NEXTAUTH_URL`, `APP_URL`, `SITE_URL`, `ALLOWED_ORIGINS`, `AUTH_SESSION_MAX_AGE=900`, `KEYCLOAK_SSO_MAX_SECONDS=43200` |
 | Keycloak | `KEYCLOAK_ISSUER` (público), `KEYCLOAK_ISSUER_INTERNO` (rede privada), `KEYCLOAK_CLIENT_SECRET` (partilhada) |
-| Segurança | `TRUSTED_PROXY_HOPS=1`, `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (**obrigatórios**: sem eles o processo responde 500 a tudo, #552), `METRICS_SECRET`, `CRON_SECRET`, `EMAIL_VERIFY_SECRET`. `CSP_ENFORCE=true` (CSP estrita em vez de *report-only*) **não** está declarado no IaC |
+| Segurança | `TRUSTED_PROXY_HOPS=1`, `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (**obrigatórios**: sem eles o processo responde 500 a tudo, #552), `METRICS_SECRET`, `CRON_SECRET`, `EMAIL_VERIFY_SECRET`. `CSP_ENFORCE=true` (CSP estrita em vez de *report-only*; declarado no IaC e na pilha local desde o #739 — violações em `/api/csp-report`, log `csp.violacao`, métrica `csp_violacoes_total`) |
 | Anti-abuso | `CAPTCHA_PROVIDER=turnstile`, `CAPTCHA_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (**build-time**: mudá-la exige rebuild) |
 | E-mail | `EMAIL_PROVIDER=smtp`, `SMTP_*` (partilhadas com o Keycloak; STARTTLS 587) |
 | Documentos | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
