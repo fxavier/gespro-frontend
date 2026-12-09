@@ -978,6 +978,20 @@ async function calcularHashIntegridade(
 const SO_APURAMENTO = { fechadoContaComoApurado: false };
 
 /**
+ * Só se emite em MZN (#824): não há câmbio, e o lançamento usaria os montantes do documento como
+ * meticais (100 USD entravam como 100 MT). A nota de crédito NÃO passa por aqui de propósito: é a
+ * única forma de corrigir as facturas noutra moeda que já existem.
+ */
+function exigirMoedaSuportada(moeda: string | undefined): void {
+  if ((moeda ?? 'MZN') !== 'MZN') {
+    throw new BusinessRuleError(
+      'MOEDA_NAO_SUPORTADA',
+      `Só é possível emitir documentos em meticais (MZN). A moeda ${moeda} ainda não é suportada.`,
+    );
+  }
+}
+
+/**
  * Núcleo da emissão de factura (ADR-0041 §3): corre na transacção do chamador e
  * NÃO consulta a sessão — o travão de e-mail é de quem chama (`emitirFatura`,
  * `converterProformaEmFatura`; o POS aplica-o na abertura da sessão, §6).
@@ -989,6 +1003,7 @@ export async function emitirDocumentoEmTx(
   opcoes: OpcoesEmissaoDocumento = {},
 ): Promise<FaturaCompleta> {
   const { tipoSerie = 'FATURA', pagamentos } = opcoes;
+  exigirMoedaSuportada(input.moeda);
   exigirMotivoIsencao(input.linhas);
   exigirTotaisDasLinhas(input.linhas);
   const totais = calcularTotaisLinhas(input.linhas);
@@ -2038,6 +2053,7 @@ async function validarFaturaReferenciaNotaDebito(
 
 export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): Promise<NotaDebitoCompleta> {
   await exigirEmailConfirmadoParaEmitir();
+  exigirMoedaSuportada(input.moeda);
   exigirMotivoIsencao(input.linhas);
   return prismaBase.$transaction(async (tx) => {
     // W9: validar clienteId pertence ao tenant
@@ -2281,6 +2297,7 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
 // ---------------------------------------------------------------------------
 
 export async function criarProforma(input: CriarProformaInput, ctx: Ctx): Promise<ProformaCompleta> {
+  exigirMoedaSuportada(input.moeda);
   return prismaBase.$transaction(async (tx) => {
     // W9: validar clienteId pertence ao tenant
     const cliente = await tx.cliente.findFirst({ where: { id: input.clienteId, tenantId: ctx.tenantId }, select: { id: true } });
@@ -2444,6 +2461,7 @@ export async function listarProformas(filtro: FiltroProformaInput, ctx: Ctx): Pr
 // ---------------------------------------------------------------------------
 
 export async function criarCotacaoComercial(input: CriarCotacaoComercialInput, ctx: Ctx): Promise<CotacaoComercialCompleta> {
+  exigirMoedaSuportada(input.moeda);
   return prismaBase.$transaction(async (tx) => {
     // W9: validar clienteId pertence ao tenant
     const cliente = await tx.cliente.findFirst({ where: { id: input.clienteId, tenantId: ctx.tenantId }, select: { id: true } });
@@ -2545,6 +2563,7 @@ export async function converterCotacaoEmProforma(id: string, ctx: Ctx): Promise<
     });
     if (!cotacao) throw new NotFoundError('Cotação não encontrada');
     transitarCotacao(cotacao.status as StatusCotacaoComercial, 'CONVERTIDA');
+    exigirMoedaSuportada(cotacao.moeda);
 
     const dataEmissao = new Date();
     const { numero, serieDocumentoId } = await numerarDocumento(tx, 'PROFORMA', ctx, dataEmissao);
