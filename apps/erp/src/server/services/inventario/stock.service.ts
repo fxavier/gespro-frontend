@@ -348,6 +348,13 @@ export async function listarMovimentos(
   filter: MovimentoStockFilter,
   ctx: Ctx,
 ): Promise<PaginatedResult<MovimentoStockDto>> {
+  // #712 (Q06/Q07): o cursor do Prisma vira `(createdAt = X AND id <= Y) OR createdAt < X`, que o
+  // Postgres não usa como limite do índice I1 — percorria todas as linhas acima do cursor. O tecto
+  // `createdAt <= X` é redundante (não muda o resultado) e põe a página funda a ler só 51 linhas.
+  const ancora = filter.cursor
+    ? await prisma.movimentoStock.findFirst({ where: { id: filter.cursor }, select: { createdAt: true } })
+    : null;
+  const ate = ancora && (!filter.dataFim || ancora.createdAt < filter.dataFim) ? ancora.createdAt : filter.dataFim;
   const page = await paginate(
     (args) =>
       prisma.movimentoStock.findMany({
@@ -381,10 +388,10 @@ export async function listarMovimentos(
                 ],
               }
             : {}),
-          ...(filter.dataInicio || filter.dataFim ? {
+          ...(filter.dataInicio || ate ? {
             createdAt: {
               ...(filter.dataInicio ? { gte: filter.dataInicio } : {}),
-              ...(filter.dataFim ? { lte: filter.dataFim } : {}),
+              ...(ate ? { lte: ate } : {}),
             },
           } : {}),
         },
