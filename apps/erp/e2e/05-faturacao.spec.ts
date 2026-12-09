@@ -119,6 +119,19 @@ test.describe('Faturação', () => {
     await expect(page.getByRole('combobox', { name: /S[ée]rie/i })).toHaveCount(0);
   });
 
+  /** #824: sem câmbio só se emite em MZN — o formulário não oferece outra moeda. */
+  test('o formulário de nova fatura não pede moeda e totaliza em meticais', async ({ page }) => {
+    await page.goto('/faturacao/nova');
+    await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.waitForLoadState('networkidle');
+
+    await expect(page.getByLabel(/Moeda/i)).toHaveCount(0);
+    await expect(page.getByText(/USD|EUR/)).toHaveCount(0);
+    await expect(page.getByText(/MTn|MZN|MT\b/).first()).toBeVisible();
+  });
+
   test('o cliente escolhe-se por combobox, com código e nome', async ({ page }) => {
     await page.goto('/faturacao/nova');
     await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({

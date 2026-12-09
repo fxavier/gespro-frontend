@@ -90,7 +90,7 @@ export default async function FaturaDetalhePage({ params }: Props) {
                 <TableCell className="text-right tabular-nums">{n(linha.quantidade)}</TableCell>
                 <TableCell className="text-right tabular-nums">{fmtMZN.format(n(linha.precoUnitario))}</TableCell>
                 <TableCell className="text-right tabular-nums">{fmtMZN.format(n(linha.desconto))}</TableCell>
-                <TableCell className="text-right tabular-nums text-muted-foreground">{n(linha.taxaIva)}%</TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">{(n(linha.taxaIva) * 100).toFixed(0)}%</TableCell>
                 <TableCell className="text-right font-medium tabular-nums">{fmtMZN.format(n(linha.total))}</TableCell>
               </TableRow>
             ))}

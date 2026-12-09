@@ -326,8 +326,8 @@ Cada acção pede a sua permissão (o Administrador e o Gestor têm as três; se
 
 **Passos**
 1. Em **Vendas & POS › Faturas**, clique **Nova Fatura**.
-2. Abre-se o formulário da **Faturação**. Em **Cliente e datas**: **Cliente \***, **Moeda** (MZN — Metical, USD — Dólar
-   ou EUR — Euro), **Data de Emissão \*** e **Data de Vencimento \*** (30 dias por omissão; não anterior à de emissão).
+2. Abre-se o formulário da **Faturação**. Em **Cliente e datas**: **Cliente \***, **Data de Emissão \***
+   e **Data de Vencimento \*** (30 dias por omissão; não anterior à de emissão). Só se emite em meticais (MZN).
 3. Em **Linhas da Fatura**, por linha: **Descrição \***, quantidade, preço unitário, desconto
    (no máximo quantidade × preço) e **IVA** — **16% (padrão)** ou **0% (isento)**. Numa linha a 0 % preencha o **Motivo
    de isenção \*** (ex.: «Isento nos termos do artigo 9.º do Código do IVA»); sem ele a fatura não é emitida.
