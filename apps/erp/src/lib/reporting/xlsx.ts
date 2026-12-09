@@ -29,7 +29,7 @@ function numeroExacto(s: string): number | null {
   return digitos.length <= MAX_DIGITOS_EXACTOS ? Number(s) : null;
 }
 
-type Celula = string | number | XLSX.CellObject;
+export type Celula = string | number | XLSX.CellObject;
 
 function cell(value: CellValue, col: Column): Celula {
   const type = col.type ?? 'text';
@@ -46,7 +46,12 @@ function cell(value: CellValue, col: Column): Celula {
   return serializeCell(value, type);
 }
 
-export function toXlsx(ds: Dataset): Uint8Array {
+/**
+ * As células da folha (meta, linha em branco, cabeçalho, linhas) e o nome da folha — a parte
+ * barata, que depende do `Dataset` e do `Decimal`. O resto (`aoa_to_sheet` + `XLSX.write`) é
+ * CPU pura sobre isto, e é o que o `xlsx-worker.mjs` faz fora do event loop (#713).
+ */
+export function folhaXlsx(ds: Dataset): { folha: string; aoa: Celula[][] } {
   const aoa: Celula[][] = [];
 
   if (ds.meta && ds.meta.length > 0) {
@@ -58,13 +63,24 @@ export function toXlsx(ds: Dataset): Uint8Array {
   for (const linha of ds.linhas) {
     aoa.push(ds.colunas.map((c) => cell(linha[c.key], c)));
   }
+  return { folha: sheetName(ds.nome), aoa };
+}
 
+/**
+ * Livro XLSX a partir das células. ATENÇÃO: o `xlsx-worker.mjs` repete estas quatro linhas (não
+ * pode importar TypeScript) — mudar uma é mudar a outra.
+ */
+function livroXlsx({ folha, aoa }: { folha: string; aoa: Celula[][] }): Uint8Array {
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, sheetName(ds.nome));
-
+  XLSX.utils.book_append_sheet(wb, ws, folha);
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
   return new Uint8Array(buf);
+}
+
+/** XLSX síncrono, no fio de quem chama. Para respostas HTTP usa `toXlsxIsolado` (`xlsx-isolado.ts`). */
+export function toXlsx(ds: Dataset): Uint8Array {
+  return livroXlsx(folhaXlsx(ds));
 }
 
 export const XLSX_CONTENT_TYPE =
