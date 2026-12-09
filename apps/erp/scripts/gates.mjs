@@ -2,7 +2,7 @@
 /**
  * Gates CI — GestPro
  *
- * Executa os 12 gates de qualidade em sequência:
+ * Executa os 13 gates de qualidade em sequência:
  *   1. Dialog fora de AlertDialog (gate-dialog)
  *   2. 'use client' em page.tsx de listagem/detalhe (gate-use-client)
  *   3. imports de @/data/ em src/app/ (gate-data-imports)
@@ -15,6 +15,7 @@
  *   10. Import de serviço interno de outro domínio, fora dos contratos publicados (gate-dominios, ADR-0024 §1, #707)
  *   11. Modelo com dinheiro fora de AUDIT_MODELS sem excepção declarada (gate-auditoria, ADR-0015 §2, #708)
  *   12. Relação @relation(fields: [fk]) sem índice que comece pela FK (gate-indices-fk, #711)
+ *   13. Página/componente do dashboard a importar o cliente Prisma, ou action a abrir $transaction (gate-camadas, #746)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -42,6 +43,7 @@ const GATES = [
   { name: 'dominios', script: join(__dirname, 'gate-dominios.mjs') },
   { name: 'auditoria', script: join(__dirname, 'gate-auditoria.mjs') },
   { name: 'indices-fk', script: join(__dirname, 'gate-indices-fk.mjs') },
+  { name: 'camadas', script: join(__dirname, 'gate-camadas.mjs') },
 ];
 
 let allPassed = true;
