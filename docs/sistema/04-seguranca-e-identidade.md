@@ -117,7 +117,7 @@ nunca se travam ([ADR-0032](../decisions/ADR-0032-aplicacao-da-leitura.md)).
 
 | Controlo | Implementação |
 |---|---|
-| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (**report-only** até `CSP_ENFORCE=true`; excepção para o Turnstile em `/registo`), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
+| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (aplicada com `CSP_ENFORCE=true` em produção e na pilha local, #739; relatórios em `/api/csp-report`; excepção para o Turnstile em `/registo`), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
 | Rotas públicas | `PUBLIC_PATHS` em `src/proxy.ts`: `/auth/`, `/api/auth/`, probes, `/api/publico/*`, webhooks, `/api/cron/` (com segredo próprio) |
 | CORS | Allowlist `ALLOWED_ORIGINS`; nunca wildcard |
 | IP do cliente | `ipDoCliente()` (`src/server/security/ip-cliente.ts`, #552): `X-Forwarded-For` lido **pela direita**, descontando `TRUSTED_PROXY_HOPS` (omissão 1); `x-real-ip` só sem XFF. Substituiu seis leituras do primeiro valor (forjável) em login, registo, recuperação, verificação de e-mail e webhook |
@@ -143,7 +143,7 @@ nunca se travam ([ADR-0032](../decisions/ADR-0032-aplicacao-da-leitura.md)).
 | Risco | Impacto | Mitigação actual / próximo passo |
 |---|---|---|
 | Direct grant (RFC 9700) | Sem SSO/WebAuthn | Limitador próprio por IP e conta; reavaliar ao primeiro cliente que exija SSO |
-| CSP em report-only | XSS não bloqueado pelo browser | `CSP_ENFORCE=true` após smoke em produção |
+| CSP em report-only (resolvido no #739) | XSS não bloqueado pelo browser | `CSP_ENFORCE=true` no Railway e na pilha local; violações em `/api/csp-report` |
 | Produção nunca exercida | Consola do Keycloak, borda e `X-Forwarded-For` só provados localmente | Provas `[HUMANO]` do runbook `deploy-railway` (`/admin` pelo domínio público não pode devolver a consola; XFF forjado não chega aos eventos) |
 | Credencial AWS da app por chave estática | Não cumpre o ADR-0022 §3 (federação) | Utilizador IAM dedicado, política mínima sem `BypassGovernanceRetention`, rotação `[HUMANO]` até haver OIDC Railway→AWS (ADR-0050 §2) |
 | Residência dos dados na UE (D1) | Conformidade com a Lei 3/2017 e Convenção de Malabo não verificada | Parecer jurídico (#55, ADR-0050 §Riscos) |

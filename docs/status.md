@@ -15,7 +15,7 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 1.12). **Ordem de merge**: #679 → #680 → #682 → #684 → #685 → {#686, #687} → #688 → #689; o #683 entra depois do #680
 (antes do #689); o #681 entra **com** o #685 (sozinho deixa `pnpm gates` vermelho). Todos com base `main`.
 
-**Dívida**: marcação de «já usado» em `void` depois da resposta; `contextoModulos` faz 3 queries por action/handler
+**Dívida**: `contextoModulos` faz 3 queries por action/handler
 (k6 contra a linha de base do ADR-0018 por correr); `estadoDoTenant` memoizado por pedido; gate por texto (aliases escapam). **Humano**: Q7 comercial (Fase 2); repartir os módulos
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.

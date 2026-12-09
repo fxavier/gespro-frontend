@@ -14,6 +14,10 @@
  */
 import 'server-only';
 
+// #744: regista os ganchos que finanças chama na tx do fecho de caixa e da emissão (sessões POS,
+// histórico do cliente) — finanças não importa o comercial.
+import '@/server/composicao';
+
 import { stockService } from '@/server/services/inventario/stock.service';
 import { caixaService } from '@/server/services/financas/caixa.service';
 import { faturacaoService } from '@/server/services/financas/faturacao.service';

@@ -1,4 +1,7 @@
 import 'server-only';
+// #744: toda a Server Action carrega a composição dos ganchos entre domínios (fecho de caixa,
+// emissão). Sem ela, finanças recusa com GANCHOS_FINANCAS_NAO_REGISTADOS.
+import '@/server/composicao';
 import type { z } from 'zod';
 import { revalidatePath, updateTag } from 'next/cache';
 import { auth } from '@/lib/auth';
@@ -196,6 +199,16 @@ export function createSafeAction<S extends z.ZodType | undefined, T>(
       });
       log.info({}, 'action start');
 
+      // Primeiro uso do módulo (ADR-0051 §4, I9; spec 26 R2.5) — ANTES da escrita e esperado (#732).
+      // Só com revalidate (escrita), módulo ACTIVO, fora do NÚCLEO (o serviço filtra). Se a marcação
+      // falhar, a action falha sem ter escrito nada: toda a escrita bem-sucedida fica marcada, e a
+      // descida de plano dá LEITURA, nunca INDISPONIVEL, a quem tem dados. Um handler que falhe
+      // depois deixa o módulo marcado sem dados — o lado seguro (LEITURA de um módulo vazio).
+      // Antes era `void … .catch()` depois da resposta e perdia-se em silêncio.
+      if (opts.revalidate && modulo && estados[modulo] === 'ACTIVO' && !jaUsados.has(modulo)) {
+        await marcarModuloUsado(tenantId, modulo);
+      }
+
       const data = await runWithRequestContext({ requestId, tenantId, userId }, () =>
         runWithTenantContext({ tenantId, userId }, () =>
           opts.handler(input as never, {
@@ -208,18 +221,6 @@ export function createSafeAction<S extends z.ZodType | undefined, T>(
 
       opts.revalidate?.paths?.forEach((p) => revalidatePath(p));
       opts.revalidate?.tags?.forEach((t) => updateTag(t));
-
-      // Marcar o primeiro uso do módulo (ADR-0051 §4, I9).
-      // Só com revalidate (escrita), módulo ACTIVO, fora do NÚCLEO (o serviço filtra).
-      // Fire-and-forget: um erro na marcação loga mas não falha a action.
-      if (opts.revalidate && modulo && estados[modulo] === 'ACTIVO' && !jaUsados.has(modulo)) {
-        // Fire-and-forget: um erro na marcação loga mas não falha a action.
-        // `after()` de 'next/server' requer contexto de pedido Next.js — não disponível em
-        // testes de integração directos; usa void com o logger filho que já carrega requestId.
-        void marcarModuloUsado(tenantId, modulo).catch((err) =>
-          log.warn({ err, tenantId, modulo }, '[safe-action] falha ao marcar módulo como usado'),
-        );
-      }
 
       const duration = Date.now() - startTime;
       log.info({ duration }, 'action end');

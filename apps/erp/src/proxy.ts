@@ -24,6 +24,10 @@ const PUBLIC_PATHS = [
   '/api/health',
   '/api/ready',
   '/api/metrics',
+  // Destino dos relatórios de violação da CSP (#739): quem os envia é o
+  // browser, sem sessão — e também nas páginas públicas. Protecção própria no
+  // handler: limite por IP, tecto de 16 KB, Content-Type fechado, sem escrita.
+  '/api/csp-report',
   // Fronteiras públicas do onboarding self-service (spec 19). Sem estes, o site
   // de marketing e o Stripe recebem 307 → /auth/login em vez de 2xx.
   // A protecção destes endpoints é própria: rate-limit + captcha no registo,
@@ -206,6 +210,11 @@ export async function proxy(req: NextRequest) {
       ...Object.fromEntries(req.headers.entries()),
       // Propaga o nonce ao layout RSC para uso em <Script nonce={nonce}>
       'x-nonce': nonce,
+      // O Next lê o nonce dos SEUS scripts (bootstrap, RSC inline) do
+      // cabeçalho CSP do PEDIDO (`getScriptNonceFromHeaders`). No Next 16.4.6
+      // os scripts já saem com nonce sem esta linha (medido no #739: 22/22);
+      // fica como o padrão documentado do Next, para não depender disso.
+      ...cabecalhoCsp(securityHeaders),
     }),
   };
 
@@ -226,6 +235,13 @@ export async function proxy(req: NextRequest) {
 
   applyHeaders(response, securityHeaders);
   return response;
+}
+
+/** Só o cabeçalho CSP (aplicado ou report-only) do conjunto, para o pedido. */
+function cabecalhoCsp(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([nome]) => nome.toLowerCase().startsWith('content-security-policy')),
+  );
 }
 
 /**

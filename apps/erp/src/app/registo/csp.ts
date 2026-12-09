@@ -8,40 +8,12 @@
  * `challenges.cloudflare.com` nas rotas autenticadas para servir um ecrã
  * anónimo seria pagar em toda a aplicação o preço de uma página.
  *
- * ─────────────────────────────────────────────────────────────────────────
- * ESTA POLÍTICA AINDA NÃO ESTÁ APLICADA. LER ANTES DE ASSUMIR QUE ESTÁ.
- * ─────────────────────────────────────────────────────────────────────────
- *
- * O `design.md` §3 punha a excepção no `next.config.ts`. **Não funciona**, e a
- * verificação é directa: com o cabeçalho declarado em `headers()` para
- * `source: '/registo'`, um `next build && next start` seguido de
- * `curl -D - /registo` devolve a política do `src/proxy.ts`, não esta — o
- * proxy escreve o mesmo nome de cabeçalho por último e um CSP
- * substitui-se, não se acrescenta. O `X-Robots-Tag` da mesma entrada aparece,
- * porque esse nome o proxy não escreve; o CSP não.
- *
- * Emitir na mesma um cabeçalho que nunca chega ao browser seria pior do que
- * não emitir nada: quem o lesse daqui a um ano acreditaria nele. Portanto o
- * `next.config.ts` deixou de o declarar e a política vive aqui, pronta e
- * guardada por teste (`src/server/security/__tests__/csp-registo.test.ts`), à
- * espera do único sítio que a pode aplicar.
- *
- * QUEM A APLICA: o `src/proxy.ts` — dono único dos cabeçalhos de segurança
- * (CLAUDE.md) e o único com o `pathname` E o nonce por pedido. Não é ficheiro
- * desta lane (ver `docs/handoff/execucao-paralela-21.md`). A alteração é de
- * três linhas, dentro de `proxy()`, depois de `buildSecurityHeaders`:
- *
- *     if (pathname === '/registo') {
- *       const nome = enforceCSP
- *         ? 'Content-Security-Policy'
- *         : 'Content-Security-Policy-Report-Only';
- *       securityHeaders[nome] = cspRegisto(nonce, isDev);
- *     }
- *
- * Enquanto não for aplicada, o Turnstile funciona à mesma: a CSP do ERP está
- * em report-only por omissão e não bloqueia nada. O dia em que
- * `CSP_ENFORCE=true` for ligado — e é outra lane que o liga — o widget deixa
- * de carregar. É esse o gap, e está no handoff com o dono.
+ * Onde é aplicada: no `src/proxy.ts` — dono único dos cabeçalhos de
+ * segurança (CLAUDE.md) e o único com o `pathname` E o nonce por pedido. Não
+ * no `next.config.ts`: o proxy escreve o mesmo nome de cabeçalho por último e
+ * um CSP substitui-se, não se acrescenta (medido com `next build && next
+ * start` + `curl -D -`). Com `CSP_ENFORCE=true` (produção desde o #739) vai em
+ * `Content-Security-Policy`; sem ela, em report-only.
  *
  * O que a política muda face à geral, e só isto:
  *   · `script-src` ganha `https://challenges.cloudflare.com` (o widget);
@@ -50,13 +22,15 @@
  * Tudo o resto é idêntico — e é o teste que o garante, directiva a directiva.
  */
 
+import { CSP_REPORT_DIRECTIVES } from '@/lib/security/headers';
+
 export const TURNSTILE_ORIGEM = 'https://challenges.cloudflare.com';
 
 /**
  * Espelha `buildCspPolicy` (`src/lib/security/headers.ts`) com as duas
  * directivas acima alteradas. Os parâmetros são os mesmos por construção: o
- * dia em que o proxy a aplicar, aplica-a com o nonce do pedido, sem
- * perder o que a política geral já dava.
+ * proxy aplica-a com o nonce do pedido, sem perder o que a política geral já
+ * dava — incluindo o destino dos relatórios de violação (#739).
  */
 export function cspRegisto(nonce: string, isDev: boolean): string {
   const scriptSrc = isDev
@@ -80,5 +54,6 @@ export function cspRegisto(nonce: string, isDev: boolean): string {
     "base-uri 'self'",
     "object-src 'none'",
     "worker-src 'self' blob:",
+    ...CSP_REPORT_DIRECTIVES,
   ].join('; ');
 }

@@ -14,8 +14,11 @@
  *     sem `encerramento` → MODULO_EM_LEITURA → Leitura do TENANT (ADR-0032) inalterada: recusa com
  *     ACESSO_LEITURA quem não declara `permiteEmLeitura` (encerramento incluído) → handler com
  *     `ctx.permissions = permissoesEfectivas(sessão, estados)` (+ a própria `permission` quando
- *     `encerramento` e módulo em LEITURA) → depois do sucesso, com `revalidate`, módulo ACTIVO e ainda
- *     não usado: `marcarModuloUsado(tenantId, modulo)`; um erro dessa marcação é logado e NÃO falha a action.
+ *     `encerramento` e módulo em LEITURA). Com `revalidate`, módulo ACTIVO e ainda não usado:
+ *     `marcarModuloUsado(tenantId, modulo)` ANTES do handler e esperado (#732, substitui o fire-and-forget
+ *     depois do sucesso): um erro dessa marcação falha a action sem o handler correr; um handler que
+ *     lança depois deixa o módulo marcado (falso positivo seguro, ADR-0051 §3). Oráculo do #732:
+ *     `modulos-marcacao-732.test.ts`.
  *     O estado lê-se por pedido (não da sessão): desligar tem efeito na chamada seguinte com a MESMA sessão.
  *   - withApi: igual; em LEITURA do módulo um GET passa sempre; outros métodos precisam de
  *     `permiteEmLeitura`; recusa 403 com code MODULO_*; `ctx.permissions` efectivo.
@@ -34,7 +37,7 @@
  * preparação com escritor fora deste nó: `Plano`/`PlanoModulo` (administrador de plataforma — retirar
  * um módulo do plano simula a perda de direito, ADR-0051 §6), `Assinatura` (registo/checkout), dados
  * mestre (produto, localização, conta bancária) e um trigger de falha, para provar que a marcação
- * falhada não falha a action.
+ * falhada falha a action antes da escrita (#732).
  *
  * Duplos: só a fábrica do Auth.js (`next-auth`, como no #525 — o `auth()` devolve a sessão mutável
  * `h.sessao`; o resto de `@/lib/auth`, `exigirPermissaoPagina` incluída, é real) e `next/cache`.
@@ -282,7 +285,10 @@ describe.skipIf(skip)('Spec 26 — módulos nos pipelines, páginas e trancas (D
   const linha = (ctx: Ctx, modulo: string) =>
     db.moduloTenant.findFirst({ where: { tenantId: ctx.tenantId, modulo } });
 
-  /** `primeiraActivacaoEm` do módulo, esperando até `ms` que apareça (a marcação pode correr depois da resposta). */
+  /**
+   * `primeiraActivacaoEm` do módulo, esperando até `ms` que apareça. Desde o #732 a marcação acaba antes
+   * da resposta (a espera é folga do oráculo original; a leitura imediata prova-se no oráculo do #732).
+   */
   async function usadoEm(ctx: Ctx, modulo: string, ms = 2_000): Promise<Date | null> {
     for (let t = 0; t <= ms; t += 50) {
       const l = await linha(ctx, modulo);
@@ -642,8 +648,11 @@ describe.skipIf(skip)('Spec 26 — módulos nos pipelines, páginas e trancas (D
       expect(await usadoEm(ctx, 'PRODUCAO', 400)).toBeNull();
     });
 
-    it('handler que lança não marca', async () => {
-      const ctx = await tenantCom('lanca-nao-marca', []);
+    // #732: a marcação passou para ANTES do handler. Um handler que lança deixa o módulo marcado sem
+    // dados — falso positivo (LEITURA de um módulo vazio na descida de plano), o lado que o ADR-0051 §3
+    // escolhe; o inverso (dados sem marca → INDISPONIVEL) é o defeito do #732. Antes afirmava «não marca».
+    it('handler que lança deixa o módulo (e o fecho) marcado — a marcação é anterior ao handler (#732)', async () => {
+      const ctx = await tenantCom('lanca-marca', []);
       sessao(ctx, ['producao:criar']);
       const { BusinessRuleError } = await import('@/lib/errors');
       const r = await accao(
@@ -651,8 +660,8 @@ describe.skipIf(skip)('Spec 26 — módulos nos pipelines, páginas e trancas (D
         new BusinessRuleError('REGRA_26', 'falha de propósito'),
       )();
       expect(r.error?.code).toBe('REGRA_26');
-      expect(await usadoEm(ctx, 'PRODUCAO', 400)).toBeNull();
-      expect(await usadoEm(ctx, 'INVENTARIO', 0)).toBeNull();
+      expect((await linha(ctx, 'PRODUCAO'))?.primeiraActivacaoEm).toBeInstanceOf(Date);
+      expect((await linha(ctx, 'INVENTARIO'))?.primeiraActivacaoEm, 'fecho (I9)').toBeInstanceOf(Date);
     });
 
     it('acção do NÚCLEO com revalidate não cria linha nenhuma', async () => {
@@ -677,7 +686,9 @@ describe.skipIf(skip)('Spec 26 — módulos nos pipelines, páginas e trancas (D
       expect((l.updatedAt as Date).getTime()).toBe(u0.getTime());
     });
 
-    it('erro na marcação é logado e NÃO falha a action', async () => {
+    // #732: antes afirmava «erro na marcação é logado e NÃO falha a action» (fire-and-forget) — era
+    // exactamente o caminho pelo qual uma escrita bem-sucedida ficava sem marca (spec 26 R2.5/R6.1).
+    it('erro na marcação falha a action e o handler NÃO corre (#732)', async () => {
       const ctx = await tenantCom('marca-falha', []);
       const fn = `p26_falha_${s6}`;
       await db.$executeRawUnsafe(`
@@ -693,9 +704,9 @@ describe.skipIf(skip)('Spec 26 — módulos nos pipelines, páginas e trancas (D
         sessao(ctx, ['tickets:criar']);
         const a = accao({ permission: 'tickets:criar', revalidate: { tags: ['t'] } });
         const r = await a();
-        expect(r.ok, JSON.stringify(r.error)).toBe(true);
-        expect(a.n).toBe(1);
-        await new Promise((res) => setTimeout(res, 300));
+        expect(r.ok).toBe(false);
+        expect(r.error?.code).toBe('ERRO_INTERNO');
+        expect(a.n, 'o handler não pode correr sem a marca').toBe(0);
         expect(await linha(ctx, 'TICKETS')).toBeNull();
       } finally {
         await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${fn} ON "ModuloTenant"`);

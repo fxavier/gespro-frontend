@@ -19,6 +19,10 @@
  * violação NOVA falha; uma excepção declarada que já não aconteça (lista morta) também falha —
  * retira-a daqui no mesmo pull request que a corrige.
  *
+ * SENTIDOS_PROIBIDOS vai mais longe: entre esses dois domínios NENHUM import é aceite — nem o
+ * `index.ts`, nem um `*.interface.ts`, nem a lista branca — e EXCECOES não o pode desculpar (uma
+ * entrada nesse sentido falha por si). É o que impede um ciclo de voltar (#744: finanças → comercial).
+ *
  * Raiz: argumento 1, ou `GATE_DOMINIOS_ROOT`, ou o `cwd` (a pasta `apps/erp`). A função
  * `verificarFronteiraDominios(raiz)` é pura (lê o disco, não sai do processo) para os testes em
  * caixa preta numa árvore temporária.
@@ -41,18 +45,26 @@ export const LISTA_BRANCA = [
 ];
 
 /**
+ * Sentidos proibidos, `origem → [destinos]` (domínios). #744 (ARQ-02): finanças não conhece o
+ * comercial — o que o caixa e a faturação precisam do POS e da ficha do cliente chega por ganchos
+ * (`financas/ganchos.interface.ts`), registados pela composição (`src/server/composicao.ts`).
+ */
+export const SENTIDOS_PROIBIDOS = {
+  financas: ['comercial'],
+};
+
+function sentidoProibido(dominioOrigem, dominioDestino) {
+  return (SENTIDOS_PROIBIDOS[dominioOrigem] ?? []).includes(dominioDestino);
+}
+
+/**
  * Violações conhecidas à data do gate, `origem → destino` (caminhos a partir de
  * `src/server/services/`, sem extensão). Cada uma é dívida a pagar: corrigir e retirar daqui.
  */
 export const EXCECOES = {
-  // Dependência circular comercial ↔ finanças: a separar na #744 (ARQ-02).
-  'comercial/venda.service → financas/meio-pagamento.service':
-    'venda POS resolve a conta do meio de pagamento (ADR-0041); circular comercial↔finanças, #744',
-  'financas/caixa.service → comercial/sessao-pos-caixa':
-    'fecho de caixa fecha as sessões POS na mesma tx (ordem SessaoPOS → SessaoCaixa); circular, #744',
-  'financas/faturacao.service → comercial/historico-transacao':
-    'emissão regista o histórico de transacção do cliente na mesma tx; circular comercial↔finanças, #744',
   // resolverContaMeioPagamento ainda não está publicado no contrato D (financas/index.ts).
+  'comercial/venda.service → financas/meio-pagamento.service':
+    'venda POS resolve a conta do meio de pagamento (ADR-0041); por publicar no contrato D (#707)',
   'compras/conta-pagar.service → financas/meio-pagamento.service':
     'pagamento a fornecedor resolve a conta do meio; por publicar no contrato D (#707)',
   'pessoas-projetos/payroll.service → financas/meio-pagamento.service':
@@ -106,8 +118,8 @@ function permitido(dominioDestino, alvo) {
 /**
  * @param {string} raiz pasta com `src/server/services/` (normalmente `apps/erp`)
  * @param {Record<string,string>} [excecoes]
- * @returns {{ violacoes: {ficheiro:string, linha:number, origem:string, destino:string}[],
- *            mortas: string[], analisados: number }}
+ * @returns {{ violacoes: {ficheiro:string, linha:number, origem:string, destino:string, sentidoProibido?:true}[],
+ *            mortas: string[], proibidasNasExcecoes: string[], analisados: number }}
  */
 export function verificarFronteiraDominios(raiz, excecoes = EXCECOES) {
   const src = join(raiz, 'src');
@@ -130,6 +142,18 @@ export function verificarFronteiraDominios(raiz, excecoes = EXCECOES) {
         if (dominioDestino === dominio || dominioDestino === '__tests__') continue;
         const dirDestino = join(servicos, dominioDestino);
         if (!existsSync(dirDestino) || !statSync(dirDestino).isDirectory()) continue; // ex.: services/types.ts
+        if (sentidoProibido(dominio, dominioDestino)) {
+          // Nem contrato publicado nem EXCECOES: o sentido inteiro está fechado.
+          const linha = conteudo.slice(0, m.index).split('\n').length;
+          violacoes.push({
+            ficheiro: relative(raiz, ficheiro).split(sep).join('/'),
+            linha,
+            origem,
+            destino: alvo,
+            sentidoProibido: true,
+          });
+          continue;
+        }
         if (permitido(dominioDestino, alvo)) continue;
         const chave = `${origem} → ${alvo}`;
         if (chave in excecoes) {
@@ -141,27 +165,41 @@ export function verificarFronteiraDominios(raiz, excecoes = EXCECOES) {
       }
     }
   }
-  const mortas = Object.keys(excecoes).filter((k) => !vistas.has(k));
-  return { violacoes, mortas, analisados };
+  const proibidasNasExcecoes = Object.keys(excecoes).filter((k) => {
+    const [o, d] = k.split(' → ');
+    return sentidoProibido(o.split('/')[0], (d ?? '').split('/')[0]);
+  });
+  const mortas = Object.keys(excecoes).filter((k) => !vistas.has(k) && !proibidasNasExcecoes.includes(k));
+  return { violacoes, mortas, proibidasNasExcecoes, analisados };
 }
 
 const executadoDirectamente = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 
 if (executadoDirectamente) {
   const raiz = resolve(process.argv[2] ?? process.env.GATE_DOMINIOS_ROOT ?? process.cwd());
-  const { violacoes, mortas, analisados } = verificarFronteiraDominios(raiz);
+  const { violacoes, mortas, proibidasNasExcecoes, analisados } = verificarFronteiraDominios(raiz);
 
   for (const v of violacoes) {
-    console.error(`  BLOCKER ${v.ficheiro}:${v.linha}  →  importa ${v.destino} (domínio ${v.destino.split('/')[0]})`);
+    const dominio = v.destino.split('/')[0];
+    const porque = v.sentidoProibido
+      ? `sentido proibido ${v.origem.split('/')[0]} → ${dominio}, sem excepção possível`
+      : `domínio ${dominio}`;
+    console.error(`  BLOCKER ${v.ficheiro}:${v.linha}  →  importa ${v.destino} (${porque})`);
   }
   for (const k of mortas) {
     console.error(`  BLOCKER excepção morta em EXCECOES: ${k} — o import já não existe; retire-a do gate.`);
   }
-  if (violacoes.length || mortas.length) {
+  for (const k of proibidasNasExcecoes) {
+    console.error(`  BLOCKER excepção num sentido proibido (SENTIDOS_PROIBIDOS): ${k} — retire-a do gate.`);
+  }
+  if (violacoes.length || mortas.length || proibidasNasExcecoes.length) {
     console.error(
-      `\n${violacoes.length} import(s) através da fronteira e ${mortas.length} excepção(ões) morta(s).` +
+      `\n${violacoes.length} import(s) através da fronteira, ${mortas.length} excepção(ões) morta(s) e ` +
+        `${proibidasNasExcecoes.length} excepção(ões) num sentido proibido.` +
         '\nRESOLUÇÃO: importe do index.ts do domínio ou de um *.interface.ts; se a função não está publicada,' +
-        '\npublique-a no contrato do domínio dono (ADR-0024 §1). EXCECOES não se alarga por conveniência.',
+        '\npublique-a no contrato do domínio dono (ADR-0024 §1). EXCECOES não se alarga por conveniência.' +
+        '\nNum sentido proibido nem isso: inverta a dependência (gancho declarado na origem e registado' +
+        '\npela composição, como `financas/ganchos.interface.ts` ← `src/server/composicao.ts`, #744).',
     );
     process.exit(1);
   }

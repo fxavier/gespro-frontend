@@ -29,6 +29,9 @@ export default defineConfig({
     environment: 'node',
     include: ['test/integration/**/*.test.ts'],
     globalSetup: ['./test/integration/setup.ts'],
+    // #744: a composição regista os ganchos que finanças chama (fecho de caixa, emissão) — como as
+    // actions e as rotas fazem em produção.
+    setupFiles: ['./src/server/composicao.ts'],
     fileParallelism: false,
     // Timeout alargado para arranque do container (~20-30s em CI)
     testTimeout: 60_000,
