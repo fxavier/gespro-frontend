@@ -2,7 +2,6 @@
 import { z } from 'zod';
 import { createSafeAction } from '@/server/safe-action';
 import { idEntidade } from '@/lib/validations/common';
-import { prismaBase } from '@/server/db/client';
 import {
   reservarStock,
   confirmarConsumoStock,
@@ -161,7 +160,7 @@ export const criarOrdemProducaoAction = createSafeAction({
   permission: 'producao:ordens:create',
   revalidate: { tags: ['producao:ordens'] },
   handler: (input, ctx) =>
-    prismaBase.$transaction((tx) => OrdemProducaoService.criar(tx, input, ctx)),
+    OrdemProducaoService.criarEmTransaccao(input, ctx),
 });
 
 export const actualizarOrdemProducaoAction = createSafeAction({
@@ -176,9 +175,7 @@ export const transitarStatusOrdemProducaoAction = createSafeAction({
   permission: 'producao:ordens:update',
   revalidate: { tags: ['producao:ordens'] },
   handler: ({ id, novoStatus }, ctx) =>
-    prismaBase.$transaction((tx) =>
-      OrdemProducaoService.transitarStatus(tx, id, novoStatus, stockService, ctx),
-    ),
+    OrdemProducaoService.transitarStatusEmTransaccao(id, novoStatus, stockService, ctx),
 });
 
 // #166 — controlo de qualidade: o escritor de `qualidadeAprovada` (só em EM_PRODUCAO).
@@ -187,9 +184,7 @@ export const aprovarQualidadeOrdemAction = createSafeAction({
   permission: 'producao:ordens:update',
   revalidate: { tags: ['producao:ordens'] },
   handler: ({ id, observacoes }, ctx) =>
-    prismaBase.$transaction((tx) =>
-      OrdemProducaoService.avaliarQualidade(tx, id, { aprovada: true, observacoes }, ctx),
-    ),
+    OrdemProducaoService.avaliarQualidadeEmTransaccao(id, { aprovada: true, observacoes }, ctx),
 });
 
 export const reprovarQualidadeOrdemAction = createSafeAction({
@@ -197,9 +192,7 @@ export const reprovarQualidadeOrdemAction = createSafeAction({
   permission: 'producao:ordens:update',
   revalidate: { tags: ['producao:ordens'] },
   handler: ({ id, motivo }, ctx) =>
-    prismaBase.$transaction((tx) =>
-      OrdemProducaoService.avaliarQualidade(tx, id, { aprovada: false, observacoes: motivo }, ctx),
-    ),
+    OrdemProducaoService.avaliarQualidadeEmTransaccao(id, { aprovada: false, observacoes: motivo }, ctx),
 });
 
 export const registarConsumoOrdemAction = createSafeAction({
@@ -207,9 +200,7 @@ export const registarConsumoOrdemAction = createSafeAction({
   permission: 'producao:ordens:update',
   revalidate: { tags: ['producao:ordens'] },
   handler: (input, ctx) =>
-    prismaBase.$transaction((tx) =>
-      OrdemProducaoService.registarConsumo(tx, input, { baixarStock }, ctx),
-    ),
+    OrdemProducaoService.registarConsumoEmTransaccao(input, { baixarStock }, ctx),
 });
 
 // #164 — pesquisa de materiais para a rota de registo de consumo (ComboboxRemoto).
@@ -258,7 +249,5 @@ export const cancelarOrdemProducao = createSafeAction({
   encerramento: true,
   revalidate: { tags: ['producao:ordens'] },
   handler: ({ id }, ctx) =>
-    prismaBase.$transaction((tx) =>
-      OrdemProducaoService.transitarStatus(tx, id, 'CANCELADA', stockService, ctx),
-    ),
+    OrdemProducaoService.transitarStatusEmTransaccao(id, 'CANCELADA', stockService, ctx),
 });

@@ -15,9 +15,8 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
-import { OrdemProducaoService } from '@/server/services/pessoas-projetos/producao.service';
+import { OrdemProducaoService, obterAvaliadorQualidade } from '@/server/services/pessoas-projetos/producao.service';
 import { formatarData, formatarDataHora } from '@/lib/format-date';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -58,10 +57,7 @@ export default async function OrdemProducaoDetalhePage({ params }: Props) {
   // A sessão não traz nomes: o avaliador lê-se pelo id (FK escalar → User).
   const avaliador = ordem.qualidadeAvaliadaPorId
     ? await runWithTenantContext(ctx, () =>
-        prisma.user.findFirst({
-          where: { id: ordem.qualidadeAvaliadaPorId!, tenantId },
-          select: { nome: true },
-        }),
+        obterAvaliadorQualidade(ordem.qualidadeAvaliadaPorId!, ctx),
       )
     : null;
 
