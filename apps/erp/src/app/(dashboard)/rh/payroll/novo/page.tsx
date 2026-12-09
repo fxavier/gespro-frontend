@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { contarColaboradoresActivosParaPayroll } from '@/server/services/pessoas-projetos/rh.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/patterns';
 import NovoPayrollForm from './_components/novo-payroll-form';
@@ -18,9 +18,7 @@ export default async function NovoPayrollPage() {
   const { tenantId, id: userId } = session.user;
 
   const totalColaboradoresActivos = await runWithTenantContext({ tenantId, userId }, () =>
-    prisma.colaborador.count({
-      where: { tenantId, status: 'ACTIVO', deletedAt: null },
-    })
+    contarColaboradoresActivosParaPayroll({ tenantId, userId }),
   );
 
   return (

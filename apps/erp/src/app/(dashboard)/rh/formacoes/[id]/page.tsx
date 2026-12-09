@@ -7,8 +7,7 @@ import Link from 'next/link';
 import { ArrowLeft, Users } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
-import { FormacaoService } from '@/server/services/pessoas-projetos/rh.service';
+import { FormacaoService, listarColaboradoresActivosParaEscolha } from '@/server/services/pessoas-projetos/rh.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader, StatusBadge, DetailShell, EmptyState } from '@/components/patterns';
 import { FormacaoAcoes } from '../_components/formacao-acoes';
@@ -51,11 +50,7 @@ export default async function FormacaoDetalhePage({ params }: Props) {
   const idsInscritos = new Set(formacao.participantes.map((p) => p.colaboradorId));
   const colaboradoresActivos = aceitaInscricoes
     ? await runWithTenantContext(ctx, () =>
-        prisma.colaborador.findMany({
-          where: { tenantId, status: 'ACTIVO' },
-          select: { id: true, nome: true, codigo: true },
-          orderBy: { nome: 'asc' },
-        }),
+        listarColaboradoresActivosParaEscolha(ctx),
       )
     : [];
   const colaboradoresDisponiveis = colaboradoresActivos.filter((c) => !idsInscritos.has(c.id));

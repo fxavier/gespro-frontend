@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarPeriodosFeriasParaEscolha } from '@/server/services/pessoas-projetos/rh.service';
 import { formatarData } from '@/lib/format-date';
 import { Button } from '@/components/ui/button';
 import { PageHeader, EmptyState } from '@/components/patterns';
@@ -19,20 +19,7 @@ export default async function NovaSolicitacaoFeriasPage() {
   const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
 
-  const periodos = await runWithTenantContext(ctx, () =>
-    prisma.ferias.findMany({
-      where: { tenantId },
-      select: {
-        id: true,
-        periodoAquisitivoInicio: true,
-        periodoAquisitivoFim: true,
-        diasDisponiveis: true,
-        diasUsados: true,
-        colaborador: { select: { nome: true, codigo: true } },
-      },
-      orderBy: { periodoAquisitivoInicio: 'desc' },
-    })
-  );
+  const periodos = await runWithTenantContext(ctx, () => listarPeriodosFeriasParaEscolha(ctx));
 
   const opcoes = periodos.map((p) => ({
     id: p.id,

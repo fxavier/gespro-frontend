@@ -8,7 +8,7 @@ import { FileText } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarDocumentosColaboradoresPagina } from '@/server/services/pessoas-projetos/rh.service';
 import {
   PageHeader,
   FilterBar,
@@ -38,24 +38,7 @@ async function DocumentosTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.documentoColaborador.findMany({
-      where: {
-        tenantId,
-        ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
-      },
-      select: {
-        id: true,
-        tipo: true,
-        nome: true,
-        dataUpload: true,
-        colaborador: { select: { nome: true } },
-      },
-      orderBy: { dataUpload: 'desc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarDocumentosColaboradoresPagina(filtros, ctx));
 
   const data: DocRow[] = rows.map((d) => ({
     id: d.id,

@@ -9,7 +9,7 @@ import { Plus, Users, Clock } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { kpisMaoObra, listarAssiduidadeMaoObra } from '@/server/services/pessoas-projetos/rh.service';
 import {
   PageHeader,
   FilterBar,
@@ -31,21 +31,7 @@ const FILTROS_DEFAULT: Filtro = { take: 25 };
 
 async function MaoObraKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
-  const amanha = new Date(hoje);
-  amanha.setDate(amanha.getDate() + 1);
-
-  const [presencasHoje, totalColaboradores] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.registoAssiduidade.count({
-        where: { tenantId, data: { gte: hoje, lt: amanha } },
-      }),
-      prisma.colaborador.count({
-        where: { tenantId, status: 'ACTIVO' },
-      }),
-    ])
-  );
+  const { presencasHoje, totalColaboradores } = await runWithTenantContext(ctx, () => kpisMaoObra(ctx));
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -66,26 +52,7 @@ async function MaoObraTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.registoAssiduidade.findMany({
-      where: {
-        tenantId,
-        ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
-      },
-      select: {
-        id: true,
-        data: true,
-        tipo: true,
-        horasTrabalhadas: true,
-        horasExtras: true,
-        atrasos: true,
-        colaborador: { select: { nome: true } },
-      },
-      orderBy: { data: 'desc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarAssiduidadeMaoObra(filtros, ctx));
 
   const data: AssiduidadeRow[] = rows.map((r) => ({
     id: r.id,
