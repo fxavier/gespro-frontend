@@ -144,8 +144,8 @@ async function listarEntregas(
   };
 
   const page = await paginate(
-    (args) => prisma.entrega.findMany({ where, orderBy: { [filtros.orderBy]: filtros.order }, select: ENTREGA_RESUMO_SELECT, ...args }),
-    { cursor: filtros.cursor, take: filtros.take },
+    (args) => prisma.entrega.findMany({ where, select: ENTREGA_RESUMO_SELECT, ...args }),
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } },
   );
 
   return {

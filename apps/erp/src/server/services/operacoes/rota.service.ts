@@ -245,8 +245,8 @@ async function listarRotas(
   };
 
   const page = await paginate(
-    (args) => prisma.rota.findMany({ where, orderBy: { [filtros.orderBy]: filtros.order }, select: ROTA_RESUMO_SELECT, ...args }),
-    { cursor: filtros.cursor, take: filtros.take },
+    (args) => prisma.rota.findMany({ where, select: ROTA_RESUMO_SELECT, ...args }),
+    { cursor: filtros.cursor, take: filtros.take, orderBy: { [filtros.orderBy]: filtros.order } },
   );
 
   return {

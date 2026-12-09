@@ -312,10 +312,9 @@ export const userAdminService: IUserAdminService = {
 
   async listarUtilizadores(filter: FilterUserInput, ctx: Ctx) {
     return paginate(
-      async ({ take, cursor, skip }) => {
+      async (args) => {
         const users = await prismaBase.user.findMany({
-          take,
-          ...(cursor ? { cursor, skip } : {}),
+          ...args,
           where: {
             tenantId: ctx.tenantId,
             deletedAt: null,
@@ -331,11 +330,10 @@ export const userAdminService: IUserAdminService = {
               : {}),
           },
           include: USER_INCLUDE,
-          orderBy: { createdAt: 'desc' },
         });
         return users.map((u) => mapUser(u as unknown as PrismaUserWithRoles));
       },
-      { cursor: filter.cursor, take: filter.take },
+      { cursor: filter.cursor, take: filter.take, orderBy: { createdAt: 'desc' } },
     );
   },
 

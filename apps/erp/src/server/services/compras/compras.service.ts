@@ -646,9 +646,8 @@ export const comprasService: IComprasService = {
     return paginate(
       (a) => db.requisicaoCompra.findMany({
         ...a, where, include: { aprovacoes: true },
-        orderBy: { [orderBy]: orderDir },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({ items: p.items.map(toRequisicaoResumo), nextCursor: p.nextCursor }));
   },
 
@@ -991,10 +990,10 @@ export const comprasService: IComprasService = {
     const where = whereCotacoes({ status, q }, ctx);
     return paginate(
       (a) => db.cotacao.findMany({
-        ...a, where, orderBy: { [orderBy]: orderDir },
+        ...a, where,
         include: { fornecedores: { select: { status: true } } },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({
       items: p.items.map((c: any): CotacaoResumo => ({
         id: c.id, numero: c.numero, data: c.data, status: c.status,
@@ -1261,9 +1260,8 @@ export const comprasService: IComprasService = {
       (a) => db.pedidoCompra.findMany({
         ...a, where,
         include: { fornecedor: { select: { nome: true } } },
-        orderBy: { [orderBy]: orderDir },
       }),
-      { cursor, take },
+      { cursor, take, orderBy: { [orderBy]: orderDir } },
     ).then((p: any) => ({ items: p.items.map(toPedidoResumo), nextCursor: p.nextCursor }));
   },
 

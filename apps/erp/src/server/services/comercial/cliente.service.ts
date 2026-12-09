@@ -298,7 +298,7 @@ export class ClienteService implements IClienteService {
   async listar(filtros: FilterClienteInput, ctx: Ctx): Promise<PaginatedClientes> {
     const orderBy = { [filtros.orderBy]: filtros.order } as Prisma.ClienteOrderByWithRelationInput;
 
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.cliente.findMany({
           ...args,
@@ -320,7 +320,6 @@ export class ClienteService implements IClienteService {
               ? { segmentacao: { segmento: filtros.segmento } }
               : {}),
           },
-          orderBy,
           select: {
             id: true,
             codigo: true,
@@ -336,7 +335,7 @@ export class ClienteService implements IClienteService {
             enderecos: { select: { cidade: true } },
           },
         }) as Promise<{ id: string }[]>,
-      { cursor: filtros.cursor, take: filtros.take },
+      { cursor: filtros.cursor, take: filtros.take, orderBy },
     );
 
     return {
@@ -663,7 +662,7 @@ export class ClienteService implements IClienteService {
       throw new NotFoundError(`Cliente ${clienteId} não encontrado`);
     }
 
-    const page = await paginate<{ id: string }>(
+    const page = await paginate(
       (args) =>
         prisma.historicoTransacao.findMany({
           ...args,
@@ -678,9 +677,8 @@ export class ClienteService implements IClienteService {
                 }
               : {}),
           },
-          orderBy: { dataTransacao: 'desc' },
         }) as Promise<{ id: string }[]>,
-      { cursor: filtro.cursor, take: filtro.take ?? 20 },
+      { cursor: filtro.cursor, take: filtro.take ?? 20, orderBy: { dataTransacao: 'desc' } },
     );
 
     return {

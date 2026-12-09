@@ -107,6 +107,9 @@ function criarTx() {
       })),
     }),
     linhaCotacaoComercial: modelo('linhaCotacaoComercial'),
+    // #708: o trilho de auditoria vai na mesma tx (`registarAuditoriaEmTx`): autor + createMany.
+    user: { findFirst: vi.fn(async () => null) },
+    auditLog: { createMany: vi.fn(async ({ data }: any) => ({ count: data.length })) },
   };
   return tx;
 }

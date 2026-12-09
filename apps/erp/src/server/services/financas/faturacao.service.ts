@@ -24,6 +24,7 @@ import { SERIES_INICIAIS } from '@/server/provisioning/tenant-bootstrap';
 import { resolverContaNaturezaNotaDebito, validarContaParaNatureza } from './natureza-nota-debito.service';
 import { registarMovimentoCaixa } from './caixa.service';
 import { registarHistoricoTransacaoEmTx } from '@/server/services/comercial/historico-transacao';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import type { RegistarLancamentoContabilisticoInput } from './contabilidade.interface';
 import type {
   CriarSerieDocumentoInput,
@@ -1120,13 +1121,20 @@ export async function emitirDocumentoEmTx(
     ctx,
   );
 
-  return tx.fatura.findFirst({
+  const emitida = (await tx.fatura.findFirst({
     where: { id: fatura.id },
     include: {
       linhas: { orderBy: { ordemLinha: 'asc' } },
       serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
     },
-  }) as unknown as FaturaCompleta;
+  })) as unknown as FaturaCompleta;
+  // ADR-0015 §1 (#708): a emissão (com as linhas) fica no trilho, na mesma tx.
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'Fatura', entidadeId: fatura.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
+    ctx,
+  );
+  return emitida;
 }
 
 export async function obterFatura(id: string, ctx: Ctx): Promise<FaturaCompleta | null> {
@@ -1196,9 +1204,8 @@ export async function listarFaturas(filtro: FiltroFaturaInput, ctx: Ctx): Promis
           linhas: { orderBy: { ordemLinha: 'asc' } },
           serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<FaturaCompleta>>;
 }
 
@@ -1308,7 +1315,7 @@ export async function registarPagamento(
       );
     }
 
-    await tx.fatura.update({
+    const paga = await tx.fatura.update({
       where: { id: fatura.id },
       data: {
         totalPago: novoTotalPago,
@@ -1316,6 +1323,11 @@ export async function registarPagamento(
         dataPagamento: novoStatus === 'PAGA' ? input.dataPagamento : null,
       },
     });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'Fatura', entidadeId: fatura.id, accao: 'UPDATE', operacao: 'PAGAR', antes: fatura, depois: paga },
+      ctx,
+    );
 
     // #134 — cada recebimento é uma entrada nova; a da factura não se altera.
     await registarHistoricoTransacaoEmTx(
@@ -1365,7 +1377,13 @@ export async function marcarVencida(faturaId: string, ctx: Ctx): Promise<Fatura>
         ),
       };
     }
-    return { fatura: (await tx.fatura.update({ where: { id: faturaId }, data: { status: 'VENCIDA' } })) as unknown as Fatura };
+    const vencida = await tx.fatura.update({ where: { id: faturaId }, data: { status: 'VENCIDA' } });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'Fatura', entidadeId: faturaId, accao: 'UPDATE', operacao: 'MARCAR_VENCIDA', antes: fatura, depois: vencida },
+      ctx,
+    );
+    return { fatura: vencida as unknown as Fatura };
   });
   if ('recusa' in r) throw r.recusa;
   return r.fatura;
@@ -1523,13 +1541,19 @@ export async function emitirNotaCreditoEmTx(
     data: { lancamentoId: lancamentoNC.id },
   });
 
-  return tx.notaCredito.findFirst({
+  const emitida = (await tx.notaCredito.findFirst({
     where: { id: nc.id },
     include: {
       linhas: { orderBy: { ordemLinha: 'asc' } },
       faturaOriginal: { select: { id: true, numero: true, total: true } },
     },
-  }) as unknown as NotaCreditoCompleta;
+  })) as unknown as NotaCreditoCompleta;
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
+    ctx,
+  );
+  return emitida;
 }
 
 export async function obterNotaCredito(id: string, ctx: Ctx): Promise<NotaCreditoCompleta | null> {
@@ -1561,9 +1585,8 @@ export async function listarNotasCredito(filtro: FiltroNotaCreditoInput, ctx: Ct
           // factura que corrige, e a listagem precisa dele para mostrar o nome.
           faturaOriginal: { select: { id: true, numero: true, total: true, clienteId: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<NotaCreditoCompleta>>;
 }
 
@@ -1609,7 +1632,7 @@ async function compensarNaFaturaOriginalEmTx(
   const novoStatus: StatusFatura = saldo.minus(valor).lessThanOrEqualTo(0) ? 'PAGA' : 'PARCIALMENTE_PAGA';
   if (novoStatus !== fatura.status) transitarFatura(fatura.status as StatusFatura, novoStatus);
 
-  await tx.fatura.update({
+  const compensada = await tx.fatura.update({
     where: { id: fatura.id },
     data: {
       totalPago: totalPago.plus(valor),
@@ -1617,6 +1640,11 @@ async function compensarNaFaturaOriginalEmTx(
       dataPagamento: novoStatus === 'PAGA' ? data : null,
     },
   });
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'Fatura', entidadeId: fatura.id, accao: 'UPDATE', operacao: 'COMPENSAR_NC', antes: fatura, depois: compensada },
+    ctx,
+  );
 }
 
 /**
@@ -1707,7 +1735,7 @@ async function liquidarNotaCreditoNucleoEmTx(
     }
   }
 
-  return tx.notaCredito.update({
+  const liquidada = await tx.notaCredito.update({
     where: { id: nc.id },
     data: {
       status: 'LIQUIDADA',
@@ -1715,7 +1743,13 @@ async function liquidarNotaCreditoNucleoEmTx(
       dataLiquidacao: plano.data,
       lancamentoLiquidacaoId,
     },
-  }) as unknown as NotaCredito;
+  });
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nc, depois: liquidada },
+    ctx,
+  );
+  return liquidada as unknown as NotaCredito;
 }
 
 /**
@@ -1959,11 +1993,17 @@ export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx):
       }
     }
 
-    return tx.notaCredito.update({
+    const cancelada = await tx.notaCredito.update({
       where: { id: nc.id },
       // NC legada sem lançamento: nada a estornar, a coluna fica como está (null).
       data: { status: 'CANCELADA', motivoCancelamento: motivo, ...(lancamentoEstornoId ? { lancamentoEstornoId } : {}) },
-    }) as unknown as NotaCredito;
+    });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nc, depois: cancelada },
+      ctx,
+    );
+    return cancelada as unknown as NotaCredito;
   });
 }
 
@@ -2097,13 +2137,19 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
       data: { lancamentoId: lancamentoND.id },
     });
 
-    return tx.notaDebito.findFirst({
+    const emitida = (await tx.notaDebito.findFirst({
       where: { id: nd.id },
       include: {
         linhas: { orderBy: { ordemLinha: 'asc' } },
         faturaReferencia: { select: { id: true, numero: true, total: true } },
       },
-    }) as unknown as NotaDebitoCompleta;
+    })) as unknown as NotaDebitoCompleta;
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
+      ctx,
+    );
+    return emitida;
   });
 }
 
@@ -2131,9 +2177,8 @@ export async function listarNotasDebito(filtro: FiltroNotaDebitoInput, ctx: Ctx)
           linhas: { orderBy: { ordemLinha: 'asc' } },
           faturaReferencia: { select: { id: true, numero: true, total: true } },
         },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<NotaDebitoCompleta>>;
 }
 
@@ -2201,7 +2246,13 @@ export async function liquidarNotaDebito(
       );
     }
 
-    return tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA' } }) as unknown as NotaDebito;
+    const liquidada = await tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA' } });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nd, depois: liquidada },
+      ctx,
+    );
+    return liquidada as unknown as NotaDebito;
   });
 }
 
@@ -2242,10 +2293,16 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
       }
     }
 
-    return tx.notaDebito.update({
+    const cancelada = await tx.notaDebito.update({
       where: { id: nd.id },
       data: { status: 'CANCELADA', motivoCancelamento: motivo },
-    }) as unknown as NotaDebito;
+    });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nd, depois: cancelada },
+      ctx,
+    );
+    return cancelada as unknown as NotaDebito;
   });
 }
 
@@ -2407,9 +2464,8 @@ export async function listarProformas(filtro: FiltroProformaInput, ctx: Ctx): Pr
           ...(filtro.status ? { status: filtro.status } : {}),
         },
         include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<ProformaCompleta>>;
 }
 
@@ -2595,9 +2651,8 @@ export async function listarCotacoesComerciais(filtro: FiltroCotacaoComercialInp
           ...(filtro.status ? { status: filtro.status } : {}),
         },
         include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-        orderBy: { dataEmissao: 'desc' },
       }),
-    { cursor: filtro.cursor, take: filtro.take },
+    { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
   ) as unknown as Promise<PaginacaoFaturacao<CotacaoComercialCompleta>>;
 }
 
