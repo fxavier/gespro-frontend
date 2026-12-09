@@ -31,6 +31,22 @@ import { createValkeyRateLimiter } from './rate-limiter-valkey';
  *   Compatibilidade (serão removidos por w8-identidade ao fundir ADR-0010):
  *     - passwordResetLimiter, handoffLimiter
  *
+ * Início de sessão e mudança de palavra-passe (ADR-0029 §4, adenda #738 de 2026-12-09):
+ *   As falhas das duas superfícies contam para os MESMOS baldes — `${ip}::login`
+ *   e `${email}::login` no `loginLimiter`, mais o par `${ip}::${email}::login` no
+ *   `loginParLimiter`. Quem as lê e escreve é `limite-login.ts`, e só ele.
+ *   - Por IP (10 falhas/15 min): bloqueia sempre — é o travão do password
+ *     spraying (uma palavra-passe contra muitas contas a partir de um IP).
+ *   - Por conta (10 falhas/15 min): bloqueia SÓ o IP que já falhou contra essa
+ *     conta na janela (par IP+conta). Antes bloqueava toda a gente, e qualquer
+ *     pessoa trancava o login de uma vítima conhecida (DoS dirigido). Agora o
+ *     dono, vindo de um IP sem falhas contra a conta, entra com a palavra-passe
+ *     certa; o atacante distribuído fica com UMA tentativa por IP e por janela
+ *     depois de esgotar as 10 da conta, e por trás está a detecção de força
+ *     bruta do Keycloak (`failureFactor` explícito no realm).
+ *   Com `TRUSTED_PROXY_HOPS=0` todos os pedidos têm o IP `unknown`: o par
+ *   degenera na conta e volta o comportamento antigo (bloqueio por conta).
+ *
  * Uso:
  *   const rl = await registoLimiter.consume(`${ip}::registo`);
  *   if (rl.limited) return rateLimitedResponse(rl.retryAfterSec);
@@ -216,9 +232,12 @@ function comExcepcaoDeTeste(bandeira: string, limiter: RateLimiter): RateLimiter
  * bruta dele deixa de distinguir um atacante de toda a gente. Este limite é o
  * que repõe essa distinção.
  *
- * Duas chaves, de propósito: a do identificador trava quem martela uma conta
- * a partir de muitos IPs; a do IP trava quem varre muitas contas a partir de
- * um.
+ * Duas chaves, de propósito: a do IP trava quem varre muitas contas a partir
+ * de um; a do identificador trava quem martela uma conta a partir de muitos
+ * IPs — mas só para os IPs que já falharam contra ela (`loginParLimiter`,
+ * #738), para que encher o balde de uma conta não tranque o dono lá fora.
+ * As chaves e a regra vivem em `limite-login.ts`; o login e a mudança de
+ * palavra-passe usam-no e partilham os baldes.
  *
  * **Conta FALHAS, não tentativas.** O chamador faz `check` antes e
  * `increment` só quando a autenticação é recusada. Contar entradas com êxito
@@ -233,6 +252,21 @@ function comExcepcaoDeTeste(bandeira: string, limiter: RateLimiter): RateLimiter
 export const loginLimiter = createRateLimiterFromEnv({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  failClosed: false,
+});
+
+/**
+ * Par IP+conta do início de sessão (#738): uma falha basta para o marcar, e
+ * dura a mesma janela do `loginLimiter`. Não trava nada sozinho — é o que
+ * decide se o balde da CONTA, quando cheio, se aplica a este IP (ver o
+ * cabeçalho e `limite-login.ts`). Chave: `${ip}::${email}::login`.
+ *
+ * Falha aberta, como o `loginLimiter`: sem Valkey o par lê-se «sem falhas» e o
+ * balde da conta deixa de travar — fica o do IP e o do Keycloak.
+ */
+export const loginParLimiter = createRateLimiterFromEnv({
+  windowMs: 15 * 60 * 1000,
+  max: 1,
   failClosed: false,
 });
 
