@@ -2,7 +2,7 @@
 // Partilhado cliente/servidor.
 
 import { z } from 'zod';
-import { inicioDoDia, fimDoDia } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, idEntidade } from '@/lib/validations/common';
 
 // ─── Enums ────────────────────────────────────────────────────────────────────
 
@@ -27,10 +27,10 @@ export type StatusItemContagem = z.infer<typeof StatusItemContagemEnum>;
 // ─── Abertura de contagem ─────────────────────────────────────────────────────
 
 export const AbrirContagemSchema = z.object({
-  localizacaoId: z.string().cuid('ID de localização inválido').optional(),
-  categoriaId: z.string().cuid('ID de categoria inválido').optional(),
+  localizacaoId: idEntidade('ID de localização inválido').optional(),
+  categoriaId: idEntidade('ID de categoria inválido').optional(),
   cega: z.boolean().default(false),
-  responsavelId: z.string().cuid('ID de responsável inválido'),
+  responsavelId: idEntidade('ID de responsável inválido'),
   observacoes: z.string().max(2000).optional(),
 });
 
@@ -39,8 +39,8 @@ export type AbrirContagemInput = z.infer<typeof AbrirContagemSchema>;
 // ─── Registo de item de contagem ──────────────────────────────────────────────
 
 export const RegistarItemSchema = z.object({
-  contagemId: z.string().cuid('ID de contagem inválido'),
-  itemId: z.string().cuid('ID de item inválido'),
+  contagemId: idEntidade('ID de contagem inválido'),
+  itemId: idEntidade('ID de item inválido'),
   quantidadeContada: z
     .string()
     .refine(
@@ -61,8 +61,8 @@ export type RegistarItemInput = z.infer<typeof RegistarItemSchema>;
 // ─── Justificação de discrepância ─────────────────────────────────────────────
 
 export const JustificarItemSchema = z.object({
-  contagemId: z.string().cuid('ID de contagem inválido'),
-  itemId: z.string().cuid('ID de item inválido'),
+  contagemId: idEntidade('ID de contagem inválido'),
+  itemId: idEntidade('ID de item inválido'),
   justificativa: z.string().min(5, 'Justificativa deve ter pelo menos 5 caracteres').max(2000),
 });
 
@@ -71,7 +71,7 @@ export type JustificarItemInput = z.infer<typeof JustificarItemSchema>;
 // ─── Reconciliação ────────────────────────────────────────────────────────────
 
 export const ReconciliarSchema = z.object({
-  contagemId: z.string().cuid('ID de contagem inválido'),
+  contagemId: idEntidade('ID de contagem inválido'),
   // #81: o aprovador é a sessão e o limiar é constante do servidor — nunca vêm do cliente.
   // TODO(debt): gerarLancamentoContabilistico — requer valorização ao custo por produto.
 });
@@ -81,14 +81,14 @@ export type ReconciliarInput = z.infer<typeof ReconciliarSchema>;
 // ─── Conclusão / Cancelamento ─────────────────────────────────────────────────
 
 export const ConcluirContagemSchema = z.object({
-  contagemId: z.string().cuid('ID de contagem inválido'),
+  contagemId: idEntidade('ID de contagem inválido'),
   observacoes: z.string().max(2000).optional(),
 });
 
 export type ConcluirContagemInput = z.infer<typeof ConcluirContagemSchema>;
 
 export const CancelarContagemSchema = z.object({
-  contagemId: z.string().cuid('ID de contagem inválido'),
+  contagemId: idEntidade('ID de contagem inválido'),
   motivo: z.string().min(5, 'Motivo deve ter pelo menos 5 caracteres').max(2000),
 });
 

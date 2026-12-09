@@ -11,6 +11,7 @@ import {
   CancelarComissaoSchema,
 } from '@/lib/validations/vendas';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 
 // ---------------------------------------------------------------------------
 // Regras de comissão
@@ -30,7 +31,7 @@ export const criarRegraComissao = createSafeAction({
 
 export const atualizarRegraComissao = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
+    id: idEntidade('ID inválido'),
     data: UpdateRegraComissaoSchema,
   }),
   permission: 'comissoes:gerir',
@@ -44,7 +45,7 @@ export const atualizarRegraComissao = createSafeAction({
 
 export const ativarDesativarRegraComissao = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     ativa: z.boolean(),
   }),
   permission: 'comissoes:gerir',
@@ -61,7 +62,7 @@ export const ativarDesativarRegraComissao = createSafeAction({
 // ---------------------------------------------------------------------------
 
 export const aprovarComissao = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'comissoes:gerir',
   revalidate: {
     paths: ['/vendas/comissoes'],
@@ -73,7 +74,7 @@ export const aprovarComissao = createSafeAction({
 });
 
 export const marcarComissaoPaga = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'comissoes:pagar',
   revalidate: {
     paths: ['/vendas/comissoes'],

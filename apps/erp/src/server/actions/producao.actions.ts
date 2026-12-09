@@ -60,7 +60,7 @@ export const criarCentroTrabalhoAction = createSafeAction({
 });
 
 export const actualizarCentroTrabalhoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateCentroTrabalhoSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateCentroTrabalhoSchema }),
   permission: 'producao:centros:update',
   revalidate: { tags: ['producao:centros'] },
   handler: ({ id, data }, ctx) => CentroTrabalhoService.actualizar(id, data, ctx),
@@ -78,14 +78,14 @@ export const criarEstruturaProdutoAction = createSafeAction({
 });
 
 export const actualizarEstruturaProdutoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateEstruturaProdutoSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateEstruturaProdutoSchema }),
   permission: 'producao:bom:update',
   revalidate: { tags: ['producao:bom'] },
   handler: ({ id, data }, ctx) => EstruturaProdutoService.actualizar(id, data, ctx),
 });
 
 export const adicionarComponenteBOMAction = createSafeAction({
-  schema: z.object({ estruturaId: z.string().cuid(), componente: CreateComponenteBOMSchema }),
+  schema: z.object({ estruturaId: idEntidade(), componente: CreateComponenteBOMSchema }),
   permission: 'producao:bom:update',
   revalidate: { tags: ['producao:bom'] },
   handler: ({ estruturaId, componente }, ctx) =>
@@ -93,14 +93,14 @@ export const adicionarComponenteBOMAction = createSafeAction({
 });
 
 export const removerComponenteBOMAction = createSafeAction({
-  schema: z.object({ componenteId: z.string().cuid() }),
+  schema: z.object({ componenteId: idEntidade() }),
   permission: 'producao:bom:update',
   revalidate: { tags: ['producao:bom'] },
   handler: ({ componenteId }, ctx) => EstruturaProdutoService.removerComponente(componenteId, ctx),
 });
 
 export const transitarStatusBOMAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'producao:bom:update',
   revalidate: { tags: ['producao:bom'] },
   handler: ({ id, novoStatus }, ctx) => EstruturaProdutoService.transitarStatus(id, novoStatus, ctx),
@@ -132,14 +132,14 @@ export const criarRoteiroAction = createSafeAction({
 });
 
 export const actualizarRoteiroAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateRoteiroSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateRoteiroSchema }),
   permission: 'producao:roteiros:update',
   revalidate: { tags: ['producao:roteiros'] },
   handler: ({ id, data }, ctx) => RoteiroService.actualizar(id, data, ctx),
 });
 
 export const transitarStatusRoteiroAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'producao:roteiros:update',
   revalidate: { tags: ['producao:roteiros'] },
   handler: ({ id, novoStatus }, ctx) => RoteiroService.transitarStatus(id, novoStatus, ctx),
@@ -165,14 +165,14 @@ export const criarOrdemProducaoAction = createSafeAction({
 });
 
 export const actualizarOrdemProducaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateOrdemProducaoSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateOrdemProducaoSchema }),
   permission: 'producao:ordens:update',
   revalidate: { tags: ['producao:ordens'] },
   handler: ({ id, data }, ctx) => OrdemProducaoService.actualizar(id, data, ctx),
 });
 
 export const transitarStatusOrdemProducaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), novoStatus: z.string() }),
+  schema: z.object({ id: idEntidade(), novoStatus: z.string() }),
   permission: 'producao:ordens:update',
   revalidate: { tags: ['producao:ordens'] },
   handler: ({ id, novoStatus }, ctx) =>
@@ -234,7 +234,7 @@ export const procurarMateriaisConsumoAction = createSafeAction({
 
 export const transitarOperacaoOrdemAction = createSafeAction({
   schema: z.object({
-    operacaoId: z.string().cuid(),
+    operacaoId: idEntidade(),
     novoStatus: z.string(),
     tempoRealizado: z.number().int().nonnegative(),
   }),

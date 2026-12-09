@@ -2,7 +2,7 @@
 // Partilhado cliente/servidor. Nunca importar lógica server-only aqui.
 
 import { z } from 'zod';
-import { parcial } from './common';
+import { parcial, idEntidade } from './common';
 import { taxaIvaSchema } from '@/lib/iva';
 
 // ─── Categoria de Produto ─────────────────────────────────────────────────────
@@ -38,7 +38,7 @@ export const ProdutoCreateSchema = z.object({
   codigoBarras: z.string().max(50).optional(),
   nome: z.string().min(1, 'Nome é obrigatório').max(200),
   descricao: z.string().max(2000).optional(),
-  categoriaId: z.string().cuid('ID de categoria inválido'),
+  categoriaId: idEntidade('ID de categoria inválido'),
   marca: z.string().max(100).optional(),
   unidadeMedida: z.string().min(1, 'Unidade de medida é obrigatória').max(20),
   precoVenda: z.coerce.number().nonnegative('Preço de venda deve ser positivo'),
@@ -73,7 +73,7 @@ export type ProdutoFilter = z.infer<typeof ProdutoFilterSchema>;
 // ─── Variante de Produto ──────────────────────────────────────────────────────
 
 export const VarianteProdutoCreateSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
+  produtoId: idEntidade('ID de produto inválido'),
   nome: z.string().min(1).max(100),
   valor: z.string().min(1).max(100),
   precoAdicional: z.coerce.number().default(0),

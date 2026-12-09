@@ -68,7 +68,7 @@ export const TipoSerieDocumentoEnum = z.enum([
 
 export const LinhaDocumentoSchema = z
   .object({
-    produtoId: z.string().cuid().optional(),
+    produtoId: idEntidade().optional(),
     descricao: z.string().min(1, 'Descrição obrigatória').max(500),
     quantidade: z
       .number(erroDeTipo('Quantidade obrigatória'))
@@ -239,7 +239,7 @@ export const FiltroFaturaSchema = z.object({
   dataVencimentoInicio: inicioDoDia().optional(),
   dataVencimentoFim: fimDoDia().optional(),
   search: z.string().max(100).optional(), // número ou nome de cliente
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -250,7 +250,7 @@ export type FiltroFaturaInput = z.infer<typeof FiltroFaturaSchema>;
 // ---------------------------------------------------------------------------
 
 export const EmitirNotaCreditoSchema = z.object({
-  faturaOriginalId: z.string().cuid('ID de factura original inválido'),
+  faturaOriginalId: idEntidade('ID de factura original inválido'),
   motivo: z.string().min(1, 'Motivo obrigatório').max(500),
   moeda: z.string().length(3).default('MZN'),
   dataEmissao: dataDocumento('Data de emissão'),
@@ -261,11 +261,11 @@ export const EmitirNotaCreditoSchema = z.object({
 export type EmitirNotaCreditoInput = z.infer<typeof EmitirNotaCreditoSchema>;
 
 export const FiltroNotaCreditoSchema = z.object({
-  faturaOriginalId: z.string().cuid().optional(),
+  faturaOriginalId: idEntidade().optional(),
   status: StatusNotaCreditoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -277,7 +277,7 @@ export type FiltroNotaCreditoInput = z.infer<typeof FiltroNotaCreditoSchema>;
 
 export const EmitirNotaDebitoSchema = z.object({
   clienteId: z.string().min(1, 'Cliente obrigatório'),
-  faturaReferenciaId: z.string().cuid().optional(),
+  faturaReferenciaId: idEntidade().optional(),
   motivo: z.string().min(1, 'Motivo obrigatório').max(500),
   /** Escolhe a conta de crédito do lançamento (ADR-0039 §1). */
   natureza: z.enum(NATUREZAS_NOTA_DEBITO).default('ACERTO_PRECO'),
@@ -296,7 +296,7 @@ export const FiltroNotaDebitoSchema = z.object({
   status: StatusNotaDebitoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -327,7 +327,7 @@ export const FiltroProformaSchema = z.object({
   status: StatusProformaEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -359,7 +359,7 @@ export const FiltroCotacaoComercialSchema = z.object({
   status: StatusCotacaoComercialEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 

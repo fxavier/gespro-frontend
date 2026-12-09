@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { erroDeTipo, parcial } from './common';
+import { erroDeTipo, parcial, idEntidade } from './common';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Enums
@@ -75,8 +75,8 @@ export type UpdateBeneficioInput = z.infer<typeof UpdateBeneficioSchema>;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const AtribuirBeneficioSchema = z.object({
-  beneficioId: z.string().cuid('ID de benefício inválido'),
-  colaboradorId: z.string().cuid('ID de colaborador inválido'),
+  beneficioId: idEntidade('ID de benefício inválido'),
+  colaboradorId: idEntidade('ID de colaborador inválido'),
   dataInicio: z.coerce.date(erroDeTipo('Data de início é obrigatória')),
   dataFim: z.coerce.date().optional(),
   comparticipacaoEmpresa: z
@@ -99,7 +99,7 @@ export type AtribuirBeneficioInput = z.infer<typeof AtribuirBeneficioSchema>;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const TerminarBeneficioSchema = z.object({
-  id: z.string().cuid('ID de atribuição inválido'),
+  id: idEntidade('ID de atribuição inválido'),
   dataFim: z.coerce.date().optional(),
   observacoes: z.string().max(500).optional(),
 });
@@ -107,7 +107,7 @@ export const TerminarBeneficioSchema = z.object({
 export type TerminarBeneficioInput = z.infer<typeof TerminarBeneficioSchema>;
 
 export const SuspenderBeneficioSchema = z.object({
-  id: z.string().cuid('ID de atribuição inválido'),
+  id: idEntidade('ID de atribuição inválido'),
   observacoes: z.string().max(500).optional(),
 });
 
@@ -126,8 +126,8 @@ export const FilterBeneficioSchema = z.object({
 });
 
 export const FilterAtribuicaoSchema = z.object({
-  colaboradorId: z.string().cuid().optional(),
-  beneficioId: z.string().cuid().optional(),
+  colaboradorId: idEntidade().optional(),
+  beneficioId: idEntidade().optional(),
   status: StatusBeneficioColaboradorEnum.optional(),
   cursor: z.string().optional(),
   take: z.number().int().positive().max(100).default(25),

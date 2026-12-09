@@ -155,7 +155,7 @@ export const FilterRequisicaoCompraSchema = z.object({
   q: z.string().max(200).optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z.enum(['createdAt', 'valorTotal', 'prioridade']).default('createdAt'),
   orderDir: z.enum(['asc', 'desc']).default('desc'),
@@ -166,7 +166,7 @@ export type FilterRequisicaoCompraInput = z.infer<typeof FilterRequisicaoCompraS
 // ---- Decisão de aprovação ----
 
 export const AprovarDocumentoSchema = z.object({
-  documentoId: z.string().cuid('ID inválido'),
+  documentoId: idEntidade('ID inválido'),
   nivel: z.number().int().positive(),
   status: z.enum(['APROVADO', 'REJEITADO']),
   observacoes: z.string().max(1000).optional(),
@@ -194,7 +194,7 @@ export const CreateItemCotacaoSchema = z.object({
 });
 
 export const CreateCotacaoSchema = z.object({
-  requisicaoCompraId: z.string().cuid().optional(),
+  requisicaoCompraId: idEntidade().optional(),
   dataValidade: z.coerce.date(),
   observacoes: z.string().max(2000).optional(),
   itens: z.array(CreateItemCotacaoSchema).min(1, 'Pelo menos um item'),
@@ -216,7 +216,7 @@ export const FilterCotacaoSchema = z.object({
   requisicaoCompraId: z.string().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z.enum(['createdAt', 'dataValidade']).default('createdAt'),
   orderDir: z.enum(['asc', 'desc']).default('desc'),
@@ -225,7 +225,7 @@ export const FilterCotacaoSchema = z.object({
 // ---- Resposta de fornecedor à RFQ ----
 
 export const CreateRespostaItemCotacaoSchema = z.object({
-  itemCotacaoId: z.string().cuid(),
+  itemCotacaoId: idEntidade(),
   precoUnitario: positivoDecimal,
   prazoEntregaDias: z.number().int().positive(),
   marca: z.string().max(100).optional(),
@@ -233,8 +233,8 @@ export const CreateRespostaItemCotacaoSchema = z.object({
 });
 
 export const RegistarRespostaCotacaoSchema = z.object({
-  cotacaoId: z.string().cuid(),
-  fornecedorId: z.string().cuid(),
+  cotacaoId: idEntidade(),
+  fornecedorId: idEntidade(),
   prazoEntregaDias: z.number().int().positive(),
   condicoesPagamento: z.string().max(200).optional(),
   observacoes: z.string().max(1000).optional(),
@@ -256,7 +256,7 @@ export const RegistarRespostaCotacaoFormSchema = z.object({
   precos: z
     .array(
       z.object({
-        itemCotacaoId: z.string().cuid(),
+        itemCotacaoId: idEntidade(),
         precoUnitario: z
           .number(erroDeTipo(undefined, 'Indique o preço unitário'))
           .positive('O preço tem de ser positivo'),
@@ -270,8 +270,8 @@ export type RegistarRespostaCotacaoFormInput = z.infer<typeof RegistarRespostaCo
 // ---- Adjudicação ----
 
 export const AdjudicarCotacaoSchema = z.object({
-  cotacaoId: z.string().cuid(),
-  fornecedorVencedorId: z.string().cuid(),
+  cotacaoId: idEntidade(),
+  fornecedorVencedorId: idEntidade(),
   observacoes: z.string().max(1000).optional(),
 });
 
@@ -293,9 +293,9 @@ export const CreateItemPedidoCompraSchema = z.object({
 });
 
 export const CreatePedidoCompraSchema = z.object({
-  requisicaoCompraId: z.string().cuid().optional(),
-  cotacaoId: z.string().cuid().optional(),
-  fornecedorId: z.string().cuid('ID de fornecedor inválido'),
+  requisicaoCompraId: idEntidade().optional(),
+  cotacaoId: idEntidade().optional(),
+  fornecedorId: idEntidade('ID de fornecedor inválido'),
   data: z.coerce.date(),
   condicoesPagamento: z.string().min(1, 'Condições de pagamento obrigatórias').max(200),
   prazoEntregaDias: z.number().int().positive(),
@@ -325,7 +325,7 @@ export const FilterPedidoCompraSchema = z.object({
   requisicaoCompraId: z.string().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z.enum(['createdAt', 'valorTotal', 'dataEntregaPrevista']).default('createdAt'),
   orderDir: z.enum(['asc', 'desc']).default('desc'),
@@ -335,15 +335,15 @@ export type FilterPedidoCompraInput = z.infer<typeof FilterPedidoCompraSchema>;
 
 /** #110: converter uma requisição APROVADA com uma das suas cotações ADJUDICADAS. */
 export const ConverterRequisicaoEmPedidoSchema = z.object({
-  requisicaoId: z.string().cuid(),
-  cotacaoId: z.string().cuid('Escolha a cotação adjudicada.'),
+  requisicaoId: idEntidade(),
+  cotacaoId: idEntidade('Escolha a cotação adjudicada.'),
 });
 
 export type ConverterRequisicaoEmPedidoInput = z.infer<typeof ConverterRequisicaoEmPedidoSchema>;
 
 /** #110: cancelar um pedido — o motivo é obrigatório e junta-se às observações. */
 export const CancelarPedidoCompraSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   motivo: z.string().trim().min(1, 'Indique o motivo do cancelamento.').max(500),
 });
 
@@ -351,7 +351,7 @@ export type CancelarPedidoCompraInput = z.infer<typeof CancelarPedidoCompraSchem
 
 /** #567: fechar em falta um pedido recebido em parte — o motivo é obrigatório. */
 export const FecharPedidoCompraEmFaltaSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   motivo: z.string().trim().min(1, 'Indique o motivo do fecho em falta.').max(500),
 });
 
@@ -362,9 +362,9 @@ export type FecharPedidoCompraEmFaltaInput = z.infer<typeof FecharPedidoCompraEm
 // =====================================================================
 
 export const CreateItemRecebimentoSchema = z.object({
-  itemPedidoCompraId: z.string().cuid(),
+  itemPedidoCompraId: idEntidade(),
   /** ID da localização de destino no armazém (passado ao entradaStock de WS A) */
-  localizacaoDestinoId: z.string().cuid('ID de localização inválido'),
+  localizacaoDestinoId: idEntidade('ID de localização inválido'),
   quantidadeRecebida: positivoDecimal,
   quantidadeAceita: naoNegativoDecimal,
   quantidadeRejeitada: naoNegativoDecimal,
@@ -376,7 +376,7 @@ export const CreateItemRecebimentoSchema = z.object({
 );
 
 export const CreateRecebimentoCompraSchema = z.object({
-  pedidoCompraId: z.string().cuid(),
+  pedidoCompraId: idEntidade(),
   data: z.coerce.date(),
   numeroDocumento: z.string().max(100).optional(),
   observacoes: z.string().max(2000).optional(),
@@ -390,7 +390,7 @@ export const FilterRecebimentoCompraSchema = z.object({
   status: StatusRecebimentoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
 });
 
@@ -399,8 +399,8 @@ export const FilterRecebimentoCompraSchema = z.object({
 // =====================================================================
 
 export const CreateContaPagarSchema = z.object({
-  fornecedorId: z.string().cuid(),
-  pedidoCompraId: z.string().cuid().optional(),
+  fornecedorId: idEntidade(),
+  pedidoCompraId: idEntidade().optional(),
   descricao: z.string().min(1).max(500),
   valorOriginal: dinheiro().positive('Valor deve ser positivo'),
   dataEmissao: z.coerce.date(),
@@ -438,7 +438,7 @@ export const FilterContaPagarSchema = z.object({
   dataVencimentoInicio: inicioDoDia().optional(),
   dataVencimentoFim: fimDoDia().optional(),
   vencidas: z.boolean().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
   orderBy: z.enum(['dataVencimento', 'valorOriginal', 'createdAt']).default('dataVencimento'),
   orderDir: z.enum(['asc', 'desc']).default('asc'),
@@ -481,7 +481,7 @@ export const FilterPagamentoSchema = z.object({
   status: StatusPagamentoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().positive().max(100).default(25),
 });
 

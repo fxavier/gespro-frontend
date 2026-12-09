@@ -5,8 +5,8 @@
  * ponto de conflito com o spec 04 (ver design §3 e handoff §Mapa de conflitos).
  *
  * Partilhado cliente/servidor: sem 'server-only', sem imports de Prisma.
- * Ids sempre por `idEntidade()` — nunca `z.string().cuid()`: o tenant-bootstrap
- * atribui uuid às contas PGC e um `.cuid()` rejeita todas as contas reais.
+ * Ids sempre por `idEntidade()` — nunca `cuid` do Zod: o tenant-bootstrap
+ * atribui uuid às contas PGC e um `cuid` rejeita todas as contas reais.
  * Datas vindas de `searchParams` levam `z.coerce.date()` (defeito D2, ADR-0018 §6).
  */
 

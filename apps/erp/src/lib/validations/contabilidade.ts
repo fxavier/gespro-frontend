@@ -120,7 +120,7 @@ export const FiltroContaPGCSchema = z.object({
   aceitaLancamento: z.boolean().optional(),
   ativo: z.boolean().optional(),
   search: z.string().max(100).optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(200).default(50),
 });
 
@@ -139,7 +139,7 @@ export const CriarDiarioSchema = z.object({
 export type CriarDiarioInput = z.infer<typeof CriarDiarioSchema>;
 
 export const AtualizarDiarioSchema = parcial(CriarDiarioSchema).extend({
-  id: z.string().cuid(),
+  id: idEntidade(),
   ativo: z.boolean().optional(),
 });
 
@@ -154,14 +154,14 @@ export const CriarCentroCustoSchema = z.object({
   nome: z.string().min(1).max(100),
   descricao: z.string().max(500).optional(),
   tipo: TipoCentroCustoEnum,
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   orcamento: z.number().nonnegative().superRefine(duasCasas()).optional(),
 });
 
 export type CriarCentroCustoInput = z.infer<typeof CriarCentroCustoSchema>;
 
 export const AtualizarCentroCustoSchema = parcial(CriarCentroCustoSchema).extend({
-  id: z.string().cuid(),
+  id: idEntidade(),
   ativo: z.boolean().optional(),
 });
 
@@ -171,7 +171,7 @@ export const FiltroCentroCustoSchema = z.object({
   tipo: TipoCentroCustoEnum.optional(),
   ativo: z.boolean().optional(),
   search: z.string().max(100).optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -184,7 +184,7 @@ export type FiltroCentroCustoInput = z.infer<typeof FiltroCentroCustoSchema>;
 export const PartidaSchema = z
   .object({
     contaId: idEntidade('ID de conta inválido'),
-    centroCustoId: z.string().cuid().optional(),
+    centroCustoId: idEntidade().optional(),
     tipo: TipoPartidaEnum,
     valor: z
       .number(erroDeTipo('Valor obrigatório'))
@@ -198,7 +198,7 @@ export type PartidaInput = z.infer<typeof PartidaSchema>;
 /** Campos do lançamento sem o refinement — base partilhada por criar e editar. */
 const LancamentoBaseSchema = z.object({
   data: z.coerce.date(erroDeTipo('Data obrigatória')),
-  diarioId: z.string().cuid('ID de diário inválido'),
+  diarioId: idEntidade('ID de diário inválido'),
   origem: OrigemLancamentoEnum.default('MANUAL'),
   documentoOrigemId: z.string().optional(),
   documentoOrigemTipo: z.string().max(50).optional(),
@@ -237,7 +237,7 @@ export const CriarLancamentoSchema = LancamentoBaseSchema.superRefine(refinarEqu
 export type CriarLancamentoInput = z.infer<typeof CriarLancamentoSchema>;
 
 export const EstornarLancamentoSchema = z.object({
-  lancamentoId: z.string().cuid('ID de lançamento inválido'),
+  lancamentoId: idEntidade('ID de lançamento inválido'),
   motivo: z.string().min(1, 'Motivo de estorno obrigatório').max(500),
   data: z.coerce.date().optional(), // por omissão usa data actual
 });
@@ -273,15 +273,15 @@ export const AnularLancamentoSchema = z.object({
 export type AnularLancamentoInput = z.infer<typeof AnularLancamentoSchema>;
 
 export const FiltroLancamentoSchema = z.object({
-  diarioId: z.string().cuid().optional(),
+  diarioId: idEntidade().optional(),
   status: StatusLancamentoEnum.optional(),
   origem: OrigemLancamentoEnum.optional(),
   contaId: idEntidade('ID de conta inválido').optional(),
-  centroCustoId: z.string().cuid().optional(),
+  centroCustoId: idEntidade().optional(),
   periodoFiscal: z.string().regex(/^\d{4}-\d{2}$/, 'Formato YYYY-MM').optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -341,7 +341,7 @@ export const CriarContaBancariaSchema = z
 export type CriarContaBancariaInput = z.infer<typeof CriarContaBancariaSchema>;
 
 export const AtualizarContaBancariaSchema = parcial(CriarContaBancariaSchema).extend({
-  id: z.string().cuid(),
+  id: idEntidade(),
   ativo: z.boolean().optional(),
 });
 
@@ -357,7 +357,7 @@ export type DefinirContaBancariaActivaInput = z.infer<typeof DefinirContaBancari
 export const FiltroContaBancariaSchema = z.object({
   ativo: z.boolean().optional(),
   search: z.string().max(100).optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -399,7 +399,7 @@ export const FiltroRazaoDatasSchema = z.object({
   contaId: idEntidade('ID de conta inválido'),
   dataInicio: inicioDoDia(),
   dataFim: fimDoDia(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   // take e cursor aceites e ignorados pelo serviço — linhas completas por decisão G5 (#297);
   // paginação por cursor fica para quando uma conta o justificar.
   take: z.number().int().min(1).max(200).default(50),
@@ -459,7 +459,7 @@ export type FiltroBalanceteInput = z.infer<typeof FiltroBalanceteSchema>;
 export const FiltroDRESchema = z.object({
   dataInicio: inicioDoDia(),
   dataFim: fimDoDia(),
-  centroCustoId: z.string().cuid().optional(),
+  centroCustoId: idEntidade().optional(),
 });
 
 export type FiltroDREInput = z.infer<typeof FiltroDRESchema>;

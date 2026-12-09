@@ -13,6 +13,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Save, X } from 'lucide-react';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -33,7 +34,7 @@ import { PapeisUtilizadorForm } from './papeis-utilizador-form';
 
 // Schema composto para o formulário (inclui o id)
 const EditarUtilizadorSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   data: UpdateUserSchema,
 });
 

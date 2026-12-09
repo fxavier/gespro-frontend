@@ -2,7 +2,7 @@
 // Partilhado cliente/servidor.
 
 import { z } from 'zod';
-import { inicioDoDia, fimDoDia, parcial } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, parcial, idEntidade } from '@/lib/validations/common';
 
 // ─── Localização ──────────────────────────────────────────────────────────────
 
@@ -24,9 +24,9 @@ export const LocalizacaoCreateSchema = z.object({
   endereco: z.string().max(300).optional(),
   descricao: z.string().max(500).optional(),
   capacidade: z.coerce.number().positive().optional(),
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   ativa: z.boolean().default(true),
-  localizacaoPaiId: z.string().cuid().optional(),
+  localizacaoPaiId: idEntidade().optional(),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
 });
@@ -51,9 +51,9 @@ export type LocalizacaoFilter = z.infer<typeof LocalizacaoFilterSchema>;
 // ─── Contrato: Entrada de Stock ───────────────────────────────────────────────
 
 export const EntradaStockSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
-  varianteProdutoId: z.string().cuid().optional(),
-  localizacaoDestinoId: z.string().cuid('ID de localização inválido'),
+  produtoId: idEntidade('ID de produto inválido'),
+  varianteProdutoId: idEntidade().optional(),
+  localizacaoDestinoId: idEntidade('ID de localização inválido'),
   quantidade: z.coerce.number().positive('Quantidade deve ser positiva'),
   documentoReferenciaId: z.string().optional(),
   documentoReferenciaTipo: z
@@ -74,9 +74,9 @@ export type EntradaStockInput = z.infer<typeof EntradaStockSchema>;
 // ─── Contrato: Baixa de Stock ─────────────────────────────────────────────────
 
 export const BaixaStockSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
-  varianteProdutoId: z.string().cuid().optional(),
-  localizacaoOrigemId: z.string().cuid('ID de localização inválido'),
+  produtoId: idEntidade('ID de produto inválido'),
+  varianteProdutoId: idEntidade().optional(),
+  localizacaoOrigemId: idEntidade('ID de localização inválido'),
   quantidade: z.coerce.number().positive('Quantidade deve ser positiva'),
   documentoReferenciaId: z.string().optional(),
   documentoReferenciaTipo: z
@@ -91,9 +91,9 @@ export type BaixaStockInput = z.infer<typeof BaixaStockSchema>;
 // ─── Contrato: Reserva de Stock ───────────────────────────────────────────────
 
 export const ReservaStockSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
-  varianteProdutoId: z.string().cuid().optional(),
-  localizacaoId: z.string().cuid('ID de localização inválido'),
+  produtoId: idEntidade('ID de produto inválido'),
+  varianteProdutoId: idEntidade().optional(),
+  localizacaoId: idEntidade('ID de localização inválido'),
   quantidade: z.coerce.number().positive('Quantidade deve ser positiva'),
   documentoReferenciaId: z.string().optional(),
   documentoReferenciaTipo: z
@@ -107,10 +107,10 @@ export type ReservaStockInput = z.infer<typeof ReservaStockSchema>;
 // ─── Transferência de Stock ───────────────────────────────────────────────────
 
 export const TransferenciaStockSchema = z.object({
-  produtoId: z.string().cuid('ID de produto inválido'),
-  varianteProdutoId: z.string().cuid().optional(),
-  localizacaoOrigemId: z.string().cuid('ID de localização de origem inválido'),
-  localizacaoDestinoId: z.string().cuid('ID de localização de destino inválido'),
+  produtoId: idEntidade('ID de produto inválido'),
+  varianteProdutoId: idEntidade().optional(),
+  localizacaoOrigemId: idEntidade('ID de localização de origem inválido'),
+  localizacaoDestinoId: idEntidade('ID de localização de destino inválido'),
   quantidade: z.coerce.number().positive('Quantidade deve ser positiva'),
   motivo: z.string().min(1, 'Motivo é obrigatório').max(500),
   observacoes: z.string().max(2000).optional(),

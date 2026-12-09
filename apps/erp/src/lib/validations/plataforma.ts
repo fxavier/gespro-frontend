@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { validarNUIT } from '@/lib/validacao-nuit';
 import { getProvincias } from '@/lib/provincias-mocambique';
-import { codigoPlano, parcial } from '@/lib/validations/common';
+import { codigoPlano, parcial, idEntidade } from '@/lib/validations/common';
 
 // ---------------------------------------------------------------------------
 // Helpers de refinamento moçambicanos
@@ -201,7 +201,7 @@ export const CreateUserSchema = z.object({
   nome: z.string().min(2, 'Nome obrigatório').max(200),
   email: z.string().email('Email inválido'),
   roleIds: z
-    .array(z.string().cuid('ID de papel inválido'))
+    .array(idEntidade('ID de papel inválido'))
     .min(1, 'Atribua pelo menos um papel ao utilizador'),
   ativo: z.boolean().default(true),
   /**
@@ -258,7 +258,7 @@ export type UpdateUserInput = z.infer<typeof UpdateUserSchema>;
 export const FilterUserSchema = z.object({
   search: z.string().max(200).optional(),
   ativo: z.boolean().optional(),
-  roleId: z.string().cuid().optional(),
+  roleId: idEntidade().optional(),
   cursor: z.string().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
@@ -266,9 +266,9 @@ export type FilterUserInput = z.infer<typeof FilterUserSchema>;
 
 /** Substitui a lista completa de roles de um utilizador. */
 export const AssignRoleSchema = z.object({
-  userId: z.string().cuid('ID de utilizador inválido'),
+  userId: idEntidade('ID de utilizador inválido'),
   roleIds: z
-    .array(z.string().cuid('ID de papel inválido'))
+    .array(idEntidade('ID de papel inválido'))
     .min(1, 'Atribua pelo menos um papel'),
 });
 export type AssignRoleInput = z.infer<typeof AssignRoleSchema>;

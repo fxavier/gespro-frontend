@@ -29,9 +29,10 @@ import { actualizarManutencaoAction } from '@/server/actions/inventario.actions'
 import { ManutencaoAtivoUpdateSchema, type ManutencaoAtivoUpdate } from '@/lib/validations/inventario-ativos';
 import type { ManutencaoAtivoDto } from '@/server/services/inventario/manutencao.interface';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 
 const EditarManutencaoSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   data: ManutencaoAtivoUpdateSchema,
 });
 type EditarManutencaoInput = z.infer<typeof EditarManutencaoSchema>;

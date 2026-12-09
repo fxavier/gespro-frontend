@@ -34,9 +34,10 @@ import type { OpcoesColaborador } from '../../../_components/novo-colaborador-fo
 import { actualizarColaboradorAction } from '@/server/actions/rh.actions';
 import { UpdateColaboradorSchema, type UpdateColaboradorInput } from '@/lib/validations/rh';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 
 const EditSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   data: UpdateColaboradorSchema,
 });
 

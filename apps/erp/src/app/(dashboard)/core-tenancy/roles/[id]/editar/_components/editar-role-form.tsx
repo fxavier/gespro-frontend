@@ -11,6 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Save, X } from 'lucide-react';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -29,7 +30,7 @@ import { UpdateRoleSchema } from '@/lib/validations/plataforma';
 import type { RoleRow, PermissionRow } from '@/server/services/plataforma/user-admin.interface';
 
 const EditarRoleSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   data: UpdateRoleSchema,
 });
 

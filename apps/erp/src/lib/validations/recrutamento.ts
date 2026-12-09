@@ -4,7 +4,7 @@
  * Reutiliza refinements moçambicanos de mocambique.ts.
  */
 import { z } from 'zod';
-import { parcial } from './common';
+import { parcial, idEntidade } from './common';
 import { validarNUIT } from '../validacao-nuit';
 import { validarBI } from '../validacao-bi';
 
@@ -38,8 +38,8 @@ export const TipoContratoEnum = z.enum([
 const VagaBaseSchema = z.object({
   titulo: z.string().min(1, 'Título é obrigatório').max(200),
   descricao: z.string().min(1, 'Descrição é obrigatória').max(5000),
-  departamentoId: z.string().cuid().optional().nullable(),
-  cargoId: z.string().cuid().optional().nullable(),
+  departamentoId: idEntidade().optional().nullable(),
+  cargoId: idEntidade().optional().nullable(),
   numeroPosicoes: z.coerce.number().int().positive().default(1),
   salarioMin: z.coerce.number().positive().optional().nullable(),
   salarioMax: z.coerce.number().positive().optional().nullable(),
@@ -112,8 +112,8 @@ export type FilterCandidatoInput = z.infer<typeof FilterCandidatoSchema>;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CandidaturaSchema = z.object({
-  vagaId: z.string().cuid('ID de vaga inválido'),
-  candidatoId: z.string().cuid('ID de candidato inválido'),
+  vagaId: idEntidade('ID de vaga inválido'),
+  candidatoId: idEntidade('ID de candidato inválido'),
   fonte: z.string().max(100).optional().nullable(),
   pretensaoSalarial: z.coerce.number().positive().optional().nullable(),
   notaTriagem: z.coerce.number().min(0).max(10).optional().nullable(),
@@ -126,7 +126,7 @@ export type CandidaturaInput = z.infer<typeof CandidaturaSchema>;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const MoverEtapaSchema = z.object({
-  candidaturaId: z.string().cuid(),
+  candidaturaId: idEntidade(),
   novaEtapa: EtapaCandidaturaEnum,
   notas: z.string().max(2000).optional().nullable(),
   motivoRejeicao: z.string().max(2000).optional().nullable(),
@@ -135,7 +135,7 @@ export const MoverEtapaSchema = z.object({
 export type MoverEtapaInput = z.infer<typeof MoverEtapaSchema>;
 
 export const MoverPosicaoKanbanSchema = z.object({
-  candidaturaId: z.string().cuid(),
+  candidaturaId: idEntidade(),
   posicao: z.string().min(1),
   novaEtapa: EtapaCandidaturaEnum.optional(),
 });
@@ -147,7 +147,7 @@ export type MoverPosicaoKanbanInput = z.infer<typeof MoverPosicaoKanbanSchema>;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const EntrevistaSchema = z.object({
-  candidaturaId: z.string().cuid(),
+  candidaturaId: idEntidade(),
   tipo: TipoEntrevistaEnum,
   dataHora: z.coerce.date(),
   entrevistadores: z.array(z.string().min(1)).min(1, 'Pelo menos um entrevistador é obrigatório'),
@@ -163,7 +163,7 @@ export type EntrevistaInput = z.infer<typeof EntrevistaSchema>;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const AdmitirSchema = z.object({
-  candidaturaId: z.string().cuid(),
+  candidaturaId: idEntidade(),
   // Campos do Colaborador (obrigatórios para criar o registo)
   nome: z.string().min(2, 'Nome é obrigatório').max(200),
   codigo: z.string().min(1).max(20),
@@ -193,9 +193,9 @@ export const AdmitirSchema = z.object({
   emergenciaParentesco: z.string().min(1).max(100),
   emergenciaTelefone: z.string().min(8).max(20),
   fotoUrl: z.string().url().optional().nullable(),
-  departamentoId: z.string().cuid().optional().nullable(),
-  cargoId: z.string().cuid().optional().nullable(),
-  supervisorId: z.string().cuid().optional().nullable(),
+  departamentoId: idEntidade().optional().nullable(),
+  cargoId: idEntidade().optional().nullable(),
+  supervisorId: idEntidade().optional().nullable(),
   dataAdmissao: z.coerce.date(),
   tipoContrato: z.enum(['EFECTIVO', 'TERMO_CERTO', 'ESTAGIO', 'TEMPORARIO', 'PRESTACAO_SERVICOS']),
   regimeTrabalho: z.enum(['TEMPO_INTEGRAL', 'TEMPO_PARCIAL']),
@@ -220,7 +220,7 @@ export type AdmitirInput = z.infer<typeof AdmitirSchema>;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const TransitarStatusVagaSchema = z.object({
-  vagaId: z.string().cuid(),
+  vagaId: idEntidade(),
   novoStatus: StatusVagaEnum,
   notas: z.string().max(2000).optional().nullable(),
 });

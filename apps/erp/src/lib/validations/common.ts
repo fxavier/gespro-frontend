@@ -158,7 +158,7 @@ export const provinciaSchema = z.enum(PROVINCIAS_MZ);
  * (`tenant-bootstrap.ts`) tem de atribuir os ids à mão — o `createMany` insere
  * por níveis e o filho precisa de saber o id do pai antes de existir — e usa
  * `crypto.randomUUID()`. Resultado: TODAS as contas PGC de TODOS os tenants,
- * em produção inclusive, têm uuid. Um `z.string().cuid()` num campo que
+ * em produção inclusive, têm uuid. Um `cuid` do Zod num campo que
  * carregue um id de conta rejeita-as a todas.
  */
 export const idEntidade = (mensagem = 'ID inválido') =>
