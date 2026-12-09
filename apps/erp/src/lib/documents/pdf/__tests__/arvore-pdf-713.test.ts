@@ -71,6 +71,23 @@ describe('recusa com erro o que não atravessa para o worker', () => {
     await expect(serializarArvorePdf(doc(h(Text, { render } as never)))).rejects.toThrow(/render.*texto/);
   });
 
+  it('render que DECIDE com os números (pageNumber === totalPages ? …) — sairia vazio em silêncio', async () => {
+    const render = ({ pageNumber, totalPages }: { pageNumber: number; totalPages: number }) =>
+      pageNumber === totalPages ? 'Última página' : '';
+    await expect(serializarArvorePdf(doc(h(Text, { render } as never)))).rejects.toThrow(/render/);
+  });
+
+  it('render que CALCULA com os números (`Folha ${pageNumber + 1}`) — sairia «Folha 11» em silêncio', async () => {
+    const render = ({ pageNumber }: { pageNumber: number }) => `Folha ${pageNumber + 1}`;
+    await expect(serializarArvorePdf(doc(h(Text, { render } as never)))).rejects.toThrow(/render/);
+  });
+
+  it('render de interpolação pura («Página x de N», «x/N») continua aceite', async () => {
+    const r1 = ({ pageNumber, totalPages }: { pageNumber: number; totalPages: number }) => `Página ${pageNumber} de ${totalPages}`;
+    const r2 = ({ pageNumber, totalPages }: { pageNumber: number; totalPages: number }) => `${pageNumber}/${totalPages}`;
+    await expect(serializarArvorePdf(doc(h(Text, { render: r1 } as never), h(Text, { render: r2 } as never)))).resolves.toBeDefined();
+  });
+
   it('raiz que não é <Document>', async () => {
     await expect(serializarArvorePdf(h(Page, null, h(Text, null, 'x')) as never)).rejects.toThrow(/Document/);
   });

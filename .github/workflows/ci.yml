@@ -571,6 +571,17 @@ jobs:
           NODE_ENV: production
         run: pnpm exec turbo run build --filter=erp
 
+      # #713: os workers de CPU (PDF/XLSX) carregam-se a partir de uma cópia do standalone FORA
+      # da árvore do repositório. Dentro dela o Node sobe até ao node_modules real e o worker
+      # «funciona» por acidente; na imagem só há o que o standalone leva.
+      - name: Workers no standalone isolado (#713)
+        run: |
+          set -euo pipefail
+          copia="$RUNNER_TEMP/standalone-713"
+          rm -rf "$copia" && mkdir -p "$copia"
+          cp -a apps/erp/.next/standalone/. "$copia/"
+          node apps/erp/scripts/verificar-workers-standalone-713.mjs "$copia"
+
   # ────────────────────────────────────────────────────────────────────────────
   # 8b. IMAGEM DE PRODUÇÃO (Dockerfile) — #577, #574
   #    Constrói a MESMA imagem que o Railway constrói (.railway/railway.ts),
@@ -616,6 +627,13 @@ jobs:
 
       - name: docker build (ERP)
         run: docker build --progress=plain -t "$IMAGEM" .
+
+      # #713: os workers de CPU (PDF/XLSX) carregam-se NA IMAGEM (/app é o standalone isolado).
+      - name: Workers de PDF/XLSX carregam na imagem (#713)
+        run: |
+          docker run --rm \
+            -v "$PWD/apps/erp/scripts/verificar-workers-standalone-713.mjs:/tmp/verificar-713.mjs:ro" \
+            "$IMAGEM" node /tmp/verificar-713.mjs /app
 
       - name: Node da imagem = NODE_VERSION do CI
         run: |
