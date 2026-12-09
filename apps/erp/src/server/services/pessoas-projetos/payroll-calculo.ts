@@ -144,6 +144,49 @@ export function calcularIRPS(base: Decimal, escaloes: EscalaoIRPSVigente[]): Dec
   return arredondado.lt(ZERO) ? ZERO : arredondado;
 }
 
+/** Escalão de uma coluna da tabela de retenção (coluna = número de dependentes). */
+export interface EscalaoIRPSColuna extends EscalaoIRPSVigente {
+  /** 0 = tabela geral; n > 0 = coluna para n dependentes */
+  numeroDependentes: number;
+}
+
+/**
+ * Escolhe, entre os escalões de UMA vigência (todas as colunas carregadas), os
+ * da coluna que se aplica a um colaborador com `numeroDependentes` dependentes
+ * (#710): a maior coluna carregada que não excede `numeroDependentes`. Com as
+ * colunas 0..m carregadas sem lacunas, é a coluna `min(numeroDependentes, m)`;
+ * com lacunas, cai para a coluna carregada imediatamente abaixo (nunca acima).
+ *
+ * Devolve os escalões dessa coluna por `ordem` ascendente. Lança
+ * `TABELA_IRPS_EM_FALTA` se nenhuma coluna ≤ `numeroDependentes` estiver
+ * carregada (incluindo a lista vazia) e `NUMERO_DEPENDENTES_INVALIDO` se o
+ * número não for um inteiro ≥ 0.
+ */
+export function escolherEscaloesPorDependentes(
+  escaloes: EscalaoIRPSColuna[],
+  numeroDependentes: number,
+): EscalaoIRPSColuna[] {
+  if (!Number.isInteger(numeroDependentes) || numeroDependentes < 0) {
+    throw new BusinessRuleError(
+      'NUMERO_DEPENDENTES_INVALIDO',
+      'O número de dependentes tem de ser um inteiro maior ou igual a zero',
+    );
+  }
+  let coluna = -1;
+  for (const e of escaloes) {
+    if (e.numeroDependentes <= numeroDependentes && e.numeroDependentes > coluna) {
+      coluna = e.numeroDependentes;
+    }
+  }
+  if (coluna < 0) {
+    throw new BusinessRuleError(
+      'TABELA_IRPS_EM_FALTA',
+      'Não existem escalões IRPS vigentes para o período',
+    );
+  }
+  return escaloes.filter((e) => e.numeroDependentes === coluna).sort((a, b) => a.ordem - b.ordem);
+}
+
 // ---------------------------------------------------------------------------
 // Valorização de horas extras
 // ---------------------------------------------------------------------------

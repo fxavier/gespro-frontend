@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idEntidade, inicioDoDia, fimDoDia, parcial } from './common';
+import { idEntidade, inicioDoDia, fimDoDia, parcial, erroDeTipo } from './common';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Enums
@@ -141,6 +141,12 @@ export const CreateColaboradorSchema = z.object({
   dataNascimento: z.coerce.date(),
   genero: GeneroColaboradorEnum,
   estadoCivil: EstadoCivilEnum,
+  /** #710 — escolhe a coluna da tabela de retenção IRPS; 0 = tabela geral */
+  numeroDependentes: z
+    .number(erroDeTipo('Indique o número de dependentes', 'Número de dependentes inválido'))
+    .int('O número de dependentes é um número inteiro')
+    .min(0, 'O número de dependentes não pode ser negativo')
+    .default(0),
   nacionalidade: z.string().min(1).max(60),
   naturalidadeProvincia: z.string().min(1).max(60),
   naturalidadeDistrito: z.string().min(1).max(60),
@@ -212,6 +218,7 @@ export const UpdateColaboradorSchema = parcial(
     subsidioTransporte: true,
     subsidioHabitacao: true,
     subsidiosOutros: true,
+    numeroDependentes: true,
     horarioTrabalho: true,
     localizacao: true,
     nivelAcesso: true,

@@ -23,6 +23,7 @@ import {
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -62,6 +63,7 @@ interface ColaboradorBasico {
   subsidioTransporte: string | null;
   subsidioHabitacao: string | null;
   subsidiosOutros: string | null;
+  numeroDependentes: number;
 }
 
 interface Props {
@@ -97,6 +99,7 @@ export function EditarColaboradorForm({ colaborador, opcoes }: Props) {
         subsidioTransporte: paraNumero(colaborador.subsidioTransporte),
         subsidioHabitacao: paraNumero(colaborador.subsidioHabitacao),
         subsidiosOutros: paraNumero(colaborador.subsidiosOutros),
+        numeroDependentes: colaborador.numeroDependentes,
       },
     },
     mode: 'onBlur',
@@ -326,6 +329,25 @@ export function EditarColaboradorForm({ colaborador, opcoes }: Props) {
                     onChange={(e) => field.onChange(e.target.value === '' ? undefined : Number(e.target.value))}
                   />
                 </FormControl>
+                <FormMessage />
+              </FormItem>
+            )} />
+
+            <FormField control={form.control} name="data.numeroDependentes" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Número de dependentes</FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    className="tabular-nums"
+                    {...field}
+                    value={field.value ?? ''}
+                    onChange={(e) => field.onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+                  />
+                </FormControl>
+                <FormDescription>Escolhe a tabela de retenção do IRPS.</FormDescription>
                 <FormMessage />
               </FormItem>
             )} />
