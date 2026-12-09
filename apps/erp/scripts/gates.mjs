@@ -2,7 +2,7 @@
 /**
  * Gates CI — GestPro
  *
- * Executa os 8 gates de qualidade em sequência:
+ * Executa os 9 gates de qualidade em sequência:
  *   1. Dialog fora de AlertDialog (gate-dialog)
  *   2. 'use client' em page.tsx de listagem/detalhe (gate-use-client)
  *   3. imports de @/data/ em src/app/ (gate-data-imports)
@@ -11,6 +11,7 @@
  *   6. Integridade do catálogo de módulos por tenant (gate-modulos)
  *   7. Página do dashboard sem permissão de rota — a guarda do proxy não a cobre (gate-rotas, #717)
  *   8. Migração com DDL sem `SET lock_timeout` (gate-lock-timeout, #734)
+ *   9. Relação @relation(fields: [fk]) sem índice que comece pela FK (gate-indices-fk, #711)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -34,6 +35,7 @@ const GATES = [
   { name: 'modulos', script: join(__dirname, 'gate-modulos.mjs') },
   { name: 'rotas', script: join(__dirname, 'gate-rotas.mjs') },
   { name: 'lock-timeout', script: join(__dirname, 'gate-lock-timeout.mjs') },
+  { name: 'indices-fk', script: join(__dirname, 'gate-indices-fk.mjs') },
 ];
 
 let allPassed = true;
