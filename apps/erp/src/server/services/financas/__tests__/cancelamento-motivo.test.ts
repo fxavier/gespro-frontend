@@ -13,6 +13,9 @@ const db = vi.hoisted(() => {
     // antes de a ler. A tranca devolve a linha; a leitura continua a ser o findFirst.
     $queryRaw: vi.fn(async () => [{ id: 'nc1', status: 'EMITIDA' }]),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(d)),
+    // #708: o trilho de auditoria vai na mesma tx (`registarAuditoriaEmTx`): autor + createMany.
+    user: { findFirst: vi.fn(async () => null) },
+    auditLog: { createMany: vi.fn(async ({ data }: any) => ({ count: data.length })) },
   };
   return d;
 });
