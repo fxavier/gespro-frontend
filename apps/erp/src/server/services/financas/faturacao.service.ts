@@ -1139,20 +1139,59 @@ export async function obterFatura(id: string, ctx: Ctx): Promise<FaturaCompleta 
   }) as unknown as FaturaCompleta | null;
 }
 
+/** Critérios de `listarFaturas` sem paginação: o `where` serve a listagem e os KPIs (#705). */
+type CriteriosFaturas = Partial<Pick<FiltroFaturaInput, 'clienteId' | 'status' | 'dataEmissaoInicio' | 'dataEmissaoFim' | 'search'>>;
+
+function whereFaturas(filtro: CriteriosFaturas, ctx: Ctx): Prisma.FaturaWhereInput {
+  return {
+    tenantId: ctx.tenantId,
+    ...(filtro.clienteId ? { clienteId: filtro.clienteId } : {}),
+    ...(filtro.status ? { status: filtro.status } : {}),
+    ...(filtro.dataEmissaoInicio || filtro.dataEmissaoFim
+      ? { dataEmissao: { ...(filtro.dataEmissaoInicio ? { gte: filtro.dataEmissaoInicio } : {}), ...(filtro.dataEmissaoFim ? { lte: filtro.dataEmissaoFim } : {}) } }
+      : {}),
+    ...(filtro.search ? { OR: [{ numero: { contains: filtro.search } }] } : {}),
+  };
+}
+
+export interface KpisFaturas {
+  /** Σ `total` de todas as facturas (o mesmo universo de `listarFaturas({})`). */
+  totalFaturado: Prisma.Decimal;
+  /** Σ `total` das facturas `PAGA`. */
+  totalPago: Prisma.Decimal;
+  /** Σ `total` das facturas `EMITIDA`. */
+  totalPendente: Prisma.Decimal;
+  /** Número de facturas `VENCIDA`. */
+  vencidas: number;
+}
+
+/**
+ * KPIs da faturação por agregação na base (#705): um `groupBy` por estado, em vez de
+ * carregar até 1000 facturas com as linhas e somar em JS (errado acima de 1000).
+ */
+export async function kpisFaturas(ctx: Ctx): Promise<KpisFaturas> {
+  const grupos = await prisma.fatura.groupBy({
+    by: ['status'],
+    where: whereFaturas({}, ctx),
+    _sum: { total: true },
+    _count: { _all: true },
+  });
+  const zero = new Prisma.Decimal(0);
+  const somaDe = (status: StatusFatura) => grupos.find((g) => g.status === status)?._sum.total ?? zero;
+  return {
+    totalFaturado: grupos.reduce((acc, g) => acc.plus(g._sum.total ?? zero), zero),
+    totalPago: new Prisma.Decimal(somaDe('PAGA')),
+    totalPendente: new Prisma.Decimal(somaDe('EMITIDA')),
+    vencidas: grupos.find((g) => g.status === 'VENCIDA')?._count._all ?? 0,
+  };
+}
+
 export async function listarFaturas(filtro: FiltroFaturaInput, ctx: Ctx): Promise<PaginacaoFaturacao<FaturaCompleta>> {
   return paginate(
     (a) =>
       prisma.fatura.findMany({
         ...a,
-        where: {
-          tenantId: ctx.tenantId,
-          ...(filtro.clienteId ? { clienteId: filtro.clienteId } : {}),
-          ...(filtro.status ? { status: filtro.status } : {}),
-          ...(filtro.dataEmissaoInicio || filtro.dataEmissaoFim
-            ? { dataEmissao: { ...(filtro.dataEmissaoInicio ? { gte: filtro.dataEmissaoInicio } : {}), ...(filtro.dataEmissaoFim ? { lte: filtro.dataEmissaoFim } : {}) } }
-            : {}),
-          ...(filtro.search ? { OR: [{ numero: { contains: filtro.search } }] } : {}),
-        },
+        where: whereFaturas(filtro, ctx),
         include: {
           linhas: { orderBy: { ordemLinha: 'asc' } },
           serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },

@@ -42,41 +42,30 @@ const FILTROS_DEFAULT: FiltroCotacaoUrl = {
 
 async function CotacoesKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const [todas, emAberto, respondidas, adjudicadas] = await Promise.all([
-    runWithTenantContext(ctx, () =>
-      comprasService.listarCotacoes({ take: 1000, orderBy: 'createdAt', orderDir: 'desc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      comprasService.listarCotacoes({ status: 'ENVIADA', take: 1000, orderBy: 'createdAt', orderDir: 'desc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      comprasService.listarCotacoes({ status: 'RESPONDIDA', take: 1000, orderBy: 'createdAt', orderDir: 'desc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      comprasService.listarCotacoes({ status: 'ADJUDICADA', take: 1000, orderBy: 'createdAt', orderDir: 'desc' }, ctx)
-    ),
-  ]);
+  const { total, porStatus } = await runWithTenantContext(ctx, () =>
+    comprasService.contarCotacoesPorStatus(ctx)
+  );
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard
         title="Total de cotações"
-        value={String(todas.items.length)}
+        value={String(total)}
         icon={<FileText className="h-5 w-5" />}
       />
       <KpiCard
         title="Em aberto"
-        value={String(emAberto.items.length)}
+        value={String(porStatus.ENVIADA ?? 0)}
         icon={<Clock className="h-5 w-5" />}
       />
       <KpiCard
         title="Com resposta"
-        value={String(respondidas.items.length)}
+        value={String(porStatus.RESPONDIDA ?? 0)}
         icon={<AlertCircle className="h-5 w-5" />}
       />
       <KpiCard
         title="Adjudicadas"
-        value={String(adjudicadas.items.length)}
+        value={String(porStatus.ADJUDICADA ?? 0)}
         icon={<CheckCircle className="h-5 w-5" />}
       />
     </div>

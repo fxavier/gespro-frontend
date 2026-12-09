@@ -53,44 +53,25 @@ const FILTROS_DEFAULT: FiltroFornecedorUrl = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function FornecedoresKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
-  const [todos, ativos, inativos] = await Promise.all([
-    runWithTenantContext({ tenantId, userId }, () =>
-      fornecedorService.listar({ take: 1, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-    ),
-    runWithTenantContext({ tenantId, userId }, () =>
-      fornecedorService.listar({ status: 'ATIVO', take: 1, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-    ),
-    runWithTenantContext({ tenantId, userId }, () =>
-      fornecedorService.listar({ status: 'INATIVO', take: 1, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-    ),
-  ]);
-
-  // Para contar correctamente, fazemos take: 1000 (ou usamos a paginação sem cursor)
-  // Simplificado: usar items retornados para estimar (pode ser implementado com countQuery no service)
-  const totalResult = await runWithTenantContext({ tenantId, userId }, () =>
-    fornecedorService.listar({ take: 1000, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-  );
-  const ativosResult = await runWithTenantContext({ tenantId, userId }, () =>
-    fornecedorService.listar({ status: 'ATIVO', take: 1000, orderBy: 'nome', orderDir: 'asc' }, { tenantId, userId })
-  );
-
-  const totalCompras = totalResult.items.reduce((sum, f) => sum + f.totalCompras, 0);
+  const ctx = { tenantId, userId };
+  const kpis = await runWithTenantContext(ctx, () => fornecedorService.kpisFornecedores(ctx));
+  const totalCompras = kpis.totalCompras.toNumber();
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard
         title="Total de Fornecedores"
-        value={String(totalResult.items.length)}
+        value={String(kpis.total)}
         icon={<Building className="h-5 w-5" />}
       />
       <KpiCard
         title="Fornecedores Activos"
-        value={String(ativosResult.items.length)}
+        value={String(kpis.ativos)}
         icon={<CheckCircle className="h-5 w-5" />}
       />
       <KpiCard
         title="Fornecedores Preferenciais"
-        value={String(totalResult.items.filter(f => f.classificacao === 'PREFERENCIAL').length)}
+        value={String(kpis.preferenciais)}
         icon={<Users className="h-5 w-5" />}
       />
       <KpiCard
