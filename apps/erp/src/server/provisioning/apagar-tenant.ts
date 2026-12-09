@@ -12,6 +12,9 @@ import type { Prisma } from '@prisma/client';
  * ainda referenciadas (23503) ficam para a seguinte, dentro de um SAVEPOINT. Sem progresso numa
  * passagem inteira ⇒ lança, e o chamador desfaz tudo.
  *
+ * O trilho (`AuditLog`) é append-only na base (#749): abre-se aqui a única passagem de produção para o
+ * apagar — só DELETE, só deste tenant, só nesta transacção — e fecha-se logo a seguir.
+ *
  * Mesmo algoritmo do `limparTenant` dos E2E (`e2e/helpers/db.ts`, oráculo #373), que corre por
  * `pg` fora da app e não pode importar isto.
  *
@@ -25,6 +28,8 @@ export async function apagarTenantEmTx(
   const somar = (tabela: string, n: number) => {
     if (n > 0) apagadas[tabela] = (apagadas[tabela] ?? 0) + n;
   };
+
+  await tx.$executeRaw`SELECT set_config('gespro.apagar_trilho_do_tenant', ${tenantId}, true)`;
 
   somar(
     'UserRole',
@@ -66,6 +71,7 @@ export async function apagarTenantEmTx(
     }
     pendentes = bloqueadas;
   }
+  await tx.$executeRaw`SELECT set_config('gespro.apagar_trilho_do_tenant', '', true)`;
 
   somar('Tenant', await tx.$executeRaw`DELETE FROM "Tenant" WHERE id = ${tenantId}`);
   return apagadas;

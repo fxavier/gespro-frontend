@@ -78,7 +78,9 @@ model RolePermission {
   @@index([permissionId])
 }
 
-// Trilho de auditoria — append-only.
+// Trilho de auditoria — append-only, imposto na base por trigger (#749, migração
+// `*_auditlog_append_only`): UPDATE e TRUNCATE nunca; DELETE só por `apagarTenantEmTx`.
+// Consequência: um `User` com trilho não se apaga (o SET NULL da FK é um UPDATE).
 // `requestId` e `keycloakSub` acrescentados a pedido do w8-auditoria
 // (execucao-paralela-w8.md §4, conflito 2): correlação com o trilho de
 // autenticação do Keycloak (ADR-0011/0015) e com os logs estruturados.
