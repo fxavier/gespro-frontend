@@ -9,7 +9,7 @@ import { Plus } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarAusenciasPagina, listarFolhasDosMesesDasAusencias } from '@/server/services/pessoas-projetos/rh.service';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Button } from '@/components/ui/button';
 import { PageHeader, FilterBar, TableSkeleton } from '@/components/patterns';
@@ -43,36 +43,12 @@ async function AusenciasTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.ausencia.findMany({
-      where: {
-        tenantId,
-        ...(filtros.status ? { status: filtros.status as never } : {}),
-      },
-      include: {
-        colaborador: { select: { nome: true } },
-      },
-      orderBy: { dataInicio: 'desc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarAusenciasPagina(filtros, ctx));
 
   // #94 — aprovar uma ausência de um mês com folha já criada obriga a recalcular essa folha.
   const pendentes = rows.filter((a) => a.status === 'PENDENTE');
   const folhas = pendentes.length
-    ? await runWithTenantContext(ctx, () =>
-        prisma.folhaPagamento.findMany({
-          where: {
-            tenantId,
-            OR: pendentes.map((a) => ({
-              anoReferencia: a.dataInicio.getUTCFullYear(),
-              mesReferencia: a.dataInicio.getUTCMonth() + 1,
-            })),
-          },
-          select: { anoReferencia: true, mesReferencia: true },
-        })
-      )
+    ? await runWithTenantContext(ctx, () => listarFolhasDosMesesDasAusencias(pendentes, ctx))
     : [];
   const mesesComFolha = new Set(folhas.map((f) => `${f.anoReferencia}-${f.mesReferencia}`));
 

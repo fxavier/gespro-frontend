@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { CheckCircle2, Circle } from 'lucide-react';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { assinaturaService } from '@/server/services/plataforma/assinatura.service';
-import { prismaBase } from '@/server/db/client';
+import { contagensOnboarding } from '@/server/services/plataforma/analytics.service';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -48,12 +48,7 @@ export async function ChecklistOnboarding({
   if (!assinatura) return null;
   if (!forcar && assinatura.estado !== 'TRIAL') return null;
 
-  const [clientes, produtos, faturas, utilizadores] = await Promise.all([
-    prismaBase.cliente.count({ where: { tenantId } }),
-    prismaBase.produto.count({ where: { tenantId } }),
-    prismaBase.fatura.count({ where: { tenantId } }),
-    prismaBase.user.count({ where: { tenantId, deletedAt: null } }),
-  ]);
+  const { clientes, produtos, faturas, utilizadores } = await contagensOnboarding({ tenantId, userId });
 
   const passos = [
     {

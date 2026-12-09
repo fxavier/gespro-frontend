@@ -19,8 +19,11 @@ import { atividadeService } from '@/server/services/operacoes/atividade.service'
 import { motoristaService } from '@/server/services/operacoes/motorista.service';
 import { entregaService } from '@/server/services/operacoes/entrega.service';
 import { abastecimentoService } from '@/server/services/operacoes/abastecimento.service';
-import { gerarAlertasDocumentos, gerarAlertasManutencao } from '@/server/services/operacoes/alertas.service';
-import { prisma } from '@/server/db/client';
+import {
+  gerarAlertasDocumentos,
+  gerarAlertasManutencao,
+  lerDadosAlertasPainel,
+} from '@/server/services/operacoes/alertas.service';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader, KpiCard, StatusBadge, EmptyState } from '@/components/patterns';
@@ -65,31 +68,8 @@ async function TransporteKpis({ tenantId, userId }: { tenantId: string; userId: 
   const custoCombustivel = abastecimentosResult.items.reduce((sum, a) => sum + parseFloat(a.valorTotal), 0);
 
   // Alertas operacionais — requere documentos; buscar viaturas com documentos
-  const viaturasComDocs = await runWithTenantContext(ctx, async () =>
-    prisma.viatura.findMany({
-      where: { tenantId },
-      select: {
-        id: true, matricula: true, marca: true, modelo: true,
-        documentos: { select: { id: true, tipo: true, numero: true, dataValidade: true, estado: true } },
-      },
-    })
-  );
-
-  const motoristasComDocs = await runWithTenantContext(ctx, async () =>
-    prisma.motorista.findMany({
-      where: { tenantId },
-      select: {
-        id: true, nomeCompleto: true,
-        documentos: { select: { id: true, tipo: true, numero: true, dataValidade: true, estado: true } },
-      },
-    })
-  );
-
-  const manutencoesParaAlerta = await runWithTenantContext(ctx, async () =>
-    prisma.manutencaoViatura.findMany({
-      where: { tenantId },
-      select: { id: true, viaturaId: true, tipo: true, proximaManutencaoData: true },
-    })
+  const { viaturasComDocs, motoristasComDocs, manutencoesParaAlerta } = await runWithTenantContext(ctx, () =>
+    lerDadosAlertasPainel(ctx),
   );
 
   const alertasDocumentos = gerarAlertasDocumentos(

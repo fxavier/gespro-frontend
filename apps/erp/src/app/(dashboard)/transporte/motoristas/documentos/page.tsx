@@ -3,11 +3,10 @@
  * Vista global de todos os documentos, ordenados por criticidade.
  */
 
-import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { FileText, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
-import { auth } from '@/lib/auth';
-import { prismaBase } from '@/server/db/client';
+import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
+import { listarDocumentosMotoristasPagina } from '@/server/services/operacoes/motorista.service';
 import { EstadoDocumento } from '@prisma/client';
 import { PageHeader } from '@/components/patterns';
 import { Badge } from '@/components/ui/badge';
@@ -43,26 +42,9 @@ const ESTADO_ORDER: Record<EstadoDocumento, number> = {
 };
 
 export default async function DocumentosMotoristasPage() {
-  const session = await auth();
-  if (!session?.user) redirect('/auth/login');
+  const { tenantId, userId } = await exigirSessaoDeTenant();
 
-  const { tenantId } = session.user;
-
-  const documentos = await prismaBase.documentoMotorista.findMany({
-    where: { tenantId },
-    select: {
-      id: true,
-      tipo: true,
-      numero: true,
-      dataEmissao: true,
-      dataValidade: true,
-      entidadeEmissora: true,
-      estado: true,
-      motoristaId: true,
-      motorista: { select: { nomeCompleto: true } },
-    },
-    orderBy: { dataValidade: 'asc' },
-  });
+  const documentos = await listarDocumentosMotoristasPagina({ tenantId, userId });
 
   const sorted = [...documentos].sort(
     (a, b) => ESTADO_ORDER[a.estado] - ESTADO_ORDER[b.estado]

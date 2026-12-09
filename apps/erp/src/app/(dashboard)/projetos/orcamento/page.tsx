@@ -9,7 +9,7 @@ import { Plus } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarOrcamentosPagina } from '@/server/services/pessoas-projetos/projetos.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader, FilterBar, TableSkeleton } from '@/components/patterns';
 import type { FilterConfig } from '@/components/patterns';
@@ -39,23 +39,7 @@ async function OrcamentosTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.orcamentoProjeto.findMany({
-      where: {
-        tenantId,
-        ...(filtros.status ? { status: filtros.status as never } : {}),
-        ...(filtros.q
-          ? { projeto: { nome: { contains: filtros.q, mode: 'insensitive' as const } } }
-          : {}),
-      },
-      include: {
-        projeto: { select: { nome: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarOrcamentosPagina(filtros, ctx));
 
   const data: OrcamentoRow[] = rows.map((o) => ({
     id: o.id,

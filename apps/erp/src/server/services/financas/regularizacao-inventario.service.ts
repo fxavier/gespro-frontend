@@ -587,3 +587,21 @@ export async function obterRegularizacaoDoPeriodo(periodoId: string, ctx: Ctx) {
     include: { linhas: { orderBy: { produtoSku: 'asc' } } },
   });
 }
+
+// ── Leituras das páginas (#746 — movidas tal e qual das page.tsx) ─────────────
+
+/** `/contabilidade/regularizacao-inventario/[periodoId]` — o período, ou `null`. */
+export async function obterPeriodoDaRegularizacao(periodoId: string, ctx: Ctx) {
+  return prismaBase.periodoContabil.findFirst({
+    where: { id: periodoId, tenantId: ctx.tenantId },
+    select: { id: true, codigo: true, estado: true, dataInicio: true, dataFim: true },
+  });
+}
+
+/** `/contabilidade/regularizacao-inventario/[periodoId]/estornar` — o código do período, ou `null`. */
+export async function obterCodigoPeriodoDaRegularizacao(periodoId: string, ctx: Ctx) {
+  return prismaBase.periodoContabil.findFirst({
+    where: { id: periodoId, tenantId: ctx.tenantId },
+    select: { codigo: true },
+  });
+}

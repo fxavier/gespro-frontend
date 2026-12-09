@@ -9,7 +9,7 @@ import { Plus, Factory, Clock } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { kpisCapacidade, listarCentrosCapacidade } from '@/server/services/pessoas-projetos/producao.service';
 import { Button } from '@/components/ui/button';
 import {
   PageHeader,
@@ -37,17 +37,8 @@ const FILTROS_DEFAULT: Filtro = { take: 25 };
 async function CapacidadeKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
 
-  const [totalCentros, centrosAtivos, operacoesEmCurso] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.centroTrabalho.count({ where: { tenantId } }),
-      prisma.centroTrabalho.count({ where: { tenantId, ativo: true } }),
-      prisma.operacaoOrdem.count({
-        where: {
-          tenantId,
-          status: 'EM_ANDAMENTO',
-        },
-      }),
-    ])
+  const { totalCentros, centrosAtivos, operacoesEmCurso } = await runWithTenantContext(ctx, () =>
+    kpisCapacidade(ctx),
   );
 
   return (
@@ -70,35 +61,7 @@ async function CapacidadeTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.centroTrabalho.findMany({
-      where: {
-        tenantId,
-        ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
-        ...(filtros.ativo !== undefined ? { ativo: filtros.ativo === 'true' } : {}),
-        ...(filtros.q
-          ? {
-              OR: [
-                { nome: { contains: filtros.q, mode: 'insensitive' as const } },
-                { codigo: { contains: filtros.q, mode: 'insensitive' as const } },
-              ],
-            }
-          : {}),
-      },
-      select: {
-        id: true,
-        codigo: true,
-        nome: true,
-        tipo: true,
-        capacidadeHorasDia: true,
-        custoHora: true,
-        ativo: true,
-      },
-      orderBy: { nome: 'asc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarCentrosCapacidade(filtros, ctx));
 
   const data: CentroRow[] = rows.map((c) => ({
     id: c.id,

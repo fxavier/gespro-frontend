@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { obterRoteiroDetalhe } from '@/server/services/pessoas-projetos/producao.service';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { TRANSICOES_ROTEIRO } from '@/server/services/pessoas-projetos/producao.interface';
 import { formatMZN } from '@/lib/format-currency';
@@ -42,18 +42,7 @@ export default async function RoteiroDetalhePage({ params }: Props) {
   const ctx = { tenantId, userId };
   const permissoes = await permissoesDoPedido();
 
-  const roteiro = await runWithTenantContext(ctx, () =>
-    prisma.roteiro.findFirst({
-      where: { id, tenantId },
-      include: {
-        estruturaProduto: { select: { codigo: true, nome: true } },
-        operacoes: {
-          orderBy: { sequencia: 'asc' },
-          include: { centroTrabalho: { select: { nome: true } } },
-        },
-      },
-    }),
-  );
+  const roteiro = await runWithTenantContext(ctx, () => obterRoteiroDetalhe(id, ctx));
   if (!roteiro) notFound();
 
   const alvo = permissoes.has('producao:roteiros:update')

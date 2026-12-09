@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarColaboradoresParaNovoPeriodoFerias } from '@/server/services/pessoas-projetos/rh.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/patterns';
 import { NovoPeriodoFeriasForm } from './_components/novo-periodo-ferias-form';
@@ -17,12 +17,7 @@ export default async function NovoPeriodoFeriasPage() {
   const { tenantId, id: userId } = session.user;
 
   const colaboradores = await runWithTenantContext({ tenantId, userId }, () =>
-    prisma.colaborador.findMany({
-      where: { tenantId, deletedAt: null },
-      orderBy: { nome: 'asc' },
-      take: 50,
-      select: { id: true, codigo: true, nome: true },
-    })
+    listarColaboradoresParaNovoPeriodoFerias({ tenantId, userId }),
   );
 
   return (

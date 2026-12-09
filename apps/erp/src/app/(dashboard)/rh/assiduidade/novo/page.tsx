@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarColaboradoresActivosParaEscolha } from '@/server/services/pessoas-projetos/rh.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/patterns';
 import NovaAssiduidadeForm from './_components/nova-assiduidade-form';
@@ -17,13 +17,7 @@ export default async function NovaAssiduidadePage() {
   const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
 
-  const colaboradores = await runWithTenantContext(ctx, () =>
-    prisma.colaborador.findMany({
-      where: { tenantId, status: 'ACTIVO' },
-      select: { id: true, nome: true, codigo: true },
-      orderBy: { nome: 'asc' },
-    })
-  );
+  const colaboradores = await runWithTenantContext(ctx, () => listarColaboradoresActivosParaEscolha(ctx));
 
   return (
     <div className="p-6 space-y-6">

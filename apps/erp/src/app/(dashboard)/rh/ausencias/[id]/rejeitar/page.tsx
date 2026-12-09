@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { obterAusenciaParaRejeitar } from '@/server/services/pessoas-projetos/rh.service';
 import { formatarData } from '@/lib/format-date';
 import { Button } from '@/components/ui/button';
 import { PageHeader, StatusBadge } from '@/components/patterns';
@@ -18,17 +18,7 @@ export default async function RejeitarAusenciaPage({ params }: { params: Promise
   const { id } = await params;
 
   const ausencia = await runWithTenantContext({ tenantId, userId }, () =>
-    prisma.ausencia.findFirst({
-      where: { id, tenantId },
-      select: {
-        id: true,
-        status: true,
-        dataInicio: true,
-        dataFim: true,
-        diasAusencia: true,
-        colaborador: { select: { nome: true } },
-      },
-    })
+    obterAusenciaParaRejeitar(id, { tenantId, userId }),
   );
   if (!ausencia) notFound();
 

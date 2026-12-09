@@ -8,7 +8,7 @@ import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { listarProdutos } from '@/server/services/inventario/catalogo.service';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarRoteirosActivosParaEscolha } from '@/server/services/pessoas-projetos/producao.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/patterns';
 import NovaOrdemForm from './_components/nova-ordem-form';
@@ -22,11 +22,7 @@ export default async function NovaOrdemPage() {
   // #265: o produto escolhe-se num `ComboboxRemoto` — primeira página aqui, o resto pela pesquisa.
   const [roteiros, produtos] = await runWithTenantContext(ctx, () =>
     Promise.all([
-      prisma.roteiro.findMany({
-        where: { tenantId, status: 'ATIVO' },
-        select: { id: true, codigo: true, nome: true },
-        orderBy: { nome: 'asc' },
-      }),
+      listarRoteirosActivosParaEscolha(ctx),
       listarProdutos({ ativo: true, take: 20, orderBy: 'nome', orderDir: 'asc' }, ctx),
     ])
   );

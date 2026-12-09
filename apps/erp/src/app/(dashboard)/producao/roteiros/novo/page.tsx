@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarOpcoesNovoRoteiro } from '@/server/services/pessoas-projetos/producao.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/patterns';
 import NovoRoteiroForm from './_components/novo-roteiro-form';
@@ -17,20 +17,7 @@ export default async function NovoRoteiroPage() {
   const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
 
-  const [estruturas, centrosTrabalho] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.estruturaProduto.findMany({
-        where: { tenantId },
-        select: { id: true, codigo: true, nome: true },
-        orderBy: { nome: 'asc' },
-      }),
-      prisma.centroTrabalho.findMany({
-        where: { tenantId, ativo: true },
-        select: { id: true, codigo: true, nome: true },
-        orderBy: { nome: 'asc' },
-      }),
-    ])
-  );
+  const [estruturas, centrosTrabalho] = await runWithTenantContext(ctx, () => listarOpcoesNovoRoteiro(ctx));
 
   return (
     <div className="p-6 space-y-6">

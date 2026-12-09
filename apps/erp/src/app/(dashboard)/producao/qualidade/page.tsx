@@ -7,7 +7,7 @@ import { Suspense } from 'react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { kpisQualidade, listarQualidadeOrdens } from '@/server/services/pessoas-projetos/producao.service';
 import {
   PageHeader,
   FilterBar,
@@ -30,13 +30,7 @@ const FILTROS_DEFAULT: Filtro = { take: 25 };
 async function QualidadeKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
 
-  const [concluidas, emProducao, totalOrdens] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.ordemProducao.count({ where: { tenantId, status: 'CONCLUIDA' } }),
-      prisma.ordemProducao.count({ where: { tenantId, status: 'EM_PRODUCAO' } }),
-      prisma.ordemProducao.count({ where: { tenantId, status: { notIn: ['CANCELADA'] } } }),
-    ])
-  );
+  const { concluidas, emProducao, totalOrdens } = await runWithTenantContext(ctx, () => kpisQualidade(ctx));
 
   const taxaConclusao = totalOrdens > 0 ? Math.round((concluidas / totalOrdens) * 100) : 0;
 
@@ -60,27 +54,7 @@ async function QualidadeTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.ordemProducao.findMany({
-      where: {
-        tenantId,
-        ...(filtros.status ? { status: filtros.status as never } : { status: { in: ['CONCLUIDA', 'EM_PRODUCAO', 'PAUSADA'] } }),
-      },
-      select: {
-        id: true,
-        numero: true,
-        nomeProduto: true,
-        quantidade: true,
-        progresso: true,
-        qualidadeAprovada: true,
-        status: true,
-        dataFimReal: true,
-      },
-      orderBy: { dataFimReal: 'desc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarQualidadeOrdens(filtros, ctx));
 
   const data: QualidadeRow[] = rows.map((o) => ({
     id: o.id,
