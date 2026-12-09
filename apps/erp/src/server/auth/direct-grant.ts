@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { logger } from '@/server/observability/logger';
-import { kcConfig, procurarPorEmail } from './keycloak';
+import { kcConfig, procurarPorEmail, TECTO_OIDC_MS } from './keycloak';
 
 /**
  * Direct Access Grant — ADR-0029.
@@ -154,6 +154,7 @@ export async function autenticarPorPalavraPasse(
   try {
     res = await fetch(`${cfg.issuerInterno}/protocol/openid-connect/token`, {
       method: 'POST',
+      signal: AbortSignal.timeout(TECTO_OIDC_MS),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       // Nada daqui vai para log. O `URLSearchParams` fica confinado a esta chamada.
       body: new URLSearchParams({
