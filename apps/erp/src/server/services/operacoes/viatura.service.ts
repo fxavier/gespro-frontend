@@ -2,7 +2,7 @@
 // Implementa IViaturaService + CRUD de Motorista sobre Prisma.
 
 import 'server-only';
-import { prisma } from '@/server/db/client';
+import { prisma, prismaBase } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { transitar, assertTenant } from './_helpers';
@@ -10,6 +10,7 @@ import { TRANSICOES_VIATURA } from './viatura.interface';
 import { calcularEstadoDocumento } from './alocacao.service';
 import type { IViaturaService, EstadoViatura, ViaturaDetalhe, ViaturaResumo, DocumentoViaturaRef, ManutencaoViaturaRef, ChecklistRef } from './viatura.interface';
 import type { Ctx, PaginatedResult } from '@/server/services/types';
+import type { TipoManutencaoViatura } from '@prisma/client';
 import type { CriarViaturaInput, AtualizarViaturaInput, FiltrarViaturasInput, CriarDocumentoViaturaInput, CriarManutencaoViaturaInput, CriarChecklistInput } from '@/lib/validations/transporte';
 
 // ============================================================
@@ -340,3 +341,120 @@ export const viaturaService: IViaturaService = {
   registarManutencao,
   registarChecklist,
 };
+
+// ============================================================
+// Leituras das páginas de manutenção e documentos (#746 — movidas tal e qual das page.tsx)
+// Usam o cliente cru (`prismaBase`), como as páginas usavam, com `tenantId` explícito.
+// ============================================================
+
+/** `/transporte/manutencao` — base dos KPIs (as 500 intervenções mais recentes). */
+export async function listarManutencoesParaKpis(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prismaBase.manutencaoViatura.findMany({
+    where: { tenantId },
+    select: {
+      id: true,
+      tipo: true,
+      custo: true,
+      proximaManutencaoData: true,
+    },
+    orderBy: { data: 'desc' },
+    take: 500,
+  });
+}
+
+/** `/transporte/manutencao` — tabela (pede `take + 1` para saber se há mais). */
+export async function listarManutencoesPagina(
+  filtros: {
+    q?: string;
+    tipo?: string;
+    take: number;
+    cursor?: string;
+    orderBy: 'data' | 'createdAt';
+    order: 'asc' | 'desc';
+  },
+  ctx: Ctx,
+) {
+  const { tenantId } = ctx;
+  const tipoFiltro = filtros.tipo as TipoManutencaoViatura | undefined;
+
+  const take = filtros.take + 1;
+  const cursor = filtros.cursor ? { id: filtros.cursor } : undefined;
+
+  return prismaBase.manutencaoViatura.findMany({
+    where: {
+      tenantId,
+      ...(tipoFiltro ? { tipo: tipoFiltro } : {}),
+      ...(filtros.q
+        ? {
+            OR: [
+              { descricao: { contains: filtros.q, mode: 'insensitive' as const } },
+              { viatura: { matricula: { contains: filtros.q, mode: 'insensitive' as const } } },
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      viaturaId: true,
+      tipo: true,
+      data: true,
+      quilometragem: true,
+      descricao: true,
+      custo: true,
+      proximaManutencaoData: true,
+      viatura: { select: { matricula: true } },
+    },
+    orderBy: { [filtros.orderBy]: filtros.order },
+    take,
+    ...(cursor ? { skip: 1, cursor } : {}),
+  });
+}
+
+/** `/transporte/manutencao/[id]` — a intervenção, ou `null`. */
+export async function obterManutencaoViaturaDetalhe(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prismaBase.manutencaoViatura.findFirst({
+    where: { id, tenantId },
+    select: {
+      id: true,
+      viaturaId: true,
+      tipo: true,
+      data: true,
+      quilometragem: true,
+      criterio: true,
+      descricao: true,
+      fornecedor: true,
+      custo: true,
+      pecasSubstituidas: true,
+      responsavel: true,
+      proximaManutencaoData: true,
+      proximaManutencaoKm: true,
+      proximaManutencaoCriterio: true,
+      createdAt: true,
+      viatura: {
+        select: { matricula: true, marca: true, modelo: true },
+      },
+    },
+  });
+}
+
+/** `/transporte/veiculos/documentos` — todos os documentos de viaturas do tenant. */
+export async function listarDocumentosViaturasPagina(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prismaBase.documentoViatura.findMany({
+    where: { tenantId },
+    select: {
+      id: true,
+      tipo: true,
+      numero: true,
+      dataEmissao: true,
+      dataValidade: true,
+      entidadeEmissora: true,
+      estado: true,
+      viaturaId: true,
+      viatura: { select: { matricula: true, marca: true, modelo: true } },
+    },
+    orderBy: { dataValidade: 'asc' },
+  });
+}

@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { obterEstruturaComComponentes, obterProdutoDaEstrutura } from '@/server/services/pessoas-projetos/producao.service';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { TRANSICOES_BOM } from '@/server/services/pessoas-projetos/producao.interface';
 import { formatMZN, formatNumero } from '@/lib/format-currency';
@@ -42,17 +42,10 @@ export default async function EstruturaDetalhePage({ params }: Props) {
   const ctx = { tenantId, userId };
   const permissoes = await permissoesDoPedido();
 
-  const bom = await runWithTenantContext(ctx, () =>
-    prisma.estruturaProduto.findFirst({
-      where: { id, tenantId },
-      include: { componentes: { orderBy: { nivel: 'asc' } } },
-    }),
-  );
+  const bom = await runWithTenantContext(ctx, () => obterEstruturaComComponentes(id, ctx));
   if (!bom) notFound();
 
-  const produto = await runWithTenantContext(ctx, () =>
-    prisma.produto.findFirst({ where: { id: bom.produtoId, tenantId }, select: { sku: true, nome: true } }),
-  );
+  const produto = await runWithTenantContext(ctx, () => obterProdutoDaEstrutura(bom.produtoId, ctx));
 
   const alvo = permissoes.has('producao:bom:update')
     ? alvoActivarDesactivar(TRANSICOES_BOM, bom.status)

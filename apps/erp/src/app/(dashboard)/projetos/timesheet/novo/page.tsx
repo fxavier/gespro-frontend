@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarOpcoesNovoTimesheet } from '@/server/services/pessoas-projetos/projetos.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/patterns';
 import NovoTimesheetForm from './_components/novo-timesheet-form';
@@ -17,20 +17,7 @@ export default async function NovoTimesheetPage() {
   const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
 
-  const [projetos, colaboradores] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.projeto.findMany({
-        where: { tenantId },
-        select: { id: true, nome: true, codigo: true },
-        orderBy: { nome: 'asc' },
-      }),
-      prisma.colaborador.findMany({
-        where: { tenantId, status: 'ACTIVO' },
-        select: { id: true, nome: true, codigo: true },
-        orderBy: { nome: 'asc' },
-      }),
-    ])
-  );
+  const [projetos, colaboradores] = await runWithTenantContext(ctx, () => listarOpcoesNovoTimesheet(ctx));
 
   return (
     <div className="p-6 space-y-6">

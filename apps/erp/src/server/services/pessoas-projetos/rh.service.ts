@@ -945,3 +945,283 @@ export const FormacaoService = {
     return formacao;
   },
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Leituras das páginas de RH (#746 — movidas tal e qual das page.tsx)
+// ─────────────────────────────────────────────────────────────────────────────
+
+type FiltroPaginaCursor = { cursor?: string; take: number };
+
+/** Colaboradores activos para escolher num formulário (assiduidade, avaliação, formação). */
+export async function listarColaboradoresActivosParaEscolha(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.colaborador.findMany({
+    where: { tenantId, status: 'ACTIVO' },
+    select: { id: true, nome: true, codigo: true },
+    orderBy: { nome: 'asc' },
+  });
+}
+
+/** `/rh` — KPIs do painel. */
+export async function kpisPainelRh(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const hoje = new Date();
+
+  const [
+    totalColaboradores,
+    activos,
+    inactivos,
+    feriasPendentes,
+    avaliacoesPendentes,
+    ausenciasHoje,
+  ] = await Promise.all([
+    prisma.colaborador.count({ where: { tenantId } }),
+    prisma.colaborador.count({ where: { tenantId, status: 'ACTIVO' } }),
+    prisma.colaborador.count({ where: { tenantId, status: { not: 'ACTIVO' } } }),
+    prisma.solicitacaoFerias.count({
+      where: { tenantId, status: 'PENDENTE' },
+    }),
+    prisma.avaliacao.count({
+      where: { tenantId, status: 'PENDENTE' },
+    }),
+    prisma.ausencia.count({
+      where: {
+        tenantId,
+        dataInicio: { lte: hoje },
+        dataFim: { gte: hoje },
+      },
+    }),
+  ]);
+  return { totalColaboradores, activos, inactivos, feriasPendentes, avaliacoesPendentes, ausenciasHoje };
+}
+
+/** `/rh` — os cinco colaboradores activos mais recentes. */
+export async function listarColaboradoresRecentes(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.colaborador.findMany({
+    where: { tenantId, status: 'ACTIVO' },
+    select: {
+      id: true,
+      nome: true,
+      codigo: true,
+      cargo: { select: { nome: true } },
+      departamento: { select: { nome: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+  });
+}
+
+/** `/rh/assiduidade` — KPIs do mês corrente. */
+export async function kpisAssiduidadeMes(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const hoje = new Date();
+  const inicioPeriodo = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+
+  const [totalMes, normais, ausencias] = await Promise.all([
+    prisma.registoAssiduidade.count({
+      where: { tenantId, data: { gte: inicioPeriodo } },
+    }),
+    prisma.registoAssiduidade.count({
+      where: { tenantId, tipo: 'NORMAL', data: { gte: inicioPeriodo } },
+    }),
+    prisma.registoAssiduidade.count({
+      where: { tenantId, tipo: 'AUSENCIA', data: { gte: inicioPeriodo } },
+    }),
+  ]);
+  return { totalMes, normais, ausencias };
+}
+
+/** `/producao/mao-obra` — KPIs (presenças de hoje, colaboradores activos). */
+export async function kpisMaoObra(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
+  const amanha = new Date(hoje);
+  amanha.setDate(amanha.getDate() + 1);
+
+  const [presencasHoje, totalColaboradores] = await Promise.all([
+    prisma.registoAssiduidade.count({
+      where: { tenantId, data: { gte: hoje, lt: amanha } },
+    }),
+    prisma.colaborador.count({
+      where: { tenantId, status: 'ACTIVO' },
+    }),
+  ]);
+  return { presencasHoje, totalColaboradores };
+}
+
+/** `/producao/mao-obra` — tabela de registos de assiduidade. */
+export async function listarAssiduidadeMaoObra(filtros: FiltroPaginaCursor & { tipo?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.registoAssiduidade.findMany({
+    where: {
+      tenantId,
+      ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
+    },
+    select: {
+      id: true,
+      data: true,
+      tipo: true,
+      horasTrabalhadas: true,
+      horasExtras: true,
+      atrasos: true,
+      colaborador: { select: { nome: true } },
+    },
+    orderBy: { data: 'desc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/rh/ausencias/[id]/rejeitar` — a ausência, ou `null`. */
+export async function obterAusenciaParaRejeitar(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.ausencia.findFirst({
+    where: { id, tenantId },
+    select: {
+      id: true,
+      status: true,
+      dataInicio: true,
+      dataFim: true,
+      diasAusencia: true,
+      colaborador: { select: { nome: true } },
+    },
+  });
+}
+
+/** `/rh/ausencias` — tabela. */
+export async function listarAusenciasPagina(filtros: FiltroPaginaCursor & { status?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.ausencia.findMany({
+    where: {
+      tenantId,
+      ...(filtros.status ? { status: filtros.status as never } : {}),
+    },
+    include: {
+      colaborador: { select: { nome: true } },
+    },
+    orderBy: { dataInicio: 'desc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/**
+ * `/rh/ausencias` (#94) — folhas já criadas nos meses das ausências pendentes (aprovar uma
+ * ausência de um mês com folha obriga a recalcular essa folha).
+ */
+export async function listarFolhasDosMesesDasAusencias(pendentes: Array<{ dataInicio: Date }>, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.folhaPagamento.findMany({
+    where: {
+      tenantId,
+      OR: pendentes.map((a) => ({
+        anoReferencia: a.dataInicio.getUTCFullYear(),
+        mesReferencia: a.dataInicio.getUTCMonth() + 1,
+      })),
+    },
+    select: { anoReferencia: true, mesReferencia: true },
+  });
+}
+
+/** `/rh/documentos` — tabela. */
+export async function listarDocumentosColaboradoresPagina(filtros: FiltroPaginaCursor & { tipo?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.documentoColaborador.findMany({
+    where: {
+      tenantId,
+      ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
+    },
+    select: {
+      id: true,
+      tipo: true,
+      nome: true,
+      dataUpload: true,
+      colaborador: { select: { nome: true } },
+    },
+    orderBy: { dataUpload: 'desc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/rh/ferias/[id]/rejeitar` — a solicitação, ou `null`. */
+export async function obterSolicitacaoFeriasParaRejeitar(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.solicitacaoFerias.findFirst({
+    where: { id, tenantId },
+    select: {
+      id: true,
+      status: true,
+      dataInicio: true,
+      dataFim: true,
+      diasSolicitados: true,
+      ferias: { select: { colaborador: { select: { nome: true } } } },
+    },
+  });
+}
+
+/** `/rh/ferias/nova` — períodos aquisitivos para escolher. */
+export async function listarPeriodosFeriasParaEscolha(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.ferias.findMany({
+    where: { tenantId },
+    select: {
+      id: true,
+      periodoAquisitivoInicio: true,
+      periodoAquisitivoFim: true,
+      diasDisponiveis: true,
+      diasUsados: true,
+      colaborador: { select: { nome: true, codigo: true } },
+    },
+    orderBy: { periodoAquisitivoInicio: 'desc' },
+  });
+}
+
+/** `/rh/ferias` — tabela de solicitações. */
+export async function listarSolicitacoesFeriasPagina(filtros: FiltroPaginaCursor & { status?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.solicitacaoFerias.findMany({
+    where: {
+      tenantId,
+      ...(filtros.status ? { status: filtros.status as never } : {}),
+    },
+    select: {
+      id: true,
+      dataInicio: true,
+      dataFim: true,
+      diasSolicitados: true,
+      tipo: true,
+      status: true,
+      solicitadoPorId: true,
+      ferias: {
+        select: {
+          colaborador: { select: { nome: true } },
+        },
+      },
+    },
+    orderBy: { dataSolicitacao: 'desc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/rh/ferias/periodos/novo` — primeira página de colaboradores (não apagados). */
+export async function listarColaboradoresParaNovoPeriodoFerias(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.colaborador.findMany({
+    where: { tenantId, deletedAt: null },
+    orderBy: { nome: 'asc' },
+    take: 50,
+    select: { id: true, codigo: true, nome: true },
+  });
+}
+
+/** `/rh/payroll/novo` — colaboradores activos (não apagados) a processar. */
+export async function contarColaboradoresActivosParaPayroll(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.colaborador.count({
+    where: { tenantId, status: 'ACTIVO', deletedAt: null },
+  });
+}

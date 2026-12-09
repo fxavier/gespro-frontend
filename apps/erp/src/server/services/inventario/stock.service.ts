@@ -813,6 +813,32 @@ export async function libertarStock(
   }
 }
 
+// ─── Entrada/baixa directa da UI (#746): a action chama estas, que abrem a tx ─
+// Mesmo cliente (`prisma`, estendido) que a action usava.
+
+export async function registarEntradaStockDirecta(data: EntradaStockInput, ctx: Ctx): Promise<MovimentoStockDto> {
+  return prisma.$transaction((_tx) => entradaStock(_tx as never, data, ctx));
+}
+
+export async function registarBaixaStockDirecta(data: BaixaStockInput, ctx: Ctx): Promise<MovimentoStockDto> {
+  return prisma.$transaction((_tx) => baixarStock(_tx as never, data, ctx));
+}
+
+// ─── Leituras de página (#746 — movidas tal e qual da page.tsx) ──────────────
+
+/** `/inventario/movimentacoes/[id]` — o movimento com produto e localizações, ou `null`. */
+export async function obterMovimentoDetalhe(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.movimentoStock.findFirst({
+    where: { id, tenantId },
+    include: {
+      produto: { select: { nome: true, sku: true } },
+      localizacaoOrigem: { select: { nome: true, codigo: true } },
+      localizacaoDestino: { select: { nome: true, codigo: true } },
+    },
+  });
+}
+
 // ─── Exportar como objecto de serviço ────────────────────────────────────────
 
 export const stockService: IStockService = {

@@ -15,42 +15,20 @@ import {
 } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { kpisPainelRh, listarColaboradoresRecentes } from '@/server/services/pessoas-projetos/rh.service';
 import { PageHeader, KpiCard } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
 
 async function RhKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const hoje = new Date();
-  const inicioPeriodo = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-
-  const [
+  const {
     totalColaboradores,
     activos,
     inactivos,
     feriasPendentes,
     avaliacoesPendentes,
     ausenciasHoje,
-  ] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.colaborador.count({ where: { tenantId } }),
-      prisma.colaborador.count({ where: { tenantId, status: 'ACTIVO' } }),
-      prisma.colaborador.count({ where: { tenantId, status: { not: 'ACTIVO' } } }),
-      prisma.solicitacaoFerias.count({
-        where: { tenantId, status: 'PENDENTE' },
-      }),
-      prisma.avaliacao.count({
-        where: { tenantId, status: 'PENDENTE' },
-      }),
-      prisma.ausencia.count({
-        where: {
-          tenantId,
-          dataInicio: { lte: hoje },
-          dataFim: { gte: hoje },
-        },
-      }),
-    ])
-  );
+  } = await runWithTenantContext(ctx, () => kpisPainelRh(ctx));
 
   const kpis = [
     { title: 'Total Colaboradores', value: String(totalColaboradores), icon: <Users className="h-4 w-4" /> },
@@ -72,20 +50,7 @@ async function RhKpis({ tenantId, userId }: { tenantId: string; userId: string }
 
 async function ColaboradoresRecentes({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const colaboradores = await runWithTenantContext(ctx, () =>
-    prisma.colaborador.findMany({
-      where: { tenantId, status: 'ACTIVO' },
-      select: {
-        id: true,
-        nome: true,
-        codigo: true,
-        cargo: { select: { nome: true } },
-        departamento: { select: { nome: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 5,
-    })
-  );
+  const colaboradores = await runWithTenantContext(ctx, () => listarColaboradoresRecentes(ctx));
 
   if (colaboradores.length === 0) return null;
 

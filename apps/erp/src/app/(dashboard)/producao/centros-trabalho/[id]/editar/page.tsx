@@ -8,7 +8,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { obterCentroTrabalho } from '@/server/services/pessoas-projetos/producao.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/patterns';
 import { CentroTrabalhoForm } from '../../_components/centro-trabalho-form';
@@ -21,9 +21,7 @@ export default async function EditarCentroTrabalhoPage({ params }: { params: Pro
   const { tenantId, id: userId } = session.user;
   const ctx = { tenantId, userId };
 
-  const centro = await runWithTenantContext(ctx, () =>
-    prisma.centroTrabalho.findFirst({ where: { id, tenantId } }),
-  );
+  const centro = await runWithTenantContext(ctx, () => obterCentroTrabalho(id, ctx));
   if (!centro) notFound();
 
   return (

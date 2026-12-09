@@ -10,7 +10,7 @@ import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { formatarData, formatarDataHora } from '@/lib/format-date';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { obterTimesheetDetalhe } from '@/server/services/pessoas-projetos/projetos.service';
 import { Button } from '@/components/ui/button';
 import { DetailShell, PageHeader, StatusBadge } from '@/components/patterns';
 import { DecisaoTimesheet } from './_components/decisao-timesheet';
@@ -22,25 +22,7 @@ export default async function TimesheetDetalhePage({ params }: { params: Promise
   const permissoes = await permissoesDoPedido();
 
   const ts = await runWithTenantContext({ tenantId, userId }, () =>
-    prisma.timesheet.findFirst({
-      where: { id, tenantId },
-      select: {
-        id: true,
-        data: true,
-        horaInicio: true,
-        horaFim: true,
-        duracaoHoras: true,
-        descricao: true,
-        tipo: true,
-        faturavel: true,
-        aprovado: true,
-        dataAprovacao: true,
-        motivoRejeicao: true,
-        projeto: { select: { id: true, codigo: true, nome: true } },
-        tarefa: { select: { id: true, codigo: true, titulo: true } },
-        colaborador: { select: { nome: true } },
-      },
-    }),
+    obterTimesheetDetalhe(id, { tenantId, userId }),
   );
   if (!ts) notFound();
 

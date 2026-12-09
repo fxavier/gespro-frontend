@@ -10,8 +10,7 @@ import { Plus, Clock } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
-import { AssiduidadeService } from '@/server/services/pessoas-projetos/rh.service';
+import { AssiduidadeService, kpisAssiduidadeMes } from '@/server/services/pessoas-projetos/rh.service';
 import { Button } from '@/components/ui/button';
 import {
   PageHeader,
@@ -35,22 +34,7 @@ const FILTROS_DEFAULT: Filtro = { take: 25 };
 
 async function AssiduidadeKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const hoje = new Date();
-  const inicioPeriodo = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-
-  const [totalMes, normais, ausencias] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.registoAssiduidade.count({
-        where: { tenantId, data: { gte: inicioPeriodo } },
-      }),
-      prisma.registoAssiduidade.count({
-        where: { tenantId, tipo: 'NORMAL', data: { gte: inicioPeriodo } },
-      }),
-      prisma.registoAssiduidade.count({
-        where: { tenantId, tipo: 'AUSENCIA', data: { gte: inicioPeriodo } },
-      }),
-    ])
-  );
+  const { totalMes, normais, ausencias } = await runWithTenantContext(ctx, () => kpisAssiduidadeMes(ctx));
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

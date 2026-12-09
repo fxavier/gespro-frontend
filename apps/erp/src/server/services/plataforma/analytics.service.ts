@@ -496,3 +496,22 @@ export const dashboardService: IDashboardService = {
     })(ctx.tenantId);
   },
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Checklist de primeiros passos (#746 — movida tal e qual de components/onboarding)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Contagens que decidem os passos do checklist de onboarding (spec 19, task 8.2): clientes,
+ * produtos, facturas e utilizadores não apagados do tenant. Cliente cru com `tenantId` explícito.
+ */
+export async function contagensOnboarding(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const [clientes, produtos, faturas, utilizadores] = await Promise.all([
+    prismaBase.cliente.count({ where: { tenantId } }),
+    prismaBase.produto.count({ where: { tenantId } }),
+    prismaBase.fatura.count({ where: { tenantId } }),
+    prismaBase.user.count({ where: { tenantId, deletedAt: null } }),
+  ]);
+  return { clientes, produtos, faturas, utilizadores };
+}

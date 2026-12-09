@@ -1,7 +1,6 @@
 'use server';
 // Actions de Inventário (WS A — Wave 2)
 // Mutações via createSafeAction; revalidate declarado por recurso.
-import { prisma } from '@/server/db/client';
 import { createSafeAction } from '@/server/safe-action';
 import {
   AtivoCreateSchema,
@@ -43,7 +42,11 @@ import { ativosService } from '@/server/services/inventario/ativos.service';
 import { catalogoProdutoService } from '@/server/services/inventario/catalogo.service';
 import { inventarioFisicoService } from '@/server/services/inventario/inventario-fisico.service';
 import { manutencaoService } from '@/server/services/inventario/manutencao.service';
-import { stockService } from '@/server/services/inventario/stock.service';
+import {
+  stockService,
+  registarEntradaStockDirecta,
+  registarBaixaStockDirecta,
+} from '@/server/services/inventario/stock.service';
 
 // ─── Catálogo de Produtos ─────────────────────────────────────────────────────
 
@@ -142,16 +145,14 @@ export const registarEntradaStockAction = createSafeAction({
   schema: EntradaStockSchema,
   permission: 'inventario:write',
   revalidate: { tags: ['stock'] },
-  handler: (data, ctx) =>
-    prisma.$transaction((_tx) => stockService.entradaStock(_tx as never, data, ctx)),
+  handler: (data, ctx) => registarEntradaStockDirecta(data, ctx),
 });
 
 export const registarBaixaStockAction = createSafeAction({
   schema: BaixaStockSchema,
   permission: 'inventario:write',
   revalidate: { tags: ['stock'] },
-  handler: (data, ctx) =>
-    prisma.$transaction((_tx) => stockService.baixarStock(_tx as never, data, ctx)),
+  handler: (data, ctx) => registarBaixaStockDirecta(data, ctx),
 });
 
 export const registarTransferenciaStockAction = createSafeAction({

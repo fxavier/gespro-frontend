@@ -36,6 +36,10 @@
  * vazio. Assim o oráculo não fixa nomes de serviços nem de funções: fixa que a pesquisa do
  * utilizador chega à base de dados. Também se dobram `@/lib/auth` (sessão) e `next/headers`.
  *
+ * Onde vive: em `src/app/__tests__/` e não em `(dashboard)/__tests__/` desde a #746, cujo critério é
+ * `@/server/db/client` não aparecer em `(dashboard)` nem em `components`. O duplo do cliente fica de
+ * propósito: dobrar os serviços deixaria de provar que o filtro chega à consulta.
+ *
  * ESTADO ESPERADO antes da implementação: RED nas páginas e regras acima.
  *
  * Escrito pelo verificador do nó A:filtros-enum-q-105-106; um agente de implementação que o
@@ -141,7 +145,7 @@ const PAGINAS: Pagina[] = [
   // Projectos
   {
     rota: 'projetos/lista',
-    importar: () => import('../projetos/lista/page'),
+    importar: () => import('../(dashboard)/projetos/lista/page'),
     filtros: [
       { chave: 'status', campo: 'Projeto.status', paridade: true },
       { chave: 'prioridade', campo: 'Projeto.prioridade' },
@@ -149,28 +153,28 @@ const PAGINAS: Pagina[] = [
   },
   {
     rota: 'projetos/marcos',
-    importar: () => import('../projetos/marcos/page'),
+    importar: () => import('../(dashboard)/projetos/marcos/page'),
     filtros: [{ chave: 'status', campo: 'Marco.status' }],
   },
   {
     rota: 'projetos/equipa',
-    importar: () => import('../projetos/equipa/page'),
+    importar: () => import('../(dashboard)/projetos/equipa/page'),
     filtros: [{ chave: 'status', campo: 'Equipa.status' }],
   },
   {
     rota: 'projetos/orcamento',
-    importar: () => import('../projetos/orcamento/page'),
+    importar: () => import('../(dashboard)/projetos/orcamento/page'),
     filtros: [{ chave: 'status', campo: 'OrcamentoProjeto.status', paridade: true }],
   },
   {
     rota: 'projetos/timesheet',
-    importar: () => import('../projetos/timesheet/page'),
+    importar: () => import('../(dashboard)/projetos/timesheet/page'),
     filtros: [{ chave: 'tipo', campo: 'Timesheet.tipo' }],
   },
   // Produção
   {
     rota: 'producao/ordens',
-    importar: () => import('../producao/ordens/page'),
+    importar: () => import('../(dashboard)/producao/ordens/page'),
     filtros: [
       { chave: 'status', campo: 'OrdemProducao.status' },
       { chave: 'prioridade', campo: 'OrdemProducao.prioridade' },
@@ -178,33 +182,33 @@ const PAGINAS: Pagina[] = [
   },
   {
     rota: 'producao/estrutura',
-    importar: () => import('../producao/estrutura/page'),
+    importar: () => import('../(dashboard)/producao/estrutura/page'),
     filtros: [{ chave: 'status', campo: 'EstruturaProduto.status', paridade: true }],
   },
   {
     rota: 'producao/roteiros',
-    importar: () => import('../producao/roteiros/page'),
+    importar: () => import('../(dashboard)/producao/roteiros/page'),
     filtros: [{ chave: 'status', campo: 'Roteiro.status', paridade: true }],
   },
   {
     rota: 'producao/capacidade',
-    importar: () => import('../producao/capacidade/page'),
+    importar: () => import('../(dashboard)/producao/capacidade/page'),
     filtros: [{ chave: 'tipo', campo: 'CentroTrabalho.tipo', paridade: true }],
   },
   // Transporte
   {
     rota: 'transporte/rotas',
-    importar: () => import('../transporte/rotas/page'),
+    importar: () => import('../(dashboard)/transporte/rotas/page'),
     filtros: [{ chave: 'estado', campo: 'Rota.estado' }],
   },
   {
     rota: 'transporte/motoristas',
-    importar: () => import('../transporte/motoristas/page'),
+    importar: () => import('../(dashboard)/transporte/motoristas/page'),
     filtros: [{ chave: 'estadoOperacional', campo: 'Motorista.estadoOperacional' }],
   },
   {
     rota: 'transporte/atividades',
-    importar: () => import('../transporte/atividades/page'),
+    importar: () => import('../(dashboard)/transporte/atividades/page'),
     filtros: [
       { chave: 'estado', campo: 'Atividade.estado' },
       { chave: 'prioridade', campo: 'Atividade.prioridade' },
@@ -213,17 +217,17 @@ const PAGINAS: Pagina[] = [
   },
   {
     rota: 'transporte/combustivel',
-    importar: () => import('../transporte/combustivel/page'),
+    importar: () => import('../(dashboard)/transporte/combustivel/page'),
     filtros: [{ chave: 'tipoCombustivel', campo: 'Abastecimento.tipoCombustivel' }],
   },
   {
     rota: 'transporte/manutencao',
-    importar: () => import('../transporte/manutencao/page'),
+    importar: () => import('../(dashboard)/transporte/manutencao/page'),
     filtros: [{ chave: 'tipo', campo: 'ManutencaoViatura.tipo', paridade: true }],
   },
   {
     rota: 'transporte/entregas',
-    importar: () => import('../transporte/entregas/page'),
+    importar: () => import('../(dashboard)/transporte/entregas/page'),
     filtros: [
       { chave: 'estado', campo: 'Entrega.estado' },
       { chave: 'prioridade', campo: 'Entrega.prioridade' },
@@ -232,7 +236,7 @@ const PAGINAS: Pagina[] = [
   // Tickets
   {
     rota: 'tickets/lista',
-    importar: () => import('../tickets/lista/page'),
+    importar: () => import('../(dashboard)/tickets/lista/page'),
     filtros: [
       { chave: 'estado', campo: 'Ticket.estado' },
       { chave: 'prioridade', campo: 'Ticket.prioridade' },
@@ -241,24 +245,24 @@ const PAGINAS: Pagina[] = [
   },
   {
     rota: 'tickets/meus',
-    importar: () => import('../tickets/meus/page'),
+    importar: () => import('../(dashboard)/tickets/meus/page'),
     filtros: [{ chave: 'estado', campo: 'Ticket.estado' }],
   },
   {
     rota: 'tickets/resolvidos',
-    importar: () => import('../tickets/resolvidos/page'),
+    importar: () => import('../(dashboard)/tickets/resolvidos/page'),
     filtros: [],
   },
   // Inventário
   {
     rota: 'inventario/movimentacoes',
-    importar: () => import('../inventario/movimentacoes/page'),
+    importar: () => import('../(dashboard)/inventario/movimentacoes/page'),
     filtros: [{ chave: 'tipo', campo: 'MovimentoStock.tipo', paridade: true }],
   },
   // Notificações
   {
     rota: 'notificacoes',
-    importar: () => import('../notificacoes/page'),
+    importar: () => import('../(dashboard)/notificacoes/page'),
     filtros: [{ chave: 'tipo', campo: 'Notificacao.tipo' }],
   },
 ];

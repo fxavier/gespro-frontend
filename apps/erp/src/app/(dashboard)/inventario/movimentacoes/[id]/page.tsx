@@ -1,12 +1,12 @@
 /**
  * Detalhe de Movimentação de Stock — Server Component (NUNCA 'use client').
- * Dados reais via prisma.movimentoStock.findFirst (stockService não expõe obterMovimento).
+ * Dados reais via `obterMovimentoDetalhe` do stock.service (#746).
  */
 
 import { notFound } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { obterMovimentoDetalhe } from '@/server/services/inventario/stock.service';
 import { DetailShell, PageHeader, StatusBadge } from '@/components/patterns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -44,14 +44,7 @@ export default async function MovimentacaoDetalhePage({ params }: PageProps) {
   const { id } = await params;
 
   const movimento = await runWithTenantContext({ tenantId, userId }, () =>
-    prisma.movimentoStock.findFirst({
-      where: { id, tenantId },
-      include: {
-        produto: { select: { nome: true, sku: true } },
-        localizacaoOrigem: { select: { nome: true, codigo: true } },
-        localizacaoDestino: { select: { nome: true, codigo: true } },
-      },
-    })
+    obterMovimentoDetalhe(id, { tenantId, userId }),
   );
 
   if (!movimento) notFound();

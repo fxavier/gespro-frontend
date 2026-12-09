@@ -9,7 +9,7 @@ import { Plus, AlertTriangle, Factory, Clock } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { kpisPlaneamento, listarPlaneamentoOrdens } from '@/server/services/pessoas-projetos/producao.service';
 import { Button } from '@/components/ui/button';
 import {
   PageHeader,
@@ -34,19 +34,7 @@ const FILTROS_DEFAULT: Filtro = { take: 25 };
 async function PlaneamentoKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
 
-  const [emPlaneamento, urgentes, atrasadas] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.ordemProducao.count({ where: { tenantId, status: 'PLANEADA' } }),
-      prisma.ordemProducao.count({ where: { tenantId, prioridade: 'URGENTE', status: { notIn: ['CONCLUIDA', 'CANCELADA'] } } }),
-      prisma.ordemProducao.count({
-        where: {
-          tenantId,
-          status: { notIn: ['CONCLUIDA', 'CANCELADA'] },
-          dataPrevisaoFim: { lt: new Date() },
-        },
-      }),
-    ])
-  );
+  const { emPlaneamento, urgentes, atrasadas } = await runWithTenantContext(ctx, () => kpisPlaneamento(ctx));
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -68,29 +56,7 @@ async function PlaneamentoTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.ordemProducao.findMany({
-      where: {
-        tenantId,
-        status: { in: ['PLANEADA', 'LIBERADA'] as const },
-        ...(filtros.prioridade ? { prioridade: filtros.prioridade as never } : {}),
-      },
-      select: {
-        id: true,
-        numero: true,
-        nomeProduto: true,
-        quantidade: true,
-        unidadeMedida: true,
-        prioridade: true,
-        status: true,
-        dataPrevisaoInicio: true,
-        dataPrevisaoFim: true,
-      },
-      orderBy: [{ prioridade: 'desc' }, { dataPrevisaoFim: 'asc' }],
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarPlaneamentoOrdens(filtros, ctx));
 
   const data: OrdemRow[] = rows.map((o) => ({
     id: o.id,

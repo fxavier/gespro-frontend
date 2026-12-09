@@ -6,8 +6,10 @@ import { notFound } from 'next/navigation';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prismaBase } from '@/server/db/client';
-import { obterRegularizacaoDoPeriodo } from '@/server/services/financas/regularizacao-inventario.service';
+import {
+  obterPeriodoDaRegularizacao,
+  obterRegularizacaoDoPeriodo,
+} from '@/server/services/financas/regularizacao-inventario.service';
 import { PageHeader, StatusBadge, EmptyState } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
 import { formatMZN } from '@/lib/format-currency';
@@ -21,10 +23,7 @@ export default async function DetalheRegularizacaoPage({ params }: { params: Pro
   const ctx = { tenantId, userId };
   const podeEstornar = (await permissoesDoPedido()).has('financas:fechar_periodo');
 
-  const periodo = await prismaBase.periodoContabil.findFirst({
-    where: { id: periodoId, tenantId: ctx.tenantId },
-    select: { id: true, codigo: true, estado: true, dataInicio: true, dataFim: true },
-  });
+  const periodo = await obterPeriodoDaRegularizacao(periodoId, ctx);
   if (!periodo) notFound();
   const reg = await runWithTenantContext(ctx, () => obterRegularizacaoDoPeriodo(periodoId, ctx));
 

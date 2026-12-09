@@ -1008,4 +1008,282 @@ export const OrdemProducaoService = {
     if (!ordem) throw new NotFoundError('Ordem de produção não encontrada');
     return ordem;
   },
+
+  // ── Fronteira de transacção (#746): as actions chamam estas, que abrem a tx ──
+  // Mesmo cliente (`prismaBase`) e mesma ordem de operações que as actions usavam.
+
+  async criarEmTransaccao(input: CreateOrdemProducaoInput, ctx: Ctx): Promise<{ id: string; numero: string }> {
+    return prismaBase.$transaction((tx) => OrdemProducaoService.criar(tx, input, ctx));
+  },
+
+  async transitarStatusEmTransaccao(
+    id: string,
+    novoStatus: string,
+    stockService: StockContratoA,
+    ctx: Ctx,
+  ): Promise<void> {
+    return prismaBase.$transaction((tx) =>
+      OrdemProducaoService.transitarStatus(tx, id, novoStatus, stockService, ctx),
+    );
+  },
+
+  async avaliarQualidadeEmTransaccao(
+    id: string,
+    avaliacao: { aprovada: boolean; observacoes?: string | null },
+    ctx: Ctx,
+  ): Promise<void> {
+    return prismaBase.$transaction((tx) => OrdemProducaoService.avaliarQualidade(tx, id, avaliacao, ctx));
+  },
+
+  async registarConsumoEmTransaccao(
+    input: RegistarConsumoInput,
+    stockService: StockBaixaContratoA,
+    ctx: Ctx,
+  ): Promise<{ id: string }> {
+    return prismaBase.$transaction((tx) => OrdemProducaoService.registarConsumo(tx, input, stockService, ctx));
+  },
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Leituras das páginas de produção (#746 — movidas tal e qual das page.tsx)
+// ─────────────────────────────────────────────────────────────────────────────
+
+type FiltroPaginaCursor = { cursor?: string; take: number };
+
+/** `/producao/capacidade` — KPIs. */
+export async function kpisCapacidade(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const [totalCentros, centrosAtivos, operacoesEmCurso] = await Promise.all([
+    prisma.centroTrabalho.count({ where: { tenantId } }),
+    prisma.centroTrabalho.count({ where: { tenantId, ativo: true } }),
+    prisma.operacaoOrdem.count({
+      where: {
+        tenantId,
+        status: 'EM_ANDAMENTO',
+      },
+    }),
+  ]);
+  return { totalCentros, centrosAtivos, operacoesEmCurso };
+}
+
+/** `/producao/capacidade` — tabela de centros de trabalho. */
+export async function listarCentrosCapacidade(
+  filtros: FiltroPaginaCursor & { q?: string; tipo?: string; ativo?: string },
+  ctx: Ctx,
+) {
+  const { tenantId } = ctx;
+  return prisma.centroTrabalho.findMany({
+    where: {
+      tenantId,
+      ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
+      ...(filtros.ativo !== undefined ? { ativo: filtros.ativo === 'true' } : {}),
+      ...(filtros.q
+        ? {
+            OR: [
+              { nome: { contains: filtros.q, mode: 'insensitive' as const } },
+              { codigo: { contains: filtros.q, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    },
+    select: {
+      id: true,
+      codigo: true,
+      nome: true,
+      tipo: true,
+      capacidadeHorasDia: true,
+      custoHora: true,
+      ativo: true,
+    },
+    orderBy: { nome: 'asc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/producao/centros-trabalho/[id]/editar` — o centro, ou `null`. */
+export async function obterCentroTrabalho(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.centroTrabalho.findFirst({ where: { id, tenantId } });
+}
+
+/** `/producao/custos` — KPIs. */
+export async function kpisCustos(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const [totalOrdens, custosAgregados] = await Promise.all([
+    prisma.ordemProducao.count({ where: { tenantId, status: { notIn: ['CANCELADA'] } } }),
+    prisma.ordemProducao.aggregate({
+      where: { tenantId, status: { notIn: ['CANCELADA'] } },
+      _sum: { custoEstimado: true },
+    }),
+  ]);
+  return { totalOrdens, custosAgregados };
+}
+
+/** `/producao/custos` — tabela. */
+export async function listarCustosOrdens(filtros: FiltroPaginaCursor & { status?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.ordemProducao.findMany({
+    where: {
+      tenantId,
+      ...(filtros.status ? { status: filtros.status as never } : {}),
+    },
+    select: {
+      id: true,
+      numero: true,
+      nomeProduto: true,
+      quantidade: true,
+      unidadeMedida: true,
+      custoEstimado: true,
+      status: true,
+      dataPrevisaoFim: true,
+    },
+    orderBy: { dataPrevisaoFim: 'asc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/producao/estrutura/[id]` — a BOM com componentes, ou `null`. */
+export async function obterEstruturaComComponentes(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.estruturaProduto.findFirst({
+    where: { id, tenantId },
+    include: { componentes: { orderBy: { nivel: 'asc' } } },
+  });
+}
+
+/** `/producao/estrutura/[id]` — SKU e nome do produto da BOM. */
+export async function obterProdutoDaEstrutura(produtoId: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.produto.findFirst({ where: { id: produtoId, tenantId }, select: { sku: true, nome: true } });
+}
+
+/** `/producao/ordens/[id]` — nome de quem avaliou a qualidade (a sessão não traz nomes). */
+export async function obterAvaliadorQualidade(userId: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.user.findFirst({
+    where: { id: userId, tenantId },
+    select: { nome: true },
+  });
+}
+
+/** `/producao/ordens/nova` — roteiros activos para escolher. */
+export async function listarRoteirosActivosParaEscolha(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.roteiro.findMany({
+    where: { tenantId, status: 'ATIVO' },
+    select: { id: true, codigo: true, nome: true },
+    orderBy: { nome: 'asc' },
+  });
+}
+
+/** `/producao/planeamento` — KPIs. */
+export async function kpisPlaneamento(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const [emPlaneamento, urgentes, atrasadas] = await Promise.all([
+    prisma.ordemProducao.count({ where: { tenantId, status: 'PLANEADA' } }),
+    prisma.ordemProducao.count({ where: { tenantId, prioridade: 'URGENTE', status: { notIn: ['CONCLUIDA', 'CANCELADA'] } } }),
+    prisma.ordemProducao.count({
+      where: {
+        tenantId,
+        status: { notIn: ['CONCLUIDA', 'CANCELADA'] },
+        dataPrevisaoFim: { lt: new Date() },
+      },
+    }),
+  ]);
+  return { emPlaneamento, urgentes, atrasadas };
+}
+
+/** `/producao/planeamento` — tabela (ordens PLANEADA/LIBERADA). */
+export async function listarPlaneamentoOrdens(filtros: FiltroPaginaCursor & { prioridade?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.ordemProducao.findMany({
+    where: {
+      tenantId,
+      status: { in: ['PLANEADA', 'LIBERADA'] as const },
+      ...(filtros.prioridade ? { prioridade: filtros.prioridade as never } : {}),
+    },
+    select: {
+      id: true,
+      numero: true,
+      nomeProduto: true,
+      quantidade: true,
+      unidadeMedida: true,
+      prioridade: true,
+      status: true,
+      dataPrevisaoInicio: true,
+      dataPrevisaoFim: true,
+    },
+    orderBy: [{ prioridade: 'desc' }, { dataPrevisaoFim: 'asc' }],
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/producao/qualidade` — KPIs. */
+export async function kpisQualidade(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const [concluidas, emProducao, totalOrdens] = await Promise.all([
+    prisma.ordemProducao.count({ where: { tenantId, status: 'CONCLUIDA' } }),
+    prisma.ordemProducao.count({ where: { tenantId, status: 'EM_PRODUCAO' } }),
+    prisma.ordemProducao.count({ where: { tenantId, status: { notIn: ['CANCELADA'] } } }),
+  ]);
+  return { concluidas, emProducao, totalOrdens };
+}
+
+/** `/producao/qualidade` — tabela. */
+export async function listarQualidadeOrdens(filtros: FiltroPaginaCursor & { status?: string }, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.ordemProducao.findMany({
+    where: {
+      tenantId,
+      ...(filtros.status ? { status: filtros.status as never } : { status: { in: ['CONCLUIDA', 'EM_PRODUCAO', 'PAUSADA'] } }),
+    },
+    select: {
+      id: true,
+      numero: true,
+      nomeProduto: true,
+      quantidade: true,
+      progresso: true,
+      qualidadeAprovada: true,
+      status: true,
+      dataFimReal: true,
+    },
+    orderBy: { dataFimReal: 'desc' },
+    take: filtros.take,
+    ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
+  });
+}
+
+/** `/producao/roteiros/[id]` — o roteiro com BOM e operações, ou `null`. */
+export async function obterRoteiroDetalhe(id: string, ctx: Ctx) {
+  const { tenantId } = ctx;
+  return prisma.roteiro.findFirst({
+    where: { id, tenantId },
+    include: {
+      estruturaProduto: { select: { codigo: true, nome: true } },
+      operacoes: {
+        orderBy: { sequencia: 'asc' },
+        include: { centroTrabalho: { select: { nome: true } } },
+      },
+    },
+  });
+}
+
+/** `/producao/roteiros/novo` — BOMs e centros activos para escolher. */
+export async function listarOpcoesNovoRoteiro(ctx: Ctx) {
+  const { tenantId } = ctx;
+  return Promise.all([
+    prisma.estruturaProduto.findMany({
+      where: { tenantId },
+      select: { id: true, codigo: true, nome: true },
+      orderBy: { nome: 'asc' },
+    }),
+    prisma.centroTrabalho.findMany({
+      where: { tenantId, ativo: true },
+      select: { id: true, codigo: true, nome: true },
+      orderBy: { nome: 'asc' },
+    }),
+  ]);
+}

@@ -7,7 +7,7 @@ import { Suspense } from 'react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { kpisCustos, listarCustosOrdens } from '@/server/services/pessoas-projetos/producao.service';
 import {
   PageHeader,
   FilterBar,
@@ -30,15 +30,7 @@ const FILTROS_DEFAULT: Filtro = { take: 25 };
 async function CustosKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
 
-  const [totalOrdens, custosAgregados] = await runWithTenantContext(ctx, () =>
-    Promise.all([
-      prisma.ordemProducao.count({ where: { tenantId, status: { notIn: ['CANCELADA'] } } }),
-      prisma.ordemProducao.aggregate({
-        where: { tenantId, status: { notIn: ['CANCELADA'] } },
-        _sum: { custoEstimado: true },
-      }),
-    ])
-  );
+  const { totalOrdens, custosAgregados } = await runWithTenantContext(ctx, () => kpisCustos(ctx));
 
   const custoTotal = Number(custosAgregados._sum.custoEstimado ?? 0);
 
@@ -67,27 +59,7 @@ async function CustosTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.ordemProducao.findMany({
-      where: {
-        tenantId,
-        ...(filtros.status ? { status: filtros.status as never } : {}),
-      },
-      select: {
-        id: true,
-        numero: true,
-        nomeProduto: true,
-        quantidade: true,
-        unidadeMedida: true,
-        custoEstimado: true,
-        status: true,
-        dataPrevisaoFim: true,
-      },
-      orderBy: { dataPrevisaoFim: 'asc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarCustosOrdens(filtros, ctx));
 
   const data: CustoOrdemRow[] = rows.map((o) => ({
     id: o.id,

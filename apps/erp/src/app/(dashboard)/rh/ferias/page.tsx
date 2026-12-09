@@ -9,7 +9,7 @@ import { CalendarPlus, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { prisma } from '@/server/db/client';
+import { listarSolicitacoesFeriasPagina } from '@/server/services/pessoas-projetos/rh.service';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Button } from '@/components/ui/button';
 import { PageHeader, FilterBar, TableSkeleton } from '@/components/patterns';
@@ -42,31 +42,7 @@ async function FeriasTableSection({
 }) {
   const ctx = { tenantId, userId };
 
-  const rows = await runWithTenantContext(ctx, () =>
-    prisma.solicitacaoFerias.findMany({
-      where: {
-        tenantId,
-        ...(filtros.status ? { status: filtros.status as never } : {}),
-      },
-      select: {
-        id: true,
-        dataInicio: true,
-        dataFim: true,
-        diasSolicitados: true,
-        tipo: true,
-        status: true,
-        solicitadoPorId: true,
-        ferias: {
-          select: {
-            colaborador: { select: { nome: true } },
-          },
-        },
-      },
-      orderBy: { dataSolicitacao: 'desc' },
-      take: filtros.take,
-      ...(filtros.cursor ? { cursor: { id: filtros.cursor }, skip: 1 } : {}),
-    })
-  );
+  const rows = await runWithTenantContext(ctx, () => listarSolicitacoesFeriasPagina(filtros, ctx));
 
   const data: SolicitacaoRow[] = rows.map((s) => ({
     id: s.id,
