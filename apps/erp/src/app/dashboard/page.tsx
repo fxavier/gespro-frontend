@@ -144,7 +144,7 @@ async function KpisSecundarios({ tenantId, userId }: { tenantId: string; userId:
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ACCOES_RAPIDAS = [
-  { titulo: 'Nova Venda', href: '/vendas/faturas/nova', descricao: 'Registar uma nova venda' },
+  { titulo: 'Nova Venda', href: '/faturacao/nova', descricao: 'Registar uma nova venda' },
   { titulo: 'Requisição de Compra', href: '/compras/requisicoes/novo', descricao: 'Criar solicitação de compra' },
   { titulo: 'Novo Ticket', href: '/tickets/novo', descricao: 'Abrir chamado de suporte' },
   { titulo: 'Registo de Assiduidade', href: '/rh/assiduidade/novo', descricao: 'Registar assiduidade' },

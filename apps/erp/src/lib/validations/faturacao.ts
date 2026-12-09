@@ -76,8 +76,12 @@ export const LinhaDocumentoSchema = z
     precoUnitario: z
       .number(erroDeTipo('Preço unitário obrigatório'))
       .nonnegative('Preço não pode ser negativo')
-      .superRefine(duasCasas()),
-    desconto: z.number().nonnegative().superRefine(duasCasas()).default(0),
+      .superRefine(duasCasas('Máximo 2 casas decimais')),
+    desconto: z
+      .number()
+      .nonnegative('Desconto não pode ser negativo')
+      .superRefine(duasCasas('Máximo 2 casas decimais'))
+      .default(0),
     taxaIva: taxaIvaSchema(),
     // #329 (ADR-0039 §4): obrigatório a 0% em Factura/NC/ND — exigido no núcleo de emissão,
     // não aqui: Proforma e Cotação partilham este schema e aceitam 0% sem motivo.
@@ -211,6 +215,9 @@ export const EmitirFaturaSchema = z
 
 export type EmitirFaturaInput = z.infer<typeof EmitirFaturaSchema>;
 
+/** O formulário de /faturacao/nova: o schema da emissão mais o motivo de isenção a 0% (#329). */
+export const EmitirFaturaFormSchema = EmitirFaturaSchema.superRefine(exigirMotivoIsencaoNasLinhas);
+
 /**
  * Recebimento de uma factura (P2, fatura-pdf-pagamento): lança D meio / C 411. O meio
  * resolve-se como na devolução da NC — a sessão de caixa nunca vem do cliente.
@@ -259,6 +266,14 @@ export const EmitirNotaCreditoSchema = z.object({
 });
 
 export type EmitirNotaCreditoInput = z.infer<typeof EmitirNotaCreditoSchema>;
+
+/**
+ * O formulário de /faturacao/nota-credito/nova: o schema da emissão mais o motivo de isenção a
+ * 0% (#329). Na combobox, um id inválido só pode ser «nada escolhido» — daí a mensagem.
+ */
+export const EmitirNotaCreditoFormSchema = EmitirNotaCreditoSchema.extend({
+  faturaOriginalId: idEntidade('Factura original obrigatória'),
+}).superRefine(exigirMotivoIsencaoNasLinhas);
 
 export const FiltroNotaCreditoSchema = z.object({
   faturaOriginalId: idEntidade().optional(),

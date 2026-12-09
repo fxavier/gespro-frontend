@@ -2,9 +2,9 @@
 
 import { useCallback, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm, useFieldArray, useWatch } from 'react-hook-form';
+import { Controller, useForm, useFieldArray, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { toast } from 'sonner';
 import { Plus, Trash2, Save, X, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  CampoDia,
   ComboboxRemoto,
   FormPage,
   FormSection,
@@ -27,32 +28,22 @@ import {
 } from '@/components/patterns';
 import { emitirFatura } from '@/server/actions/faturacao.actions';
 import { procurarClientes } from '@/server/actions/clientes.actions';
-import { taxaIvaSchema, TAXA_IVA_NORMAL, ROTULOS_TAXA_IVA, TAXAS_IVA, lerTaxaIva, ehTaxaIva, type TaxaIva } from '@/lib/iva';
+import { TAXA_IVA_NORMAL, ROTULOS_TAXA_IVA, TAXAS_IVA, lerTaxaIva, ehTaxaIva, type TaxaIva } from '@/lib/iva';
 import { calcularLinha, calcularTotais } from '@/lib/documentos/linhas';
 import { diaIsoParaData } from '@/lib/format-date';
-import { exigirMotivoIsencaoNasLinhas } from '@/lib/validations/faturacao';
+import { EmitirFaturaFormSchema } from '@/lib/validations/faturacao';
 
-// ponytail: simplified schema for the form
-const LinhaFormSchema = z.object({
-  descricao: z.string().min(1, 'Descrição obrigatória'),
-  quantidade: z.coerce.number().positive('Quantidade positiva'),
-  precoUnitario: z.coerce.number().nonnegative('Preço não negativo'),
-  desconto: z.coerce.number().nonnegative().default(0),
-  taxaIva: taxaIvaSchema(),
-  motivoIsencao: z.string().optional(),
-});
+type FormInput = z.input<typeof EmitirFaturaFormSchema>;
+type FormValues = z.output<typeof EmitirFaturaFormSchema>;
 
-const FormSchema = z.object({
-  clienteId: z.string().min(1, 'Cliente obrigatório'),
-  dataEmissao: z.string().min(1, 'Data obrigatória'),
-  dataVencimento: z.string().min(1, 'Data obrigatória'),
-  observacoes: z.string().optional(),
-  linhas: z.array(LinhaFormSchema).min(1, 'Mínimo 1 linha'),
-})
-  // #329: a linha a 0% exige «Motivo de isenção» — marcado no campo antes de ir ao servidor.
-  .superRefine(exigirMotivoIsencaoNasLinhas);
+const MOEDAS = [
+  { value: 'MZN', label: 'MZN — Metical' },
+  { value: 'USD', label: 'USD — Dólar' },
+  { value: 'EUR', label: 'EUR — Euro' },
+] as const;
 
-type FormValues = z.infer<typeof FormSchema>;
+/** Vazio é «em falta» (a mensagem é a do schema), não zero nem NaN. */
+const numerico = { setValueAs: (v: unknown) => (v === '' ? undefined : Number(v)) };
 
 export interface ClienteOpcao {
   id: string;
@@ -63,11 +54,12 @@ export interface ClienteOpcao {
 interface Props {
   /** Primeira página de clientes; a partir daí a combobox pesquisa no servidor. */
   clientesIniciais: ClienteOpcao[];
-  /** Dia civil de Maputo (`aaaa-mm-dd`), calculado no servidor (#242). */
+  /** Dias civis de Maputo (`aaaa-mm-dd`), calculados no servidor (#242). */
   hoje: string;
+  vencimento: string;
 }
 
-export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
+export function NovaFaturaForm({ clientesIniciais, hoje, vencimento }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -88,14 +80,16 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
     register,
     control,
     handleSubmit,
+    setError,
     setValue,
     formState: { errors, isDirty },
-  } = useForm<z.input<typeof FormSchema>, unknown, FormValues>({
-    resolver: zodResolver(FormSchema),
+  } = useForm<FormInput, unknown, FormValues>({
+    resolver: zodResolver(EmitirFaturaFormSchema),
     defaultValues: {
       clienteId: '',
-      dataEmissao: hoje,
-      dataVencimento: '',
+      dataEmissao: diaIsoParaData(hoje),
+      moeda: 'MZN',
+      dataVencimento: diaIsoParaData(vencimento),
       observacoes: '',
       linhas: [{ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: TAXA_IVA_NORMAL }],
     },
@@ -104,6 +98,7 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: 'linhas' });
   const linhas = useWatch({ control, name: 'linhas' }) ?? [];
   const clienteId = useWatch({ control, name: 'clienteId' });
+  const moeda = useWatch({ control, name: 'moeda' }) ?? 'MZN';
 
   // Live totals — linhas com taxa inválida são ignoradas (erro do campo aparece)
   const { base: _subtotal, iva: _iva, total: _total } = calcularTotais(
@@ -118,37 +113,38 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
   );
   const totais = { subtotal: _subtotal, iva: _iva, total: _total };
 
-  const fmtMZN = new Intl.NumberFormat('pt-MZ', { style: 'currency', currency: 'MZN' });
+  const fmt = new Intl.NumberFormat('pt-MZ', { style: 'currency', currency: moeda });
+
+  // `root` é o erro do array no cliente; `message`, o que o servidor devolve para «linhas».
+  const erroLinhas = errors.linhas?.root?.message ?? errors.linhas?.message;
 
   const onSubmit = handleSubmit((values) => {
     startTransition(async () => {
       const result = await emitirFatura({
-        clienteId: values.clienteId,
-        moeda: 'MZN',
-        dataEmissao: diaIsoParaData(values.dataEmissao),
-        dataVencimento: diaIsoParaData(values.dataVencimento),
-        observacoes: values.observacoes,
-        linhas: values.linhas.map((l, i) => ({
-          descricao: l.descricao,
-          quantidade: Number(l.quantidade),
-          precoUnitario: Number(l.precoUnitario),
-          desconto: Number(l.desconto) || 0,
-          taxaIva: lerTaxaIva(l.taxaIva),
-          motivoIsencao: l.motivoIsencao,
-          ordemLinha: i,
-        })),
-      } as any);
+        ...values,
+        observacoes: values.observacoes || undefined,
+        linhas: values.linhas.map((l, i) => ({ ...l, ordemLinha: i })),
+      });
 
-      if (result?.ok) {
+      if (result.ok) {
         toast.success('Fatura emitida com sucesso.');
         // Crédito acima do limite não bloqueia: avisa (#318).
         result.data.avisos.forEach((aviso) => toast.warning(aviso, { duration: 10_000 }));
         router.push('/faturacao');
       } else {
-        toast.error((result as any)?.error?.message ?? 'Erro ao emitir fatura.');
+        const details = result.error.details as { fieldErrors?: Record<string, string[]> } | undefined;
+        Object.entries(details?.fieldErrors ?? {}).forEach(([campo, mensagens]) => {
+          setError(campo as keyof FormInput, { type: 'server', message: mensagens[0] });
+        });
+        toast.error(result.error.message);
       }
     });
   });
+
+  const cancelar = () => {
+    if (isDirty && !window.confirm('Tem alterações não guardadas. Pretende mesmo sair?')) return;
+    router.push('/faturacao');
+  };
 
   return (
     <>
@@ -156,7 +152,7 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
       <FormPage
         actions={
           <>
-            <Button type="button" variant="ghost" onClick={() => router.push('/faturacao')}>
+            <Button type="button" variant="ghost" disabled={isPending} onClick={cancelar}>
               <X className="h-4 w-4 mr-2" />
               Cancelar
             </Button>
@@ -186,12 +182,32 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
                 <p className="text-sm text-destructive">{errors.clienteId.message}</p>
               )}
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="moeda">Moeda</Label>
+              <Select value={moeda} onValueChange={(v) => setValue('moeda', v, { shouldDirty: true, shouldValidate: true })}>
+                <SelectTrigger id="moeda">
+                  <SelectValue>{MOEDAS.find((m) => m.value === moeda)?.label}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {MOEDAS.map((m) => (
+                    <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {errors.moeda && <p className="text-sm text-destructive">{errors.moeda.message}</p>}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="data-emissao">Data de Emissão *</Label>
-              <Input id="data-emissao" type="date" {...register('dataEmissao')} />
+              <Controller
+                control={control}
+                name="dataEmissao"
+                render={({ field: { ref: _ref, value, ...f } }) => (
+                  <CampoDia id="data-emissao" {...f} value={value as Date | undefined} aria-invalid={!!errors.dataEmissao} />
+                )}
+              />
               <p className="text-xs text-muted-foreground">
                 Numerada na série activa de fatura do ano da data de emissão.
               </p>
@@ -201,7 +217,13 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
             </div>
             <div className="space-y-2">
               <Label htmlFor="data-vencimento">Data de Vencimento *</Label>
-              <Input id="data-vencimento" type="date" {...register('dataVencimento')} />
+              <Controller
+                control={control}
+                name="dataVencimento"
+                render={({ field: { ref: _ref, value, ...f } }) => (
+                  <CampoDia id="data-vencimento" {...f} value={value as Date | undefined} aria-invalid={!!errors.dataVencimento} />
+                )}
+              />
               {errors.dataVencimento && (
                 <p className="text-sm text-destructive">{errors.dataVencimento.message}</p>
               )}
@@ -234,28 +256,28 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
               <div key={field.id} className="grid grid-cols-12 gap-2 items-start">
                 <div className="col-span-12 md:col-span-4 space-y-1">
                   <Label className="md:hidden text-xs" htmlFor={`linha-descricao-${i}`}>Descrição *</Label>
-                  <Input id={`linha-descricao-${i}`} {...register(`linhas.${i}.descricao`)} placeholder="Descrição do produto/serviço" aria-label={`Descrição da linha ${i + 1}`} />
+                  <Input id={`linha-descricao-${i}`} {...register(`linhas.${i}.descricao`)} maxLength={500} placeholder="Descrição do produto/serviço" aria-label={`Descrição da linha ${i + 1}`} />
                   {errors.linhas?.[i]?.descricao && (
                     <p className="text-xs text-destructive">{errors.linhas[i]?.descricao?.message}</p>
                   )}
                 </div>
                 <div className="col-span-4 md:col-span-2 space-y-1">
                   <Label className="md:hidden text-xs">Qtd</Label>
-                  <Input type="number" min="0.01" step="0.01" {...register(`linhas.${i}.quantidade`)} aria-label={`Quantidade linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.quantidade} />
+                  <Input type="number" min="0.001" step="0.001" {...register(`linhas.${i}.quantidade`, numerico)} aria-label={`Quantidade linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.quantidade} />
                   {errors.linhas?.[i]?.quantidade && (
                     <p className="text-xs text-destructive">{errors.linhas[i]?.quantidade?.message}</p>
                   )}
                 </div>
                 <div className="col-span-4 md:col-span-2 space-y-1">
                   <Label className="md:hidden text-xs">Preço</Label>
-                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.precoUnitario`)} aria-label={`Preço unitário linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.precoUnitario} />
+                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.precoUnitario`, numerico)} aria-label={`Preço unitário linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.precoUnitario} />
                   {errors.linhas?.[i]?.precoUnitario && (
                     <p className="text-xs text-destructive">{errors.linhas[i]?.precoUnitario?.message}</p>
                   )}
                 </div>
                 <div className="col-span-4 md:col-span-1 space-y-1">
                   <Label className="md:hidden text-xs">Desc.</Label>
-                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.desconto`)} aria-label={`Desconto linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.desconto} />
+                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.desconto`, numerico)} aria-label={`Desconto linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.desconto} />
                   {errors.linhas?.[i]?.desconto && (
                     <p className="text-xs text-destructive">{errors.linhas[i]?.desconto?.message}</p>
                   )}
@@ -282,7 +304,7 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
                   )}
                 </div>
                 <div className="col-span-3 md:col-span-1 flex items-center justify-end pt-1">
-                  <span className="text-sm tabular-nums font-medium">{fmtMZN.format(total)}</span>
+                  <span className="text-sm tabular-nums font-medium">{fmt.format(total)}</span>
                 </div>
                 <div className="col-span-1 flex items-start pt-1">
                   <Button
@@ -303,6 +325,7 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
                     <Input
                       id={`linha-motivo-isencao-${i}`}
                       {...register(`linhas.${i}.motivoIsencao`)}
+                      maxLength={500}
                       placeholder="Ex.: Isento nos termos do artigo 9.º do Código do IVA"
                       aria-invalid={!!errors.linhas?.[i]?.motivoIsencao}
                     />
@@ -315,10 +338,10 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
             );
           })}
 
-          {errors.linhas?.root && (
+          {erroLinhas && (
             <p className="text-sm text-destructive flex items-center gap-1">
               <AlertCircle className="h-4 w-4" />
-              {errors.linhas.root.message}
+              {erroLinhas}
             </p>
           )}
 
@@ -336,15 +359,15 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
           <div className="border-t pt-4 space-y-1 text-sm max-w-xs ml-auto">
             <div className="flex justify-between text-muted-foreground">
               <span>Subtotal</span>
-              <span className="tabular-nums">{fmtMZN.format(totais.subtotal)}</span>
+              <span className="tabular-nums">{fmt.format(totais.subtotal)}</span>
             </div>
             <div className="flex justify-between text-muted-foreground">
               <span>IVA</span>
-              <span className="tabular-nums">{fmtMZN.format(totais.iva)}</span>
+              <span className="tabular-nums">{fmt.format(totais.iva)}</span>
             </div>
             <div className="flex justify-between font-semibold text-base">
               <span>Total</span>
-              <span className="tabular-nums">{fmtMZN.format(totais.total)}</span>
+              <span className="tabular-nums">{fmt.format(totais.total)}</span>
             </div>
           </div>
         </FormSection>
@@ -352,6 +375,8 @@ export function NovaFaturaForm({ clientesIniciais, hoje }: Props) {
         <FormSection title="Observações" description="Notas adicionais para o cliente">
           <Textarea
             {...register('observacoes')}
+            maxLength={1000}
+            aria-label="Observações"
             placeholder="Observações adicionais (opcional)…"
             rows={3}
           />
