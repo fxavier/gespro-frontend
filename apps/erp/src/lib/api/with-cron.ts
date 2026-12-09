@@ -28,7 +28,11 @@ async function comTrancaDeCron(rota: string, corpo: () => Promise<Response>): Pr
     try {
       return await corpo();
     } finally {
-      await ligacao.query("SELECT pg_advisory_unlock(hashtext('cron:' || $1))", [rota]);
+      // Uma falha aqui não pode trocar a resposta de um trabalho já feito: o `end()`
+      // abaixo termina a sessão e o Postgres liberta a tranca na mesma.
+      await ligacao
+        .query("SELECT pg_advisory_unlock(hashtext('cron:' || $1))", [rota])
+        .catch(() => undefined);
     }
   } finally {
     await ligacao.end();
