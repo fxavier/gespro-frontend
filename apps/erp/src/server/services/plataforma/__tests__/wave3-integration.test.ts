@@ -122,6 +122,8 @@ describe.skipIf(!hasDB)('Wave 3 integração — guarda ULTIMO_ADMIN', () => {
       data: {
         tenantId,
         nome: 'Caller W3',
+        // #706: um actor inactivo não domina ninguém — tem de estar activo.
+        ativo: true,
         email: `w3-caller-${sufixo}@test.mz`,
         keycloakSub: `kc-w3-caller-${sufixo}`,
       },

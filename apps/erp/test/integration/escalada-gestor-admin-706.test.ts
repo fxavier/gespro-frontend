@@ -17,6 +17,8 @@
  *   G2 O GESTOR continua a gerir quem domina: repõe a palavra-passe do OPERADOR (Keycloak chamado).
  *   G3 O ADMIN continua a conseguir tudo isto (há dois ADMIN, para o ULTIMO_ADMIN não morder).
  *   G4 Isolamento: um actor de outro tenant recebe 404 (NotFoundError), sem Keycloak.
+ *   G5 Um actor desactivado na base (`ativo = false`) não domina ninguém, mesmo com a sessão
+ *      ainda viva (janela de 15 minutos do JWT): `PERMISSAO_NAO_DELEGAVEL`, sem Keycloak.
  *
  * Papéis e permissões REAIS do seed (`seedRbac` de `prisma/seed/rbac.ts`), não códigos sintéticos:
  * se o seed passar a dar ao GESTOR tudo o que o ADMIN tem, G1 deixa de provar o que deve e cai.
@@ -69,12 +71,12 @@ describe.skipIf(skip)('#706 — GESTOR não toma a conta de um ADMIN — DB efé
   const OUTRO = `tenant-esc706-outro-${sufixo}`;
 
   const ids = {} as Record<
-    'admin1' | 'admin2' | 'adminInactivo' | 'gestor' | 'operador' | 'intruso',
+    'admin1' | 'admin2' | 'adminInactivo' | 'adminDesligado' | 'gestor' | 'operador' | 'intruso',
     string
   >;
   const papeis = {} as Record<'ADMIN' | 'GESTOR' | 'OPERADOR' | 'SO_ADMIN', string>;
 
-  type Actor = 'admin2' | 'gestor' | 'intruso';
+  type Actor = 'admin2' | 'adminDesligado' | 'gestor' | 'intruso';
   function ctxDe(actor: Actor): any {
     const userId = ids[actor];
     const tenantId = actor === 'intruso' ? OUTRO : TENANT;
@@ -190,6 +192,8 @@ describe.skipIf(skip)('#706 — GESTOR não toma a conta de um ADMIN — DB efé
     ids.admin1 = await novoUser('admin1', TENANT, [papeis.ADMIN]);
     ids.admin2 = await novoUser('admin2', TENANT, [papeis.ADMIN]);
     ids.adminInactivo = await novoUser('admininactivo', TENANT, [papeis.ADMIN], false);
+    // Actor do G5: ADMIN desactivado na base, com a sessão (JWT) ainda viva.
+    ids.adminDesligado = await novoUser('admindesligado', TENANT, [papeis.ADMIN], false);
     ids.gestor = await novoUser('gestor', TENANT, [papeis.GESTOR]);
     ids.operador = await novoUser('operador', TENANT, [papeis.OPERADOR]);
     ids.intruso = await novoUser('intruso', OUTRO, [adminOutro]);
@@ -311,6 +315,19 @@ describe.skipIf(skip)('#706 — GESTOR não toma a conta de um ADMIN — DB efé
     esperaKeycloakIntacto('intruso');
     expect(await estadoUser(ids.admin1)).toEqual(antesU);
     expect(await estadoRole(papeis.ADMIN)).toEqual(antesR);
+  });
+
+  // ── G5 um actor desactivado não domina ninguém ─────────────────────────────
+
+  it('G5: ADMIN desactivado (sessão ainda viva) repõe a palavra-passe do OPERADOR → recusado, sem Keycloak', async () => {
+    expect((await estadoUser(ids.adminDesligado)).ativo).toBe(false);
+    const antes = await estadoUser(ids.operador);
+    const erro = await capturarErro(() =>
+      como('adminDesligado', (s, ctx) => s.reporPalavraPasse(ids.operador, ctx)),
+    );
+    esperaRecusa(erro, 'reporPalavraPasse por actor inactivo');
+    esperaKeycloakIntacto('reporPalavraPasse por actor inactivo');
+    expect(await estadoUser(ids.operador)).toEqual(antes);
   });
 
   // ── G3 o ADMIN continua a conseguir tudo ───────────────────────────────────
