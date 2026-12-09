@@ -72,6 +72,9 @@ export const AUDITORIA_EXPLICITA = new Set<string>([
   'Fatura', 'LinhaFatura', 'NotaCredito', 'LinhaNotaCredito', 'NotaDebito', 'LinhaNotaDebito',
   'SessaoCaixa', 'MovimentoCaixa',
   'TabelaINSS', 'EscalaoIRPS', 'FolhaPagamento', 'LinhaPayroll', 'Payroll',
+  // #737 — identidade e autorização: `user-admin.service` e o provisionamento escrevem pelo
+  // `prismaBase`; o trilho da gestão de utilizadores e papéis vai na tx do serviço.
+  'User', 'Role', 'UserRole', 'RolePermission',
 ]);
 
 /** A extensão audita o modelo? (`AUDIT_MODELS` menos os de auditoria explícita.) */
