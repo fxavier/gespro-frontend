@@ -46,11 +46,18 @@ vi.mock('@/server/services/plataforma/assinatura.service', () => {
   const obterOuNulo = vi.fn(async () => a);
   return { obterOuNulo, assinaturaService: { obterOuNulo, obter: obterOuNulo } };
 });
-vi.mock('@/server/db/client', () => {
-  const conta = (k: 'cliente' | 'produto' | 'fatura' | 'user') => ({ count: vi.fn(async () => h.contagens[k]) });
-  const prismaBase = { cliente: conta('cliente'), produto: conta('produto'), fatura: conta('fatura'), user: conta('user') };
-  return { prismaBase, prisma: prismaBase };
-});
+// #746: o componente já não lê o cliente Prisma — pede as contagens ao serviço de analytics.
+// Dobra-se o serviço (a fronteira que o componente vê), com as mesmas contagens de antes; a
+// consulta em si (`contagensOnboarding`) prova-se contra a base em
+// `test/integration/kpis-paginas-746.test.ts`.
+vi.mock('@/server/services/plataforma/analytics.service', () => ({
+  contagensOnboarding: vi.fn(async () => ({
+    clientes: h.contagens.cliente,
+    produtos: h.contagens.produto,
+    faturas: h.contagens.fatura,
+    utilizadores: h.contagens.user,
+  })),
+}));
 vi.mock('next/navigation', () => ({
   redirect: vi.fn(() => {
     throw new Error('redirect inesperado');
