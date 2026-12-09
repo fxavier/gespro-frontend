@@ -58,13 +58,21 @@ test('palavra-passe atribuída: entra, é obrigado a mudar, e a provisória morr
   await expect(page.locator('#identificador')).toHaveValue(email);
 
   // A palavra-passe actual é revalidada no Keycloak — enganá-la não passa.
+  // A recusa é a mensagem uniforme do #738 (errada = desactivada), não o limite.
   await page.locator('#actual').fill('errada-de-proposito');
   await page.locator('#nova').fill(nova);
   await page.locator('#confirmacao').fill(nova);
   await page.locator('button[type=submit]').click();
-  await expect(page.locator(alerta)).toContainText(/incorrecta/i, { timeout: 30_000 });
+  await expect(page.locator(alerta)).toContainText(
+    'E-mail ou palavra-passe provisória incorrectos.',
+    { timeout: 30_000 },
+  );
+  await expect(page.locator(alerta)).not.toContainText(/Demasiadas tentativas/i);
+  await expect(page).toHaveURL(/\/auth\/mudar-palavra-passe/);
 
-  // Com a certa: muda, e entra sem ter de a escrever outra vez.
+  // Com a certa: muda, e entra sem ter de a escrever outra vez. Uma falha
+  // marca o par IP+conta (#738), mas o balde da conta está longe de cheio:
+  // o par sozinho não trava.
   await page.locator('#actual').fill(provisoria);
   await page.locator('#nova').fill(nova);
   await page.locator('#confirmacao').fill(nova);
