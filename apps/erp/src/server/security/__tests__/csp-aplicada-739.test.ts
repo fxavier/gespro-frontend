@@ -17,6 +17,7 @@
  *   (e) `/api/csp-report` é público: sem sessão o proxy deixa passar (sem 307 para o login).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { NextRequest } from 'next/server';
 
 const estado = vi.hoisted(() => ({ token: null as Record<string, unknown> | null }));
@@ -166,7 +167,10 @@ describe('(b) .railway/railway.ts', () => {
         },
       };
     });
-    await import('../../../../../../.railway/railway');
+    // Caminho numa variável: o `tsc` (e o `next build`) não segue o import nem tenta
+    // resolver `railway/iac`, que não é dependência do ERP.
+    const ficheiroRailway = fileURLToPath(new URL('../../../../../../.railway/railway.ts', import.meta.url));
+    await import(/* @vite-ignore */ ficheiroRailway);
 
     const erp = servicos.find((s) => s.nome === 'erp');
     expect(erp, 'serviço erp declarado').toBeDefined();
