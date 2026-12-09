@@ -78,6 +78,19 @@ export function recursoDaKey(key: string, tenantId: string): string | null {
 }
 
 /**
+ * A key está na pasta `tenant/{tenantId}/{recurso}/{recursoId}/`? É a pergunta a fazer antes de
+ * apagar (#750): o prefixo do tenant sozinho deixaria uma ref forjada apagar o ficheiro de outro
+ * registo da mesma empresa. Um segmento `..` é recusado, porque o driver local o resolve.
+ */
+export function keyDoRecurso(
+  key: string,
+  dono: { tenantId: string; recurso: RecursoDocumento; recursoId: string },
+): boolean {
+  const pasta = `${prefixoTenant(dono.tenantId)}${dono.recurso}/${sanitizarSegmento(dono.recursoId, 'recurso')}/`;
+  return key.startsWith(pasta) && key.length > pasta.length && !key.split('/').includes('..');
+}
+
+/**
  * Converte uma key numa URL-ref opaca (`gestpro-storage:{key}`) que passa
  * a validação `z.string().url()` das actions de registo existentes, mantendo
  * a key recuperável no download. Ver ADR do WS-DOC-CORE / handoff.

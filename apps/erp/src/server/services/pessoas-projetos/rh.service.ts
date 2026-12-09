@@ -4,7 +4,9 @@ import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
 import type { Ctx } from '@/server/services/types';
-import { prefixoTenant, urlRefParaKey } from '@/lib/storage/objeto';
+import { keyDoRecurso, prefixoTenant, urlRefParaKey } from '@/lib/storage/objeto';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
+import { apagarFicheiroPessoal } from './ficheiro-pessoal';
 import {
   TRANSICOES_COLABORADOR,
   TRANSICOES_SOLICITACAO_FERIAS,
@@ -288,6 +290,14 @@ export const ColaboradorService = {
         'A referência de armazenamento do documento não pertence a esta empresa',
       );
     }
+    // #750: a key é a da pasta deste colaborador (a que o presign deriva). Sem isto, registar a ref
+    // de outro ficheiro da empresa dava acesso a ele e, com a remoção, apagava-o.
+    if (!keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'colaborador', recursoId: colaborador.id })) {
+      throw new BusinessRuleError(
+        'STORAGE_KEY_OUTRO_REGISTO',
+        'A referência de armazenamento do documento não pertence a este colaborador',
+      );
+    }
 
     return prisma.documentoColaborador.create({
       data: {
@@ -296,6 +306,7 @@ export const ColaboradorService = {
         tipo: input.tipo,
         nome: input.nome,
         url: input.url,
+        storageKey: key,
         tamanho: input.tamanho ?? null,
       },
       select: { id: true, tipo: true, nome: true, dataUpload: true, tamanho: true },
@@ -310,10 +321,60 @@ export const ColaboradorService = {
     });
     if (!colaborador) throw new NotFoundError('Colaborador não encontrado');
     return prisma.documentoColaborador.findMany({
-      where: { tenantId: ctx.tenantId, colaboradorId },
+      where: { tenantId: ctx.tenantId, colaboradorId, deletedAt: null },
       orderBy: [{ dataUpload: 'desc' }, { id: 'desc' }],
       select: { id: true, tipo: true, nome: true, dataUpload: true, tamanho: true },
     });
+  },
+
+  /**
+   * #750 — remove o documento e apaga o ficheiro (armazenamento primeiro: `apagarFicheiroPessoal`).
+   * Não exige o colaborador activo: os documentos de um ex-colaborador também se removem.
+   *
+   * `ficheiroApagado: false` quando não há ficheiro nosso para apagar — uma ligação externa, ou uma
+   * key fora da pasta do colaborador, em que nunca se toca. O trilho leva o id, o tipo e o
+   * colaborador, sem o nome do ficheiro: o `AuditLog` é append-only e nada lá se apaga depois.
+   */
+  async removerDocumento(documentoId: string, ctx: Ctx): Promise<{ ficheiroApagado: boolean }> {
+    const doc = await prisma.documentoColaborador.findFirst({
+      where: { id: documentoId, tenantId: ctx.tenantId, deletedAt: null },
+      select: { id: true, colaboradorId: true, tipo: true, url: true, storageKey: true },
+    });
+    if (!doc) throw new NotFoundError('Documento não encontrado');
+
+    const key = doc.storageKey ?? urlRefParaKey(doc.url);
+    const ficheiroApagado =
+      !!key && keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'colaborador', recursoId: doc.colaboradorId });
+    if (ficheiroApagado) {
+      await apagarFicheiroPessoal(
+        key,
+        { entidade: 'DocumentoColaborador', id: doc.id },
+        'Não foi possível apagar o ficheiro no armazenamento. O documento não foi removido; tente novamente.',
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const deletedAt = new Date();
+      const { count } = await tx.documentoColaborador.updateMany({
+        where: { id: doc.id, tenantId: ctx.tenantId, deletedAt: null },
+        data: { deletedAt },
+      });
+      // Duplo clique: o outro pedido já o removeu e já deixou o registo no trilho.
+      if (count === 0) return;
+      await registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'DocumentoColaborador',
+          entidadeId: doc.id,
+          accao: 'DELETE',
+          antes: { colaboradorId: doc.colaboradorId, tipo: doc.tipo },
+          depois: { deletedAt, ficheiroApagado },
+          operacao: 'REMOVER_DOCUMENTO',
+        },
+        ctx,
+      );
+    });
+    return { ficheiroApagado };
   },
 };
 
@@ -1131,6 +1192,7 @@ export async function listarDocumentosColaboradoresPagina(filtros: FiltroPaginaC
   return prisma.documentoColaborador.findMany({
     where: {
       tenantId,
+      deletedAt: null,
       ...(filtros.tipo ? { tipo: filtros.tipo as never } : {}),
     },
     select: {

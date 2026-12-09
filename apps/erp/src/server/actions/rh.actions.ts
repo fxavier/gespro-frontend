@@ -70,6 +70,14 @@ export const adicionarDocumentoColaboradorAction = createSafeAction({
   handler: (input, ctx) => ColaboradorService.adicionarDocumento(input, ctx),
 });
 
+/** #750 — irreversível para o utilizador: exige a permissão de remover, não a de editar. */
+export const removerDocumentoColaboradorAction = createSafeAction({
+  schema: z.object({ documentoId: idEntidade() }),
+  permission: 'rh:colaboradores:delete',
+  revalidate: { tags: ['rh:colaboradores'] },
+  handler: ({ documentoId }, ctx) => ColaboradorService.removerDocumento(documentoId, ctx),
+});
+
 export const listarColaboradoresAction = createSafeAction({
   schema: FilterColaboradorSchema,
   permission: 'rh:colaboradores:read',
