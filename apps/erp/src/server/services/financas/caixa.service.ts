@@ -469,7 +469,7 @@ export async function registarSangria(input: SangriaInput, ctx: Ctx): Promise<Mo
     });
 
     await registarAuditoriaEmTx(
-      tx as unknown as Prisma.TransactionClient,
+      tx,
       { entidade: 'MovimentoCaixa', entidadeId: mov.id, accao: 'CREATE', operacao: 'SANGRIA', depois: mov },
       ctx,
     );
@@ -501,7 +501,7 @@ export async function registarReforco(input: ReforcoInput, ctx: Ctx): Promise<Mo
     });
 
     await registarAuditoriaEmTx(
-      tx as unknown as Prisma.TransactionClient,
+      tx,
       { entidade: 'MovimentoCaixa', entidadeId: mov.id, accao: 'CREATE', operacao: 'REFORCO', depois: mov },
       ctx,
     );

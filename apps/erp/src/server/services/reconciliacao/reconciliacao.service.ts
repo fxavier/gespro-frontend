@@ -5,7 +5,7 @@ import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { BusinessRuleError, NotFoundError, ValidationError } from '@/lib/errors';
 import { FILTRO_LANCAMENTO_MAPA, diaCivilEmMaputo } from '../financas/contabilidade.service';
 import { sqlForaDeFechoEAbertura } from '../financas/fora-de-fecho-e-abertura';
-import type { Ctx, TxClient } from '../types';
+import type { Ctx } from '../types';
 import {
   ESTADOS_CORRESPONDIDOS,
   distanciaDias,
@@ -116,8 +116,7 @@ export async function abrirPeriodo(input: AbrirPeriodoInput, ctx: Ctx) {
 
   return prisma.$transaction(async (tx) => {
     // ADR-0051 §5: tranca partilhada — fecha a janela da pré-condição de desligarModulo.
-    // Cast necessário: `prisma.$transaction` devolve o tipo estendido; mesmo padrão de modulos.service.ts:128.
-    await trancarModulosPartilhado(tx as unknown as TxClient, ctx.tenantId);
+    await trancarModulosPartilhado(tx, ctx.tenantId);
 
     const trancada = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM "ContaBancaria" WHERE id = ${input.contaBancariaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;

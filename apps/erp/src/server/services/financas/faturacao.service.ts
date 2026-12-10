@@ -56,6 +56,12 @@ import {
   type FaturaInput,
 } from '@/lib/documents/fatura-model';
 import {
+  INCLUDE_COTACAO_COMERCIAL,
+  INCLUDE_FATURA,
+  INCLUDE_NOTA_CREDITO,
+  INCLUDE_NOTA_CREDITO_LISTAGEM,
+  INCLUDE_NOTA_DEBITO,
+  INCLUDE_PROFORMA,
   TRANSICOES_FATURA,
   TRANSICOES_NOTA_CREDITO,
   TRANSICOES_NOTA_DEBITO,
@@ -76,6 +82,7 @@ import {
   type FaturaEmitida,
   type NotaCredito,
   type NotaCreditoCompleta,
+  type NotaCreditoListada,
   type NotaDebito,
   type NotaDebitoCompleta,
   type Proforma,
@@ -599,7 +606,7 @@ export async function criarSerie(input: CriarSerieDocumentoInput, ctx: Ctx): Pro
   }
   const prefixo = input.prefixo.toUpperCase();
   try {
-    return (await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
       await trancarTipoAno(tx, ctx.tenantId, input.tipo, input.ano);
       if (await outraActiva(tx, ctx.tenantId, input.tipo, input.ano)) {
         throw erroActivaExistente(input.tipo, input.ano);
@@ -616,7 +623,7 @@ export async function criarSerie(input: CriarSerieDocumentoInput, ctx: Ctx): Pro
           ativo: true,
         },
       });
-    })) as unknown as SerieDocumento;
+    });
   } catch (e) {
     if (eUnicidade(e)) throw eActivaUnica(e) ? erroActivaExistente(input.tipo, input.ano) : erroDuplicada();
     throw e;
@@ -625,7 +632,7 @@ export async function criarSerie(input: CriarSerieDocumentoInput, ctx: Ctx): Pro
 
 export async function editarSerie(input: EditarSerieDocumentoInput, ctx: Ctx): Promise<SerieDocumento> {
   try {
-    return (await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
       const serie = await trancarSerie(tx, input.id, ctx.tenantId);
       if (serieUsada(serie)) throw erroUsada();
       return tx.serieDocumento.update({
@@ -636,7 +643,7 @@ export async function editarSerie(input: EditarSerieDocumentoInput, ctx: Ctx): P
           proximoNumero: input.numeroInicial,
         },
       });
-    })) as unknown as SerieDocumento;
+    });
   } catch (e) {
     if (eUnicidade(e)) throw erroDuplicada();
     throw e;
@@ -647,7 +654,7 @@ export async function activarSerie(input: IdSerieDocumentoInput, ctx: Ctx): Prom
   // Guardado para traduzir o P2002 fora da transacção com o rótulo do tipo.
   let alvo: { tipo: TipoSeriePrisma; ano: number } | undefined;
   try {
-    return (await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
       const serie = await trancarSerie(tx, input.id, ctx.tenantId);
       alvo = { tipo: serie.tipo, ano: serie.ano };
       if (serie.ativo) return serie;
@@ -661,7 +668,7 @@ export async function activarSerie(input: IdSerieDocumentoInput, ctx: Ctx): Prom
         where: { id: serie.id, tenantId: ctx.tenantId },
         data: { ativo: true },
       });
-    })) as unknown as SerieDocumento;
+    });
   } catch (e) {
     // Só o índice parcial `SerieDocumento_activa_unica` pode recusar este update.
     if (eUnicidade(e) && alvo) throw erroActivaExistente(alvo.tipo, alvo.ano);
@@ -670,14 +677,14 @@ export async function activarSerie(input: IdSerieDocumentoInput, ctx: Ctx): Prom
 }
 
 export async function desactivarSerie(input: IdSerieDocumentoInput, ctx: Ctx): Promise<SerieDocumento> {
-  return (await prisma.$transaction(async (tx) => {
+  return await prisma.$transaction(async (tx) => {
     const serie = await trancarSerie(tx, input.id, ctx.tenantId);
     if (!serie.ativo) return serie;
     return tx.serieDocumento.update({
       where: { id: serie.id, tenantId: ctx.tenantId },
       data: { ativo: false },
     });
-  })) as unknown as SerieDocumento;
+  });
 }
 
 export async function eliminarSerie(input: IdSerieDocumentoInput, ctx: Ctx): Promise<void> {
@@ -740,7 +747,7 @@ export async function listarSeries(ctx: Ctx): Promise<SerieDocumento[]> {
   return prisma.serieDocumento.findMany({
     where: { tenantId: ctx.tenantId },
     orderBy: [{ tipo: 'asc' }, { ano: 'desc' }],
-  }) as unknown as SerieDocumento[];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1121,13 +1128,11 @@ export async function emitirDocumentoEmTx(
     ctx,
   );
 
+  // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
   const emitida = (await tx.fatura.findFirst({
     where: { id: fatura.id },
-    include: {
-      linhas: { orderBy: { ordemLinha: 'asc' } },
-      serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
-    },
-  })) as unknown as FaturaCompleta;
+    include: INCLUDE_FATURA,
+  }))!;
   // ADR-0015 §1 (#708): a emissão (com as linhas) fica no trilho, na mesma tx.
   await registarAuditoriaEmTx(
     tx,
@@ -1140,11 +1145,8 @@ export async function emitirDocumentoEmTx(
 export async function obterFatura(id: string, ctx: Ctx): Promise<FaturaCompleta | null> {
   return prisma.fatura.findFirst({
     where: { id, tenantId: ctx.tenantId },
-    include: {
-      linhas: { orderBy: { ordemLinha: 'asc' } },
-      serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
-    },
-  }) as unknown as FaturaCompleta | null;
+    include: INCLUDE_FATURA,
+  });
 }
 
 /** Critérios de `listarFaturas` sem paginação: o `where` serve a listagem e os KPIs (#705). */
@@ -1200,13 +1202,10 @@ export async function listarFaturas(filtro: FiltroFaturaInput, ctx: Ctx): Promis
       prisma.fatura.findMany({
         ...a,
         where: whereFaturas(filtro, ctx),
-        include: {
-          linhas: { orderBy: { ordemLinha: 'asc' } },
-          serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
-        },
+        include: INCLUDE_FATURA,
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
-  ) as unknown as Promise<PaginacaoFaturacao<FaturaCompleta>>;
+  );
 }
 
 /**
@@ -1240,8 +1239,7 @@ export async function registarPagamento(
 ): Promise<FaturaCompleta> {
   exigirPermissaoDoMeio(input.formaPagamento, ctx.permissions, 'o recebimento');
 
-  return prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
+  return prisma.$transaction(async (tx) => {
     // Tranca antes de ler: uma compensação de NC concorrente não se perde (#148).
     await trancarLinha(tx, 'Fatura', input.faturaId, ctx.tenantId);
     const fatura = await tx.fatura.findFirst({
@@ -1345,13 +1343,11 @@ export async function registarPagamento(
       ctx,
     );
 
-    return tx.fatura.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.fatura.findFirst({
       where: { id: fatura.id },
-      include: {
-        linhas: { orderBy: { ordemLinha: 'asc' } },
-        serieDocumento: { select: { id: true, tipo: true, prefixo: true, ano: true } },
-      },
-    }) as unknown as FaturaCompleta;
+      include: INCLUDE_FATURA,
+    }))!;
   });
 }
 
@@ -1361,8 +1357,7 @@ export { vencimentoJaPassou };
 export async function marcarVencida(faturaId: string, ctx: Ctx): Promise<Fatura> {
   // A recusa por estado sai DEPOIS da transacção (só leu, nada a desfazer): quem a
   // decidiu foi a leitura trancada, que pode já ver o commit de um pagamento concorrente.
-  const r = await prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
+  const r = await prisma.$transaction(async (tx) => {
     await trancarLinha(tx, 'Fatura', faturaId, ctx.tenantId);
     const fatura = await tx.fatura.findFirst({ where: { id: faturaId, tenantId: ctx.tenantId } });
     if (!fatura) throw new NotFoundError('Factura não encontrada');
@@ -1383,7 +1378,7 @@ export async function marcarVencida(faturaId: string, ctx: Ctx): Promise<Fatura>
       { entidade: 'Fatura', entidadeId: faturaId, accao: 'UPDATE', operacao: 'MARCAR_VENCIDA', antes: fatura, depois: vencida },
       ctx,
     );
-    return { fatura: vencida as unknown as Fatura };
+    return { fatura: vencida };
   });
   if ('recusa' in r) throw r.recusa;
   return r.fatura;
@@ -1541,13 +1536,11 @@ export async function emitirNotaCreditoEmTx(
     data: { lancamentoId: lancamentoNC.id },
   });
 
+  // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
   const emitida = (await tx.notaCredito.findFirst({
     where: { id: nc.id },
-    include: {
-      linhas: { orderBy: { ordemLinha: 'asc' } },
-      faturaOriginal: { select: { id: true, numero: true, total: true } },
-    },
-  })) as unknown as NotaCreditoCompleta;
+    include: INCLUDE_NOTA_CREDITO,
+  }))!;
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
@@ -1559,14 +1552,11 @@ export async function emitirNotaCreditoEmTx(
 export async function obterNotaCredito(id: string, ctx: Ctx): Promise<NotaCreditoCompleta | null> {
   return prisma.notaCredito.findFirst({
     where: { id, tenantId: ctx.tenantId },
-    include: {
-      linhas: { orderBy: { ordemLinha: 'asc' } },
-      faturaOriginal: { select: { id: true, numero: true, total: true } },
-    },
-  }) as unknown as NotaCreditoCompleta | null;
+    include: INCLUDE_NOTA_CREDITO,
+  });
 }
 
-export async function listarNotasCredito(filtro: FiltroNotaCreditoInput, ctx: Ctx): Promise<PaginacaoFaturacao<NotaCreditoCompleta>> {
+export async function listarNotasCredito(filtro: FiltroNotaCreditoInput, ctx: Ctx): Promise<PaginacaoFaturacao<NotaCreditoListada>> {
   return paginate(
     (a) =>
       prisma.notaCredito.findMany({
@@ -1579,15 +1569,10 @@ export async function listarNotasCredito(filtro: FiltroNotaCreditoInput, ctx: Ct
             ? { dataEmissao: { ...(filtro.dataInicio ? { gte: filtro.dataInicio } : {}), ...(filtro.dataFim ? { lte: filtro.dataFim } : {}) } }
             : {}),
         },
-        include: {
-          linhas: { orderBy: { ordemLinha: 'asc' } },
-          // `clienteId`: a nota de crédito não tem cliente próprio — herda o da
-          // factura que corrige, e a listagem precisa dele para mostrar o nome.
-          faturaOriginal: { select: { id: true, numero: true, total: true, clienteId: true } },
-        },
+        include: INCLUDE_NOTA_CREDITO_LISTAGEM,
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
-  ) as unknown as Promise<PaginacaoFaturacao<NotaCreditoCompleta>>;
+  );
 }
 
 /** Dia civil de Maputo como número comparável (aaaammdd). */
@@ -1749,7 +1734,7 @@ async function liquidarNotaCreditoNucleoEmTx(
     { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nc, depois: liquidada },
     ctx,
   );
-  return liquidada as unknown as NotaCredito;
+  return liquidada;
 }
 
 /**
@@ -1793,9 +1778,7 @@ export async function liquidarNotaCredito(
   // A devolução mexe em caixa/banca: a permissão confere-se antes de tudo o resto.
   if (input.forma === 'DEVOLUCAO') exigirPermissaoDoMeio(input.formaPagamento, ctx.permissions, 'a devolução');
 
-  return prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
-
+  return prisma.$transaction(async (tx) => {
     return liquidarNotaCreditoNucleoEmTx(tx, input.id, ctx, async (nc) => {
       // Dias civis de Maputo, não instantes: liquidar no próprio dia da emissão é válido.
       if (diaMaputo(input.data) < diaMaputo(nc.dataEmissao)) {
@@ -1953,9 +1936,7 @@ export async function liquidarNotaCreditoEmTx(
  * com a data do cancelamento. Período fechado ⇒ PERIODO_FECHADO e nada escrito.
  */
 export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx): Promise<NotaCredito> {
-  return prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
-
+  return prisma.$transaction(async (tx) => {
     await trancarLinha(tx, 'NotaCredito', id, ctx.tenantId);
     const nc = await tx.notaCredito.findFirst({ where: { id, tenantId: ctx.tenantId } });
     if (!nc) throw new NotFoundError('Nota de crédito não encontrada');
@@ -2003,7 +1984,7 @@ export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx):
       { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nc, depois: cancelada },
       ctx,
     );
-    return cancelada as unknown as NotaCredito;
+    return cancelada;
   });
 }
 
@@ -2137,13 +2118,11 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
       data: { lancamentoId: lancamentoND.id },
     });
 
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
     const emitida = (await tx.notaDebito.findFirst({
       where: { id: nd.id },
-      include: {
-        linhas: { orderBy: { ordemLinha: 'asc' } },
-        faturaReferencia: { select: { id: true, numero: true, total: true } },
-      },
-    })) as unknown as NotaDebitoCompleta;
+      include: INCLUDE_NOTA_DEBITO,
+    }))!;
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
@@ -2156,11 +2135,8 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
 export async function obterNotaDebito(id: string, ctx: Ctx): Promise<NotaDebitoCompleta | null> {
   return prisma.notaDebito.findFirst({
     where: { id, tenantId: ctx.tenantId },
-    include: {
-      linhas: { orderBy: { ordemLinha: 'asc' } },
-      faturaReferencia: { select: { id: true, numero: true, total: true } },
-    },
-  }) as unknown as NotaDebitoCompleta | null;
+    include: INCLUDE_NOTA_DEBITO,
+  });
 }
 
 export async function listarNotasDebito(filtro: FiltroNotaDebitoInput, ctx: Ctx): Promise<PaginacaoFaturacao<NotaDebitoCompleta>> {
@@ -2173,13 +2149,10 @@ export async function listarNotasDebito(filtro: FiltroNotaDebitoInput, ctx: Ctx)
           ...(filtro.clienteId ? { clienteId: filtro.clienteId } : {}),
           ...(filtro.status ? { status: filtro.status } : {}),
         },
-        include: {
-          linhas: { orderBy: { ordemLinha: 'asc' } },
-          faturaReferencia: { select: { id: true, numero: true, total: true } },
-        },
+        include: INCLUDE_NOTA_DEBITO,
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
-  ) as unknown as Promise<PaginacaoFaturacao<NotaDebitoCompleta>>;
+  );
 }
 
 /**
@@ -2193,8 +2166,7 @@ export async function liquidarNotaDebito(
 ): Promise<NotaDebito> {
   exigirPermissaoDoMeio(input.formaPagamento, ctx.permissions, 'o recebimento');
 
-  return prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
+  return prisma.$transaction(async (tx) => {
     await trancarLinha(tx, 'NotaDebito', input.id, ctx.tenantId);
     const nd = await tx.notaDebito.findFirst({ where: { id: input.id, tenantId: ctx.tenantId } });
     if (!nd) throw new NotFoundError('Nota de débito não encontrada');
@@ -2252,7 +2224,7 @@ export async function liquidarNotaDebito(
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nd, depois: liquidada },
       ctx,
     );
-    return liquidada as unknown as NotaDebito;
+    return liquidada;
   });
 }
 
@@ -2262,9 +2234,7 @@ export async function liquidarNotaDebito(
  * fechado ⇒ PERIODO_FECHADO. Em qualquer recusa nada fica escrito.
  */
 export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): Promise<NotaDebito> {
-  return prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
-
+  return prisma.$transaction(async (tx) => {
     await trancarLinha(tx, 'NotaDebito', id, ctx.tenantId);
     const nd = await tx.notaDebito.findFirst({ where: { id, tenantId: ctx.tenantId } });
     if (!nd) throw new NotFoundError('Nota de débito não encontrada');
@@ -2302,7 +2272,7 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nd, depois: cancelada },
       ctx,
     );
-    return cancelada as unknown as NotaDebito;
+    return cancelada;
   });
 }
 
@@ -2360,10 +2330,11 @@ export async function criarProforma(input: CriarProformaInput, ctx: Ctx): Promis
       ),
     );
 
-    return tx.proforma.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.proforma.findFirst({
       where: { id: proforma.id },
-      include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-    }) as unknown as ProformaCompleta;
+      include: INCLUDE_PROFORMA,
+    }))!;
   });
 }
 
@@ -2371,14 +2342,14 @@ export async function enviarProforma(id: string, ctx: Ctx): Promise<Proforma> {
   const p = await prisma.proforma.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!p) throw new NotFoundError('Proforma não encontrada');
   transitarProforma(p.status as StatusProforma, 'ENVIADA');
-  return prisma.proforma.update({ where: { id }, data: { status: 'ENVIADA' } }) as unknown as Proforma;
+  return prisma.proforma.update({ where: { id }, data: { status: 'ENVIADA' } });
 }
 
 export async function aceitarProforma(id: string, ctx: Ctx): Promise<Proforma> {
   const p = await prisma.proforma.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!p) throw new NotFoundError('Proforma não encontrada');
   transitarProforma(p.status as StatusProforma, 'ACEITE');
-  return prisma.proforma.update({ where: { id }, data: { status: 'ACEITE' } }) as unknown as Proforma;
+  return prisma.proforma.update({ where: { id }, data: { status: 'ACEITE' } });
 }
 
 export async function converterProformaEmFatura(id: string, ctx: Ctx): Promise<FaturaCompleta> {
@@ -2436,21 +2407,20 @@ export async function converterProformaEmFatura(id: string, ctx: Ctx): Promise<F
 }
 
 export async function cancelarProforma(id: string, motivo: string, ctx: Ctx): Promise<Proforma> {
-  return prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
+  return prisma.$transaction(async (tx) => {
     await trancarLinha(tx, 'Proforma', id, ctx.tenantId);
     const p = await tx.proforma.findFirst({ where: { id, tenantId: ctx.tenantId } });
     if (!p) throw new NotFoundError('Proforma não encontrada');
     transitarProforma(p.status as StatusProforma, 'CANCELADA');
-    return tx.proforma.update({ where: { id }, data: { status: 'CANCELADA', motivoCancelamento: motivo } }) as unknown as Proforma;
+    return tx.proforma.update({ where: { id }, data: { status: 'CANCELADA', motivoCancelamento: motivo } });
   });
 }
 
 export async function obterProforma(id: string, ctx: Ctx): Promise<ProformaCompleta | null> {
   return prisma.proforma.findFirst({
     where: { id, tenantId: ctx.tenantId },
-    include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-  }) as unknown as Promise<ProformaCompleta | null>;
+    include: INCLUDE_PROFORMA,
+  });
 }
 
 export async function listarProformas(filtro: FiltroProformaInput, ctx: Ctx): Promise<PaginacaoFaturacao<ProformaCompleta>> {
@@ -2463,10 +2433,10 @@ export async function listarProformas(filtro: FiltroProformaInput, ctx: Ctx): Pr
           ...(filtro.clienteId ? { clienteId: filtro.clienteId } : {}),
           ...(filtro.status ? { status: filtro.status } : {}),
         },
-        include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
+        include: INCLUDE_PROFORMA,
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
-  ) as unknown as Promise<PaginacaoFaturacao<ProformaCompleta>>;
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -2524,10 +2494,11 @@ export async function criarCotacaoComercial(input: CriarCotacaoComercialInput, c
       ),
     );
 
-    return tx.cotacaoComercial.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.cotacaoComercial.findFirst({
       where: { id: cotacao.id },
-      include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-    }) as unknown as CotacaoComercialCompleta;
+      include: INCLUDE_COTACAO_COMERCIAL,
+    }))!;
   });
 }
 
@@ -2535,27 +2506,26 @@ export async function enviarCotacaoComercial(id: string, ctx: Ctx): Promise<Cota
   const c = await prisma.cotacaoComercial.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!c) throw new NotFoundError('Cotação não encontrada');
   transitarCotacao(c.status as StatusCotacaoComercial, 'ENVIADA');
-  return prisma.cotacaoComercial.update({ where: { id }, data: { status: 'ENVIADA' } }) as unknown as CotacaoComercial;
+  return prisma.cotacaoComercial.update({ where: { id }, data: { status: 'ENVIADA' } });
 }
 
 export async function aceitarCotacaoComercial(id: string, ctx: Ctx): Promise<CotacaoComercial> {
   const c = await prisma.cotacaoComercial.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!c) throw new NotFoundError('Cotação não encontrada');
   transitarCotacao(c.status as StatusCotacaoComercial, 'ACEITE');
-  return prisma.cotacaoComercial.update({ where: { id }, data: { status: 'ACEITE' } }) as unknown as CotacaoComercial;
+  return prisma.cotacaoComercial.update({ where: { id }, data: { status: 'ACEITE' } });
 }
 
 export async function rejeitarCotacaoComercial(id: string, motivo: string, ctx: Ctx): Promise<CotacaoComercial> {
   const c = await prisma.cotacaoComercial.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!c) throw new NotFoundError('Cotação não encontrada');
   transitarCotacao(c.status as StatusCotacaoComercial, 'REJEITADA');
-  return prisma.cotacaoComercial.update({ where: { id }, data: { status: 'REJEITADA', observacoes: motivo } }) as unknown as CotacaoComercial;
+  return prisma.cotacaoComercial.update({ where: { id }, data: { status: 'REJEITADA', observacoes: motivo } });
 }
 
 /** #148 — só RASCUNHO → CANCELADA (depois de enviada, o caminho é «Rejeitar»). */
 export async function cancelarCotacaoComercial(id: string, motivo: string, ctx: Ctx): Promise<CotacaoComercial> {
-  return prisma.$transaction(async (rawTx) => {
-    const tx = rawTx as unknown as Prisma.TransactionClient;
+  return prisma.$transaction(async (tx) => {
     await trancarLinha(tx, 'CotacaoComercial', id, ctx.tenantId);
     const c = await tx.cotacaoComercial.findFirst({ where: { id, tenantId: ctx.tenantId } });
     if (!c) throw new NotFoundError('Cotação não encontrada');
@@ -2563,7 +2533,7 @@ export async function cancelarCotacaoComercial(id: string, motivo: string, ctx: 
     return tx.cotacaoComercial.update({
       where: { id },
       data: { status: 'CANCELADA', motivoCancelamento: motivo },
-    }) as unknown as CotacaoComercial;
+    });
   });
 }
 
@@ -2623,10 +2593,11 @@ export async function converterCotacaoEmProforma(id: string, ctx: Ctx): Promise<
       data: { status: 'CONVERTIDA', proformaId: proforma.id },
     });
 
-    return tx.proforma.findFirst({
+    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+    return (await tx.proforma.findFirst({
       where: { id: proforma.id },
-      include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-    }) as unknown as ProformaCompleta;
+      include: INCLUDE_PROFORMA,
+    }))!;
   });
 }
 
@@ -2636,8 +2607,8 @@ export async function obterCotacaoComercial(
 ): Promise<CotacaoComercialCompleta | null> {
   return prisma.cotacaoComercial.findFirst({
     where: { id, tenantId: ctx.tenantId },
-    include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
-  }) as unknown as Promise<CotacaoComercialCompleta | null>;
+    include: INCLUDE_COTACAO_COMERCIAL,
+  });
 }
 
 export async function listarCotacoesComerciais(filtro: FiltroCotacaoComercialInput, ctx: Ctx): Promise<PaginacaoFaturacao<CotacaoComercialCompleta>> {
@@ -2650,10 +2621,10 @@ export async function listarCotacoesComerciais(filtro: FiltroCotacaoComercialInp
           ...(filtro.clienteId ? { clienteId: filtro.clienteId } : {}),
           ...(filtro.status ? { status: filtro.status } : {}),
         },
-        include: { linhas: { orderBy: { ordemLinha: 'asc' } } },
+        include: INCLUDE_COTACAO_COMERCIAL,
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },
-  ) as unknown as Promise<PaginacaoFaturacao<CotacaoComercialCompleta>>;
+  );
 }
 
 // ---------------------------------------------------------------------------

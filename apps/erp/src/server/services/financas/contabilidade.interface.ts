@@ -1,6 +1,20 @@
 import 'server-only'; // A5: serviços são server-only
 import { BusinessRuleError } from '@/lib/errors';
-import type { Prisma, AplicacaoResultado as AplicacaoResultadoModelo } from '@prisma/client';
+import type {
+  AplicacaoResultado as AplicacaoResultadoModelo,
+  CentroCusto,
+  ContaBancaria,
+  ContaPGC,
+  Diario,
+  ExercicioContabil,
+  Lancamento,
+  OrigemLancamento,
+  PeriodoContabil,
+  Prisma,
+  StatusLancamento,
+  TipoDiario,
+  TipoPartida,
+} from '@prisma/client';
 import type {
   CriarContaPGCInput,
   AtualizarContaPGCInput,
@@ -39,65 +53,32 @@ export interface Ctx {
 }
 
 // ---------------------------------------------------------------------------
-// Tipos de domínio (espelham o que Prisma gerará após generate)
+// Tipos de domínio — os do schema Prisma, nunca uma cópia à mão (#748): um enum ou
+// um campo que mude em prisma/schema/financas.prisma parte aqui a compilação.
 // ---------------------------------------------------------------------------
 
-export type ClassePGC =
-  | 'CLASSE_1'
-  | 'CLASSE_2'
-  | 'CLASSE_3'
-  | 'CLASSE_4'
-  | 'CLASSE_5'
-  | 'CLASSE_6'
-  | 'CLASSE_7'
-  | 'CLASSE_8';
-
-export type TipoConta = 'ATIVO' | 'PASSIVO' | 'CAPITAL_PROPRIO' | 'RENDIMENTO' | 'GASTO' | 'RESULTADO';
-export type NaturezaConta = 'DEVEDORA' | 'CREDORA';
-export type TipoDiario =
-  | 'VENDAS'
-  | 'COMPRAS'
-  | 'CAIXA'
-  | 'BANCO'
-  | 'OPERACOES'
-  | 'SALARIOS'
-  | 'ABERTURA'
-  | 'ENCERRAMENTO'
-  | 'OUTROS';
-
-export type StatusLancamento = 'RASCUNHO' | 'LANCADO' | 'ESTORNADO' | 'ANULADO';
-export type OrigemLancamento =
-  | 'MANUAL'
-  | 'VENDA'
-  | 'COMPRA'
-  | 'PAGAMENTO'
-  | 'RECEBIMENTO'
-  | 'AJUSTE'
-  | 'AMORTIZACAO'
-  | 'PRODUCAO'
-  | 'CAIXA'
-  | 'RECONCILIACAO';
-
-export type TipoPartida = 'DEBITO' | 'CREDITO';
-export type TipoCentroCusto = 'DEPARTAMENTO' | 'PROJETO' | 'FILIAL' | 'OUTRO';
-export type TipoContaBancaria = 'CORRENTE' | 'POUPANCA' | 'DEPOSITO_PRAZO' | 'CARTEIRA_MOVEL';
-
-export interface ContaPGC {
-  id: string;
-  tenantId: string;
-  codigo: string;
-  nome: string;
-  classe: ClassePGC;
-  tipo: TipoConta;
-  natureza: NaturezaConta;
-  nivel: number;
-  contaMaeId: string | null;
-  aceitaLancamento: boolean;
-  ativo: boolean;
-  descricao: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export type {
+  CentroCusto,
+  ClassePGC,
+  ContaBancaria,
+  ContaPGC,
+  Diario,
+  EstadoExercicio,
+  EstadoPeriodo,
+  ExercicioContabil,
+  Lancamento,
+  NaturezaConta,
+  OrigemLancamento,
+  PartidaLancamento,
+  PeriodoContabil,
+  ReaberturaPeriodo,
+  StatusLancamento,
+  TipoCentroCusto,
+  TipoConta,
+  TipoContaBancaria,
+  TipoDiario,
+  TipoPartida,
+} from '@prisma/client';
 
 /** A conta com hierarquia e movimento — o que uma página de detalhe precisa. */
 export interface ContaDetalhe {
@@ -115,17 +96,6 @@ export interface ContaDetalhe {
   movimentosTotais: number;
 }
 
-export interface Diario {
-  id: string;
-  tenantId: string;
-  codigo: string;
-  nome: string;
-  tipo: TipoDiario;
-  ativo: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
 /** Um lançamento com os dois lados do estorno já resolvidos. */
 export interface LancamentoDetalhe {
   lancamento: LancamentoComPartidas;
@@ -141,81 +111,6 @@ export interface ResumoLancamento {
   data: Date;
   historico: string;
   status: StatusLancamento;
-}
-
-export interface CentroCusto {
-  id: string;
-  tenantId: string;
-  codigo: string;
-  nome: string;
-  descricao: string | null;
-  tipo: TipoCentroCusto;
-  responsavelId: string | null;
-  orcamento: Prisma.Decimal | null;
-  ativo: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface Lancamento {
-  id: string;
-  tenantId: string;
-  numero: string;
-  data: Date;
-  tipo: string;
-  origem: OrigemLancamento;
-  diarioId: string;
-  periodoId: string;
-  documentoOrigemId: string | null;
-  documentoOrigemTipo: string | null;
-  historico: string;
-  valorTotal: Prisma.Decimal;
-  status: StatusLancamento;
-  lancamentoEstornoId: string | null;
-  periodoFiscal: string;
-  observacoes: string | null;
-  /** Porque se anulou o rascunho (#137, D3) — só preenchido em ANULADO. */
-  motivoAnulacao: string | null;
-  criadoPorId: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface PartidaLancamento {
-  id: string;
-  tenantId: string;
-  lancamentoId: string;
-  contaId: string;
-  centroCustoId: string | null;
-  tipo: TipoPartida;
-  valor: Prisma.Decimal;
-  historico: string | null;
-  createdAt: Date;
-}
-
-export interface ContaBancaria {
-  id: string;
-  tenantId: string;
-  banco: string;
-  agencia: string;
-  numeroConta: string;
-  tipoConta: TipoContaBancaria;
-  moeda: string;
-  saldoAtual: Prisma.Decimal;
-  contaContabilId: string;
-  ativo: boolean;
-  // Configuração de reconciliação (ADR-0038, issue #140)
-  toleranciaDias: number;
-  toleranciaValor: Prisma.Decimal;
-  permitirMatchPorReferencia: boolean;
-  permitirMatchPorValor: boolean;
-  permitirMatchPorDescricao: boolean;
-  autoReconciliacao: boolean;
-  limiarConfianca: number;
-  permitirAgregacao: boolean;
-  maxMovimentosAgregacao: number;
-  createdAt: Date;
-  updatedAt: Date;
 }
 
 // ---------------------------------------------------------------------------
@@ -260,13 +155,18 @@ export function transitarLancamento(
 // Tipos de resultado
 // ---------------------------------------------------------------------------
 
-export interface LancamentoComPartidas extends Lancamento {
-  partidas: (PartidaLancamento & {
-    conta: Pick<ContaPGC, 'id' | 'codigo' | 'nome' | 'natureza'>;
-    centroCusto?: Pick<CentroCusto, 'id' | 'codigo' | 'nome'> | null;
-  })[];
-  diario: Pick<Diario, 'id' | 'codigo' | 'nome' | 'tipo'>;
-}
+/** O `include` das consultas que devolvem `LancamentoComPartidas`: o tipo sai daqui (#748). */
+export const INCLUDE_LANCAMENTO = {
+  partidas: {
+    include: {
+      conta: { select: { id: true, codigo: true, nome: true, natureza: true } },
+      centroCusto: { select: { id: true, codigo: true, nome: true } },
+    },
+  },
+  diario: { select: { id: true, codigo: true, nome: true, tipo: true } },
+} satisfies Prisma.LancamentoInclude;
+
+export type LancamentoComPartidas = Prisma.LancamentoGetPayload<{ include: typeof INCLUDE_LANCAMENTO }>;
 
 export interface LinhaRazao {
   lancamentoId: string;
@@ -404,50 +304,6 @@ export interface RegistarLancamentoContabilisticoInput {
 // ---------------------------------------------------------------------------
 // Períodos e Exercícios (ADR-0033)
 // ---------------------------------------------------------------------------
-
-export type EstadoExercicio = 'ABERTO' | 'EM_ENCERRAMENTO' | 'ENCERRADO_PROVISORIO' | 'ENCERRADO';
-export type EstadoPeriodo = 'ABERTO' | 'FECHADO';
-
-export interface ExercicioContabil {
-  id: string;
-  tenantId: string;
-  codigo: string;      // "2026"
-  dataInicio: Date;
-  dataFim: Date;
-  estado: EstadoExercicio;
-  anteriorId: string | null;
-  criadoPorId: string | null;
-  encerradoDefinitivoEm: Date | null;   // ADR-0035 §1 — segunda fase
-  encerradoDefinitivoPorId: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface PeriodoContabil {
-  id: string;
-  tenantId: string;
-  exercicioId: string;
-  ordem: number;       // 1..13
-  codigo: string;      // "2026-01" … "2026-13"
-  dataInicio: Date;
-  dataFim: Date;
-  estado: EstadoPeriodo;
-  fechadoEm: Date | null;
-  fechadoPorId: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface ReaberturaPeriodo {
-  id: string;
-  tenantId: string;
-  periodoId: string;
-  motivo: string;
-  reabertoPorId: string;
-  keycloakSub: string;
-  requestId: string | null;
-  createdAt: Date;
-}
 
 /**
  * Resultado do fecho de período. Quando `ok: false`, `impedimentos` lista todos os

@@ -827,8 +827,7 @@ export const PayrollService = {
         `A folha ${String(mes).padStart(2, '0')}/${ano} é de um mês futuro: só se processa a partir do próprio mês de referência`,
       );
     }
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    return prisma.$transaction(async (tx) => {
       const existente = await tx.folhaPagamento.findFirst({
         where: { tenantId: ctx.tenantId, anoReferencia: ano, mesReferencia: mes },
       });
@@ -984,8 +983,7 @@ export const PayrollService = {
    * SALARIOS, débito == crédito) e congela os valores (append-only).
    */
   async marcarProcessada(folhaId: string, ctx: Ctx): Promise<{ lancamentoId: string }> {
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    return prisma.$transaction(async (tx) => {
       // #555: tranca a folha antes de a ler — um «Processar» concorrente espera e vê PROCESSADO
       await tx.$queryRaw(
         Prisma.sql`SELECT id FROM "FolhaPagamento" WHERE id = ${folhaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`,
@@ -1059,8 +1057,7 @@ export const PayrollService = {
   async marcarPaga(input: MarcarPagaInput, ctx: Ctx & { permissions?: ReadonlySet<string> }): Promise<void> {
     exigirPermissaoDoMeio(input.formaPagamento, ctx.permissions);
 
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    await prisma.$transaction(async (tx) => {
       // #555: tranca a folha antes de a ler — um «Pagar» ou «Cancelar» concorrente espera
       await tx.$queryRaw(
         Prisma.sql`SELECT id FROM "FolhaPagamento" WHERE id = ${input.folhaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`,
@@ -1142,8 +1139,7 @@ export const PayrollService = {
    * (à mão, na contabilidade) não é estornado de novo.
    */
   async cancelar(folhaId: string, motivo: string, ctx: Ctx): Promise<void> {
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    await prisma.$transaction(async (tx) => {
       await tx.$queryRaw(
         Prisma.sql`SELECT id FROM "FolhaPagamento" WHERE id = ${folhaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`,
       );
@@ -1206,8 +1202,7 @@ export const PayrollService = {
 
   /** Recalcula UM payroll (só PENDENTE), preservando linhas manuais. */
   async recalcularPayroll(payrollId: string, ctx: Ctx): Promise<void> {
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    await prisma.$transaction(async (tx) => {
       await recalcularPayrollNoTx(tx, payrollId, ctx);
     });
   },
@@ -1219,8 +1214,7 @@ export const PayrollService = {
    * Ponto de extensão do spec 08.
    */
   async ajustarLinhaManual(input: AjusteLinhaInput, ctx: Ctx): Promise<void> {
-    await prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    await prisma.$transaction(async (tx) => {
       const payroll = await tx.payroll.findFirst({
         where: { id: input.payrollId, tenantId: ctx.tenantId },
         select: { id: true, status: true },
@@ -1432,8 +1426,7 @@ export const PayrollService = {
   // -------------------------------------------------------------------------
 
   async criarTabelaINSS(input: TabelaINSSInput, ctx: Ctx): Promise<{ id: string }> {
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    return prisma.$transaction(async (tx) => {
       await exigirVigenciaNovaPermitida(tx, input.vigenciaInicio, ctx);
       const anterior = await tx.tabelaINSS.findFirst({
         where: { tenantId: ctx.tenantId, vigenciaFim: null },
@@ -1477,8 +1470,7 @@ export const PayrollService = {
   },
 
   async criarEscaloesIRPS(input: CriarEscaloesIRPSInput, ctx: Ctx): Promise<{ total: number }> {
-    return prisma.$transaction(async (rawTx) => {
-      const tx = rawTx as unknown as Prisma.TransactionClient;
+    return prisma.$transaction(async (tx) => {
       await exigirVigenciaNovaPermitida(tx, input.vigenciaInicio, ctx);
       const vigentes = await tx.escalaoIRPS.findMany({
         where: { tenantId: ctx.tenantId, vigenciaFim: null },
