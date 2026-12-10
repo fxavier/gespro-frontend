@@ -42,7 +42,6 @@ export const EXCECOES = {
   ItemVenda: FORA_DO_ADR,
   PagamentoVenda: FORA_DO_ADR,
   RegraComissao: CATALOGO,
-  Comissao: FORA_DO_ADR,
   Vendedor: CATALOGO,
   Encomenda: FORA_DO_ADR,
   ItemEncomenda: FORA_DO_ADR,

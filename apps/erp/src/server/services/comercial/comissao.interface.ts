@@ -113,8 +113,26 @@ export interface ComissaoRow {
   detalhes: string | null;
   status: StatusComissao;
   pagoEm: Date | null;
+  /** Preenchido = acerto da comissão indicada (#751); os valores são em regra negativos. */
+  acertoDeId: string | null;
+  /** Recibo de vencimento processado que a inclui. */
+  payrollId: string | null;
+  /** O saldo de comissões do mês foi negativo: entra na folha seguinte. */
+  transitaFolha: boolean;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** Detalhe (#751): a comissão, os seus acertos e o que lhe resta depois deles. */
+export interface ComissaoDetalhe extends ComissaoRow {
+  /** Acertos não cancelados, do mais antigo para o mais recente. Vazio num acerto. */
+  acertos: ComissaoRow[];
+  /** `valorComissao` + acertos. */
+  valorEfectivo: string;
+  /** Acerto cuja comissão original ainda está por liquidar: avança com ela, não sozinho. */
+  segueOriginal: boolean;
+  /** `cancelar` aceita-a: PENDENTE ou APROVADA, fora da folha, não é acerto nem tem acertos liquidados. */
+  cancelavel: boolean;
 }
 
 /** Resultado do cálculo antes de persistir (ainda não é uma ComissaoRow). */
@@ -194,6 +212,7 @@ export interface IComissaoService {
    * Escaladas substituem a percentual base; por_meta adicionam bónus.
    * Não persiste — resultado passado a registarComissao dentro de $transaction.
    * valorVenda e itens.valor como string decimal (ADR A9).
+   * Quem já está numa transacção passa-a em `tx`, para não pedir uma segunda ligação ao pool.
    */
   calcularComissao(
     vendedorId: string,
@@ -201,6 +220,7 @@ export interface IComissaoService {
     valorVenda: string,
     itens?: Array<{ categoriaId: string; valor: string }>,
     ctx?: Ctx,
+    tx?: TxClient,
   ): Promise<CalculoComissaoResult>;
 
   /**
@@ -218,8 +238,7 @@ export interface IComissaoService {
 
   // --- Registo (dentro de $transaction) ---
   /**
-   * Persiste comissão calculada. Chamado pelo VendaService dentro de $transaction.
-   * tx é TxClient (Prisma.TransactionClient na implementação Wave 2).
+   * Persiste a comissão calculada, na transacção que cria a venda (#751): se falhar, a venda falha.
    */
   registarComissao(
     tx: TxClient,
@@ -231,7 +250,10 @@ export interface IComissaoService {
   listar(filtro: FilterComissaoInput, ctx: Ctx): Promise<PaginatedComissoes>;
 
   /** Comissão do tenant; de outro tenant → NotFoundError. */
-  obter(id: string, ctx: Ctx): Promise<ComissaoRow>;
+  obter(id: string, ctx: Ctx): Promise<ComissaoDetalhe>;
+
+  // As três transições levam consigo os acertos por liquidar da comissão. Recusam COMISSAO_EM_FOLHA
+  // (está num recibo processado) e ACERTO_SEGUE_COMISSAO (acerto de uma comissão por liquidar).
 
   /**
    * PENDENTE → APROVADA.
@@ -248,6 +270,8 @@ export interface IComissaoService {
   /**
    * PENDENTE|APROVADA → CANCELADA.
    * Lança BusinessRuleError('TRANSICAO_INVALIDA') se estado for terminal (PAGA|CANCELADA).
+   * Um acerto não se cancela (ACERTO_NAO_CANCELAVEL), nem uma comissão com um acerto já liquidado
+   * (COMISSAO_COM_ACERTO_LIQUIDADO): o vendedor ficaria com o abate e sem a comissão.
    */
   cancelar(id: string, motivo: string, ctx: Ctx): Promise<ComissaoRow>;
 
