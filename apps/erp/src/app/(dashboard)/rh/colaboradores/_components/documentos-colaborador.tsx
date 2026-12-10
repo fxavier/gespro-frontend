@@ -23,6 +23,7 @@ import { UploadDocumento } from '@/components/patterns';
 import type { UploadDocumentoMeta } from '@/components/patterns';
 import { adicionarDocumentoColaboradorAction } from '@/server/actions/rh.actions';
 import { formatarData } from '@/lib/format-date';
+import { RemoverDocumento } from '../../_components/remover-documento';
 
 const TIPO_LABELS = {
   FOTO: 'Foto',
@@ -56,9 +57,11 @@ interface Props {
   documentos: DocumentoColaboradorLinha[];
   /** Só o upload: `rh:colaboradores:update`. O download exige `rh:colaboradores:read` (#193). */
   podeGerir: boolean;
+  /** `rh:colaboradores:delete` (#750). */
+  podeRemover: boolean;
 }
 
-export function DocumentosColaborador({ colaboradorId, documentos, podeGerir }: Props) {
+export function DocumentosColaborador({ colaboradorId, documentos, podeGerir, podeRemover }: Props) {
   const [tipo, setTipo] = useState<TipoDocumento>('OUTRO');
 
   function registar(meta: UploadDocumentoMeta) {
@@ -123,16 +126,19 @@ export function DocumentosColaborador({ colaboradorId, documentos, podeGerir }: 
                     </p>
                   </div>
                 </div>
-                <Button variant="outline" size="sm" asChild>
-                  <a
-                    href={`/api/documentos/${doc.id}/download?recurso=colaborador`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <Download className="h-4 w-4 sm:mr-1.5" aria-hidden />
-                    <span className="sr-only sm:not-sr-only">Descarregar</span>
-                  </a>
-                </Button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button variant="outline" size="sm" asChild>
+                    <a
+                      href={`/api/documentos/${doc.id}/download?recurso=colaborador`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Download className="h-4 w-4 sm:mr-1.5" aria-hidden />
+                      <span className="sr-only sm:not-sr-only">Descarregar</span>
+                    </a>
+                  </Button>
+                  {podeRemover && <RemoverDocumento documentoId={doc.id} nome={doc.nome} />}
+                </div>
               </div>
             ))}
           </div>

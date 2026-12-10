@@ -143,6 +143,10 @@ nunca verificado (`apagarTenantEmTx`) abre uma passagem, para o `DELETE` desse t
 protege contra erros e contra a aplicação; não protege contra quem é dono da base. O `AuditoriaPlataforma` não tem esta
 protecção.
 
+Os dados que o titular pode mandar apagar não entram no trilho: `Candidato`, `Candidatura`, `Entrevista` e
+`DocumentoColaborador` estão fora de `AUDIT_MODELS` de propósito (#750). O serviço regista a eliminação só com ids e
+contagens. Ver [purga-dados-pessoais](../runbooks/purga-dados-pessoais.md).
+
 ## Riscos em aberto
 
 | Risco | Impacto | Mitigação actual / próximo passo |

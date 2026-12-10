@@ -8,6 +8,7 @@ import { FileText } from 'lucide-react';
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { listarDocumentosColaboradoresPagina } from '@/server/services/pessoas-projetos/rh.service';
 import {
   PageHeader,
@@ -50,7 +51,9 @@ async function DocumentosTableSection({
 
   const nextCursor = data.length === filtros.take ? data[data.length - 1]?.id : undefined;
 
-  return <DocumentosTable data={data} nextCursor={nextCursor} />;
+  const podeRemover = (await permissoesDoPedido()).has('rh:colaboradores:delete');
+
+  return <DocumentosTable data={data} podeRemover={podeRemover} nextCursor={nextCursor} />;
 }
 
 const FILTER_CONFIG: FilterConfig[] = [

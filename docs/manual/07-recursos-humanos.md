@@ -103,7 +103,7 @@ A gerência decide um prémio de 1 000,00 para a Ana: **Adicionar ajuste** → T
 | Tabelas INSS/IRPS | `/rh/payroll/tabelas` | Vigências; **Nova vigência INSS** e **Nova vigência IRPS** | Adm., Gestor, Fin. |
 | Recrutamento (sem menu) | `/rh/recrutamento` · `/rh/recrutamento/vagas/nova` | Vagas e processos de selecção; **Nova Vaga** | Consulta; gerir Adm., Gestor |
 | Benefícios (sem menu) | `/rh/beneficios` · `/rh/beneficios/novo` · `/rh/beneficios/atribuir` · `/rh/beneficios/[id]/editar` | Catálogo; **Novo Benefício**, **Atribuir**, **Editar**; em cada atribuição, **Suspender**, **Reactivar**, **Terminar** | Consulta; gerir Adm., Gestor |
-| Documentos (sem menu) | `/rh/documentos` | Documentos de todos os colaboradores, filtro por tipo — só consulta (carregar e descarregar na ficha) | Consulta |
+| Documentos (sem menu) | `/rh/documentos` | Documentos de todos os colaboradores, filtro por tipo, incluindo os de colaboradores arquivados; **Remover** (carregar e descarregar na ficha) | Consulta; remover Adm. |
 
 ## Tarefas
 
@@ -146,6 +146,8 @@ Só os colaboradores **Activos** entram na folha. Um colaborador admitido pelo r
 2. **Carregar documento do colaborador** e escolha o ficheiro: PDF, imagem ou Office, até 10 MB.
 
 **Resultado:** «Documento carregado com sucesso.» Aparece em **Documentos anexados** (nome, tipo e data); **Carregar outro** junta mais um. **Descarregar**, na linha, abre-o — qualquer perfil que consulte os colaboradores o pode fazer.
+
+**Remover um documento** (só o Administrador): o ícone do caixote, na linha do documento, na ficha ou em `/rh/documentos` › **Remover**. Aparece «Documento removido.»; deixa de se ver e de se descarregar, e não se recupera na aplicação. Se aparecer um erro do armazenamento, nada foi removido: repita. O arquivo protegido e as cópias de segurança podem conservar uma cópia até ao fim do prazo de retenção.
 
 ### Como registar a assiduidade de um dia
 <!-- captura: 07-recursos-humanos/assiduidade-registar.png | /rh/assiduidade/novo -->
@@ -338,6 +340,14 @@ Na linha de uma folha **Processada** ou **Paga**, **Mapa INSS** ou **Mapa IRPS**
 **Resultado:** «Colaborador criado com sucesso!» e abre-se a ficha, em **Período Experimental**. A candidatura passa a **Contratado** e a vaga conta mais uma posição preenchida; com todas preenchidas, a vaga fecha sozinha.
 
 > **Atenção:** **Mover Etapa › Marcar como Contratado** muda a etapa mas **não** cria o colaborador. A candidatura continua a mostrar **Admitir como Colaborador**: use-o para criar a ficha.
+
+### Como eliminar os dados de um candidato
+
+**Antes de começar:** só o Administrador. Não se desfaz.
+
+1. Abra a candidatura › **Eliminar dados do candidato** › **Eliminar dados**.
+
+**Resultado:** «Dados do candidato eliminados.» O nome, os contactos, o BI, o NUIT, o CV, as observações, as entrevistas e as notas desaparecem em todas as vagas a que a pessoa se candidatou. As candidaturas em curso passam a **Desistiu** e continuam a contar na vaga, sem identificação. Se a pessoa foi admitida, a ficha de colaborador não muda. O mesmo email pode voltar a candidatar-se, como pessoa nova. Se o aviso disser que o ficheiro do CV não foi apagado, ele está fora da aplicação ou pertence a outro registo: trate dele à parte.
 
 ### Como criar e atribuir um benefício
 <!-- captura: 07-recursos-humanos/beneficios.png | /rh/beneficios -->

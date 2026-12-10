@@ -69,13 +69,13 @@ const BUSCADORES: Partial<Record<RecursoDocumento, Buscador>> = {
     });
     return d ? { id: d.id, nome: d.numero, storageKey: d.storageKey, url: d.anexo ?? '' } : null;
   },
-  // #163: `DocumentoColaborador` não tem `storageKey` — a key sai da ref em `url`.
+  // `prismaBase` não filtra o soft delete: um documento removido (#750) não se descarrega.
   colaborador: async (id, tenantId) => {
     const d = await prismaBase.documentoColaborador.findFirst({
-      where: { id, tenantId },
-      select: { id: true, nome: true, url: true },
+      where: { id, tenantId, deletedAt: null },
+      select: { id: true, nome: true, storageKey: true, url: true },
     });
-    return d ? { ...d, storageKey: null } : null;
+    return d ?? null;
   },
 };
 

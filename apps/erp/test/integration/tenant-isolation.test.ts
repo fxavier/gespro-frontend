@@ -81,8 +81,9 @@ const EXCECOES_APROVADAS = ['ChaveIdempotencia', 'EventoWebhookStripe'];
 
 const SOFT_DELETE_APROVADOS = [
   'Ativo', 'CategoriaAtivo', 'CategoriaProduto', 'Cliente', 'Colaborador', 'CompromissoTesouraria',
-  'ComunicacaoProjeto', 'Encomenda', 'Fornecedor', 'Localizacao', 'Produto', 'RubricaFluxoCaixa',
-  'User', 'Vendedor',
+  // #750 (ADR-0017 §3): o documento removido sai das listas; a linha fica com a chave do objecto.
+  'ComunicacaoProjeto', 'DocumentoColaborador', 'Encomenda', 'Fornecedor', 'Localizacao', 'Produto',
+  'RubricaFluxoCaixa', 'User', 'Vendedor',
 ];
 
 /** Têm `deletedAt` sem `tenantId`: a extensão NÃO lhes aplica o filtro de soft delete. */

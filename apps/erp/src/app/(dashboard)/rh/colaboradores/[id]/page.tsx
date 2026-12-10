@@ -141,6 +141,7 @@ export default async function ColaboradorDetalhePage({ params }: Props) {
                   dataUpload: d.dataUpload.toISOString(),
                 }))}
                 podeGerir={podeGerirDocumentos}
+                podeRemover={permissoes.has('rh:colaboradores:delete')}
               />
             ),
           },

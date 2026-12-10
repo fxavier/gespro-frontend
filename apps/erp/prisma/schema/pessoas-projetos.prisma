@@ -522,8 +522,13 @@ model DocumentoColaborador {
   tipo          TipoDocColaborador
   nome          String
   url           String
+  // Chave do objecto no armazenamento (ADR-0017 §3). Nula só quando `url` é uma ligação externa.
+  storageKey    String?
   tamanho       Int?
   dataUpload    DateTime           @default(now())
+  // Removido (#750): o objecto já foi apagado. A linha fica com a chave porque é por ela que se
+  // encontra a versão retida pelo Object Lock (docs/runbooks/purga-dados-pessoais.md).
+  deletedAt     DateTime?
 
   colaborador Colaborador @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
 
@@ -1480,6 +1485,8 @@ model Candidato {
   cvUrl        String?
   linkedinUrl  String?
   observacoes  String?
+  // Dados pessoais eliminados (#750): nome, email e telefone são marcadores, o resto é nulo.
+  anonimizadoEm DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
