@@ -298,6 +298,48 @@ Critério do ADR-0020: restauro cronometrado, com RPO e RTO medidos, antes de ha
 |---|---|---|---|---|---|---|
 | (pendente) | | | | | | |
 
+## Migrações: expand/contract e reversão (#759)
+
+O `preDeploy` migra **com a versão anterior ainda a servir** (#574): até a troca acabar, as duas
+réplicas antigas correm sobre o schema novo. Não há migrações de reversão (`down`) no Prisma.
+
+**Regra expand/contract.** Uma alteração que parte a versão anterior faz-se em **dois deploys**:
+
+1. *Expand* — coluna/tabela nova (anulável ou com `DEFAULT`), código que escreve nas duas e deixa
+   de ler a antiga. Vai para produção e fica estável.
+2. *Contract* — noutro PR, depois do expand em produção: a migração que remove, renomeia, aperta
+   (`SET NOT NULL`) ou muda o tipo. Leva no topo `-- contract: #<PR do expand>`.
+
+O `gate-migracoes` (`apps/erp/scripts/gate-migracoes.mjs`, em `pnpm gates`) recusa, numa migração
+sem o marcador: `DROP COLUMN`, `RENAME COLUMN`, `RENAME TO` de tabela, `ALTER COLUMN … SET NOT
+NULL`, `ALTER COLUMN … TYPE`, `ADD COLUMN … NOT NULL` sem `DEFAULT`, `DROP TABLE` e `ALTER TYPE …
+RENAME VALUE`/`RENAME TO`. O marcador é uma declaração de quem revê o PR, não uma prova: confirmar
+que o PR citado já está em produção e que nenhum código da versão em produção usa o que sai.
+
+### Antes de cada deploy com migrações — [HUMANO]
+
+1. Ver se o deploy traz migrações novas (`git diff --stat <sha em produção>..<sha novo> --
+   apps/erp/prisma/migrations`). Se trouxer alguma com `-- contract:`, confirmar o expand citado.
+2. **Anotar o instante PITR**: o `migrar` imprime-o no log do pre-deploy
+   (`[entrypoint] PITR: instante antes das migrations = …Z`). Copiá-lo para o registo do deploy
+   (PR ou canal). É o alvo do último recurso abaixo; sem ele escolhe-se o instante às cegas.
+
+### Se o deploy correr mal
+
+- **Migração falhou** (o deploy não avança; a versão anterior continua a servir): corrigir a
+  migração num PR novo. Se ficou marcada como falhada (P3009), `prisma migrate resolve
+  --rolled-back <migração>` e novo deploy. Nada a restaurar.
+- **Migração aplicada, versão nova com defeito — omissão: _roll-forward_.** Fazer *redeploy* da
+  imagem anterior no painel **só** se a migração foi expand (a versão anterior funciona sobre ela —
+  é o que o gate pretende quando não há marcador; ele só vê o DDL da lista, não `DO $$…$$` nem SQL dinâmico). Caso contrário, ou se o defeito está nos dados,
+  corrigir para a frente: migração nova que reverte (repõe a coluna, desfaz o rename) e/ou código
+  corrigido, pelo pipeline normal. Nunca editar nem apagar uma migração já aplicada.
+- **Último recurso: restauro PITR** para o instante anotado, nas **duas** bases (§Postgres e PITR,
+  [restauro-bd](./restauro-bd.md) §Produção). Perde-se **tudo** o que foi escrito desde esse
+  instante (vendas, facturas numeradas, pagamentos) e o RTO é o do ensaio (cria serviços novos,
+  reapontar `DATABASE_URL`/`KC_DB_*`, `apply`). Só quando a migração destruiu dados que o
+  roll-forward não recupera.
+
 ## Valkey
 
 Só a rede privada do ambiente lhe chega (sem domínio público nem proxy TCP; ambientes e projectos

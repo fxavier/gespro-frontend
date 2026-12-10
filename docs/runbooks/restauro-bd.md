@@ -89,7 +89,9 @@ acima, reapontar `DATABASE_URL`) e a janela de PITR (D3) vivem no runbook de
 deploy do Railway (ADR-0050 §6); o ensaio cronometrado contra produção é
 [HUMANO] (ADR-0050, passo 7). O instantâneo antes de cada migração é o instante
 anterior ao `preDeployCommand`, que o próprio passo regista no log (ADR-0050 §5,
-#574).
+#574): `[entrypoint] PITR: instante antes das migrations = …Z`. O restauro é o
+último recurso; a omissão é roll-forward (runbook de deploy, §Migrações:
+expand/contract e reversão, #759).
 
 O que era RDS (PITR de 35 dias, `deletion_protection`, Multi-AZ, instantâneo
 pré-migração por `aws rds create-db-snapshot`) está **arquivado, ver ADR-0050**:
