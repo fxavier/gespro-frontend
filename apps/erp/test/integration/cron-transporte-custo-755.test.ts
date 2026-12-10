@@ -63,6 +63,7 @@ describe.skipIf(skip)('#755 — cron transporte-alertas (DB efémera, Testcontai
   let GET: (req: NextRequest) => Promise<Response>;
   let plano: string;
   let permissaoId: string;
+  let outraPermissaoId: string;
   let consultas = 0;
   let fora: Client; // ligação do teste: as consultas dela não contam
   const desfazer: Array<() => void> = [];
@@ -88,8 +89,10 @@ describe.skipIf(skip)('#755 — cron transporte-alertas (DB efémera, Testcontai
     process.env.CRON_SECRET = 'segredo-755';
     ({ GET } = await import('@/app/api/cron/transporte-alertas/route'));
     plano = await novoPlano(db);
-    const code = 'transporte:viatura:listar';
-    permissaoId = (await db.permission.upsert({ where: { code }, create: { code }, update: {} })).id;
+    const permissao = async (code: string) =>
+      (await db.permission.upsert({ where: { code }, create: { code }, update: {} })).id;
+    permissaoId = await permissao('transporte:viatura:listar');
+    outraPermissaoId = await permissao('assinatura:gerir');
   });
 
   afterAll(async () => {
@@ -193,7 +196,16 @@ describe.skipIf(skip)('#755 — cron transporte-alertas (DB efémera, Testcontai
   async function tenantComFrota(n: number) {
     const tenantId = await novoTenant(db, plano);
     const us = await novosUtilizadores(db, tenantId, n);
-    await novosUtilizadores(db, tenantId, 1);
+    // Tem papel e permissões, mas nenhuma de frota: é ele que prova o filtro dos destinatários.
+    const [semFrota] = await novosUtilizadores(db, tenantId, 1);
+    await db.role.create({
+      data: {
+        tenantId,
+        nome: 'SEM_FROTA',
+        permissions: { create: { permissionId: outraPermissaoId } },
+        users: { create: { userId: semFrota.id } },
+      },
+    });
     const role = await db.role.create({
       data: { tenantId, nome: 'FROTA', permissions: { create: { permissionId: permissaoId } } },
     });

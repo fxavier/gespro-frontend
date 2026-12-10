@@ -94,6 +94,7 @@ export const esperarPorTranca = (db: PrismaClient, n: number) =>
 /**
  * Faz falhar, na BASE, as escritas numa tabela enquanto `corpo` corre: a falha é a real do Postgres,
  * sem tocar no código. `quando` é a condição SQL sobre `NEW`.
+ * `OR REPLACE`: uma corrida morta a meio não pode deixar a seguinte vermelha por outra razão.
  */
 export async function comEscritaAvariada<T>(
   db: PrismaClient,
@@ -104,7 +105,7 @@ export async function comEscritaAvariada<T>(
     `CREATE OR REPLACE FUNCTION avaria_755() RETURNS trigger AS $f$ BEGIN RAISE EXCEPTION '${mensagem}'; END $f$ LANGUAGE plpgsql`,
   );
   await db.$executeRawUnsafe(
-    `CREATE TRIGGER avaria_755 BEFORE ${operacao} ON "${tabela}" FOR EACH ROW WHEN (${quando}) EXECUTE FUNCTION avaria_755()`,
+    `CREATE OR REPLACE TRIGGER avaria_755 BEFORE ${operacao} ON "${tabela}" FOR EACH ROW WHEN (${quando}) EXECUTE FUNCTION avaria_755()`,
   );
   try {
     return await corpo();
