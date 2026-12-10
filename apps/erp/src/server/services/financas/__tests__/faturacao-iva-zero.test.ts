@@ -29,6 +29,7 @@ vi.mock('@/server/services/financas/contabilidade.service', () => {
   h.exigirPeriodoSemIvaApurado = vi.fn();
   return {
     registarLancamentoContabilistico: h.registarLancamento,
+    prepararLancamentoEmTx: vi.fn(), // #754: leituras do lançamento, antes de numerar
     exigirPeriodoSemIvaApurado: h.exigirPeriodoSemIvaApurado,
   };
 });
