@@ -13,6 +13,8 @@ const db = vi.hoisted(() => {
     // antes de a ler. A tranca devolve a linha; a leitura continua a ser o findFirst.
     $queryRaw: vi.fn(async () => [{ id: 'nc1', status: 'EMITIDA' }]),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(d)),
+    // #751: o cancelamento da NC lê a factura creditada para saber se há uma venda com comissão a repor.
+    fatura: { findFirst: vi.fn(async () => ({ vendaId: null })) },
     // #708: o trilho de auditoria vai na mesma tx (`registarAuditoriaEmTx`): autor + createMany.
     user: { findFirst: vi.fn(async () => null) },
     auditLog: { createMany: vi.fn(async ({ data }: any) => ({ count: data.length })) },
@@ -46,6 +48,10 @@ describe.each([
 
   it('procura só no tenant do contexto', async () => {
     await cancelar(id, 'x', ctx);
-    expect(modelo.findFirst.mock.calls[0][0]).toEqual({ where: { id, tenantId: 'tenant-a' } });
+    // Todas as leituras, incluindo a prévia da NC (#751), e não só a primeira.
+    expect(modelo.findFirst).toHaveBeenCalled();
+    for (const [args] of modelo.findFirst.mock.calls) {
+      expect((args as { where: unknown }).where).toEqual({ id, tenantId: 'tenant-a' });
+    }
   });
 });
