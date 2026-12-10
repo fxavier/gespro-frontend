@@ -16,3 +16,36 @@ allowBuilds:
 overrides:
   # SCA (pnpm audit): cross-spawn <7.1.0 — injecção de comandos no Windows; vem por eslint.
   cross-spawn: ^7.1.2
+  # SCA (#761): `pnpm audit --prod --audit-level=high` a zero. Cada selector só
+  # apanha a linha vulnerável de UMA major e sobe-a dentro dessa major — nunca se
+  # força uma major nova a quem pede outra. Retira-se a entrada quando o pai
+  # passar a trazer a versão corrigida.
+  # exceljs>archiver (glob/readdir-glob), testcontainers, eslint (dev)
+  'minimatch@<3.1.4': ^3.1.4
+  'minimatch@>=9.0.0 <9.0.7': ^9.0.7
+  'brace-expansion@<1.1.20': ^1.1.20
+  'brace-expansion@>=2.0.0 <2.1.6': ^2.1.6
+  # recharts 2.x pede lodash ^4.17.21; 4.18 é minor da mesma major.
+  'lodash@>=4.0.0 <4.18.1': ^4.18.1
+  # @hookform/resolvers > ajv (peer opcional auto-instalado) e prisma > @prisma/dev
+  'fast-uri@<3.1.7': ^3.1.7
+  # @hookform/resolvers (peer opcional auto-instalado) e @prisma/config fixam 3.20.0
+  'effect@<3.22.1': ^3.22.1
+  # next > @babel/helper-compilation-targets, autoprefixer
+  'browserslist@<4.28.7': ^4.28.7
+  # next > postcss
+  'source-map-js@<1.2.2': ^1.2.2
+  # exceljs 4.4.0 pede unzipper ^0.10.11 (o próprio exceljs passa a ^0.11 na
+  # 4.4.1). Só o leitor em stream do exceljs o usa (`unzip.Parse`), que o ERP não
+  # chama — o extracto lê por `wb.xlsx.load` (JSZip). Atravessa uma 0.x: rever
+  # quando sair o exceljs 4.4.1 estável.
+  'unzipper@<0.12.4': ^0.12.4
+  # Dev (eslint, vitest, gray-matter), mesma major, sem custo:
+  'flatted@<3.4.2': ^3.4.2
+  'picomatch@<2.3.2': ^2.3.2
+  'picomatch@>=4.0.0 <4.0.4': ^4.0.4
+  'js-yaml@>=3.0.0 <3.15.2': ^3.15.2
+  'js-yaml@>=4.0.0 <4.3.2': ^4.3.2
+  # O único CRÍTICO do `pnpm audit` completo (GHSA-23hp-3jrh-7fpw, tar <=7.5.18),
+  # via @tailwindcss/oxide (dev). As altas «tar <8.0.0» ficam: pedem a major 8.
+  'tar@>=7.0.0 <7.5.24': ^7.5.24
