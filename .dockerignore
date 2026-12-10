@@ -26,6 +26,9 @@ infra/
 # Testes de integração (Testcontainers) não entram na imagem — e, sem o e2e/
 # acima, o `next build` falhava o type check num que importa e2e/helpers (#577).
 apps/erp/test/
+# Os unitários importam helpers de apps/erp/test/ (#749): saem com eles, pela mesma razão.
+# O type check dos testes é do job de CI, não da imagem.
+**/__tests__/
 **/test-results/
 **/playwright-report/
 **/playwright/.auth/
