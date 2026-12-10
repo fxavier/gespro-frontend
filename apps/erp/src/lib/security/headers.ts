@@ -1,5 +1,5 @@
 /**
- * Construção dos cabeçalhos de segurança HTTP — módulo client-safe.
+ * Construção dos cabeçalhos de segurança HTTP — módulo do servidor (lê `STORAGE_DRIVER`/`S3_*`).
  *
  * Sem uso de crypto.getRandomValues/btoa (o nonce vem de fora) nem de server-only.
  * Recebe nonce e opções como parâmetros simples → testável em Vitest puro (Node).
@@ -7,6 +7,8 @@
  * Importado TANTO no src/proxy.ts COMO nos testes, para garantir que
  * os testes exercem exactamente a mesma lógica de produção.
  */
+
+import { origemDeUpload } from '@/lib/storage/objeto/url-bucket';
 
 export interface SecurityHeadersOptions {
   nonce: string;
@@ -51,6 +53,16 @@ export const CSP_REPORT_GROUP = 'csp-endpoint';
 export const CSP_REPORT_DIRECTIVES: readonly string[] = [`report-uri ${CSP_REPORT_PATH}`];
 
 /**
+ * Destinos de `fetch`/XHR: a própria origem e, com `STORAGE_DRIVER=s3`, o bucket para onde o
+ * `<UploadDocumento>` envia os ficheiros directamente (#830). Partilhada com a CSP do `/registo`:
+ * uma navegação do lado do cliente mantém a política do primeiro documento carregado.
+ */
+export function connectSrc(isDev: boolean): string {
+  const origem = origemDeUpload();
+  return ["'self'", isDev && 'ws://localhost:* wss://localhost:*', origem].filter(Boolean).join(' ');
+}
+
+/**
  * Constrói a directiva CSP completa para a aplicação GestPro.
  *
  * Turbopack/dev precisa de:
@@ -62,10 +74,6 @@ export function buildCspPolicy(nonce: string, isDev: boolean): string {
     ? `'self' 'nonce-${nonce}' 'unsafe-eval'`
     : `'self' 'nonce-${nonce}'`;
 
-  const connectSrc = isDev
-    ? "'self' ws://localhost:* wss://localhost:*"
-    : "'self'";
-
   return [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
@@ -75,7 +83,7 @@ export function buildCspPolicy(nonce: string, isDev: boolean): string {
     "img-src 'self' data: https://images.pexels.com https://images.unsplash.com",
     // next/font self-hosted após build
     "font-src 'self' data:",
-    `connect-src ${connectSrc}`,
+    `connect-src ${connectSrc(isDev)}`,
     "frame-src 'none'",
     "frame-ancestors 'none'",
     "form-action 'self'",
