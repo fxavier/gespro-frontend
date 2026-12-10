@@ -20,9 +20,10 @@
  *   - Lançamento manual: diário EN recusado (`DIARIO_DE_ENCERRAMENTO`); diário AB só no
  *     primeiro exercício do tenant, sem anterior (`ABERTURA_AUTOMATICA`).
  *
- * Dados (cada tenant montado pelos serviços reais; o AB por inserção crua — o gerador do AB
- * é a P3 e ainda não existe; o `gate-periodo` só varre src/ e prisma/, precedente
- * `apuramento-iva-reproducibilidade.test.ts`):
+ * Dados (cada tenant montado pelos serviços reais, o AB automático incluído — pelo escritor do
+ * gerador, `criarLancamentoAberturaEmTx`, #762; só os estados legados que nenhum escritor
+ * produz — AB manual e rascunhos em diários reservados — levam uma mudança de diário directa,
+ * marcada para o `gate-periodo`):
  *   2026  L1 02-10 111 D1000 / 521 C1000 · L2 03-10 121 D2000 / 521 C2000
  *         L3 04-10 4438 D300 / 121 C300
  *         ⇒ fecho: 111 = 1000 D · 121 = 1700 D · 4438 = 300 D · 521 = 3000 C
@@ -39,6 +40,7 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { lancarManualConfirmado } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
@@ -139,7 +141,13 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
 
   /**
    * Lançamento de abertura de 2027, LANCADO, no diário ABERTURA, período 1, data = dataInicio
-   * do exercício. Inserção CRUA só no setup: o gerador do AB é a P3 e não existe ainda.
+   * do exercício. O AB AUTOMÁTICO sai do escritor real do gerador (`criarLancamentoAberturaEmTx`,
+   * #762), com as partidas do cenário; o número sai da sequência do diário.
+   *
+   * O AB MANUAL legado (sem origem, num exercício COM anterior) é um estado que nenhum escritor
+   * produz hoje (`criarLancamento`/`confirmarLancamento` recusam-no com `ABERTURA_AUTOMATICA`):
+   * nasce pelos escritores reais no diário de operações (período, número, LANCADO) e só a
+   * mudança de diário — o que o torna legado — é escrita directa.
    */
   async function inserirAbertura(
     t: Tenant,
@@ -152,34 +160,44 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     const debitos = partidas.filter((p) => p[1] === 'DEBITO').reduce((a, p) => a.plus(dec(p[2])), dec(0));
     const creditos = partidas.filter((p) => p[1] === 'CREDITO').reduce((a, p) => a.plus(dec(p[2])), dec(0));
     expect(f2(debitos), 'pré-condição: o AB do teste está equilibrado').toBe(f2(creditos));
-    const ab = await db.lancamento.create({
-      data: {
-        tenantId: t.ctx.tenantId,
-        numero: '000001',
+    let abId: string;
+    if (automatica) {
+      const ab = await comCtx<{ id: string }>(t, () =>
+        db.$transaction((tx: AnyDb) =>
+          contab.criarLancamentoAberturaEmTx(
+            tx,
+            {
+              exercicioSeguinteId: t.ex27,
+              exercicioAnteriorId: t.ex26,
+              historico: 'Abertura do exercício 2027 (teste)',
+              partidas: partidas.map(([codigo, tipo, valor]) => ({ contaId: t.conta[codigo], tipo, valor: dec(valor) })),
+            },
+            t.ctx,
+          ),
+        ),
+      );
+      abId = ab.id;
+    } else {
+      const operacoes = await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'OPERACOES' } });
+      const ab = await lancarManualConfirmado(t.ctx, {
         data: ex.dataInicio,
-        tipo: 'AUTOMATICO',
-        origem: 'AJUSTE',
-        diarioId: diario.id,
-        periodoId: p1.id,
-        periodoFiscal: p1.codigo,
-        // O AB AUTOMÁTICO (o do gerador) é o que traz a origem no exercício anterior; um AB
-        // manual (dados legados) não a tem e conta sempre.
-        ...(automatica ? { documentoOrigemTipo: 'ExercicioContabil', documentoOrigemId: t.ex26 } : {}),
-        historico: automatica ? 'Abertura do exercício 2027 (teste)' : 'Abertura manual 2027 (legado)',
-        valorTotal: debitos,
-        status: 'LANCADO',
-        criadoPorId: t.ctx.userId,
-      },
-    });
-    for (const [codigo, tipo, valor] of partidas) {
-      const p = await db.partidaLancamento.create({
-        data: { tenantId: t.ctx.tenantId, lancamentoId: ab.id, contaId: t.conta[codigo], tipo, valor: dec(valor) },
+        diarioId: operacoes.id,
+        historico: 'Abertura manual 2027 (legado)',
+        partidas: partidas.map(([codigo, tipo, valor]) => ({ contaId: t.conta[codigo], tipo, valor: Number(valor) })),
       });
-      if (codigo === '121') t.abPartida121 = p.id;
+      // gate-periodo: excepção — AB manual legado (anterior à guarda ABERTURA_AUTOMATICA); nenhum escritor o põe no diário AB de um exercício com anterior.
+      await db.lancamento.update({ where: { id: ab.id }, data: { diarioId: diario.id } });
+      abId = ab.id;
     }
-    t.abId = ab.id;
+    const gravado = await db.lancamento.findFirst({ where: { id: abId, tenantId: t.ctx.tenantId } });
+    const p121 = await db.partidaLancamento.findFirst({
+      where: { tenantId: t.ctx.tenantId, lancamentoId: abId, contaId: t.conta['121'] },
+      select: { id: true },
+    });
+    if (p121) t.abPartida121 = p121.id;
+    t.abId = abId;
     expect(p1.codigo).toBe('2027-01');
-    return ab;
+    return gravado;
   }
 
   /** O cenário comum (ver cabeçalho). */
@@ -546,34 +564,40 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
   // -------------------------------------------------------------------------
 
   /**
-   * RASCUNHO já pousado num diário reservado (legado, anterior à guarda). Inserção CRUA só no
-   * setup: o `criarLancamento` passou a recusá-lo, e é a confirmação que está em teste.
+   * RASCUNHO já pousado num diário reservado (legado, anterior à guarda). Nasce pelo
+   * `criarLancamento` real (#762: período resolvido e trancado, número da sequência). Onde a guarda
+   * o deixa nascer (diário AB do primeiro exercício) nasce lá; onde o recusa — e é a confirmação
+   * que está em teste —, nasce no diário de operações do mesmo período e só a mudança de diário
+   * é escrita directa.
    */
-  let rasc = 0;
   async function inserirRascunho(diarioTipo: 'ABERTURA' | 'ENCERRAMENTO', periodoCodigo: string) {
     const diario = await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: diarioTipo } });
     const periodo = await db.periodoContabil.findFirst({ where: { tenantId: MAN.ctx.tenantId, codigo: periodoCodigo } });
-    const l = await db.lancamento.create({
-      data: {
-        tenantId: MAN.ctx.tenantId,
-        numero: `RASC-${++rasc}`,
-        data: new Date(periodo.dataInicio.getTime() + 36 * 3600 * 1000),
-        tipo: 'MANUAL',
-        origem: 'MANUAL',
-        diarioId: diario.id,
-        periodoId: periodo.id,
-        periodoFiscal: periodo.codigo,
-        historico: `Rascunho legado no diário ${diarioTipo}`,
-        valorTotal: dec(50),
-        status: 'RASCUNHO',
-        criadoPorId: MAN.ctx.userId,
-      },
-    });
-    for (const [codigo, tipo] of [['111', 'DEBITO'], ['521', 'CREDITO']] as const) {
-      await db.partidaLancamento.create({
-        data: { tenantId: MAN.ctx.tenantId, lancamentoId: l.id, contaId: MAN.conta[codigo], tipo, valor: dec(50) },
-      });
+    const criar = (diarioId: string) =>
+      comCtx(MAN, () =>
+        contab.criarLancamento(
+          val.CriarLancamentoSchema.parse({
+            data: new Date(periodo.dataInicio.getTime() + 36 * 3600 * 1000),
+            diarioId,
+            historico: `Rascunho legado no diário ${diarioTipo}`,
+            partidas: [
+              { contaId: MAN.conta['111'], tipo: 'DEBITO', valor: 50 },
+              { contaId: MAN.conta['521'], tipo: 'CREDITO', valor: 50 },
+            ],
+          }),
+          MAN.ctx,
+        ),
+      );
+    try {
+      return (await criar(diario.id)).id as string;
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code !== 'DIARIO_DE_ENCERRAMENTO' && code !== 'ABERTURA_AUTOMATICA') throw e;
     }
+    const operacoes = await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: 'OPERACOES' } });
+    const l = await criar(operacoes.id);
+    // gate-periodo: excepção — rascunho legado num diário reservado (anterior à guarda); nenhum escritor o põe lá.
+    await db.lancamento.update({ where: { id: l.id }, data: { diarioId: diario.id } });
     return l.id as string;
   }
 
