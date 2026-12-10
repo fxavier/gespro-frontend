@@ -572,6 +572,8 @@ depois dos acertos**.
 - O acerto de uma comissão por pagar **avança com ela**: aprovar, pagar ou cancelar a comissão faz o mesmo ao acerto.
 - O acerto de uma comissão já paga nasce **Aprovado** e entra na primeira folha a processar. Se o vendedor acertar contas
   por fora, abra o acerto e clique **Marcar como regularizado**. Um acerto não se cancela.
+- Uma comissão paga por uma folha anterior a Dezembro de 2026 ainda aparece **Aprovada**. Antes de devolver ou anular a
+  venda, veja [o que fazer](07-recursos-humanos.md#como-processar-a-folha-de-salários-do-mês).
 - Os acertos só abatem **comissões**, nunca o salário: ver
   [a folha do mês](07-recursos-humanos.md#como-processar-a-folha-de-salários-do-mês).
 

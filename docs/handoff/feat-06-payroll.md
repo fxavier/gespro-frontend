@@ -191,15 +191,31 @@ tranca as comissões, recusa com `COMISSOES_ALTERADAS` se o valor calculado já 
 - **Saldo negativo**: a folha leva 0 e as linhas do vendedor transitam inteiras. Descontar no salário exige parecer
   laboral (limites aos descontos) e não está implementado.
 
+- **Venda desfeita sem acerto**: uma comissão que ficou viva numa venda anulada antes do #751 não entra na folha, mesmo
+  aprovada. Com acerto entra: foi liquidada, a folha foi cancelada depois, e os dois compensam-se.
+- **`COMISSOES_ALTERADAS`** indica os recibos pelo código do colaborador e manda usar **Recalcular** em cada um.
+  Processar de novo o mês não chega: salta os colaboradores que ficaram inactivos depois do cálculo.
+
 ### Dados anteriores à migração `20261210100000_comissao_acertos`
 
-A migração não escreve dados. Ficam dois casos, a decidir por empresa:
+A migração não escreve dados. Ficam três casos, a decidir por empresa:
 
-1. **Comissões `APROVADA` já pagas por uma folha antiga.** Nada as liga ao recibo. Anular hoje a venda cancela a
-   comissão, sem acerto a descontar. Candidatas (mês da comissão com folha processada ou paga para esse colaborador):
+1. **Comissões `APROVADA` já pagas por uma folha antiga.** Nada as liga ao recibo: para o sistema estão por pagar.
+   Enquanto estiverem assim:
+   - anular a venda cancela a comissão, sem acerto a descontar;
+   - devolver parte, ou emitir nota de crédito, cria um acerto que **não entra em nenhuma folha**: segue a original, e a
+     folha do mês dela já está fechada;
+   - «Marcar como paga» continua disponível, e quem o usar a pensar em pagar mesmo paga duas vezes.
+
+   **Contorno**: confirmar no recibo que a folha a pagou e usar «Marcar como paga» na original **antes** de devolver ou
+   anular. O acerto seguinte já entra na próxima folha. Depois da devolução é tarde: marcar a original como paga leva o
+   acerto com ela, e o valor só se recupera com um ajuste manual no recibo.
+
+   Candidatas (mês da comissão com recibo processado ou pago desse colaborador):
 
    ```sql
-   SELECT c.id, c."tenantId", c."vendaId", c."valorComissao", p.id AS payroll, p."proventoComissoes", p.status
+   SELECT c.id, c."tenantId", c."vendaId", c."valorComissao", p.id AS payroll, p.status, p."proventoComissoes",
+          SUM(c."valorComissao") OVER (PARTITION BY p.id) AS soma_no_recibo
    FROM "Comissao" c
    JOIN "User" u ON u.id = c."vendedorId"
    JOIN "Colaborador" k ON k."tenantId" = c."tenantId" AND k.email = u.email
@@ -209,7 +225,12 @@ A migração não escreve dados. Ficam dois casos, a decidir por empresa:
      AND p.status IN ('PROCESSADO', 'PAGO');
    ```
 
-   Só é seguro ligá-las quando a soma por recibo é igual a `proventoComissoes`; nos outros casos decide uma pessoa.
-2. **Comissões vivas de vendas já anuladas, e vendas antigas sem comissão.** As primeiras
-   (`Venda.status IN ('CANCELADA','DEVOLVIDA')` com `Comissao.status IN ('PENDENTE','APROVADA')`) cancelam-se no ecrã. As
-   segundas não se recalculam: as regras de então podem já não existir.
+   Quando `soma_no_recibo` é igual a `proventoComissoes`, o recibo pagou-as. Se for diferente, alguma foi aprovada depois
+   da folha, ou cancelada: decide uma pessoa. A consulta também devolve comissões aprovadas tarde, já depois da migração.
+2. **Folha `PROCESSADO` no momento do deploy.** Paga depois, deixa as comissões `APROVADA`, no caso 1. De preferência,
+   pagar as folhas processadas e tratar as comissões pelo contorno acima; ou cancelar a folha e processá-la de novo
+   **antes** de a pagar, o que liga as comissões ao recibo (exige o período do mês aberto).
+3. **Comissões vivas de vendas já anuladas, e vendas antigas sem comissão.** As primeiras
+   (`Venda.status IN ('CANCELADA','DEVOLVIDA')` com `Comissao.status IN ('PENDENTE','APROVADA')`) não entram na folha, mas
+   continuam a somar nos indicadores e a poder ser marcadas como pagas: cancelam-se no ecrã, salvo se uma folha antiga já
+   as pagou (caso 1). As segundas não se recalculam: as regras de então podem já não existir.
