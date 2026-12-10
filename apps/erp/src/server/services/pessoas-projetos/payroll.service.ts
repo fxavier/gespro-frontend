@@ -1005,7 +1005,7 @@ export const PayrollService = {
 
       const aProcessar = await tx.payroll.findMany({
         where: { tenantId: ctx.tenantId, folhaId, status: 'PENDENTE' },
-        select: { id: true, proventoComissoes: true, colaborador: { select: { email: true } } },
+        select: { id: true, proventoComissoes: true, colaborador: { select: { codigo: true, email: true } } },
       });
       // #751: tranca as comissões, confirma que o calculado ainda é o devido e liga-as aos recibos.
       const userIds = await userIdPorEmail(tx, aProcessar.map((p) => p.colaborador.email), ctx.tenantId);
@@ -1013,6 +1013,7 @@ export const PayrollService = {
         tx,
         aProcessar.map((p) => ({
           payrollId: p.id,
+          colaboradorCodigo: p.colaborador.codigo,
           vendedorId: userIds.get(p.colaborador.email) ?? null,
           comissoes: p.proventoComissoes,
         })),

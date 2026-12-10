@@ -35,6 +35,16 @@ export function comissaoLiquidada(c: Pick<Comissao, 'status' | 'payrollId'>): bo
   return c.status === 'PAGA' || c.payrollId !== null;
 }
 
+/**
+ * Comissão que sobrou de uma venda anulada antes do #751: não é devida, não entra na folha. Desde então,
+ * uma original viva de venda desfeita tem sempre o acerto que a compensa (foi liquidada e a folha
+ * cancelada depois) e tem de entrar: sem ela, o acerto abatia o que o vendedor não recebeu.
+ */
+const VENDA_DESFEITA_SEM_ACERTO: Prisma.ComissaoWhereInput = {
+  venda: { status: { in: ['CANCELADA', 'DEVOLVIDA'] } },
+  acertos: { none: { status: { not: 'CANCELADA' } } },
+};
+
 function lerComissoesDaFolha(tx: TxClient, vendedorIds: string[], { inicio, fim }: PeriodoFolha, ctx: Ctx) {
   const originalDoMes: Prisma.ComissaoWhereInput = {
     OR: [{ createdAt: { gte: inicio, lt: fim } }, { transitaFolha: true, createdAt: { lt: fim } }],
@@ -46,7 +56,7 @@ function lerComissoesDaFolha(tx: TxClient, vendedorIds: string[], { inicio, fim 
       status: 'APROVADA',
       payrollId: null,
       OR: [
-        { acertoDeId: null, ...originalDoMes },
+        { acertoDeId: null, ...originalDoMes, NOT: VENDA_DESFEITA_SEM_ACERTO },
         // Original por liquidar: o acerto vai na folha dela, seja qual for a data dele.
         { acertoDe: { status: 'APROVADA', payrollId: null, ...originalDoMes } },
         // Original liquidada: o acerto entra na primeira folha por processar.
@@ -82,12 +92,29 @@ async function trancarFamilias(tx: TxClient, comissoes: ReadonlyArray<Pick<Comis
     SELECT id FROM "Comissao" WHERE "tenantId" = ${ctx.tenantId} AND id = ANY(${ids}) ORDER BY id FOR UPDATE`;
 }
 
-const comissoesAlteradas = () =>
-  new BusinessRuleError(
+interface ReciboDaFolha {
+  payrollId: string;
+  /** Código do colaborador: identifica o recibo na recusa. O nome não: a mensagem vai para os logs. */
+  colaboradorCodigo: string;
+  vendedorId: string | null;
+  comissoes: Prisma.Decimal;
+}
+
+/**
+ * Manda recalcular o recibo, e não a folha: processar de novo o mês salta os colaboradores que ficaram
+ * inactivos, e a recusa repetia-se.
+ */
+function comissoesAlteradas(recibos: ReadonlyArray<ReciboDaFolha>) {
+  const codigos = recibos.slice(0, 5).map((r) => r.colaboradorCodigo).join(', ');
+  const resto = recibos.length > 5 ? ` e mais ${recibos.length - 5}` : '';
+  return new BusinessRuleError(
     'COMISSOES_ALTERADAS',
     'As comissões mudaram desde que a folha foi calculada (aprovação, pagamento, anulação ou devolução). ' +
-      'Processe de novo a folha do mês para a recalcular e confirme os valores.',
+      `Recibos a recalcular, por código do colaborador: ${codigos}${resto}. ` +
+      'Abra cada um em Payrolls individuais, clique «Recalcular» e confirme os valores.',
+    { payrollIds: recibos.map((r) => r.payrollId) },
   );
+}
 
 /**
  * Liga as comissões aos recibos que as pagam. Recusa (`COMISSOES_ALTERADAS`) se o valor calculado de
@@ -95,7 +122,7 @@ const comissoesAlteradas = () =>
  */
 export async function incluirComissoesNaFolhaEmTx(
   tx: TxClient,
-  recibos: ReadonlyArray<{ payrollId: string; vendedorId: string | null; comissoes: Prisma.Decimal }>,
+  recibos: ReadonlyArray<ReciboDaFolha>,
   periodo: PeriodoFolha,
   ctx: Ctx,
 ): Promise<void> {
@@ -105,9 +132,13 @@ export async function incluirComissoesNaFolhaEmTx(
   const comissoes = await lerComissoesDaFolha(tx, vendedorIds, periodo, ctx);
   const saldos = saldoPorVendedor(comissoes);
 
+  const saldoDe = (r: ReciboDaFolha) => (r.vendedorId && saldos.get(r.vendedorId)) || ZERO;
+
+  const alterados = recibos.filter((r) => !Prisma.Decimal.max(saldoDe(r), ZERO).equals(r.comissoes));
+  if (alterados.length > 0) throw comissoesAlteradas(alterados);
+
   for (const r of recibos) {
-    const saldo = (r.vendedorId && saldos.get(r.vendedorId)) || ZERO;
-    if (!Prisma.Decimal.max(saldo, ZERO).equals(r.comissoes)) throw comissoesAlteradas();
+    const saldo = saldoDe(r);
     const doRecibo = comissoes.filter((c) => c.vendedorId === r.vendedorId);
     if (doRecibo.length === 0) continue;
     await mudarNaFolha(
@@ -116,6 +147,7 @@ export async function incluirComissoesNaFolhaEmTx(
       saldo.isNegative() ? { transitaFolha: true } : { payrollId: r.payrollId },
       saldo.isNegative() ? 'TRANSITAR_FOLHA' : 'INCLUIR_FOLHA',
       ctx,
+      r,
     );
   }
 }
@@ -151,6 +183,7 @@ async function mudarNaFolha(
   data: { payrollId?: string | null; transitaFolha?: boolean; status?: 'PAGA'; pagoEm?: Date },
   operacao: string,
   ctx: Ctx,
+  recibo?: ReciboDaFolha,
 ): Promise<void> {
   if (comissoes.length === 0) return;
   // O WHERE repete o estado lido: uma linha aprovada entre a tranca e a releitura não está trancada.
@@ -164,7 +197,11 @@ async function mudarNaFolha(
     },
     data,
   });
-  if (count !== comissoes.length) throw comissoesAlteradas();
+  if (count !== comissoes.length) {
+    if (recibo) throw comissoesAlteradas([recibo]);
+    // Já ligadas a um recibo: só a folha, que o chamador trancou, as pode mudar.
+    throw new Error(`${operacao}: ${count} de ${comissoes.length} comissões alteradas`);
+  }
   await registarAuditoriaEmTx(
     tx,
     comissoes.map((c) => ({
