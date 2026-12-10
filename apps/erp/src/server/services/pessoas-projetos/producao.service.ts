@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
+import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
+import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
 import type { Ctx, TxClient } from '@/server/services/types';
 import { proximoNumeroSerie } from '@/server/services/financas/faturacao.service';
 import {
@@ -668,6 +670,12 @@ export const OrdemProducaoService = {
         const materiais = await _explodir(tx, bom.id, Number(ordem.quantidade), true, ctx.tenantId);
 
         const localizacaoMpId = await resolverArmazem(tx, ctx, 'MP');
+        await trancarModulosPartilhado(tx, ctx.tenantId);
+        await trancarSaldosStock(
+          tx,
+          materiais.map((m) => ({ produtoId: m.componenteProdutoId, localizacaoId: localizacaoMpId })),
+          ctx,
+        );
         for (const mat of materiais) {
           const { reservaId } = await stockService.reservarStock(
             tx,
@@ -714,6 +722,12 @@ export const OrdemProducaoService = {
         throw new BusinessRuleError('QUALIDADE_NAO_APROVADA', 'Qualidade não foi aprovada para esta ordem');
       }
 
+      // Materiais e produto acabado numa só tranca ordenada (#835): o acabado de uma ordem pode ser
+      // o componente de outra.
+      const localizacaoPaId = await resolverArmazem(tx, ctx, 'PA');
+      const reservaIds = (ordem.consumos ?? []).flatMap((c) => c.reservaId ?? []);
+      await trancarSaldosStock(tx, [{ produtoId: ordem.produtoId, localizacaoId: localizacaoPaId }], ctx, reservaIds);
+
       // Confirmar todos os consumos com reservaId
       for (const consumo of (ordem.consumos ?? [])) {
         if (consumo.reservaId) {
@@ -727,7 +741,6 @@ export const OrdemProducaoService = {
       }
 
       // Entrada do produto acabado em stock
-      const localizacaoPaId = await resolverArmazem(tx, ctx, 'PA');
       await stockService.entradaStock(
         tx,
         {
@@ -750,6 +763,7 @@ export const OrdemProducaoService = {
     // ── → CANCELADA: libertar todas as reservas activas ───────────────────────
     if (novoStatus === 'CANCELADA') {
       if (['LIBERADA', 'EM_PRODUCAO', 'PAUSADA'].includes(ordem.status)) {
+        await trancarSaldosStock(tx, [], ctx, (ordem.consumos ?? []).flatMap((c) => c.reservaId ?? []));
         for (const consumo of (ordem.consumos ?? [])) {
           if (consumo.reservaId) {
             await stockService.libertarStock(tx, consumo.reservaId, ctx);

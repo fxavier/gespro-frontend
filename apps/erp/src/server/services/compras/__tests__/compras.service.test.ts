@@ -17,6 +17,7 @@ import {
 // Mocks dos contratos cross-WS (WS A e WS D) — Wave 3
 vi.mock('@/server/services/inventario/stock.service', () => ({
   entradaStock: vi.fn().mockResolvedValue({ id: 'mov-001', produtoId: 'prod-001', quantidade: 1 }),
+  trancarSaldosStock: vi.fn(), // #835: os saldos trancam-se antes do primeiro movimento
 }));
 vi.mock('@/server/services/financas/faturacao.service', () => ({
   proximoNumeroSerie: vi.fn().mockResolvedValue('REQ-2024-00001'),

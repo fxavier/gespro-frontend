@@ -7,24 +7,24 @@
  * Fluxo POS (ADR-0041). Antes da transacção: Σ pagamentos = total (PAGAMENTOS_NAO_BATEM_TOTAL)
  * e idempotência pela chave. Dentro da $transaction principal:
  *   1. com parte a CREDITO: cliente identificado obrigatório (não o Consumidor Final)
- *   2. proximoNumeroSerie(tx,'VENDA') → número único (WS D)
+ *   2. baixarStock por item (WS A) usando localizacao ARMAZEM real, com o id da venda já atribuído
  *   3. criar Venda + ItemVenda + PagamentoVenda — CONCLUIDA se paga, FATURADA se a crédito
- *   4. baixarStock por item (WS A) usando localizacao ARMAZEM real
+ *   4. HistoricoEstadoVenda inicial e comissão do vendedor (#751): calculada antes da tx, registada
+ *      nela — se falhar, a venda falha
  *   5. documento fiscal pelo núcleo emitirDocumentoEmTx (WS D), com lançamento
  *      D meio de pagamento (CREDITO → 411) / C 711 / C 44331; Venda.faturaId ↔ Fatura.vendaId:
  *        - paga: Factura-Recibo (série FATURA_RECIBO, PAGA); sem cliente, contra o Consumidor Final
  *        - com parte a crédito: Factura (série FATURA), EMITIDA ou PARCIALMENTE_PAGA
+ *      O número da venda, proximoNumeroSerie(tx,'VENDA'), pede-se só aqui, junto ao do documento
+ *      (#754): as séries são de todo o tenant e ficam trancadas até ao commit
  *   6. registarMovimentoCaixa só pela parte em DINHEIRO (WS D)
- *   7. HistoricoEstadoVenda inicial
- *   8. comissão do vendedor (#751): calculada antes da tx, registada nela — se falhar, a venda falha
  *   Venda com documento não transita para DEVOLVIDA/CANCELADA (VENDA_COM_DOCUMENTO): desfaz-se
  *   por nota de crédito — anular (total) ou devolução.
  *
  * Fluxo ENCOMENDA (dentro da $transaction de criar):
- *   1. proximoNumeroSerie → número único
- *   2. criar Venda + itens + pagamentos (status=RASCUNHO)
- *   3. reservarStock por item → ReservaStock com documentoReferenciaId=venda.id
- *   4. HistoricoEstadoVenda inicial
+ *   1. reservarStock por item → ReservaStock com documentoReferenciaId = id da venda
+ *   2. criar Venda + itens + pagamentos (status=RASCUNHO) e HistoricoEstadoVenda inicial
+ *   3. proximoNumeroSerie → número único
  *   Transitar CONFIRMADA: sem efeito de stock (reserva já activa)
  *   Transitar FATURADA: confirmarConsumoStock por reserva activa da venda
  *   Transitar CANCELADA: libertarStock por reserva activa da venda
@@ -32,6 +32,7 @@
  */
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
@@ -47,6 +48,8 @@ import {
   exigirPeriodoAbertoEm,
   exigirSessaoCaixaAbertaDoUtilizador,
 } from '@/server/services/financas';
+import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
+import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import { CLIENTE_CONSUMIDOR_FINAL } from '@/lib/consumidor-final';
 import { exigirClienteParaCredito } from '@/lib/cliente-credito';
@@ -274,6 +277,14 @@ export function linhaDocumentoFiscal(
   };
 }
 
+/** Chaves de `SaldoStock` de linhas comerciais (`varianteId`) numa localização. */
+export function saldosDosItens(
+  itens: ReadonlyArray<{ produtoId: string; varianteId?: string | null }>,
+  localizacaoId: string,
+) {
+  return itens.map((i) => ({ produtoId: i.produtoId, varianteProdutoId: i.varianteId, localizacaoId }));
+}
+
 /**
  * Cliente de uma venda POS com parte a crédito (ADR-0041 §4): tem de ser identificado —
  * nem anónimo nem o Consumidor Final, que não tem conta corrente a que se cobrar —
@@ -293,6 +304,21 @@ async function _clienteDoCredito(
   if (input.clienteId && !cliente) throw new NotFoundError('Cliente não encontrado');
   exigirClienteParaCredito(cliente);
   return { id: cliente.id, diasPagamento: cliente.diasPagamento };
+}
+
+/** Cliente técnico a que se factura a venda sem cliente (ADR-0041 §2). */
+async function _consumidorFinal(tx: Prisma.TransactionClient, ctx: Ctx): Promise<string> {
+  const cf = await tx.cliente.findFirst({
+    where: { tenantId: ctx.tenantId, codigo: CLIENTE_CONSUMIDOR_FINAL.codigo },
+    select: { id: true },
+  });
+  if (!cf) {
+    throw new BusinessRuleError(
+      'CONSUMIDOR_FINAL_INEXISTENTE',
+      `O cliente técnico ${CLIENTE_CONSUMIDOR_FINAL.nome} (${CLIENTE_CONSUMIDOR_FINAL.codigo}) não existe nesta empresa.`,
+    );
+  }
+  return cf.id;
 }
 
 // ---------------------------------------------------------------------------
@@ -389,14 +415,14 @@ export class VendaService implements IVendaService {
         comissao,
       });
     } catch (err) {
-      // Violação de unicidade: pode ser a corrida com a mesma chave (a outra tentativa ganhou o
-      // índice (tenantId, chaveIdempotencia) e esta transacção foi desfeita inteira — número,
-      // stock, caixa, documento) ou outro índice único qualquer. Só se devolve a venda quando
-      // existe mesmo uma venda gravada com esta chave (e com o mesmo conteúdo); senão relança.
+      // Pode ser a corrida com a mesma chave, e esta transacção foi desfeita inteira (número, stock,
+      // caixa, documento): a outra tentativa ganhou o índice (tenantId, chaveIdempotencia) ou, como
+      // o stock se baixa antes de gravar a venda (#754), levou as últimas unidades. Só se devolve a
+      // venda quando existe mesmo uma gravada com esta chave (e com o mesmo conteúdo); senão relança.
       if (
         chave &&
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
+        ((err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') ||
+          (err instanceof BusinessRuleError && err.code === 'STOCK_INSUFICIENTE'))
       ) {
         const vencedora = await this._vendaComChave(chave, input, ctx);
         if (vencedora) return vencedora;
@@ -484,22 +510,49 @@ export class VendaService implements IVendaService {
       // 3a. Crédito exige cliente identificado (ADR-0041 §4) — antes de gastar qualquer número.
       const clienteCredito = posACredito ? await _clienteDoCredito(tx as Prisma.TransactionClient, input, ctx) : null;
 
-      // 3b. Número de série
-      const numero = await this.faturacaoService.proximoNumeroSerie(
-        tx as Prisma.TransactionClient,
-        'VENDA' as TipoSerieDocumento,
-        ctx,
-        dataVenda,
-      );
-
-      // 3c. Resolver armazém padrão do tenant (usado em POS e ENCOMENDA)
+      // 3b. Stock primeiro (#754, #835): saldos trancados por ordem única e antes da série. O id da
+      //     venda atribui-se aqui porque os movimentos e as reservas o referem antes de ela existir.
+      const vendaId = randomUUID();
       const armazemId = await _resolverArmazem(tx as TxClient, ctx);
+      const localizacaoId = input.localizacaoOrigemId ?? armazemId;
+      if (input.origem === 'POS') {
+        await trancarSaldosStock(tx, saldosDosItens(input.itens, localizacaoId), ctx);
+        for (const item of input.itens) {
+          const baixaInput: BaixaStockInput = {
+            produtoId: item.produtoId,
+            varianteProdutoId: item.varianteId,
+            localizacaoOrigemId: localizacaoId,
+            quantidade: item.quantidade,
+            documentoReferenciaId: vendaId,
+            documentoReferenciaTipo: 'Venda',
+          };
+          await this.stockService.baixarStock(tx as TxClient, baixaInput, ctx);
+        }
+      }
+      // ENCOMENDA: ReservaStock.documentoReferenciaId = id da venda permite lookup ao cancelar/confirmar.
+      if (input.origem === 'ENCOMENDA') {
+        await trancarModulosPartilhado(tx, ctx.tenantId);
+        await trancarSaldosStock(tx, saldosDosItens(input.itens, localizacaoId), ctx);
+        for (const item of input.itens) {
+          const reservaInput: ReservaStockInput = {
+            produtoId: item.produtoId,
+            varianteProdutoId: item.varianteId,
+            localizacaoId,
+            quantidade: item.quantidade,
+            documentoReferenciaId: vendaId,
+            documentoReferenciaTipo: 'Venda',
+          };
+          await this.stockService.reservarStock(tx as TxClient, reservaInput, ctx);
+        }
+      }
 
-      // 3d. Criar Venda
+      // 3c. Criar Venda. Entra com o id no lugar do número e recebe-o no fim (3e): a série é de todo o
+      //     tenant e fica trancada até ao commit, e o número provisório nunca sai desta transacção.
       const venda = await tx.venda.create({
         data: {
+          id: vendaId,
           tenantId: ctx.tenantId,
-          numero,
+          numero: vendaId,
           origem: input.origem,
           status: statusInicial,
           clienteId: input.clienteId ?? null,
@@ -546,31 +599,55 @@ export class VendaService implements IVendaService {
         include: { itens: true, pagamentos: true },
       });
 
-      // 3e. Efeitos laterais de POS: baixar stock (WS A) + mover caixa (WS D)
-      if (input.origem === 'POS') {
-        for (const { item } of itensTotais) {
-          const baixaInput: BaixaStockInput = {
-            produtoId: item.produtoId,
-            varianteProdutoId: item.varianteId,
-            localizacaoOrigemId: input.localizacaoOrigemId ?? armazemId,
-            quantidade: item.quantidade,
-            documentoReferenciaId: venda.id,
-            documentoReferenciaTipo: 'Venda',
-          };
-          await this.stockService.baixarStock(tx as TxClient, baixaInput, ctx);
-        }
+      // 3d. Histórico de estado inicial
+      await tx.historicoEstadoVenda.create({
+        data: {
+          tenantId: ctx.tenantId,
+          vendaId,
+          // Marca de nascimento (#328): antes = depois. Não é aresta de TRANSICOES_VENDA — a venda
+          // nasce já no estado inicial (ex.: a ENCOMENDA em RASCUNHO, a que nada volta).
+          estadoAntes: statusInicial,
+          estadoDepois: statusInicial,
+          motivo: 'Venda criada',
+          userId: ctx.userId,
+        },
+      });
 
+      //     Comissão do vendedor: não há venda sem a sua comissão (#751).
+      if (comissao) await this.comissaoService.registarComissao(tx, { ...comissao, vendaId }, ctx);
+
+      // 3e. Número da venda, o mais tarde possível (#754).
+      const numerar = async () => {
+        venda.numero = await this.faturacaoService.proximoNumeroSerie(
+          tx as Prisma.TransactionClient,
+          'VENDA' as TipoSerieDocumento,
+          ctx,
+          dataVenda,
+        );
+      };
+
+      // 3f. Efeitos laterais de POS: documento e caixa (WS D)
+      if (input.origem !== 'POS') {
+        await numerar();
+        await tx.venda.updateMany({ where: { id: vendaId, tenantId: ctx.tenantId }, data: { numero: venda.numero } });
+      } else {
         // Documento fiscal + lançamento na MESMA transacção (ADR-0041 §1, §3, §4).
         const fatura = await this._emitirDocumentoPOS(
           tx as Prisma.TransactionClient,
           input,
-          venda.id,
+          vendaId,
           itensTotais,
           dataVenda,
           clienteCredito,
+          numerar,
           ctx,
         );
+        if (venda.numero === vendaId) throw new Error(`Venda ${vendaId} emitiu documento sem receber o seu número`);
         venda.faturaId = fatura.id;
+        await tx.venda.updateMany({
+          where: { id: vendaId, tenantId: ctx.tenantId },
+          data: { numero: venda.numero, faturaId: fatura.id },
+        });
         // Crédito acima do limite não bloqueia a venda: segue como aviso (#318).
         if (clienteCredito) {
           avisos = await this.faturacaoService.avisosLimiteCreditoEmTx(
@@ -589,7 +666,7 @@ export class VendaService implements IVendaService {
             sessaoCaixaId: input.sessaoCaixaId,
             tipo: 'VENDA',
             valor: dinheiro,
-            descricao: `Venda ${numero}`,
+            descricao: `Venda ${venda.numero}`,
             documentoOrigemId: venda.id,
             documentoOrigemTipo: 'Venda',
           };
@@ -597,45 +674,12 @@ export class VendaService implements IVendaService {
         }
       }
 
-      // 3f. ENCOMENDA: reservar stock por item (WS A)
-      //     ReservaStock.documentoReferenciaId = venda.id permite lookup ao cancelar/confirmar.
-      if (input.origem === 'ENCOMENDA') {
-        for (const { item } of itensTotais) {
-          const reservaInput: ReservaStockInput = {
-            produtoId: item.produtoId,
-            varianteProdutoId: item.varianteId,
-            localizacaoId: input.localizacaoOrigemId ?? armazemId,
-            quantidade: item.quantidade,
-            documentoReferenciaId: venda.id,
-            documentoReferenciaTipo: 'Venda',
-          };
-          await this.stockService.reservarStock(tx as TxClient, reservaInput, ctx);
-        }
-      }
-
-      // 3g. Histórico de estado inicial
-      await tx.historicoEstadoVenda.create({
-        data: {
-          tenantId: ctx.tenantId,
-          vendaId: venda.id,
-          // Marca de nascimento (#328): antes = depois. Não é aresta de TRANSICOES_VENDA — a venda
-          // nasce já no estado inicial (ex.: a ENCOMENDA em RASCUNHO, a que nada volta).
-          estadoAntes: statusInicial,
-          estadoDepois: statusInicial,
-          motivo: 'Venda criada',
-          userId: ctx.userId,
-        },
-      });
-
-      // 3h. Comissão do vendedor: não há venda sem a sua comissão (#751).
-      if (comissao) await this.comissaoService.registarComissao(tx, { ...comissao, vendaId: venda.id }, ctx);
-
       return { ...mapVendaRow({ ...venda, historicoEstado: [] }), ...(avisos.length ? { avisos } : {}) };
     });
   }
 
   /**
-   * Documento fiscal da venda POS (ADR-0041 §1–§4), ligado à venda nos dois sentidos, com
+   * Documento fiscal da venda POS (ADR-0041 §1–§4), ligado à venda (o chamador liga a venda a ele), com
    * lançamento D meio de pagamento (CREDITO → 411) / C 711 / C 44331:
    *   - paga: Factura-Recibo (série FATURA_RECIBO, PAGA); sem cliente, contra o Consumidor Final (§2);
    *   - com parte a crédito: Factura (série FATURA), EMITIDA ou PARCIALMENTE_PAGA pelo que foi
@@ -653,26 +697,13 @@ export class VendaService implements IVendaService {
     }>,
     dataVenda: Date,
     clienteCredito: { id: string; diasPagamento: number } | null,
+    antesDeNumerar: () => Promise<void>,
     ctx: Ctx,
   ) {
-    let clienteId = clienteCredito?.id ?? input.clienteId;
-    if (!clienteId) {
-      const cf = await tx.cliente.findFirst({
-        where: { tenantId: ctx.tenantId, codigo: CLIENTE_CONSUMIDOR_FINAL.codigo },
-        select: { id: true },
-      });
-      if (!cf) {
-        throw new BusinessRuleError(
-          'CONSUMIDOR_FINAL_INEXISTENTE',
-          `O cliente técnico ${CLIENTE_CONSUMIDOR_FINAL.nome} (${CLIENTE_CONSUMIDOR_FINAL.codigo}) não existe nesta empresa.`,
-        );
-      }
-      clienteId = cf.id;
-    }
-
-    const pagamentos = input.pagamentos.map((p) => ({ tipo: p.tipo, valor: new Prisma.Decimal(String(p.valor)) }));
+    const clienteId = clienteCredito?.id || input.clienteId || (await _consumidorFinal(tx, ctx));
     const motivoIsencao = await this.faturacaoService.motivoIsencaoAutomaticoEmTx(tx, ctx);
-    const fatura = await this.faturacaoService.emitirDocumentoEmTx(
+    const pagamentos = input.pagamentos.map((p) => ({ tipo: p.tipo, valor: new Prisma.Decimal(String(p.valor)) }));
+    return this.faturacaoService.emitirDocumentoEmTx(
       tx,
       {
         clienteId,
@@ -689,11 +720,8 @@ export class VendaService implements IVendaService {
       ctx,
       // O núcleo deriva dos pagamentos o estado (FR PAGA §1; Factura com o recebido fora do
       // crédito §4) e o lançamento, com a conta de cada meio configurada pelo tenant.
-      { tipoSerie: clienteCredito ? 'FATURA' : 'FATURA_RECIBO', pagamentos },
+      { tipoSerie: clienteCredito ? 'FATURA' : 'FATURA_RECIBO', pagamentos, antesDeNumerar },
     );
-
-    await tx.venda.updateMany({ where: { id: vendaId, tenantId: ctx.tenantId }, data: { faturaId: fatura.id } });
-    return fatura;
   }
 
   async transitar(input: TransitarVendaInput, ctx: Ctx): Promise<VendaRow> {
@@ -739,6 +767,7 @@ export class VendaService implements IVendaService {
             where: { tenantId: ctx.tenantId, documentoReferenciaId: venda.id, status: 'ATIVA' },
             select: { id: true },
           });
+          await trancarSaldosStock(tx, [], ctx, reservasAtivas.map((x) => x.id));
           for (const reserva of reservasAtivas) {
             await this.stockService.libertarStock(tx as TxClient, reserva.id, ctx);
           }
@@ -751,6 +780,7 @@ export class VendaService implements IVendaService {
           where: { tenantId: ctx.tenantId, documentoReferenciaId: venda.id, status: 'ATIVA' },
           select: { id: true },
         });
+        await trancarSaldosStock(tx, [], ctx, reservasAtivas.map((x) => x.id));
         for (const reserva of reservasAtivas) {
           await this.stockService.confirmarConsumoStock(tx as TxClient, reserva.id, ctx);
         }
@@ -759,6 +789,7 @@ export class VendaService implements IVendaService {
       if (input.paraStatus === 'DEVOLVIDA') {
         // Entrada de stock por devolução ao armazém padrão
         const armazemId = await _resolverArmazem(tx as TxClient, ctx);
+        await trancarSaldosStock(tx, saldosDosItens(venda.itens, armazemId), ctx);
         for (const item of venda.itens) {
           const entradaInput: import('@/lib/validations/stock').EntradaStockInput = {
             produtoId: item.produtoId,
@@ -881,6 +912,29 @@ export class VendaService implements IVendaService {
         ? (await resolverContaMeioPagamento(tx, { forma: 'NUMERARIO' }, ctx)).sessaoCaixaId
         : undefined;
 
+      // O stock reentra no fim, já com o número da NC no motivo, mas tranca-se antes de ela numerar e
+      // lançar: a venda POS tranca o stock primeiro e o diário depois, e ao contrário havia deadlock (#835).
+      const saidas = await tx.movimentoStock.findMany({
+        where: { tenantId: ctx.tenantId, documentoReferenciaId: venda.id, documentoReferenciaTipo: 'Venda', tipo: 'SAIDA' },
+        select: { produtoId: true, varianteProdutoId: true, localizacaoOrigemId: true },
+      });
+      let armazemId: string | null = null;
+      const reentradas: Array<{ item: (typeof venda.itens)[number]; localizacaoId: string }> = [];
+      for (const item of venda.itens) {
+        const saida = saidas.find(
+          (m) => m.produtoId === item.produtoId && (m.varianteProdutoId ?? null) === (item.varianteId ?? null),
+        );
+        reentradas.push({
+          item,
+          localizacaoId: saida?.localizacaoOrigemId ?? (armazemId ??= await _resolverArmazem(tx, ctx)),
+        });
+      }
+      await trancarSaldosStock(
+        tx,
+        reentradas.flatMap(({ item, localizacaoId }) => saldosDosItens([item], localizacaoId)),
+        ctx,
+      );
+
       const agora = new Date();
 
       // 1. NC de todas as linhas, pela mesma derivação das linhas da Factura-Recibo.
@@ -932,24 +986,14 @@ export class VendaService implements IVendaService {
         );
       }
 
-      // 4. Reentrada de stock por item, na localização de onde a venda o tirou.
-      const saidas = await tx.movimentoStock.findMany({
-        where: { tenantId: ctx.tenantId, documentoReferenciaId: venda.id, documentoReferenciaTipo: 'Venda', tipo: 'SAIDA' },
-        select: { produtoId: true, varianteProdutoId: true, localizacaoOrigemId: true },
-      });
-      let armazemId: string | null = null;
-      for (const item of venda.itens) {
-        const saida = saidas.find(
-          (m) => m.produtoId === item.produtoId && (m.varianteProdutoId ?? null) === (item.varianteId ?? null),
-        );
-        const localizacaoDestinoId =
-          saida?.localizacaoOrigemId ?? (armazemId ??= await _resolverArmazem(tx, ctx));
+      // 4. Reentrada de stock por item, na localização de onde a venda o tirou (trancada no início).
+      for (const { item, localizacaoId } of reentradas) {
         await this.stockService.entradaStock(
           tx,
           {
             produtoId: item.produtoId,
             varianteProdutoId: item.varianteId ?? undefined,
-            localizacaoDestinoId,
+            localizacaoDestinoId: localizacaoId,
             quantidade: Number(item.quantidade.toString()),
             documentoReferenciaId: venda.id,
             documentoReferenciaTipo: 'DevolucaoVenda',

@@ -1,5 +1,5 @@
 // Serviço de Stock — movimentos imutáveis + saldo + contratos inter-WS (WS A — Wave 2)
-// Contratos: entradaStock, baixarStock, reservarStock, confirmarConsumoStock, libertarStock
+// Contratos: trancarSaldosStock, entradaStock, baixarStock, reservarStock, confirmarConsumoStock, libertarStock
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
@@ -409,6 +409,15 @@ export async function registarTransferencia(
   return prisma.$transaction(async (_tx) => {
     const tx = _tx as unknown as TxClient;
     const refId = `transf-${Date.now()}`;
+    await trancarSaldosStock(
+      tx,
+      [data.localizacaoOrigemId, data.localizacaoDestinoId].map((localizacaoId) => ({
+        produtoId: data.produtoId,
+        varianteProdutoId: data.varianteProdutoId,
+        localizacaoId,
+      })),
+      ctx,
+    );
     const [saida, entrada] = await Promise.all([
       _baixarStockInternal(tx, {
         produtoId: data.produtoId,
@@ -668,6 +677,47 @@ async function _baixarStockInternal(
 }
 
 // ─── Contratos expostos a B, C, E ────────────────────────────────────────────
+
+/**
+ * Tranca à cabeça, numa ordem única (produto, variante, localização), todos os saldos que a
+ * transacção vai mexer: os indicados e os das reservas dadas por id (#835). Depois disto os
+ * movimentos podem correr por qualquer ordem, porque voltar a pedir uma tranca já detida é imediato.
+ *
+ * Chama-se com DOIS ou mais saldos, e sempre que a tx ainda vá numerar documentos ou lançar: o
+ * stock tranca-se antes das séries e do diário («Trancas nas transições», CLAUDE.md).
+ *
+ * Um saldo que ainda não existe nasce a zero: sem linha não havia o que trancar, e duas entradas
+ * a criar os mesmos saldos por ordens diferentes bloqueavam-se no índice único. Produto ou
+ * localização inexistentes (ou de outro tenant) ficam de fora — quem os recusa é o movimento.
+ * `COLLATE "C"`: a ordem não depende da collation da base.
+ */
+export async function trancarSaldosStock(
+  tx: TxClient,
+  saldos: ReadonlyArray<{ produtoId: string; varianteProdutoId?: string | null; localizacaoId: string }>,
+  ctx: Ctx,
+  reservaIds: readonly string[] = [],
+): Promise<void> {
+  if (saldos.length === 0 && reservaIds.length === 0) return;
+  // `DO UPDATE … WHERE false` tranca a linha que já existe sem a reescrever.
+  await tx.$queryRaw`
+    INSERT INTO "SaldoStock" (id, "tenantId", "produtoId", "varianteProdutoId", "localizacaoId", "updatedAt")
+    SELECT gen_random_uuid()::text, ${ctx.tenantId}, k.produto, k.variante, k.localizacao, now()
+    FROM (
+      SELECT * FROM unnest(
+        ${saldos.map((s) => s.produtoId)}::text[],
+        ${saldos.map((s) => s.varianteProdutoId ?? VARIANTE_SEM)}::text[],
+        ${saldos.map((s) => s.localizacaoId)}::text[]
+      ) AS s(produto, variante, localizacao)
+      UNION
+      SELECT "produtoId", COALESCE("varianteProdutoId", ${VARIANTE_SEM}), "localizacaoId"
+      FROM "ReservaStock" WHERE "tenantId" = ${ctx.tenantId} AND id = ANY(${[...reservaIds]}::text[])
+    ) k
+    JOIN "Produto" p ON p.id = k.produto AND p."tenantId" = ${ctx.tenantId}
+    JOIN "Localizacao" l ON l.id = k.localizacao AND l."tenantId" = ${ctx.tenantId}
+    ORDER BY k.produto COLLATE "C", k.variante COLLATE "C", k.localizacao COLLATE "C"
+    ON CONFLICT ("tenantId", "produtoId", "varianteProdutoId", "localizacaoId")
+      DO UPDATE SET "updatedAt" = EXCLUDED."updatedAt" WHERE false`;
+}
 
 export async function entradaStock(
   tx: TxClient,

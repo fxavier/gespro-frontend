@@ -5,8 +5,8 @@
  * ligada à original por `acertoDeId`. Enquanto a original está por liquidar, os acertos seguem-na
  * (mesmo estado, mesma folha); depois de liquidada, o acerto nasce `APROVADA` e entra na folha seguinte.
  *
- * Trancas: Venda → Comissao (a original; serializa a família toda) → Fatura → séries, diário, stock e
- * caixa. Quem credita uma venda chama `trancarComissoesDaVendaEmTx` ANTES de trancar a factura. A
+ * Trancas: Venda → Comissao (a original; serializa a família toda) → Fatura → stock → séries → diário
+ * («Ordem global de trancas», CLAUDE.md). Quem credita uma venda chama `trancarComissoesDaVendaEmTx` ANTES de trancar a factura. A
  * tranca da Venda não é só ordem: o INSERT do acerto precisa dela (FK), e pedi-la depois da factura
  * faria deadlock com a anulação.
  *

@@ -91,7 +91,9 @@ function buildMockTx(overrides: Partial<{
   let callCount = 0;
   const mockTx = {
     // #557 — `transitarStatus` tranca a ordem (`SELECT … FOR UPDATE`) antes de a ler.
+    // #835 — e depois os saldos de uma vez (`trancarSaldosStock`), com a advisory dos módulos antes.
     $queryRaw: vi.fn().mockResolvedValue([{ id: ORDEM_ID }]),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     ordemProducao: {
       findFirst: vi.fn().mockImplementation(() => {
         callCount++;
@@ -410,13 +412,46 @@ describe('OrdemProducao — integração stock (Wave 3)', () => {
         $queryRaw: ReturnType<typeof vi.fn>;
         ordemProducao: { findFirst: ReturnType<typeof vi.fn> };
       };
-      expect(txAny.$queryRaw).toHaveBeenCalledTimes(1);
+      const trancasDaOrdem = txAny.$queryRaw.mock.calls.filter(([s]) => s.join('?').includes('"OrdemProducao"'));
+      expect(trancasDaOrdem).toHaveLength(1);
+      // A da ordem é a PRIMEIRA de todas: os saldos vêm depois.
       const [strings, ...valores] = txAny.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
       expect(strings.join('?')).toMatch(/FROM "OrdemProducao".*FOR UPDATE/);
       expect(valores).toEqual([ORDEM_ID, TENANT_ID]);
       expect(txAny.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
         txAny.ordemProducao.findFirst.mock.invocationCallOrder[0]!,
       );
+    });
+  });
+
+  describe('#835: tranca os saldos todos antes do primeiro movimento', () => {
+    /** Posição da tranca dos saldos e os valores que levou. */
+    function trancaDosSaldos(tx: TxClient) {
+      const q = vi.mocked(tx.$queryRaw).mock;
+      const i = q.calls.findIndex(([s]) => (s as TemplateStringsArray).join('?').includes('INSERT INTO "SaldoStock"'));
+      expect(i, 'os saldos têm de ser trancados').toBeGreaterThan(0);
+      return { posicao: q.invocationCallOrder[i], valores: q.calls[i].slice(1) };
+    }
+
+    it('LIBERADA: advisory dos módulos → saldos dos dois materiais → primeira reserva', async () => {
+      mockTx = buildMockTx({ ordemStatus: 'PLANEADA' });
+      await OrdemProducaoService.transitarStatus(mockTx, ORDEM_ID, 'LIBERADA', spyStock, ctx);
+      const { posicao, valores } = trancaDosSaldos(mockTx);
+      expect(valores).toContainEqual([PRODUTO_MP1_ID, PRODUTO_MP2_ID]);
+      expect(vi.mocked(mockTx.$executeRaw).mock.invocationCallOrder[0]).toBeLessThan(posicao);
+      expect(posicao).toBeLessThan(vi.mocked(spyStock.reservarStock).mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ['CONCLUIDA', 'confirmarConsumoStock', [PRODUTO_PA_ID]],
+      ['CANCELADA', 'libertarStock', []],
+    ] as const)('%s: as reservas (e o acabado) numa só tranca, antes de %s', async (estado, movimento, produtos) => {
+      mockTx = buildMockTx({ ordemStatus: 'EM_PRODUCAO' });
+      await OrdemProducaoService.transitarStatus(mockTx, ORDEM_ID, estado, spyStock, ctx);
+      const { posicao, valores } = trancaDosSaldos(mockTx);
+      expect(valores).toContainEqual([RESERVA_ID_MP1, RESERVA_ID_MP2]);
+      expect(valores).toContainEqual(produtos);
+      expect(posicao).toBeLessThan(vi.mocked(spyStock[movimento]).mock.invocationCallOrder[0]);
     });
   });
 });

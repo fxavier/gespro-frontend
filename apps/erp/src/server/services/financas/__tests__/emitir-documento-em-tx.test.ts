@@ -17,6 +17,7 @@ import { Prisma } from '@prisma/client';
 const h = vi.hoisted(() => ({
   tx: null as any,
   registarLancamento: null as any,
+  prepararLancamento: null as any,
   auth: vi.fn(async (): Promise<unknown> => null),
   transaction: null as any,
 }));
@@ -25,7 +26,13 @@ vi.mock('@/lib/auth', () => ({ auth: h.auth }));
 
 vi.mock('@/server/services/financas/contabilidade.service', () => {
   h.registarLancamento = vi.fn().mockResolvedValue({ id: 'lan-305' });
-  return { registarLancamentoContabilistico: h.registarLancamento, exigirPeriodoSemIvaApurado: vi.fn() };
+  // #754: as leituras do lançamento (período, contas, diário) correm antes de numerar.
+  h.prepararLancamento = vi.fn().mockResolvedValue({ diarioId: 'dia-305' });
+  return {
+    registarLancamentoContabilistico: h.registarLancamento,
+    prepararLancamentoEmTx: h.prepararLancamento,
+    exigirPeriodoSemIvaApurado: vi.fn(),
+  };
 });
 
 vi.mock('@/server/db/client', () => {
@@ -129,12 +136,14 @@ function nadaEscrito() {
   expect(h.tx.criados.notaCredito ?? []).toHaveLength(0);
   expect(h.tx.criados.linhaNotaCredito ?? []).toHaveLength(0);
   expect(h.registarLancamento).not.toHaveBeenCalled();
+  expect(h.prepararLancamento).not.toHaveBeenCalled();
   expect(h.tx.$queryRaw).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
   h.tx = criarTx();
   h.registarLancamento.mockClear();
+  h.prepararLancamento.mockClear();
   h.auth.mockReset();
   h.auth.mockResolvedValue(null);
   h.transaction.mockClear();
@@ -181,6 +190,40 @@ describe('núcleo de emissão — não consulta a sessão', () => {
     expect(h.tx.criados.notaCredito).toHaveLength(1);
     expect(h.registarLancamento).toHaveBeenCalledTimes(1);
     expect(h.registarLancamento.mock.calls[0][0]).toBe(h.tx);
+  });
+});
+
+describe('#754 — o número é a última coisa a pedir', () => {
+  const emitir = (opcoes = {}) => fat.emitirDocumentoEmTx(h.tx, inputFatura(), ctx, opcoes);
+
+  it('prepara o lançamento → antesDeNumerar → numera → lança, com o que foi preparado', async () => {
+    const antesDeNumerar = vi.fn(async () => {});
+    await emitir({ antesDeNumerar });
+
+    const ordem = [h.prepararLancamento, antesDeNumerar, h.tx.$queryRaw, h.registarLancamento].map(
+      (f) => f.mock.invocationCallOrder[0],
+    );
+    expect(ordem).toEqual([...ordem].sort((a, b) => a - b));
+    const [txLido, lido] = h.prepararLancamento.mock.calls[0];
+    const [, escrito, , preparado] = h.registarLancamento.mock.calls[0];
+    expect(txLido).toBe(h.tx);
+    expect(preparado).toEqual({ diarioId: 'dia-305' });
+    // O que se preparou é o que se lança: mesma data, diário, contas e valores.
+    expect(lido).toMatchObject({ data: escrito.data, diarioTipo: escrito.diarioTipo });
+    const resumo = (l: any) => l.partidas.map((p: any) => `${p.tipo} ${p.contaCodigo} ${p.valor}`);
+    expect(resumo(lido)).toEqual(resumo(escrito));
+    expect(resumo(escrito)).toEqual(['DEBITO 411 1160.00', 'CREDITO 711 1000.00', 'CREDITO 44331 160.00']);
+    expect(escrito).toMatchObject({ documentoOrigemId: 'fatura-1' });
+    expect(escrito.historico).toContain('DOC/2026/000001');
+  });
+
+  it('recusa do período ou das contas: nenhum número pedido, nem o do chamador', async () => {
+    h.prepararLancamento.mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'PERIODO_FECHADO' }));
+    const antesDeNumerar = vi.fn(async () => {});
+    await expect(emitir({ antesDeNumerar })).rejects.toMatchObject({ code: 'PERIODO_FECHADO' });
+    expect(antesDeNumerar).not.toHaveBeenCalled();
+    expect(h.tx.$queryRaw).not.toHaveBeenCalled();
+    expect(h.tx.criados.fatura ?? []).toHaveLength(0);
   });
 });
 

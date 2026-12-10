@@ -13,11 +13,13 @@ import { Prisma } from '@prisma/client';
 // ─── Mocks cross-WS (WS A e WS D) ──────────────────────────────────────────
 
 const mockEntradaStock = vi.fn().mockResolvedValue({ id: 'mov-001' });
+const mockTrancarSaldos = vi.fn();
 const mockRegistarLancamento = vi.fn().mockResolvedValue({ id: 'lan-001' });
 const mockProximoNumeroSerie = vi.fn().mockResolvedValue('NUM-2026-00001');
 
 vi.mock('@/server/services/inventario/stock.service', () => ({
   entradaStock: mockEntradaStock,
+  trancarSaldosStock: mockTrancarSaldos,
 }));
 
 vi.mock('@/server/services/financas/contabilidade.service', () => ({
@@ -227,6 +229,16 @@ describe('Wave 3 — Receção → entradaStock (WS A)', () => {
       }),
       ctx,
     );
+    // #835: tranca os saldos do aceite antes do movimento, do número da conta a pagar e do lançamento.
+    expect(mockTrancarSaldos).toHaveBeenCalledExactlyOnceWith(
+      mockEntradaStock.mock.calls[0][0], // a mesma tx
+      [{ produtoId: 'prod-001', localizacaoId: 'loc-001' }],
+      ctx,
+    );
+    const ordem = [mockTrancarSaldos, mockEntradaStock, mockProximoNumeroSerie, mockRegistarLancamento].map(
+      (f) => f.mock.invocationCallOrder[0],
+    );
+    expect(ordem).toEqual([...ordem].sort((a, b) => a - b));
   });
 
   it('não chama entradaStock quando quantidadeAceita = 0', async () => {

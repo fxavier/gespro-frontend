@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
 vi.mock('@/server/services/financas/contabilidade.service', () => ({
   registarLancamentoContabilistico: mocks.registarLancamento,
+  prepararLancamentoEmTx: vi.fn(), // #754: leituras do lançamento, antes de numerar
   exigirPeriodoSemIvaApurado: vi.fn(),
 }));
 vi.mock('@/server/db/client', () => ({
