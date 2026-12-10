@@ -135,7 +135,7 @@ Contrato inalterado entre ambientes ([runbook](../runbooks/agendador.md)): `GET`
 | 03:10 | `expirar-registos-nao-verificados` | Expurgo de registos sem e-mail confirmado (> 7 dias) |
 | 03:15 | `reconciliar-identidades` | Keycloak ↔ `User`: reporta, não repara |
 | 03:30 | `transporte-alertas` | Estado dos documentos de frota e notificações |
-| 03:45 | `despachar-notificacoes` | Reenvio dos e-mails de notificação por entregar (#758) |
+| a cada 15 min | `despachar-notificacoes` | Reenvio dos e-mails de notificação por entregar (#758) |
 
 Local: um contentor `cron` com `crond`. Railway: **seis serviços** `cron-<rota>` (um horário por
 serviço); o `chamar.sh` faz o pedido e, **só com 2xx**, bate em `CRON_HEARTBEAT_URL`. Limites: o

@@ -25,7 +25,9 @@ export const MODULO: CodigoModulo = 'NUCLEO';
  * Idempotente: o que já saiu está ENVIADO e o que falhou só volta depois da espera.
  *
  * Protecção: `Authorization: Bearer <CRON_SECRET>`, verificada pelo `withCron`.
- * Agendamento: diário, 03:45 UTC — ver infra/local/cron/crontab e docs/runbooks/agendador.md.
+ * Agendamento: a cada 15 min (minuto 0, 15, 30 e 45 de cada hora) — ver infra/local/cron/crontab e
+ * docs/runbooks/agendador.md. Uma corrida ainda viva quando chega a seguinte: o `withCron` responde
+ * 409 `CRON_EM_CURSO` à nova; MAX_POR_CORRIDA (500) limita o que uma corrida pode demorar.
  */
 export const runtime = 'nodejs';
 

@@ -328,7 +328,8 @@ canal — escolha e conta são **[HUMANO]**):
    alerta a ≤ 6 min do início do 503 (critério da #576: ≤ 10 min).
 2. **HTTP** `https://auth.<domínio>/realms/gespro/.well-known/openid-configuration`, idem — é o
    SLO de login do ADR-0012 (Consequências).
-3. **Seis heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h; a URL de cada um vai
+3. **Seis heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h (o
+   `cron-despachar-notificacoes` corre a cada 15 min: período 15 min, tolerância 30 min); a URL de cada um vai
    para o `CRON_HEARTBEAT_URL` desse cron. O `chamar.sh` só bate depois de um 2xx — portanto falta
    de batimento = a corrida falhou **ou** não correu.
 
