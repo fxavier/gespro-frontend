@@ -2180,7 +2180,7 @@ export async function gravarFechoPeriodoEmTx(
 ): Promise<PeriodoContabil> {
   const fechadoEm = new Date();
   const periodo = await tx.periodoContabil.update({
-    where: { id: fecho.periodoId, tenantId: ctx.tenantId },
+    where: { id: fecho.periodoId }, // id da leitura trancada, já filtrada por tenant
     data: { estado: 'FECHADO', fechadoEm, fechadoPorId: ctx.userId },
   });
   await tx.fechoPeriodo.create({
