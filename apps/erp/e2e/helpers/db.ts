@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client, type ClientBase } from 'pg';
+import { apagarTrilho } from '../../test/helpers/apagar-trilho';
 
 export function urlBaseDados(): string {
   for (const f of [path.join(process.cwd(), '.env'), path.join(process.cwd(), 'apps/erp/.env')]) {
@@ -99,7 +100,8 @@ export async function limparTenant(tenantId: string, url = urlBaseDados()): Prom
         throw new Error(`limparTenant recusa o tenant partilhado «${slug}»`);
       }
 
-      let apagadas = 0;
+      // O trilho é append-only na base (#749): sai primeiro, pela passagem do helper.
+      let apagadas = await apagarTrilho(c, tenantId);
       apagadas +=
         (
           await c.query(

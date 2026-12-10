@@ -131,7 +131,7 @@ export async function desligarModulo(ctx: Ctx, codigo: CodigoModulo, _motivo?: s
     // Invariante de ordem de trancas (ADR-0051 §5):
     //   Encomenda/OrdemProducao → advisory modulos (partilhada) → SaldoStock
     //
-    // Esta tx exclusiva só faz SELECT simples e escreve em ModuloTenant — nunca
+    // Esta tx exclusiva só faz SELECT simples e escreve em ModuloTenant e no trilho (#749) — nunca
     // espera por linhas de negócio; é isso que torna seguro tomar a partilhada
     // (trancarModulosPartilhado) a meio de uma tx que já trancou
     // Encomenda/OrdemProducao (reservarStock).

@@ -1,10 +1,7 @@
 import 'server-only';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { getTenantContext } from './tenant-extension';
-import { redigirParaAuditoria } from './auditoria-em-tx';
-
-// Prisma.InputJsonValue é exportado pelo cliente gerado.
-type JsonSafe = Prisma.InputJsonValue;
+import { getTenantContext, type TenantContext } from './tenant-extension';
+import { gravarTrilhoEmTx, type AutorAuditoria, type RegistoAuditoria } from './auditoria-em-tx';
 
 // ---------------------------------------------------------------------------
 // Modelos que são auditados. Domínios acrescentam os seus após merge.
@@ -32,7 +29,7 @@ export const AUDIT_MODELS = new Set<string>([
   // de cada vez. Criar e os automáticos continuam pelo `prismaBase` (dívida, D5).
   'Lancamento', 'PartidaLancamento',
   // ADR-0035 §8 — encerrar, reabrir e encerrar em definitivo o exercício ficam no
-  // trilho, na mesma transacção (ver CRITICAL_ENTITIES). Hoje os três modelos são
+  // trilho, na mesma transacção. Hoje os três modelos são
   // escritos pelo `prismaBase`, que esta extensão não vê: o trilho deles é escrito
   // explicitamente por `encerramento-exercicio.service.ts` (#366). A presença aqui
   // fica para qualquer escrita futura pelo cliente estendido. A aplicação do resultado
@@ -54,7 +51,7 @@ export const AUDIT_MODELS = new Set<string>([
   'LinhaProforma', 'LinhaCotacaoComercial', 'Diario', 'CentroCusto',
   'SessaoCaixa', 'MovimentoCaixa',
   'TabelaINSS', 'EscalaoIRPS', 'FolhaPagamento', 'LinhaPayroll', 'Payroll',
-  // ADR-0015 §1 — stock: assíncrono de propósito (volume do POS; o modelo já guarda o autor).
+  // Stock: na tx como os outros desde o #749 (adenda ao ADR-0015 §1).
   'MovimentoStock', 'SaldoStock',
   // #708 — salário, subsídios e NIB do colaborador (escritas singulares pelo cliente estendido).
   'Colaborador',
@@ -64,7 +61,7 @@ export const AUDIT_MODELS = new Set<string>([
  * Modelos de `AUDIT_MODELS` cujo trilho é escrito EXPLICITAMENTE pelos serviços, na mesma tx
  * da mutação, por `registarAuditoriaEmTx` (`auditoria-em-tx.ts`) — e que esta extensão ignora,
  * para não gravar duas vezes. As escritas deles vão por `prismaBase`, em lote, ou num `tx` que
- * pode vir de qualquer dos clientes; a extensão grava fora da tx e não vê nada disso (#708).
+ * pode vir de qualquer dos clientes; a extensão não vê nada disso (#708).
  * As linhas (`Linha*`) ficam no registo do documento-pai (`after.linhas`), uma linha por acto.
  * Quem acrescentar uma escrita a um destes modelos acrescenta a chamada ao helper.
  */
@@ -82,147 +79,89 @@ function auditadoPelaExtensao(model: string | undefined): model is string {
   return !!model && AUDIT_MODELS.has(model) && !AUDITORIA_EXPLICITA.has(model);
 }
 
-/**
- * Entidades críticas: auditoria escrita na MESMA transacção da mutação.
- * Resto é assíncrono (fire-and-forget com log de erro).
- */
-export const CRITICAL_ENTITIES = new Set<string>([
-  'User', 'Role',
-  'CorrespondenciaBancaria', 'PeriodoReconciliacao',
-  // ADR-0035 §8 — o encerramento e a reabertura do exercício; §5 — a aplicação do resultado.
-  'ExercicioContabil', 'EncerramentoExercicio', 'ReaberturaExercicio', 'AplicacaoResultado',
-  // #708 — quem alterou o salário ou o NIB; sem tx à volta (escritas soltas do `rh.service`).
-  'Colaborador',
-  // NÃO entram 'Tenant'/'ConfiguracaoFiscal' (#177): o AuditLog tem FK para o Tenant e é
-  // escrito fora da tx; esperar por ele com a linha do Tenant trancada pela mesma tx é um
-  // bloqueio até ao timeout. Ficam assíncronos e escrevem depois do commit.
-]);
+type Tx = Prisma.TransactionClient;
+type Delegado = Record<'create' | 'update' | 'delete' | 'findUnique', (a: unknown) => Promise<unknown>>;
 
-// ---------------------------------------------------------------------------
-// Utilitário: converte PascalCase (model name) → camelCase (delegate key).
-// ---------------------------------------------------------------------------
-function toCamelCase(model: string): string {
-  return model.charAt(0).toLowerCase() + model.slice(1);
+/** O delegado do modelo (`ContaPGC` → `tx.contaPGC`). */
+function delegado(tx: Tx, model: string): Delegado {
+  return (tx as unknown as Record<string, Delegado>)[model.charAt(0).toLowerCase() + model.slice(1)];
 }
 
-// ---------------------------------------------------------------------------
-// Factory — recebe o cliente base para escrever AuditLog sem circular dep.
-// ---------------------------------------------------------------------------
-export function createAuditExtension(base: PrismaClient) {
+/**
+ * O autor, uma consulta por CONTEXTO (pedido) e não por escrita: o `TenantContext` é um objecto por
+ * `runWithTenantContext`. Só se guarda o que se encontrou. `findUnique` de propósito: o `findFirst`
+ * do cliente estendido esconde utilizadores arquivados, e o acto de um deles também tem autor.
+ * Um `userId` técnico (`'cron'`) não é `User`: fica `null`, e o registo existe na mesma.
+ */
+const autores = new WeakMap<TenantContext, NonNullable<AutorAuditoria>>();
+
+async function autorDe(tx: Tx, ctx: TenantContext): Promise<AutorAuditoria> {
+  if (!ctx.userId) return null;
+  const conhecido = autores.get(ctx);
+  if (conhecido) return conhecido;
+  const autor = await tx.user.findUnique({
+    where: { id: ctx.userId, tenantId: ctx.tenantId },
+    select: { id: true, keycloakSub: true },
+  });
+  if (autor) autores.set(ctx, autor);
+  return autor;
+}
+
+/**
+ * Onde correm a escrita e o seu trilho — sempre a mesma transacção (#749):
+ * - `tx`: o cliente da transacção interactiva em curso. Cada `prisma.$transaction` tem a SUA
+ *   instância da extensão (`client.ts`), por isso não há dúvida sobre a tx a que a escrita pertence.
+ * - `solta`: escrita fora de uma tx. A extensão abre uma, no cliente cru, com a escrita e o trilho.
+ */
+export type DestinoAuditoria = { tx: () => Tx } | { solta: PrismaClient };
+
+/** Espera por ligação = `connectionTimeoutMillis`; duração = `statement_timeout` por omissão. */
+const OPCOES_SOLTA = { maxWait: 5_000, timeout: 30_000 };
+
+export function createAuditExtension(destino: DestinoAuditoria) {
+  async function auditar(
+    accao: RegistoAuditoria['accao'],
+    model: string,
+    args: unknown,
+    escrever: () => Promise<unknown>,
+  ): Promise<unknown> {
+    const ctx = getTenantContext();
+    if (!auditadoPelaExtensao(model) || !ctx) return escrever();
+
+    const correr = async (tx: Tx, escreverEmTx: () => Promise<unknown>) => {
+      const antes =
+        accao === 'CREATE'
+          ? null
+          : await delegado(tx, model).findUnique({ where: (args as { where: unknown }).where });
+      const resultado = await escreverEmTx();
+      const entidadeId =
+        (resultado as { id?: string } | null)?.id ?? (antes as { id?: string } | null)?.id ?? null;
+      const depois = accao === 'DELETE' ? null : resultado;
+      await gravarTrilhoEmTx(
+        tx,
+        [{ entidade: model, entidadeId, accao, antes, depois }],
+        ctx.tenantId,
+        await autorDe(tx, ctx),
+      );
+      return resultado;
+    };
+
+    if ('tx' in destino) return correr(destino.tx(), escrever);
+    // Os `args` já trazem o `tenantId` da `tenantExtension`, que corre antes desta.
+    const operacao = accao.toLowerCase() as 'create' | 'update' | 'delete';
+    return destino.solta.$transaction(
+      (tx) => correr(tx, () => delegado(tx, model)[operacao](args)),
+      OPCOES_SOLTA,
+    );
+  }
+
   return Prisma.defineExtension({
     name: 'audit',
     query: {
       $allModels: {
-        // ------------------------------------------------------------------
-        // CREATE — regista o novo registo.
-        // ------------------------------------------------------------------
-        async create({ model, args, query }) {
-          const result = await query(args);
-          if (!auditadoPelaExtensao(model)) return result;
-          const ctx = getTenantContext();
-          if (!ctx) return result;
-
-          const write = base.auditLog.create({
-            data: {
-              tenantId: ctx.tenantId,
-              userId: ctx.userId,
-              entity: model,
-              entityId: (result as { id?: string }).id,
-              action: 'CREATE',
-              data: { after: redigirParaAuditoria(model, result) as JsonSafe },
-            },
-          });
-
-          if (CRITICAL_ENTITIES.has(model)) {
-            await write;
-          } else {
-            write.catch((e) => console.error('[audit-extension] create log failed', e));
-          }
-
-          return result;
-        },
-
-        // ------------------------------------------------------------------
-        // UPDATE — captura antes/depois.
-        // ------------------------------------------------------------------
-        async update({ model, args, query }) {
-          if (!auditadoPelaExtensao(model)) return query(args);
-          const ctx = getTenantContext();
-
-          // Busca estado anterior via modelo dinâmico (base sem extensão).
-          let before: unknown = undefined;
-          try {
-            const delegate = (base as unknown as Record<string, { findFirst: (a: unknown) => Promise<unknown> }>)[toCamelCase(model)];
-            if (delegate && args.where) {
-              before = await delegate.findFirst({ where: args.where });
-            }
-          } catch { /* silencioso — auditoria não bloqueia mutação */ }
-
-          const result = await query(args);
-          if (!ctx) return result;
-
-          const write = base.auditLog.create({
-            data: {
-              tenantId: ctx.tenantId,
-              userId: ctx.userId,
-              entity: model,
-              entityId: (result as { id?: string }).id,
-              action: 'UPDATE',
-              data: {
-                before: redigirParaAuditoria(model, before) as JsonSafe,
-                after: redigirParaAuditoria(model, result) as JsonSafe,
-              },
-            },
-          });
-
-          if (CRITICAL_ENTITIES.has(model)) {
-            await write;
-          } else {
-            write.catch((e) => console.error('[audit-extension] update log failed', e));
-          }
-
-          return result;
-        },
-
-        // ------------------------------------------------------------------
-        // DELETE — captura o registo antes de apagar.
-        // ------------------------------------------------------------------
-        async delete({ model, args, query }) {
-          if (!auditadoPelaExtensao(model)) return query(args);
-          const ctx = getTenantContext();
-
-          let before: unknown = undefined;
-          try {
-            const delegate = (base as unknown as Record<string, { findFirst: (a: unknown) => Promise<unknown> }>)[toCamelCase(model)];
-            if (delegate && args.where) {
-              before = await delegate.findFirst({ where: args.where });
-            }
-          } catch { /* silencioso */ }
-
-          const result = await query(args);
-          if (!ctx) return result;
-
-          const entityId = (before as { id?: string })?.id ?? (result as { id?: string })?.id;
-
-          const write = base.auditLog.create({
-            data: {
-              tenantId: ctx.tenantId,
-              userId: ctx.userId,
-              entity: model,
-              entityId,
-              action: 'DELETE',
-              data: { before: redigirParaAuditoria(model, before) as JsonSafe, after: null },
-            },
-          });
-
-          if (CRITICAL_ENTITIES.has(model)) {
-            await write;
-          } else {
-            write.catch((e) => console.error('[audit-extension] delete log failed', e));
-          }
-
-          return result;
-        },
+        create: ({ model, args, query }) => auditar('CREATE', model, args, () => query(args)) as ReturnType<typeof query>,
+        update: ({ model, args, query }) => auditar('UPDATE', model, args, () => query(args)) as ReturnType<typeof query>,
+        delete: ({ model, args, query }) => auditar('DELETE', model, args, () => query(args)) as ReturnType<typeof query>,
       },
     },
   });

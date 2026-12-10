@@ -30,6 +30,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { nuitUnico } from './helpers/nuit';
+import { apagarTrilho } from '../helpers/apagar-trilho';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -62,20 +63,6 @@ function anoMaputo(d: Date): number {
   return new Date(d.getTime() + 2 * 3_600_000).getUTCFullYear();
 }
 
-/**
- * A audit-extension grava `SerieDocumento` em fire-and-forget: a última escrita pode chegar
- * depois de um `deleteMany` único e prender o `User`/`Tenant` por FK. Apaga até duas voltas
- * seguidas sem linhas (com uma pausa entre elas), com tecto de tentativas.
- */
-async function apagarAuditoria(db: any, where: Record<string, unknown>): Promise<void> {
-  let vaziasSeguidas = 0;
-  for (let i = 0; i < 20 && vaziasSeguidas < 2; i += 1) {
-    const { count } = await db.auditLog.deleteMany({ where });
-    vaziasSeguidas = count === 0 ? vaziasSeguidas + 1 : 0;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
-
 describe.skipIf(skip)('Criar séries do ano seguinte pela UI (#235) — DB efémera', () => {
   let db: any;
   let SERIES: Array<{ tipo: string; prefixo: string }>;
@@ -85,7 +72,7 @@ describe.skipIf(skip)('Criar séries do ano seguinte pela UI (#235) — DB efém
   const tenants: string[] = [];
   let seqTenant = 0;
   // O `userId` da sessão tem de existir: a audit-extension grava `AuditLog.userId` com FK para
-  // `User`. Sem ele, cada escrita auditada falhava a FK em fire-and-forget (ruído no log do CI).
+  // `User`. Sem ele, o trilho fica sem autor.
   const USER_ID = `user-235-${sufixo}`;
   const TENANT_FIXTURE = `tenant-series-235-fixture-${sufixo}`;
 
@@ -141,7 +128,7 @@ describe.skipIf(skip)('Criar séries do ano seguinte pela UI (#235) — DB efém
   afterAll(async () => {
     if (!db) return;
     await db.serieDocumento.deleteMany({ where: { tenantId: { in: tenants } } });
-    await apagarAuditoria(db, { OR: [{ tenantId: { in: tenants } }, { userId: USER_ID }] });
+    await apagarTrilho(db, tenants);
     await db.user.deleteMany({ where: { id: USER_ID } });
     await db.tenant.deleteMany({ where: { id: { in: tenants } } });
   });

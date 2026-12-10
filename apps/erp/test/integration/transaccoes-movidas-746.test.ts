@@ -359,17 +359,13 @@ describe.skipIf(skip)('Transacções movidas das actions para os serviços (#746
   // ─── inventário ────────────────────────────────────────────────────────────
 
   describe('entrada e baixa directas de stock', () => {
-    /** A auditoria do stock é assíncrona (ADR-0015 §1): espera-se por ela. */
-    const esperarTrilho = (movimentoId: string) =>
-      vi.waitFor(
-        async () =>
-          expect(
-            await db.auditLog.count({
-              where: { tenantId: TENANT, userId: USER, entity: 'MovimentoStock', entityId: movimentoId },
-            }),
-          ).toBe(1),
-        { timeout: 5_000 },
-      );
+    /** O trilho do stock vai na tx do movimento (#749): existe quando a action responde. */
+    const umTrilho = async (movimentoId: string) =>
+      expect(
+        await db.auditLog.count({
+          where: { tenantId: TENANT, userId: USER, entity: 'MovimentoStock', entityId: movimentoId },
+        }),
+      ).toBe(1);
 
     it('entrada e baixa pelas actions: saldo, movimentos com autor e motivo, e trilho de auditoria', async () => {
       const p = await produto('Prego');
@@ -397,8 +393,8 @@ describe.skipIf(skip)('Transacções movidas das actions para os serviços (#746
       });
       expect([Number(entrada.quantidade), Number(saida.quantidade)]).toEqual([10, 4]);
 
-      await esperarTrilho(e.data.id);
-      await esperarTrilho(b.data.id);
+      await umTrilho(e.data.id);
+      await umTrilho(b.data.id);
     });
 
     it('baixa acima do saldo → STOCK_INSUFICIENTE e nada muda', async () => {

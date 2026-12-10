@@ -16,6 +16,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { nuitUnico } from './helpers/nuit';
+import { apagarTrilho } from '../helpers/apagar-trilho';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -124,7 +125,7 @@ describe.skipIf(skip)('#41 — gestão de tenants só pelo administrador de plat
     const criados = await db.tenant.findMany({ where: { slug: { in: SLUGS_CRIADOS } }, select: { id: true } });
     const ids = [TENANT_A, TENANT_B, ...criados.map((t: { id: string }) => t.id)];
     await db.auditoriaPlataforma.deleteMany({ where: { keycloakSub: SUB_PLAT } });
-    await db.auditLog.deleteMany({ where: { tenantId: { in: ids } } });
+    await apagarTrilho(db, ids);
     await db.user.deleteMany({ where: { tenantId: { in: ids } } });
     await db.assinatura.deleteMany({ where: { tenantId: { in: ids } } });
     await db.configuracaoFiscal.deleteMany({ where: { tenantId: { in: ids } } });

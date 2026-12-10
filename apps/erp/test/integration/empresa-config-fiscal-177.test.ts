@@ -35,6 +35,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { nuitUnico } from './helpers/nuit';
+import { apagarTrilho } from '../helpers/apagar-trilho';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -148,7 +149,7 @@ describe.skipIf(skip)('#177 — dados da empresa e configuração fiscal — DB 
         telefone: '820000177',
       },
     });
-    await db.auditLog.deleteMany({ where: { tenantId: { in: [TENANT, OUTRO, SEM_CFG] } } });
+    await apagarTrilho(db, [TENANT, OUTRO, SEM_CFG]);
   }
 
   const DADOS = {

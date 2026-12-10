@@ -94,7 +94,7 @@ Grafo [`.claude/grafos/dfc.md`](../.claude/grafos/dfc.md), ramo `ws-2-dfc` (work
 - errata humana ao ADR-0037 E2 (`saldoContabilAte` → saldos dos mesmos balancetes), com o registo de
   `RUBRICA_CAIXA_UNICA`;
 - período 13 na DFC (ADR-0035);
-- `AuditLog` fora da transacção;
+- ~~`AuditLog` fora da transacção~~ (resolvido, #749);
 - histórico de versões sem paginação;
 - `CommandPalette` sem filtro por permissão;
 - emitente (nome e NUIT) no PDF, por decidir;

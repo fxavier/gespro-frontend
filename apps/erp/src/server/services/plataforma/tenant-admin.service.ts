@@ -290,7 +290,7 @@ export const tenantAdminService: ITenantAdminService = {
     const tenant = await prismaBase.tenant.findFirst({ where: { id: tenantId, deletedAt: null } });
     if (!tenant) throw new NotFoundError('Empresa não encontrada');
 
-    // Antes de qualquer escrita: a auditoria sai fora da tx, e um pedido recusado não deixa trilho.
+    // Antes de qualquer escrita: um pedido recusado não chega a abrir a tx.
     const nuitDuplicado = () =>
       new BusinessRuleError('NUIT_DUPLICADO', 'Este NUIT já está registado noutra empresa');
     const outro = await prismaBase.tenant.findFirst({

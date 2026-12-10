@@ -526,16 +526,16 @@ export class ClienteService implements IClienteService {
     if (!endereco || endereco.clienteId !== clienteId || endereco.tenantId !== ctx.tenantId) {
       throw new NotFoundError(`Endereço ${enderecoId} não encontrado`);
     }
-    await prisma.$transaction([
-      prisma.enderecoCliente.updateMany({
+    await prisma.$transaction(async (tx) => {
+      await tx.enderecoCliente.updateMany({
         where: { clienteId },
         data: { principal: false },
-      }),
-      prisma.enderecoCliente.update({
+      });
+      await tx.enderecoCliente.update({
         where: { id: enderecoId },
         data: { principal: true },
-      }),
-    ]);
+      });
+    });
   }
 
   // --- Contactos ---
