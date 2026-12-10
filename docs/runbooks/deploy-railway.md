@@ -22,7 +22,7 @@ todos os serviços e bases.
 | `keycloak-db` | Postgres próprio do Keycloak, com PITR | — | `PGHOST` do serviço | `servicos.ts` |
 | `keycloak-borda` | Caddy: só deixa passar a descoberta OIDC, as `certs`, `login-actions/*` do realm `gespro` e `/resources/*` (#738) | `auth.<domínio>` | — | `servicos.ts` |
 | `valkey` | Valkey 8.1, contadores do rate limiting | **nenhum**, sem proxy TCP | `valkey.railway.internal:6379` | `servicos.ts` |
-| `cron-<rota>` (×5) | uma chamada a `/api/cron/<rota>` no seu horário, e termina | — | — | `servicos.ts` |
+| `cron-<rota>` (×6) | uma chamada a `/api/cron/<rota>` no seu horário, e termina | — | — | `servicos.ts` |
 
 Documentos (anexos, PDF fiscais) **não** ficam no Railway: os buckets do Railway não têm
 versionamento nem Object Lock, e os documentos fiscais exigem-nos. Vão para o S3 externo criado pelo
@@ -45,7 +45,7 @@ substituto é um ficheiro de projecto, `.railway/railway.ts`, avaliado pela CLI
 `partial`), e o que ele omitir é apagado no `apply`.
 
 `infra/railway/servicos.ts` é um **módulo** desse ficheiro: exporta `servicosDeApoio()` (Keycloak,
-base, borda, Valkey + as variáveis que o ERP tem de receber, `envErp`) e `agendador()` (os cinco
+base, borda, Valkey + as variáveis que o ERP tem de receber, `envErp`) e `agendador()` (os seis
 crons, que precisam do serviço do ERP para lhe ler o domínio privado). O
 [`.railway/railway.ts`](../../.railway/railway.ts) da raiz junta-os ao ERP e à sua base (`erp-db`).
 
@@ -88,7 +88,7 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
    Os valores não podem ter quebras de linha. Qualquer outro carácter é seguro (o `arranque.sh` do
    Keycloak escapa-os).
 3. **`railway config plan`** na raiz — rever: cria `keycloak-db`, `keycloak`, `keycloak-borda`,
-   `valkey`, cinco `cron-*` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
+   `valkey`, seis `cron-*` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
    plano, que o Railway aceita o `dockerfilePath` do `keycloak` relativo à *Root Directory* `infra`
    (`railway/keycloak/Dockerfile`); se não, passar a `infra/railway/keycloak/Dockerfile`.
 4. **`railway config apply`.**
@@ -328,7 +328,7 @@ canal — escolha e conta são **[HUMANO]**):
    alerta a ≤ 6 min do início do 503 (critério da #576: ≤ 10 min).
 2. **HTTP** `https://auth.<domínio>/realms/gespro/.well-known/openid-configuration`, idem — é o
    SLO de login do ADR-0012 (Consequências).
-3. **Cinco heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h; a URL de cada um vai
+3. **Seis heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h; a URL de cada um vai
    para o `CRON_HEARTBEAT_URL` desse cron. O `chamar.sh` só bate depois de um 2xx — portanto falta
    de batimento = a corrida falhou **ou** não correu.
 
