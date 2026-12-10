@@ -309,8 +309,12 @@ export interface RegistarLancamentoContabilisticoInput {
  * Resultado do fecho de período. Quando `ok: false`, `impedimentos` lista todos os
  * códigos que falharam (devolvidos de uma vez para o ecrã os mostrar todos).
  */
-/** Uma linha da fotografia do balancete guardada no encerramento (ADR-0035 §8); valores em string decimal. */
-export interface LinhaFotografiaEncerramento {
+/**
+ * Uma linha da fotografia do balancete guardada no fecho de período (ADR-0033 §8.2) e no encerramento
+ * do exercício (ADR-0035 §8); valores em string decimal. `type` e não `interface`: só assim é
+ * atribuível ao `InputJsonValue` do Prisma sem cast.
+ */
+export type LinhaFotografiaBalancete = {
   contaId: string;
   codigo: string;
   nome: string;
@@ -318,7 +322,7 @@ export interface LinhaFotografiaEncerramento {
   totalCredito: string;
   saldoDevedor: string;
   saldoCredor: string;
-}
+};
 
 /** Registo do encerramento provisório de um exercício (ADR-0035, #138). */
 export interface EncerramentoExercicio {
@@ -332,7 +336,7 @@ export interface EncerramentoExercicio {
   lancamentoImpostoId: string | null;
   /** Nulo quando o resultado corrente é zero e não há imposto (#366). */
   lancamentoLiquidoId: string | null;
-  fotografia: LinhaFotografiaEncerramento[];
+  fotografia: LinhaFotografiaBalancete[];
   totalDebito: Prisma.Decimal;
   totalCredito: Prisma.Decimal;
   anuladoEm: Date | null;

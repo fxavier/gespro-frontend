@@ -52,7 +52,7 @@ const MODELOS_TENANT_APROVADOS = [
   'DocumentoColaborador', 'DocumentoFornecedor', 'DocumentoMotorista', 'DocumentoViatura',
   'EncerramentoExercicio', 'Encomenda', 'EnderecoCliente', 'EnderecoFornecedor', 'Entrega',
   'Entrevista', 'Equipa', 'EquipeSuporte', 'EscalaoIRPS', 'EstruturaProduto', 'EventoAtividade',
-  'ExercicioContabil', 'ExperienciaProfissional', 'Fatura', 'Ferias', 'FolhaPagamento', 'Formacao',
+  'ExercicioContabil', 'ExperienciaProfissional', 'Fatura', 'FechoPeriodo', 'Ferias', 'FolhaPagamento', 'Formacao',
   'FormacaoAcademica', 'Fornecedor', 'HistoricoCandidatura', 'HistoricoEstadoVenda',
   'HistoricoTransacao', 'ImportacaoExtracto', 'InventarioFisico', 'ItemChecklist',
   'ItemContagemStock', 'ItemCotacao', 'ItemDevolucao', 'ItemEncomenda', 'ItemEntrega',

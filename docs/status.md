@@ -125,11 +125,11 @@ a parte legal do ADR-0034 (Lei n.º 10/2025) continua por conferir contra o Bole
 
 **Dívida declarada, por ordem de quem a fecha:**
 
-- **O fecho de período não grava o balancete tal como estava ao fechar (ADR-0033 §8.2), nem
-  correlaciona por `requestId`/`keycloakSub` (§8.4).** Precisa de coluna nova e entra com o
-  `EncerramentoExercicio` do ADR-0035, que guarda a mesma espécie de fotografia pela mesma razão
-  (`ContaPGC` é mutável no nome: um balancete recalculado em 2031 devolve outras etiquetas).
-  **Não é impeditivo do merge nem da Fase 2; é impeditivo do primeiro fecho real.**
+- ~~O fecho de período não grava o balancete tal como estava ao fechar (ADR-0033 §8.2), nem
+  correlaciona por `requestId`/`keycloakSub` (§8.4).~~ **Fechada pelo #752**: cada fecho, incluindo o do
+  período 13 pelo encerramento do exercício, cria um `FechoPeriodo` append-only (adenda do ADR-0033).
+  Os períodos fechados antes disso ficam sem fotografia. Não há ecrã: consulta-se por SQL. Fechar e
+  reabrir um período continuam sem linha de `AuditLog` (§8.1).
 - **A sétima pré-condição de fecho — apuramento do IVA feito — está ausente de propósito**
   (ADR-0033 §6, depende do `ApuramentoIva` da Fase 2). Declarada em comentário nos dois sítios
   (`fecharPeriodo` e `reabrirPeriodo`); a lista não finge estar completa.
