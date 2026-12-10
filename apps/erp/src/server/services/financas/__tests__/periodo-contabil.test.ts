@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   partidaCount:     vi.fn(), // #764 M1b (verificador)
   userFindFirst:    vi.fn(),
   reaberturaPeriodoCreate: vi.fn(),
+  contaFindMany:    vi.fn(), // #752: etiquetas da fotografia
+  fechoPeriodoCreate: vi.fn(), // #752
   apuramentoIvaFindFirst: vi.fn(),
   configuracaoFiscalFindFirst: vi.fn(), // #764
   movimentoStockCount: vi.fn(),         // #764
@@ -45,6 +47,8 @@ vi.mock('@/server/db/client', () => {
     partidaLancamento:  { groupBy: mocks.partidaGroupBy, count: mocks.partidaCount },
     user:               { findFirst: mocks.userFindFirst },
     reaberturaPeriodo:  { create: mocks.reaberturaPeriodoCreate },
+    contaPGC:           { findMany: mocks.contaFindMany },
+    fechoPeriodo:       { create: mocks.fechoPeriodoCreate },
     apuramentoIva:      { findFirst: mocks.apuramentoIvaFindFirst },
     configuracaoFiscal: { findFirst: mocks.configuracaoFiscalFindFirst },
     movimentoStock:     { count: mocks.movimentoStockCount },
@@ -102,6 +106,8 @@ beforeEach(() => {
       partidaLancamento:  { groupBy: mocks.partidaGroupBy, count: mocks.partidaCount },
       user:               { findFirst: mocks.userFindFirst },
       reaberturaPeriodo:  { create: mocks.reaberturaPeriodoCreate },
+      contaPGC:           { findMany: mocks.contaFindMany },
+      fechoPeriodo:       { create: mocks.fechoPeriodoCreate },
       apuramentoIva:      { findFirst: mocks.apuramentoIvaFindFirst },
       configuracaoFiscal: { findFirst: mocks.configuracaoFiscalFindFirst },
       movimentoStock:     { count: mocks.movimentoStockCount },
@@ -215,10 +221,17 @@ function setupFechoOk(overrides: Partial<{
   // M5: notaCredito e notaDebito sem lancamento — default 0 (sobreposto pelos testes que precisam)
   mocks.notaCreditoCount.mockResolvedValue(0);
   mocks.notaDebitoCount.mockResolvedValue(0);
+  // #752: o agregado passou a ser por conta e tipo — a fotografia sai da leitura do impedimento 5.
   mocks.partidaGroupBy.mockResolvedValue([
-    { tipo: 'DEBITO',  _sum: { valor: new Prisma.Decimal(debitos)  } },
-    { tipo: 'CREDITO', _sum: { valor: new Prisma.Decimal(creditos) } },
+    { contaId: 'conta-d', tipo: 'DEBITO',  _sum: { valor: new Prisma.Decimal(debitos)  } },
+    { contaId: 'conta-c', tipo: 'CREDITO', _sum: { valor: new Prisma.Decimal(creditos) } },
   ]);
+  mocks.contaFindMany.mockResolvedValue([
+    { id: 'conta-d', codigo: '111', nome: 'Caixa', classe: 'CLASSE_1' },
+    { id: 'conta-c', codigo: '711', nome: 'Mercadorias', classe: 'CLASSE_7' },
+  ]);
+  mocks.userFindFirst.mockResolvedValue({ keycloakSub: 'kc-sub-fecho' });
+  mocks.fechoPeriodoCreate.mockResolvedValue({ id: 'fecho-1' });
   mocks.periodoUpdate.mockResolvedValue({
     id: 'per-1', codigo: '2026-06', estado: 'FECHADO',
   });
@@ -310,6 +323,7 @@ describe('fecharPeriodo — todos os impedimentos de uma vez', () => {
       expect(r.impedimentos).toContain('PERIODO_ANTERIOR_ABERTO');
       expect(r.impedimentos.length).toBeGreaterThanOrEqual(4);
     }
+    expect(mocks.fechoPeriodoCreate, '#752: uma recusa não regista fecho').not.toHaveBeenCalled();
   });
 });
 
@@ -325,6 +339,27 @@ describe('fecharPeriodo — sucesso', () => {
         data: expect.objectContaining({ estado: 'FECHADO' }),
       }),
     );
+  });
+
+  it('#752: regista um FechoPeriodo com a fotografia, a correlação e o mesmo instante do período', async () => {
+    setupFechoOk({ debitos: '1234.5', creditos: '1234.5' });
+    await fecharPeriodo({ id: 'per-1' }, CTX);
+
+    expect(mocks.fechoPeriodoCreate).toHaveBeenCalledTimes(1);
+    const { fechadoEm, ...dados } = mocks.fechoPeriodoCreate.mock.calls[0][0].data;
+    expect(dados).toEqual({
+      tenantId: CTX.tenantId,
+      periodoId: 'per-1',
+      fechadoPorId: CTX.userId,
+      keycloakSub: 'kc-sub-fecho',
+      requestId: 'req-test-123',
+      fotografia: [
+        { contaId: 'conta-d', codigo: '111', nome: 'Caixa', totalDebito: '1234.50', totalCredito: '0.00', saldoDevedor: '1234.50', saldoCredor: '0.00' },
+        { contaId: 'conta-c', codigo: '711', nome: 'Mercadorias', totalDebito: '0.00', totalCredito: '1234.50', saldoDevedor: '0.00', saldoCredor: '1234.50' },
+      ],
+    });
+    expect(fechadoEm).toBeInstanceOf(Date);
+    expect(mocks.periodoUpdate.mock.calls[0][0].data.fechadoEm).toEqual(fechadoEm);
   });
 });
 
