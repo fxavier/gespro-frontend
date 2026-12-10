@@ -111,9 +111,9 @@ Não se copiam aqui — vivem nas skills, que o CI e a revisão aplicam:
 - **Trancas nas transições** (#554, #555, #557, #558, #559). Um duplo clique é uma corrida. Dentro da
   `$transaction`: primeiro `SELECT id FROM "<Tabela>" WHERE id = … AND "tenantId" = … FOR UPDATE`,
   **depois** ler o estado e decidir (`FOR SHARE` se só precisas que a linha não mude). Ordem fixa para
-  não haver deadlock: `Venda → Fatura → SessaoCaixa`; `SessaoPOS → SessaoCaixa`;
-  `OrdemProducao → SaldoStock`. Teste determinista: tranca no teste, `Promise.all` das duas chamadas,
-  espera por `wait_event_type = 'Lock'` em `pg_stat_activity`. Os unitários que dobram o `tx` à mão
+  não haver deadlock: documento de origem → `Venda → Comissao → Fatura`/notas →
+  `SaldoStock` → séries → diários (a regra completa está no CLAUDE.md, «Ordem global de trancas»). Teste
+  determinista: tranca no teste, `Promise.all` das duas chamadas, espera por `wait_event_type = 'Lock'` em `pg_stat_activity`. Os unitários que dobram o `tx` à mão
   partem com `tx.$queryRaw is not a function` — corre os unitários do módulo, não só a integração.
 - **Séries de documento.** Tipo novo em `TipoSerieDocumento` → `SERIES_INICIAIS`
   (`tenant-bootstrap.ts`); sem isso a emissão falha em **todos** os tenants.

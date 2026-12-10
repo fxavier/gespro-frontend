@@ -474,12 +474,33 @@ quando a UI precisa dela para decidir que botões mostra.
 (caixa fechada duas vezes, stock libertado duas vezes — #554, #555, #557, #558, #559). Dentro da `$transaction`, primeiro
 `SELECT id FROM "<Tabela>" WHERE id = … AND "tenantId" = … FOR UPDATE`, **depois** ler o estado e decidir
 (`trancarLinha` em `faturacao.service`, `trancarSessaoCaixa` em `caixa.service`; quem só precisa que a linha continue
-num estado usa `FOR SHARE`). Respeita a ordem de trancas existente, senão há deadlock: `Venda → Comissao → Fatura →
-SessaoCaixa` (`trancarComissoesDaVendaEmTx`); `FolhaPagamento → Comissao → diário → SessaoCaixa`;
-`SessaoPOS → SessaoCaixa` (o fecho de caixa tranca as sessões POS antes da caixa, como a venda POS);
-`OrdemProducao → SaldoStock`; com módulos (ADR-0051), `Encomenda/OrdemProducao → advisory modulos (partilhada) → SaldoStock`.
-A tx que segura a advisory **exclusiva** de ligar/desligar (`pg_advisory_xact_lock(hashtext('modulos:'||tenantId))`) só faz
-SELECT simples e escreve em `ModuloTenant` — nunca espera por linhas de negócio; é isso que permite tomar a partilhada a
+num estado usa `FOR SHARE`).
+
+**Ordem global de trancas (#835)** — uma só, para todas as transacções; salta-se o que não se usa, nunca se volta atrás:
+
+1. o documento de origem: `Devolucao`, `Encomenda`, `PedidoCompra`, `OrdemProducao`, `ContagemStock`, `FolhaPagamento`, `ContaPagar`;
+2. `Venda → Comissao → Fatura`/notas (`trancarComissoesDaVendaEmTx`, `trancarOrigemDaDevolucaoEmTx`);
+3. a advisory `modulos` partilhada (ADR-0051), se a tx vai reservar stock;
+4. `SaldoStock`, todos de uma vez por `trancarSaldosStock` (ordena por produto, variante, localização; aceita ids de reservas);
+5. `SerieDocumento`, por esta ordem: `VENDA → NOTA_CREDITO → FATURA`/`FATURA_RECIBO → TROCA`;
+6. `Diario`: `VENDAS` antes de `CAIXA`/`BANCO`.
+
+Do particular para o geral: as séries e os diários são de todo o tenant e ficam presos até ao commit. Consequências:
+- Dois ou mais saldos na mesma tx, ou stock e documento na mesma tx → `trancarSaldosStock` **antes** do primeiro número,
+  mesmo que os movimentos só se escrevam no fim (a anulação precisa do número da NC no motivo). Depois, a ordem dos
+  movimentos é livre: pedir outra vez uma tranca já detida é imediato.
+- Quem lança e **ainda** vai numerar (a troca: NC, depois venda e Factura-Recibo) tranca as séries todas à cabeça com
+  `trancarSeriesEmTx`.
+- Número o mais tarde possível (#754): leituras, validações e linhas que não o usam ficam antes de `proximoNumeroSerie`.
+  A venda POS entra com o id no lugar do número e recebe-o junto ao do documento (`antesDeNumerar`); quem numera e lança
+  lê período e contas antes, com `prepararLancamentoEmTx`.
+- O `PeriodoContabil` não entra em ciclos: quem emite ou lança tranca-o `FOR SHARE` em qualquer ponto antes do diário, e
+  quem o tranca `FOR UPDATE` (fecho, apuramento, regularização, encerramento) só espera depois por diários.
+- `SessaoPOS → SessaoCaixa` também fica de fora: quem as tranca `FOR UPDATE` (fecho de caixa, por esta ordem) não espera
+  por mais nada.
+
+Um deadlock corrige-se na ordem, não com repetição da tx. A tx que segura a advisory **exclusiva** de ligar/desligar
+(`pg_advisory_xact_lock(hashtext('modulos:'||tenantId))`) só faz SELECT simples e escreve em `ModuloTenant` — nunca espera por linhas de negócio; é isso que permite tomar a partilhada a
 meio de uma tx que já trancou linhas. Teste determinista da corrida: a tx do teste tranca a linha, lança as duas chamadas
 com `Promise.all`, espera em `pg_stat_activity` (`wait_event_type = 'Lock'`) até as ver bloqueadas e só então
 liberta — `Promise.all` sozinho é sorte (molde: `test/integration/caixa-fecho-tranca-558.test.ts`).
