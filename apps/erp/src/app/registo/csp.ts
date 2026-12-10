@@ -22,7 +22,7 @@
  * Tudo o resto é idêntico — e é o teste que o garante, directiva a directiva.
  */
 
-import { CSP_REPORT_DIRECTIVES } from '@/lib/security/headers';
+import { connectSrc, CSP_REPORT_DIRECTIVES } from '@/lib/security/headers';
 
 export const TURNSTILE_ORIGEM = 'https://challenges.cloudflare.com';
 
@@ -37,17 +37,13 @@ export function cspRegisto(nonce: string, isDev: boolean): string {
     ? `'self' 'nonce-${nonce}' 'unsafe-eval' ${TURNSTILE_ORIGEM}`
     : `'self' 'nonce-${nonce}' ${TURNSTILE_ORIGEM}`;
 
-  const connectSrc = isDev
-    ? "'self' ws://localhost:* wss://localhost:*"
-    : "'self'";
-
   return [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https://images.pexels.com https://images.unsplash.com",
     "font-src 'self' data:",
-    `connect-src ${connectSrc}`,
+    `connect-src ${connectSrc(isDev)}`,
     `frame-src ${TURNSTILE_ORIGEM}`,
     "frame-ancestors 'none'",
     "form-action 'self'",
