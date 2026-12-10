@@ -463,6 +463,7 @@ describe.skipIf(skip)('Trilho na transacção da escrita (#749) — DB efémera'
       const lancamento = { ...(await dadosMinimos(db, 'Lancamento', TENANT)), diarioId: 'nao-existe' };
       const casos: Array<[string, (c: any) => Promise<unknown>]> = [
         ['P2002', (c) => c.diario.create({ data: { ...a } })],
+        // gate-periodo: excepção — escrita que TEM de falhar na FK (P2003): prova o mapeamento do erro, nada fica gravado.
         ['P2003', (c) => c.lancamento.create({ data: { ...lancamento } })],
         ['P2025', (c) => c.diario.update({ where: { id: 'nao-existe' }, data: { nome: 'x' } })],
         ['P2025', (c) => c.diario.delete({ where: { id: 'nao-existe' } })],
