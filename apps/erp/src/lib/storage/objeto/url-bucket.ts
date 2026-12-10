@@ -23,7 +23,9 @@ export function origemDeUpload(): string | null {
   const { STORAGE_DRIVER, S3_BUCKET, S3_REGION } = process.env;
   if (STORAGE_DRIVER !== 's3' || !S3_BUCKET || !S3_REGION) return null;
   try {
-    return new URL(urlDoBucket(S3_BUCKET, S3_REGION)).origin;
+    const { origin } = new URL(urlDoBucket(S3_BUCKET, S3_REGION));
+    // Um endpoint sem esquema (`minio:9000`) é um URL válido cuja origem é o texto "null".
+    return origin === 'null' ? null : origin;
   } catch {
     return null;
   }
