@@ -5,6 +5,7 @@
 
 import 'server-only';
 import { prisma } from '@/server/db/client';
+import type { EstadoDocumento } from '@prisma/client';
 import type { Ctx } from '@/server/services/types';
 import { calcularEstadoDocumento, calcularEstadoDocumentoMotorista } from './alocacao.service';
 import type {
@@ -143,46 +144,35 @@ export async function recalcularEstadosDocumentos(ctx: {
     }),
   ]);
 
-  let viaturasActualizadas = 0;
-  let motoristasActualizados = 0;
-
-  // Actualizar documentos de viatura com estado desactualizado
+  // Só os desactualizados, agrupados pelo estado novo: no máximo uma escrita por estado e por
+  // tabela, seja qual for o tamanho da frota (#755). Nenhum dos dois modelos é auditado.
+  const viaturasPorEstado = new Map<EstadoDocumento, string[]>();
   for (const doc of docsViatura) {
-    const estadoCalculado = calcularEstadoDocumento(doc.dataValidade, doc.prazoAlertaDias);
-    // Mapear para enum Prisma
-    const estadoPrisma =
-      estadoCalculado === 'EXPIRADO'
-        ? ('EXPIRADO' as const)
-        : estadoCalculado === 'PROXIMO_EXPIRAR'
-          ? ('PROXIMO_EXPIRAR' as const)
-          : ('VALIDO' as const);
-
-    if (doc.estado !== estadoPrisma) {
-      await prisma.documentoViatura.update({
-        where: { id: doc.id },
-        data: { estado: estadoPrisma },
-      });
-      viaturasActualizadas++;
-    }
+    const estado = calcularEstadoDocumento(doc.dataValidade, doc.prazoAlertaDias);
+    if (doc.estado !== estado) agrupar(viaturasPorEstado, estado, doc.id);
+  }
+  // Documentos de motorista: prazo fixo — mesma regra da criação.
+  const motoristasPorEstado = new Map<EstadoDocumento, string[]>();
+  for (const doc of docsMotorista) {
+    const estado = calcularEstadoDocumentoMotorista(doc.dataValidade);
+    if (doc.estado !== estado) agrupar(motoristasPorEstado, estado, doc.id);
   }
 
-  // Actualizar documentos de motorista (prazo fixo — mesma regra da criação)
-  for (const doc of docsMotorista) {
-    const estadoCalculado = calcularEstadoDocumentoMotorista(doc.dataValidade);
-    const estadoPrisma =
-      estadoCalculado === 'EXPIRADO'
-        ? ('EXPIRADO' as const)
-        : estadoCalculado === 'PROXIMO_EXPIRAR'
-          ? ('PROXIMO_EXPIRAR' as const)
-          : ('VALIDO' as const);
-
-    if (doc.estado !== estadoPrisma) {
-      await prisma.documentoMotorista.update({
-        where: { id: doc.id },
-        data: { estado: estadoPrisma },
-      });
-      motoristasActualizados++;
-    }
+  let viaturasActualizadas = 0;
+  for (const [estado, ids] of viaturasPorEstado) {
+    const { count } = await prisma.documentoViatura.updateMany({
+      where: { tenantId, id: { in: ids } },
+      data: { estado },
+    });
+    viaturasActualizadas += count;
+  }
+  let motoristasActualizados = 0;
+  for (const [estado, ids] of motoristasPorEstado) {
+    const { count } = await prisma.documentoMotorista.updateMany({
+      where: { tenantId, id: { in: ids } },
+      data: { estado },
+    });
+    motoristasActualizados += count;
   }
 
   return { viaturasActualizadas, motoristasActualizados };
@@ -201,6 +191,12 @@ export const alertasService: IAlertasService = {
 // ============================================================
 // Utilitário interno
 // ============================================================
+
+function agrupar<K>(grupos: Map<K, string[]>, chave: K, id: string): void {
+  const ids = grupos.get(chave);
+  if (ids) ids.push(id);
+  else grupos.set(chave, [id]);
+}
 
 function formatarData(data: Date): string {
   return new Date(data).toLocaleDateString('pt-PT', {

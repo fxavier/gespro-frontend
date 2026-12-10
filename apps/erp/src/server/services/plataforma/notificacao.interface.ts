@@ -44,12 +44,28 @@ export interface PreferenciaNotificacaoItem {
   canais: CanalNotificacao[];
 }
 
+export interface ResultadoEmissaoEmLote {
+  /** Ids criados por esta chamada. */
+  criadas: string[];
+  /** Ids que já existiam hoje para o mesmo tipo + entidade + utilizador (nada se criou). */
+  existentes: string[];
+  /** `userId`s que não são utilizadores activos do tenant: nada se criou para eles. */
+  semDestinatario: string[];
+  /** As criadas que têm e-mail por enviar — a passar a `despacharNotificacoes()`. */
+  porDespachar: string[];
+}
+
 export interface INotificacaoService {
   /**
    * Emite uma notificação. Devolve `null` se o módulo do tipo não estiver ACTIVO
    * no tenant (ADR-0051 §4) — sem lançar, sem criar linha.
    */
   emitir(dto: EmitirNotificacaoDto, ctx: Ctx): Promise<{ id: string } | null>;
+  /**
+   * Emite muitas notificações do mesmo tenant com um número fixo de consultas (#755), pelas
+   * mesmas regras de `emitir`. NÃO envia os e-mails: quem chama despacha `porDespachar`.
+   */
+  emitirEmLote(dtos: EmitirNotificacaoDto[], ctx: Pick<Ctx, 'tenantId'>): Promise<ResultadoEmissaoEmLote>;
   listar(filtro: FiltroNotificacoes, ctx: Ctx): Promise<{
     items: NotificacaoListItem[];
     nextCursor: string | null;

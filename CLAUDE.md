@@ -606,6 +606,11 @@ meio verifica antes que nenhum `User` a referencia. Consequência aceite: uma ó
 `$transaction` não pode fazer I/O externo lá dentro: persiste com `createManyAndReturn`, guarda os
 ids e chama `despacharNotificacoes(ids)` **depois do commit**. Sem isso ficam `PENDENTE` para
 sempre — nada as varre, e foi assim que os avisos de subscrição nunca saíram durante duas waves.
+Para muitas de uma vez no mesmo tenant: `emitirEmLote(dtos, { tenantId })` (consultas fixas, #755), nunca um ciclo de
+`emitir`; devolve `porDespachar`, que vai para `despacharNotificacoes`. As duas partilham as regras (módulo, destinatário,
+uma por dia, preferências): uma regra nova entra em `emitirEmLote`. `despacharNotificacoes` nunca lança e envia no
+máximo 5 e-mails em simultâneo **por processo**. `Notificacao.canal` é o canal *primário*: IN_APP + EMAIL grava-se
+`IN_APP`, e o que diz que falta enviar é `estadoEnvio = PENDENTE`.
 
 **Agendador** — nada no repositório chama as rotas `/api/cron/*` em produção (não há produção,
 ADR-0026 §5). Localmente é o serviço `cron` do compose (perfil `full`); o contrato — rotas,

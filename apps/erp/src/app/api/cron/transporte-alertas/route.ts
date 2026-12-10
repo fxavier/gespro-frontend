@@ -9,6 +9,14 @@
 //
 // Nota: cron-safe — idempotente; pode ser re-executado sem efeitos secundários.
 // Idempotência de notificações: uma notificação por (tipo, entidadeId, userId) por dia.
+//
+// Custo (#755): um número fixo de consultas por tenant, seja qual for o número de alertas e de
+// utilizadores. Os e-mails saem DEPOIS da resposta, com concorrência limitada por processo: a
+// resposta diz que os estados e as notificações estão gravados, não que o correio saiu (isso é
+// o `estadoEnvio` de cada notificação). Um SMTP lento não consome o `--max-time` do agendador.
+//
+// Um tenant que falhe não impede os outros; a corrida responde 500 na mesma, para o agendador a
+// dar como falhada, e traz em `data.resultados` quem falhou (`erro`).
 
 import { NextResponse } from 'next/server';
 import { withCron } from '@/lib/api/with-cron';
@@ -18,7 +26,7 @@ import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { listarTenantsComAcesso } from '@/server/provisioning/tenants-com-acesso';
 import { USER_ID_AUTOMATICO } from '@/server/services/financas/contabilidade.service';
 import { recalcularEstadosDocumentos, gerarAlertasDocumentos } from '@/server/services/operacoes/alertas.service';
-import { notificacaoService } from '@/server/services/plataforma/notificacao.service';
+import { despacharNotificacoes, notificacaoService } from '@/server/services/plataforma/notificacao.service';
 import { estadoDoTenant } from '@/server/modulos/estado';
 import type { CodigoModulo } from '@/lib/modulos';
 
@@ -46,8 +54,8 @@ async function emitirNotificacoesAlerta(
     entidadeNome: string;
     descricao: string;
   }>,
-): Promise<number> {
-  if (alertas.length === 0) return 0;
+): Promise<{ emitidas: number; porDespachar: string[] }> {
+  if (alertas.length === 0) return { emitidas: 0, porDespachar: [] };
 
   // MAJOR 3 FIX: Filtrar apenas utilizadores com permissão de transporte.
   // Evita enviar email diário a toda a gente (incluindo perfis sem acesso à frota).
@@ -72,33 +80,131 @@ async function emitirNotificacoesAlerta(
     select: { id: true },
   });
 
-  if (utilizadores.length === 0) return 0;
+  // `emitirEmLote` aceita a lista vazia: sem utilizadores não há nada a emitir.
+  const { semDestinatario, porDespachar } = await notificacaoService.emitirEmLote(
+    alertas.flatMap((alerta) =>
+      utilizadores.map((utilizador) => ({
+        userId: utilizador.id,
+        tipo: alerta.tipo,
+        titulo: alerta.entidadeNome,
+        mensagem: alerta.descricao,
+        entidadeTipo: 'VEICULO_OU_MOTORISTA',
+        entidadeId: alerta.entidadeId,
+      })),
+    ),
+    { tenantId },
+  );
 
-  let emitidas = 0;
+  // Conta alertas × utilizadores atendidos, incluindo os que já tinham sido notificados hoje.
+  return {
+    emitidas: alertas.length * (utilizadores.length - semDestinatario.length),
+    porDespachar,
+  };
+}
 
-  for (const alerta of alertas) {
-    for (const utilizador of utilizadores) {
-      try {
-        const ctx = { tenantId, userId: utilizador.id };
-        await notificacaoService.emitir(
-          {
-            userId: utilizador.id,
-            tipo: alerta.tipo,
-            titulo: alerta.entidadeNome,
-            mensagem: alerta.descricao,
-            entidadeTipo: 'VEICULO_OU_MOTORISTA',
-            entidadeId: alerta.entidadeId,
-          },
-          ctx,
-        );
-        emitidas++;
-      } catch {
-        // Não interrompe o loop — falha silenciosa por utilizador
-      }
+// ============================================================
+// Um tenant
+// ============================================================
+
+async function processarTenant(tenantId: string) {
+  // 1. Recalcular estados dos documentos
+  // O serviço usa o cliente estendido: precisa do contexto do tenant.
+  const resultado = await runWithTenantContext(
+    { tenantId, userId: USER_ID_AUTOMATICO },
+    () => recalcularEstadosDocumentos({ tenantId }),
+  );
+
+  // 2. Carregar documentos com alertas para gerar notificações
+  const [docsViatura, docsMotorista] = await Promise.all([
+    prismaBase.documentoViatura.findMany({
+      where: {
+        tenantId,
+        estado: { in: ['EXPIRADO', 'PROXIMO_EXPIRAR'] },
+      },
+      select: {
+        id: true,
+        estado: true,
+        dataValidade: true,
+        prazoAlertaDias: true,
+        tipo: true,
+        numero: true,
+        viaturaId: true,
+      },
+    }),
+    prismaBase.documentoMotorista.findMany({
+      where: {
+        tenantId,
+        estado: { in: ['EXPIRADO', 'PROXIMO_EXPIRAR'] },
+      },
+      select: {
+        id: true,
+        estado: true,
+        dataValidade: true,
+        tipo: true,
+        numero: true,
+        motoristaId: true,
+      },
+    }),
+  ]);
+
+  // Mapear para o formato esperado por gerarAlertasDocumentos
+  type DocEstado = 'VALIDO' | 'PROXIMO_EXPIRAR' | 'EXPIRADO';
+  const viaturasMap = new Map<
+    string,
+    { id: string; marca: string; modelo: string; matricula: string; documentos: Array<{ id: string; tipo: string; numero: string; dataValidade: Date; estado: DocEstado }> }
+  >();
+
+  for (const doc of docsViatura) {
+    const vId = doc.viaturaId;
+    if (!viaturasMap.has(vId)) {
+      viaturasMap.set(vId, {
+        id: vId,
+        marca: '',
+        modelo: '',
+        matricula: vId,
+        documentos: [],
+      });
     }
+    viaturasMap.get(vId)!.documentos.push({
+      id: doc.id,
+      tipo: doc.tipo,
+      numero: doc.numero,
+      dataValidade: doc.dataValidade,
+      estado: doc.estado as DocEstado,
+    });
   }
 
-  return emitidas;
+  const alertasViatura = gerarAlertasDocumentos(
+    Array.from(viaturasMap.values()),
+    docsMotorista.map((d) => ({
+      id: d.motoristaId,
+      nomeCompleto: d.motoristaId,
+      documentos: [{
+        id: d.id,
+        tipo: d.tipo,
+        numero: d.numero,
+        dataValidade: d.dataValidade,
+        estado: d.estado as DocEstado,
+      }],
+    })),
+  );
+
+  // 3. Emitir notificações (idempotentes por entidadeId+tipo+userId por dia)
+  const alertasParaEmitir = alertasViatura
+    .filter((a): a is typeof a & { tipo: 'DOCUMENTO_EXPIRADO' | 'DOCUMENTO_PROXIMO_EXPIRAR' | 'MANUTENCAO_PENDENTE' } =>
+      ['DOCUMENTO_EXPIRADO', 'DOCUMENTO_PROXIMO_EXPIRAR', 'MANUTENCAO_PENDENTE'].includes(a.tipo),
+    )
+    .map((a) => ({
+      id: a.id,
+      tipo: a.tipo as 'DOCUMENTO_EXPIRADO' | 'DOCUMENTO_PROXIMO_EXPIRAR' | 'MANUTENCAO_PENDENTE',
+      entidadeId: a.entidadeId,
+      entidadeNome: a.entidadeNome,
+      descricao: a.descricao,
+    }));
+
+  const { emitidas, porDespachar } = await emitirNotificacoesAlerta(tenantId, alertasParaEmitir);
+
+  return { ...resultado, notificacoesEmitidas: emitidas, porDespachar };
 }
 
 // ============================================================
@@ -116,146 +222,81 @@ export const GET = withCron(async () => {
       viaturasActualizadas: number;
       motoristasActualizados: number;
       notificacoesEmitidas: number;
+      erro?: 'ERRO_INTERNO';
     }> = [];
+    const porDespachar: string[] = [];
 
     for (const tenant of tenants) {
-      // ADR-0051 §4: só processa tenants com TRANSPORTE ACTIVO.
-      // DESLIGADO, LEITURA e INDISPONIVEL: salta sem recalcular nem notificar.
-      const estados = await estadoDoTenant(tenant.id);
-      if (estados.TRANSPORTE !== 'ACTIVO') continue;
+      const { id: tenantId, slug } = tenant;
+      try {
+        // ADR-0051 §4: só processa tenants com TRANSPORTE ACTIVO.
+        // DESLIGADO, LEITURA e INDISPONIVEL: salta sem recalcular nem notificar.
+        const estados = await estadoDoTenant(tenantId);
+        if (estados.TRANSPORTE !== 'ACTIVO') continue;
 
-      // 1. Recalcular estados dos documentos
-      // O serviço usa o cliente estendido: precisa do contexto do tenant.
-      const resultado = await runWithTenantContext(
-        { tenantId: tenant.id, userId: USER_ID_AUTOMATICO },
-        () => recalcularEstadosDocumentos({ tenantId: tenant.id }),
-      );
-
-      // 2. Carregar documentos com alertas para gerar notificações
-      const [docsViatura, docsMotorista] = await Promise.all([
-        prismaBase.documentoViatura.findMany({
-          where: {
-            tenantId: tenant.id,
-            estado: { in: ['EXPIRADO', 'PROXIMO_EXPIRAR'] },
-          },
-          select: {
-            id: true,
-            estado: true,
-            dataValidade: true,
-            prazoAlertaDias: true,
-            tipo: true,
-            numero: true,
-            viaturaId: true,
-          },
-        }),
-        prismaBase.documentoMotorista.findMany({
-          where: {
-            tenantId: tenant.id,
-            estado: { in: ['EXPIRADO', 'PROXIMO_EXPIRAR'] },
-          },
-          select: {
-            id: true,
-            estado: true,
-            dataValidade: true,
-            tipo: true,
-            numero: true,
-            motoristaId: true,
-          },
-        }),
-      ]);
-
-      // Mapear para o formato esperado por gerarAlertasDocumentos
-      type DocEstado = 'VALIDO' | 'PROXIMO_EXPIRAR' | 'EXPIRADO';
-      const viaturasMap = new Map<
-        string,
-        { id: string; marca: string; modelo: string; matricula: string; documentos: Array<{ id: string; tipo: string; numero: string; dataValidade: Date; estado: DocEstado }> }
-      >();
-
-      for (const doc of docsViatura) {
-        const vId = doc.viaturaId;
-        if (!viaturasMap.has(vId)) {
-          viaturasMap.set(vId, {
-            id: vId,
-            marca: '',
-            modelo: '',
-            matricula: vId,
-            documentos: [],
-          });
-        }
-        viaturasMap.get(vId)!.documentos.push({
-          id: doc.id,
-          tipo: doc.tipo,
-          numero: doc.numero,
-          dataValidade: doc.dataValidade,
-          estado: doc.estado as DocEstado,
+        const { porDespachar: ids, ...contagens } = await processarTenant(tenantId);
+        for (const id of ids) porDespachar.push(id);
+        resultados.push({ tenantId, slug, ...contagens });
+      } catch (e) {
+        // O detalhe fica no registo; a resposta só diz qual falhou.
+        logger.error(
+          { tenantId, err: { message: (e as Error)?.message, stack: (e as Error)?.stack } },
+          '[cron] transporte-alertas falhou para tenant',
+        );
+        resultados.push({
+          tenantId,
+          slug,
+          viaturasActualizadas: 0,
+          motoristasActualizados: 0,
+          notificacoesEmitidas: 0,
+          erro: 'ERRO_INTERNO',
         });
       }
-
-      const alertasViatura = gerarAlertasDocumentos(
-        Array.from(viaturasMap.values()),
-        docsMotorista.map((d) => ({
-          id: d.motoristaId,
-          nomeCompleto: d.motoristaId,
-          documentos: [{
-            id: d.id,
-            tipo: d.tipo,
-            numero: d.numero,
-            dataValidade: d.dataValidade,
-            estado: d.estado as DocEstado,
-          }],
-        })),
-      );
-
-      // 3. Emitir notificações (idempotentes por entidadeId+tipo+userId por dia)
-      const alertasParaEmitir = alertasViatura
-        .filter((a): a is typeof a & { tipo: 'DOCUMENTO_EXPIRADO' | 'DOCUMENTO_PROXIMO_EXPIRAR' | 'MANUTENCAO_PENDENTE' } =>
-          ['DOCUMENTO_EXPIRADO', 'DOCUMENTO_PROXIMO_EXPIRAR', 'MANUTENCAO_PENDENTE'].includes(a.tipo),
-        )
-        .map((a) => ({
-          id: a.id,
-          tipo: a.tipo as 'DOCUMENTO_EXPIRADO' | 'DOCUMENTO_PROXIMO_EXPIRAR' | 'MANUTENCAO_PENDENTE',
-          entidadeId: a.entidadeId,
-          entidadeNome: a.entidadeNome,
-          descricao: a.descricao,
-        }));
-
-      const notificacoesEmitidas = await emitirNotificacoesAlerta(tenant.id, alertasParaEmitir);
-
-      resultados.push({
-        tenantId: tenant.id,
-        slug: tenant.slug,
-        ...resultado,
-        notificacoesEmitidas,
-      });
     }
+
+    // Uma só fila, depois de todos os tenants, e fora da resposta (nunca lança).
+    void despacharNotificacoes(porDespachar);
 
     const totalViatura = resultados.reduce((s, r) => s + r.viaturasActualizadas, 0);
     const totalMotorista = resultados.reduce((s, r) => s + r.motoristasActualizados, 0);
     const totalNotificacoes = resultados.reduce((s, r) => s + r.notificacoesEmitidas, 0);
 
+    const nErro = resultados.filter((r) => r.erro).length;
+
     logger.info(
       {
         tenants: tenants.length,
+        nErro,
         totalViaturasActualizadas: totalViatura,
         totalMotoristasActualizados: totalMotorista,
         totalNotificacoesEmitidas: totalNotificacoes,
+        emailsEmFila: porDespachar.length,
       },
       '[cron] transporte-alertas concluído',
     );
 
-    return NextResponse.json({
-      data: {
-        tenants: tenants.length,
-        totalViaturasActualizadas: totalViatura,
-        totalMotoristasActualizados: totalMotorista,
-        // Alias da grafia antiga (#201), mantido por compatibilidade com quem ainda
-        // o leia fora do repositório. Obsoleto: lê `totalMotoristasActualizados`.
-        totalMotoistasActualizados: totalMotorista,
-        totalNotificacoesEmitidas: totalNotificacoes,
-        resultados: resultados.map((r) => ({ ...r, motoistasActualizados: r.motoristasActualizados })),
-        timestamp: new Date().toISOString(),
-      },
-    });
+    const data = {
+      tenants: tenants.length,
+      nErro,
+      totalViaturasActualizadas: totalViatura,
+      totalMotoristasActualizados: totalMotorista,
+      // Alias da grafia antiga (#201), mantido por compatibilidade com quem ainda
+      // o leia fora do repositório. Obsoleto: lê `totalMotoristasActualizados`.
+      totalMotoistasActualizados: totalMotorista,
+      totalNotificacoesEmitidas: totalNotificacoes,
+      resultados: resultados.map((r) => ({ ...r, motoistasActualizados: r.motoristasActualizados })),
+      timestamp: new Date().toISOString(),
+    };
+    if (nErro > 0) {
+      return NextResponse.json(
+        {
+          error: { code: 'ERRO_INTERNO', message: `Erro no processamento de ${nErro} tenant(s).` },
+          data,
+        },
+        { status: 500 },
+      );
+    }
+    return NextResponse.json({ data });
   } catch (e) {
     logger.error(
       { err: { message: (e as Error)?.message, stack: (e as Error)?.stack } },
