@@ -22,8 +22,12 @@ import 'server-only';
 import { registarGanchosFinancas } from '@/server/services/financas/ganchos.interface';
 import { fecharSessoesPOSDoCaixaEmTx } from '@/server/services/comercial/sessao-pos-caixa';
 import { registarHistoricoTransacaoEmTx } from '@/server/services/comercial/historico-transacao';
+import {
+  acertarComissoesDaVendaEmTx,
+  trancarComissoesDaFaturaEmTx,
+} from '@/server/services/comercial/comissao-ciclo';
 
 registarGanchosFinancas({
   caixa: { fecharSessoesPOSDoCaixaEmTx },
-  faturacao: { registarHistoricoTransacaoEmTx },
+  faturacao: { registarHistoricoTransacaoEmTx, trancarComissoesDaFaturaEmTx, acertarComissoesDaVendaEmTx },
 });
