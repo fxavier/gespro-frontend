@@ -16,7 +16,7 @@
  *        - com parte a crédito: Factura (série FATURA), EMITIDA ou PARCIALMENTE_PAGA
  *   6. registarMovimentoCaixa só pela parte em DINHEIRO (WS D)
  *   7. HistoricoEstadoVenda inicial
- *   Após commit: calcular + registar comissão (best-effort, WS C interno)
+ *   8. comissão do vendedor (#751): calculada antes da tx, registada nela — se falhar, a venda falha
  *   Venda com documento não transita para DEVOLVIDA/CANCELADA (VENDA_COM_DOCUMENTO): desfaz-se
  *   por nota de crédito — anular (total) ou devolução.
  *
@@ -34,7 +34,6 @@ import 'server-only';
 
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
-import { logger } from '@/server/observability/logger';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { Ctx, TxClient } from '@/server/services/types';
@@ -51,7 +50,8 @@ import {
 import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import { CLIENTE_CONSUMIDOR_FINAL } from '@/lib/consumidor-final';
 import { exigirClienteParaCredito } from '@/lib/cliente-credito';
-import type { IComissaoService } from './comissao.interface';
+import type { CalculoComissaoResult, IComissaoService } from './comissao.interface';
+import { acertarComissoesDaVendaEmTx, trancarComissoesDaVendaEmTx } from './comissao-ciclo';
 import { exigirSessoesDaVendaPOSEmTx } from './sessao-pos-caixa';
 import {
   TRANSICOES_VENDA,
@@ -363,15 +363,30 @@ export class VendaService implements IVendaService {
             : 'CONCLUIDA'
           : 'PENDENTE';
 
-    // 3. Transacção principal: número + venda + itens + pagamentos + stock + caixa + histórico
-    let vendaRow: VendaRow;
+    // 2a. Comissão (#751): as leituras do cálculo fazem-se aqui, fora das trancas; na transacção
+    //     fica só o registo, com o id da venda.
+    const comissao = input.vendedorId
+      ? await this.comissaoService.calcularComissao(
+          input.vendedorId,
+          '',
+          total.toString(),
+          itensTotais.map(({ item, subtotal }) => ({
+            categoriaId: item.produtoId, // Wave 3: categoria real via WS A
+            valor: subtotal.toString(),
+          })),
+          ctx,
+        )
+      : null;
+
+    // 3. Transacção principal: número + venda + itens + pagamentos + stock + caixa + histórico + comissão
     try {
-      vendaRow = await this._criarEmTx(input, ctx, {
+      return await this._criarEmTx(input, ctx, {
         totais,
         itensTotais,
         dataVenda,
         posACredito,
         statusInicial,
+        comissao,
       });
     } catch (err) {
       // Violação de unicidade: pode ser a corrida com a mesma chave (a outra tentativa ganhou o
@@ -388,31 +403,6 @@ export class VendaService implements IVendaService {
       }
       throw err;
     }
-
-    // 4. Registar comissão APÓS o commit da transacção principal — só para a chamada que criou.
-    //    A comissão é best-effort: falha regista-se no log mas não reverte a venda.
-    //    Não engolir o erro dentro de uma tx — a comissão tem a sua própria operação.
-    if (input.vendedorId) {
-      try {
-        const calculo = await this.comissaoService.calcularComissao(
-          input.vendedorId,
-          vendaRow.id,
-          total.toString(),
-          itensTotais.map(({ item, subtotal }) => ({
-            categoriaId: item.produtoId, // Wave 3: categoria real via WS A
-            valor: subtotal.toString(),
-          })),
-          ctx,
-        );
-        // Usa prisma (não tx) — a transacção principal já foi committed
-        await this.comissaoService.registarComissao(prisma, calculo, ctx);
-      } catch (err) {
-        // Regista no log mas não propaga — a venda já está committed
-        logger.error({ err, vendaId: vendaRow.id }, 'falha ao registar a comissão da venda');
-      }
-    }
-
-    return vendaRow;
   }
 
   /**
@@ -472,6 +462,7 @@ export class VendaService implements IVendaService {
       dataVenda,
       posACredito,
       statusInicial,
+      comissao,
     }: {
       totais: ReturnType<typeof calcularTotaisVendaPOS>;
       itensTotais: Array<
@@ -480,6 +471,7 @@ export class VendaService implements IVendaService {
       dataVenda: Date;
       posACredito: boolean;
       statusInicial: StatusVenda;
+      comissao: CalculoComissaoResult | null;
     },
   ): Promise<VendaRow> {
     const { subtotal: subtotalTotal, ivaTotal: ivaTotalAcc, total } = totais;
@@ -635,6 +627,9 @@ export class VendaService implements IVendaService {
         },
       });
 
+      // 3h. Comissão do vendedor: não há venda sem a sua comissão (#751).
+      if (comissao) await this.comissaoService.registarComissao(tx, { ...comissao, vendaId: venda.id }, ctx);
+
       return { ...mapVendaRow({ ...venda, historicoEstado: [] }), ...(avisos.length ? { avisos } : {}) };
     });
   }
@@ -705,7 +700,7 @@ export class VendaService implements IVendaService {
     return prisma.$transaction(async (tx) => {
       // #559 — tranca a venda antes de a ler (como `anular`): dois «Cancelar» concorrentes
       // libertavam a reserva duas vezes. O estado que decide é o lido sob a tranca.
-      await tx.$queryRaw`SELECT id FROM "Venda" WHERE id = ${input.vendaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+      await trancarComissoesDaVendaEmTx(tx, input.vendaId, ctx);
       const venda = await tx.venda.findFirst({
         where: { id: input.vendaId, tenantId: ctx.tenantId },
         include: { itens: true },
@@ -748,11 +743,6 @@ export class VendaService implements IVendaService {
             await this.stockService.libertarStock(tx as TxClient, reserva.id, ctx);
           }
         }
-        // Anular comissões pendentes
-        await tx.comissao.updateMany({
-          where: { tenantId: ctx.tenantId, vendaId: venda.id, status: 'PENDENTE' },
-          data: { status: 'CANCELADA' },
-        });
       }
 
       if (input.paraStatus === 'FATURADA' && venda.origem === 'ENCOMENDA') {
@@ -788,6 +778,10 @@ export class VendaService implements IVendaService {
         data: { status: input.paraStatus },
         include: { itens: true, pagamentos: true },
       });
+      if (input.paraStatus === 'CANCELADA' || input.paraStatus === 'DEVOLVIDA') {
+        const desfecho = input.paraStatus === 'CANCELADA' ? 'cancelada' : 'devolvida';
+        await acertarComissoesDaVendaEmTx(tx, venda.id, `Venda ${venda.numero} ${desfecho}`, ctx);
+      }
 
       // Registar histórico (append-only)
       await tx.historicoEstadoVenda.create({
@@ -825,8 +819,9 @@ export class VendaService implements IVendaService {
     }
 
     return prisma.$transaction(async (tx) => {
-      // Tranca a venda antes de a ler: duas anulações concorrentes não emitem duas NC.
-      await tx.$queryRaw`SELECT id FROM "Venda" WHERE id = ${vendaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+      // Tranca a venda (e as comissões dela, #751) antes de a ler: duas anulações concorrentes não
+      // emitem duas NC. A factura só depois — ordem Venda → Comissao → Fatura.
+      await trancarComissoesDaVendaEmTx(tx, vendaId, ctx);
       const venda = await tx.venda.findFirst({
         where: { id: vendaId, tenantId: ctx.tenantId },
         include: { itens: { orderBy: { createdAt: 'asc' } }, pagamentos: true },
@@ -973,10 +968,7 @@ export class VendaService implements IVendaService {
         data: { status: 'CANCELADA' },
         include: { itens: true, pagamentos: true },
       });
-      await tx.comissao.updateMany({
-        where: { tenantId: ctx.tenantId, vendaId: venda.id, status: 'PENDENTE' },
-        data: { status: 'CANCELADA' },
-      });
+      await acertarComissoesDaVendaEmTx(tx, venda.id, `Venda ${venda.numero} anulada (NC ${nc.numero})`, ctx);
       await tx.historicoEstadoVenda.create({
         data: {
           tenantId: ctx.tenantId,

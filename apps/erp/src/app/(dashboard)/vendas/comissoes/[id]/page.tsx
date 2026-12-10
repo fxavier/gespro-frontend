@@ -4,6 +4,9 @@
  * PENDENTE → «Aprovar»; APROVADA → «Marcar como paga» (ambos confirmados por AlertDialog).
  * Cancelar recolhe um motivo, logo é rota própria (`/cancelar`). PAGA e CANCELADA são terminais.
  * Pagar só muda o estado — não lança na contabilidade.
+ *
+ * #751: mostra os acertos (anulação, devolução, troca, nota de crédito) e o que resta da comissão. Uma
+ * comissão num recibo processado, ou um acerto que segue a original, não tem acções próprias.
  */
 
 import Link from 'next/link';
@@ -53,13 +56,22 @@ export default async function ComissaoDetalhePage({ params }: Props) {
 
   const podeGerir = permissoes.has('comissoes:gerir');
   const podePagar = permissoes.has('comissoes:pagar');
-  const aberta = comissao.status === 'PENDENTE' || comissao.status === 'APROVADA';
+  const emFolha = comissao.status === 'APROVADA' && comissao.payrollId !== null;
+  const titulo = comissao.acertoDeId ? 'Acerto de comissão' : 'Comissão';
+
+  const situacao = emFolha
+    ? 'Incluída numa folha de salários processada: é paga com a folha.'
+    : comissao.segueOriginal
+      ? 'Este acerto avança com a comissão que corrige.'
+      : comissao.status === 'APROVADA' && (comissao.transitaFolha || comissao.acertoDeId)
+        ? 'Entra na próxima folha de salários a processar.'
+        : null;
 
   return (
     <div className="p-6 space-y-6">
       <PageHeader
-        title={`Comissão ${id.slice(-8)}`}
-        description={`Comissão de ${formatMZN(comissao.valorComissao)} sobre a venda ${comissao.vendaId.slice(-8)}`}
+        title={`${titulo} ${id.slice(-8)}`}
+        description={`${titulo} de ${formatMZN(comissao.valorComissao)} sobre a venda ${comissao.vendaId.slice(-8)}`}
         breadcrumbs={[
           { label: 'Vendas', href: '/vendas' },
           { label: 'Comissões', href: '/vendas/comissoes' },
@@ -74,7 +86,7 @@ export default async function ComissaoDetalhePage({ params }: Props) {
                 Comissões
               </Link>
             </Button>
-            {aberta && podeGerir && (
+            {comissao.cancelavel && podeGerir && (
               <Button asChild variant="outline" size="sm">
                 <Link href={`/vendas/comissoes/${id}/cancelar`}>
                   <XCircle className="h-4 w-4 mr-1.5" aria-hidden="true" />
@@ -82,12 +94,15 @@ export default async function ComissaoDetalhePage({ params }: Props) {
                 </Link>
               </Button>
             )}
-            <ComissaoAcoes
-              id={id}
-              status={comissao.status}
-              podeAprovar={podeGerir}
-              podePagar={podePagar}
-            />
+            {!emFolha && !comissao.segueOriginal && (
+              <ComissaoAcoes
+                id={id}
+                status={comissao.status}
+                podeAprovar={podeGerir}
+                podePagar={podePagar}
+                acerto={comissao.acertoDeId !== null}
+              />
+            )}
           </div>
         }
       />
@@ -115,6 +130,21 @@ export default async function ComissaoDetalhePage({ params }: Props) {
             <Campo rotulo="Comissão">
               <span className="font-medium tabular-nums">{formatMZN(comissao.valorComissao)}</span>
             </Campo>
+            {comissao.acertos.length > 0 && (
+              <Campo rotulo="Comissão depois dos acertos">
+                <span className="font-medium tabular-nums">{formatMZN(comissao.valorEfectivo)}</span>
+              </Campo>
+            )}
+            {comissao.acertoDeId && (
+              <Campo rotulo="Comissão corrigida">
+                <Link
+                  href={`/vendas/comissoes/${comissao.acertoDeId}`}
+                  className="font-mono text-primary hover:underline"
+                >
+                  {comissao.acertoDeId.slice(-8)}
+                </Link>
+              </Campo>
+            )}
             <Campo rotulo="Regras aplicadas">
               {comissao.regrasAplicadas.length ? comissao.regrasAplicadas.join(', ') : '—'}
             </Campo>
@@ -127,8 +157,38 @@ export default async function ComissaoDetalhePage({ params }: Props) {
             </p>
             <p className="text-sm whitespace-pre-line">{comissao.detalhes || '—'}</p>
           </div>
+          {situacao && <p className="mt-4 text-sm text-muted-foreground">{situacao}</p>}
         </CardContent>
       </Card>
+
+      {comissao.acertos.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Acertos</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {comissao.acertos.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <span>
+                    {a.detalhes}
+                    <span className="ml-2 text-xs text-muted-foreground">{formatarDataHora(a.createdAt)}</span>
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <Link
+                      href={`/vendas/comissoes/${a.id}`}
+                      className="font-medium tabular-nums text-primary hover:underline"
+                    >
+                      {formatMZN(a.valorComissao)}
+                    </Link>
+                    <StatusBadge status={a.status} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

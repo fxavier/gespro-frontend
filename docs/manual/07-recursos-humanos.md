@@ -246,9 +246,13 @@ A coluna **Participantes** da lista mostra quantos inscritos há.
 3. **Processar Folha do Mês**.
 
 **Resultado:** «Folha MM/AAAA processada para N colaborador(es).» Em **Folhas mensais** surge o mês (total de colaboradores, Bruto, Líquido, Custo total), **Pendente**; em **Payrolls individuais**, uma linha por colaborador. Para cada um, o sistema calcula:
-- **Proventos:** salário base, os subsídios da ficha (alimentação, transporte, habitação, outros), as horas extra do mês, as comissões **aprovadas** no mês (ver [Vendas e POS](04-vendas-e-pos.md)) e a parte da empresa nos benefícios **tributáveis** atribuídos (uma linha «Benefício: ‹nome›» por benefício). As comissões ligam-se ao colaborador pelo email: o do colaborador tem de ser igual ao do utilizador vendedor.
+- **Proventos:** salário base, os subsídios da ficha (alimentação, transporte, habitação, outros), as horas extra do mês, as comissões do mês já **aprovadas**, menos os acertos (ver a caixa abaixo) e a parte da empresa nos benefícios **tributáveis** atribuídos (uma linha «Benefício: ‹nome›» por benefício). As comissões ligam-se ao colaborador pelo email: o do colaborador tem de ser igual ao do utilizador vendedor.
 - **Descontos:** INSS do trabalhador, IRPS (retenção na fonte), faltas não remuneradas aprovadas (faltas não justificadas e licenças sem vencimento) a 1/30 do salário base por dia, e a parte do colaborador nos benefícios atribuídos.
 - **Encargo patronal:** o INSS da entidade, que se soma ao custo total da empresa.
+
+> **Comissões na folha:** entram as comissões criadas no mês e já aprovadas, com os [acertos](04-vendas-e-pos.md#o-que-acontece-à-comissão-quando-a-venda-muda) delas, e os acertos de comissões pagas em meses anteriores. Se os acertos de um vendedor forem maiores do que as suas comissões, a folha leva **zero** de comissões, o salário não é descontado e o saldo passa para a folha seguinte. Uma comissão aprovada depois de a folha do seu mês estar processada já não entra em nenhuma: pague-a à parte, ou cancele a folha e processe-a de novo. Uma comissão de uma venda anulada não é paga.
+>
+> **Folhas processadas antes de Dezembro de 2026:** não ficou registado que comissões pagaram, e essas comissões continuam **Aprovadas**. O mesmo acontece a uma folha que já estava **Processada** quando o sistema foi actualizado e só depois foi paga. Veja no recibo se a comissão foi paga e, se foi, use **Marcar como paga** na comissão **antes** de devolver, creditar ou anular a venda: só assim o acerto é descontado na folha seguinte. Não volte a pagar o valor ao vendedor.
 
 As taxas de INSS e os escalões de IRPS **não estão escritos no ecrã nem no manual**: vêm das tabelas configuradas, e cada mês usa a tabela em vigor nesse mês. Quando a lei muda, carrega-se uma nova vigência e os meses anteriores continuam com a antiga.
 
@@ -278,7 +282,7 @@ Depois de **Processar na contabilidade**, os valores ficam fixos e os botões de
 
 Não há um passo de «aprovação» à parte: a folha Pendente é a fase de revisão. Reveja os recibos e, na linha do mês em **Folhas mensais**, clique **Processar na contabilidade**.
 
-**Resultado:** «Folha <mês> <ano> processada — lançamento contabilístico gerado.» A folha e os payrolls passam a **Processado** e os valores ficam fixos.
+**Resultado:** «Folha <mês> <ano> processada — lançamento contabilístico gerado.» A folha e os payrolls passam a **Processado** e os valores ficam fixos. As comissões incluídas ficam presas à folha: já não se cancelam nem se pagam à parte.
 
 **Efeitos noutros módulos:** lançamento no diário de Salários, já lançado, **datado do último dia do mês de referência** (e não do dia em que clica) — a folha de Outubro fica em 31 de Outubro, mesmo processada em Novembro. É o período desse mês que tem de estar aberto: se estiver **fechado**, o sistema recusa e não grava nada — reabra-o primeiro (ver [Contabilidade](05-contabilidade.md)).
 
@@ -301,13 +305,13 @@ Não há um passo de «aprovação» à parte: a folha Pendente é a fase de rev
 2. **Data do pagamento** (entre o dia do processamento e hoje) e **Forma de pagamento** (Transferência bancária, Cheque, M-Pesa, e-Mola ou Numerário — só as que as suas permissões cobrem); fora do numerário, a **Conta bancária**.
 3. **Registar pagamento** (ou **Voltar**).
 
-**Resultado:** «Folha <mês> <ano> paga.» A folha e os payrolls passam a **Pago** e a data fica no recibo. No diário de Salários, com a data do pagamento: débito 4622 e crédito da conta do meio — **111 Caixa** em numerário, ou a conta contabilística da conta bancária — pelo total líquido. Em numerário, fica também uma saída na sua sessão de caixa (ver [Faturação, Caixa e Tesouraria](06-faturacao-caixa-tesouraria.md)).
+**Resultado:** «Folha <mês> <ano> paga.» A folha e os payrolls passam a **Pago** e a data fica no recibo; as comissões incluídas passam a **Paga**, com a mesma data. No diário de Salários, com a data do pagamento: débito 4622 e crédito da conta do meio — **111 Caixa** em numerário, ou a conta contabilística da conta bancária — pelo total líquido. Em numerário, fica também uma saída na sua sessão de caixa (ver [Faturação, Caixa e Tesouraria](06-faturacao-caixa-tesouraria.md)).
 
 ### Como cancelar uma folha
 
 Na linha do mês (Pendente ou Processado), **Cancelar** › **Motivo do cancelamento** (obrigatório) › **Confirmar cancelamento**.
 
-**Resultado:** «Folha <mês> <ano> cancelada.» Todos os payrolls passam a **Cancelado** e o mês pode ser processado de novo. Se a folha estava Processada, o lançamento é **estornado** (anulado por um lançamento inverso, não apagado) **com a mesma data do lançamento da folha** (o último dia do mês de referência), para que cancelar e reprocessar o mesmo mês não o deixe duplicado nem o mês seguinte negativo. Se o período desse mês estiver fechado, é recusado e nada muda. Uma folha **Paga** já não se cancela.
+**Resultado:** «Folha <mês> <ano> cancelada.» Todos os payrolls passam a **Cancelado**, as comissões incluídas ficam outra vez por pagar e o mês pode ser processado de novo. Se a folha estava Processada, o lançamento é **estornado** (anulado por um lançamento inverso, não apagado) **com a mesma data do lançamento da folha** (o último dia do mês de referência), para que cancelar e reprocessar o mesmo mês não o deixe duplicado nem o mês seguinte negativo. Se o período desse mês estiver fechado, é recusado e nada muda. Uma folha **Paga** já não se cancela.
 
 ### Como ver e descarregar o recibo de vencimento
 <!-- captura: 07-recursos-humanos/recibo.png | /rh/payroll >primeiro -->
@@ -446,6 +450,7 @@ Para pagar uma folha é preciso também a permissão do meio: operar o caixa (nu
 | A folha MM/AAAA está a ser processada noutra sessão | Outra pessoa está a processar o mesmo mês | Aguarde e actualize a página |
 | Não existem colaboradores activos para processar | Nenhum colaborador Activo | Active os colaboradores (os em Período Experimental não entram) |
 | A folha não tem payrolls pendentes para processar | A folha não tem salários por confirmar | Processe de novo o mês em **Processar Folha do Mês** |
+| As comissões mudaram desde que a folha foi calculada (aprovação, pagamento, anulação ou devolução). … | Entre calcular a folha e **Processar na contabilidade**, uma comissão foi aprovada, paga, cancelada ou acertada | A mensagem indica os códigos dos colaboradores. Em **Payrolls individuais**, abra o recibo de cada um, clique **Recalcular**, confirme os valores e processe na contabilidade. Voltar a processar a folha do mês não recalcula quem entretanto ficou inactivo |
 | N payroll(s) com salário líquido negativo — corrija os descontos antes de processar | Descontos maiores do que os proventos | Reveja as faltas e os salários base e processe de novo |
 | Os descontos excedem os proventos (líquido …) — ajuste os descontos | Ao recalcular ou ajustar, o líquido ficaria negativo | Reveja os ajustes e as faltas |
 | O período AAAA-MM está fechado e não aceita lançamentos. Para lançar nele, reabra-o em Contabilidade › Exercícios (período AAAA-MM → Reabrir), indicando o motivo. | Está fechado o período do lançamento: o último dia do mês da folha (ao processar ou cancelar) ou a data do pagamento (ao pagar) | Peça à contabilidade que o reabra (ver [Contabilidade](05-contabilidade.md)) ou, no pagamento, escolha outra data |
@@ -486,4 +491,4 @@ Para pagar uma folha é preciso também a permissão do meio: operar o caixa (nu
 
 **Enganei-me num salário e a folha já está Processada. E agora?** Cancele a folha (o lançamento é estornado), corrija o salário na ficha e processe o mês de novo — ver [Como cancelar uma folha](#como-cancelar-uma-folha).
 
-**Porque é que as comissões de um vendedor não entram no salário?** Só entram as aprovadas no mês e se o email do colaborador for igual ao do utilizador vendedor.
+**Porque é que as comissões de um vendedor não entram no salário?** Só entram as criadas no mês e aprovadas antes de a folha ser processada, e se o email do colaborador for igual ao do utilizador vendedor.

@@ -1447,7 +1447,14 @@ export async function procurarFaturasCreditaveis(
 
 export async function emitirNotaCredito(input: EmitirNotaCreditoInput, ctx: Ctx): Promise<NotaCreditoCompleta> {
   await exigirEmailConfirmadoParaEmitir();
-  return prismaBase.$transaction((tx) => emitirNotaCreditoEmTx(tx, input, ctx));
+  return prismaBase.$transaction(async (tx) => {
+    // #751: a nota pode desfazer uma venda — a comissão acompanha-a. Na devolução, na troca e na
+    // anulação é o comercial que o faz; aqui ninguém mais o faria.
+    const vendaId = await ganchosFaturacao().trancarComissoesDaFaturaEmTx(tx, input.faturaOriginalId, ctx);
+    const nc = await emitirNotaCreditoEmTx(tx, input, ctx);
+    if (vendaId) await ganchosFaturacao().acertarComissoesDaVendaEmTx(tx, vendaId, `Nota de crédito ${nc.numero}`, ctx);
+    return nc;
+  });
 }
 
 /** Núcleo da emissão de nota de crédito — idem a `emitirDocumentoEmTx`: sem sessão, na tx do chamador. */
@@ -1953,6 +1960,13 @@ export async function liquidarNotaCreditoEmTx(
  */
 export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx): Promise<NotaCredito> {
   return prisma.$transaction(async (tx) => {
+    // #751: a factura creditada não muda, por isso lê-se antes de trancar — a venda tranca-se primeiro.
+    const origem = await tx.notaCredito.findFirst({
+      where: { id, tenantId: ctx.tenantId },
+      select: { faturaOriginalId: true },
+    });
+    if (!origem) throw new NotFoundError('Nota de crédito não encontrada');
+    const vendaId = await ganchosFaturacao().trancarComissoesDaFaturaEmTx(tx, origem.faturaOriginalId, ctx);
     await trancarLinha(tx, 'NotaCredito', id, ctx.tenantId);
     const nc = await tx.notaCredito.findFirst({ where: { id, tenantId: ctx.tenantId } });
     if (!nc) throw new NotFoundError('Nota de crédito não encontrada');
@@ -2000,6 +2014,9 @@ export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx):
       { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nc, depois: cancelada },
       ctx,
     );
+    if (vendaId) {
+      await ganchosFaturacao().acertarComissoesDaVendaEmTx(tx, vendaId, `Nota de crédito ${nc.numero} cancelada`, ctx);
+    }
     return cancelada;
   });
 }

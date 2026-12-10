@@ -9,6 +9,8 @@
  *  - marcarPaga: lançamento de pagamento (D 4622 / C conta do meio) e, em
  *    numerário, movimento de caixa na sessão do utilizador (WS D, #96);
  *  - cancelar: estorno do lançamento (append-only) + estados CANCELADO;
+ *  - as comissões ligam-se ao recibo em marcarProcessada, ficam PAGA em marcarPaga e
+ *    soltam-se em cancelar (contrato `comissao-folha.interface.ts`, #751);
  *  - recalcularPayroll / ajustarLinhaManual: só com payroll PENDENTE
  *    (após PROCESSADO os valores são imutáveis).
  */
@@ -25,6 +27,13 @@ import {
 } from '@/server/services/financas/contabilidade.service';
 import { registarMovimentoCaixa } from '@/server/services/financas/caixa.service';
 import { resolverContaMeioPagamento } from '@/server/services/financas/meio-pagamento.service';
+import {
+  comissoesDaFolhaEmTx,
+  incluirComissoesNaFolhaEmTx,
+  libertarComissoesDaFolhaEmTx,
+  pagarComissoesDaFolhaEmTx,
+  type PeriodoFolha,
+} from '@/server/services/comercial/comissao-folha.interface';
 import { diaIsoMaputo } from '@/lib/format-date';
 import { inicioDoDiaMaputo } from '@/lib/periodo-fiscal';
 import type { RegistarLancamentoContabilisticoInput } from '@/server/services/financas';
@@ -493,46 +502,28 @@ function montarEntrada(
 }
 
 /**
- * Comissões aprovadas do mês por colaborador (WS C). O `Comissao.vendedorId`
- * referencia `User`; a correspondência Colaborador↔User faz-se por email
- * (único por tenant em ambos) — decisão documentada no handoff.
+ * `User.id` por email. O `Comissao.vendedorId` referencia `User`; a correspondência
+ * Colaborador↔User faz-se por email (único por tenant em ambos) — decisão documentada no handoff.
  */
-async function comissoesPorColaborador(
-  tx: Tx,
-  colaboradores: ColaboradorSnapshot[],
-  periodo: { inicio: Date; fim: Date },
-  tenantId: string,
-): Promise<Map<string, Prisma.Decimal>> {
-  const emails = colaboradores.map((c) => c.email);
+async function userIdPorEmail(tx: Tx, emails: string[], tenantId: string): Promise<Map<string, string>> {
   const users = await tx.user.findMany({
     where: { tenantId, email: { in: emails } },
     select: { id: true, email: true },
   });
-  const emailPorUserId = new Map(users.map((u) => [u.id, u.email]));
-  if (users.length === 0) return new Map();
+  return new Map(users.map((u) => [u.email, u.id]));
+}
 
-  const comissoes = await tx.comissao.findMany({
-    where: {
-      tenantId,
-      vendedorId: { in: users.map((u) => u.id) },
-      status: 'APROVADA',
-      createdAt: { gte: periodo.inicio, lt: periodo.fim },
-    },
-    select: { vendedorId: true, valorComissao: true },
-  });
-
-  const porEmail = new Map<string, Prisma.Decimal>();
-  for (const c of comissoes) {
-    const email = emailPorUserId.get(c.vendedorId);
-    if (!email) continue;
-    porEmail.set(email, (porEmail.get(email) ?? ZERO).plus(c.valorComissao));
-  }
-  const porColaborador = new Map<string, Prisma.Decimal>();
-  for (const col of colaboradores) {
-    const v = porEmail.get(col.email);
-    if (v) porColaborador.set(col.id, v);
-  }
-  return porColaborador;
+/** Comissões a pagar na folha do mês por colaborador (contrato do comercial, #751). Só lê. */
+async function comissoesPorColaborador(
+  tx: Tx,
+  colaboradores: ColaboradorSnapshot[],
+  periodo: PeriodoFolha,
+  ctx: Ctx,
+): Promise<Map<string, Prisma.Decimal>> {
+  const userIds = await userIdPorEmail(tx, colaboradores.map((c) => c.email), ctx.tenantId);
+  if (userIds.size === 0) return new Map();
+  const comissoes = await comissoesDaFolhaEmTx(tx, [...userIds.values()], periodo, ctx);
+  return new Map(colaboradores.map((c) => [c.id, comissoes.get(userIds.get(c.email) ?? '') ?? ZERO]));
 }
 
 // ---------------------------------------------------------------------------
@@ -724,7 +715,7 @@ async function recalcularPayrollNoTx(tx: Tx, payrollId: string, ctx: Ctx): Promi
   const ref = dataReferencia(payroll.anoReferencia, payroll.mesReferencia);
   const periodo = { inicio: ref, fim: new Date(Date.UTC(payroll.anoReferencia, payroll.mesReferencia, 1)) };
   const tabelas = await obterTabelasVigentes(tx, ref, ctx.tenantId);
-  const comissoes = await comissoesPorColaborador(tx, [payroll.colaborador], periodo, ctx.tenantId);
+  const comissoes = await comissoesPorColaborador(tx, [payroll.colaborador], periodo, ctx);
   const agregados = await agregadosDoMes(tx, [payroll.colaboradorId], periodo, ctx.tenantId);
   const beneficios = await beneficiosDoMes(tx, [payroll.colaboradorId], periodo, ctx.tenantId);
   const linhasManuais = await tx.linhaPayroll.findMany({
@@ -893,7 +884,7 @@ export const PayrollService = {
       // comissões, assiduidade/ausências (2 groupBy), benefícios, payrolls existentes e
       // linhas manuais — número de queries constante face ao n.º de colaboradores.
       const colaboradorIds = colaboradores.map((c) => c.id);
-      const comissoes = await comissoesPorColaborador(tx, colaboradores, periodo, ctx.tenantId);
+      const comissoes = await comissoesPorColaborador(tx, colaboradores, periodo, ctx);
       const agregados = await agregadosDoMes(tx, colaboradorIds, periodo, ctx.tenantId);
       const beneficios = await beneficiosDoMes(tx, colaboradorIds, periodo, ctx.tenantId);
 
@@ -1012,6 +1003,27 @@ export const PayrollService = {
         );
       }
 
+      const aProcessar = await tx.payroll.findMany({
+        where: { tenantId: ctx.tenantId, folhaId, status: 'PENDENTE' },
+        select: { id: true, proventoComissoes: true, colaborador: { select: { codigo: true, email: true } } },
+      });
+      // #751: tranca as comissões, confirma que o calculado ainda é o devido e liga-as aos recibos.
+      const userIds = await userIdPorEmail(tx, aProcessar.map((p) => p.colaborador.email), ctx.tenantId);
+      await incluirComissoesNaFolhaEmTx(
+        tx,
+        aProcessar.map((p) => ({
+          payrollId: p.id,
+          colaboradorCodigo: p.colaborador.codigo,
+          vendedorId: userIds.get(p.colaborador.email) ?? null,
+          comissoes: p.proventoComissoes,
+        })),
+        {
+          inicio: dataReferencia(folha.anoReferencia, folha.mesReferencia),
+          fim: new Date(Date.UTC(folha.anoReferencia, folha.mesReferencia, 1)),
+        },
+        ctx,
+      );
+
       const agora = new Date();
       const lancamento = await registarLancamentoContabilistico(
         tx,
@@ -1019,10 +1031,6 @@ export const PayrollService = {
         ctx,
       );
 
-      const aProcessar = await tx.payroll.findMany({
-        where: { tenantId: ctx.tenantId, folhaId, status: 'PENDENTE' },
-        select: { id: true },
-      });
       await tx.payroll.updateMany({
         where: { tenantId: ctx.tenantId, folhaId, status: 'PENDENTE' },
         data: { status: 'PROCESSADO' },
@@ -1086,6 +1094,13 @@ export const PayrollService = {
         ctx,
       );
 
+      const aPagar = await tx.payroll.findMany({
+        where: { tenantId: ctx.tenantId, folhaId: folha.id, status: 'PROCESSADO' },
+        select: { id: true },
+      });
+      // Antes do diário e da caixa: a venda também tranca comissão → diário → caixa (#751).
+      await pagarComissoesDaFolhaEmTx(tx, aPagar.map((p) => p.id), dataPagamento, ctx);
+
       const lancamento = await registarLancamentoContabilistico(
         tx,
         montarLancamentoPagamentoFolha(folha, folha.totalLiquido, dataPagamento, meio.contaCodigo),
@@ -1107,10 +1122,6 @@ export const PayrollService = {
         );
       }
 
-      const aPagar = await tx.payroll.findMany({
-        where: { tenantId: ctx.tenantId, folhaId: folha.id, status: 'PROCESSADO' },
-        select: { id: true },
-      });
       await tx.payroll.updateMany({
         where: { tenantId: ctx.tenantId, folhaId: folha.id, status: 'PROCESSADO' },
         data: { status: 'PAGO', dataPagamento },
@@ -1149,6 +1160,12 @@ export const PayrollService = {
       if (!folha) throw new NotFoundError('Folha de pagamento não encontrada');
       transitar(TRANSICOES_PAYROLL, folha.status, 'CANCELADO');
 
+      const aCancelar = await tx.payroll.findMany({
+        where: { tenantId: ctx.tenantId, folhaId, status: { in: ['PENDENTE', 'PROCESSADO'] } },
+        select: { id: true, status: true },
+      });
+      await libertarComissoesDaFolhaEmTx(tx, aCancelar.map((p) => p.id), ctx);
+
       if (folha.status === 'PROCESSADO' && folha.lancamentoId) {
         // Lido na tx: uma 2.ª ligação ao pool com a folha trancada pode esgotá-lo (P2024)
         const lancamento = await tx.lancamento.findFirst({
@@ -1170,10 +1187,6 @@ export const PayrollService = {
         }
       }
 
-      const aCancelar = await tx.payroll.findMany({
-        where: { tenantId: ctx.tenantId, folhaId, status: { in: ['PENDENTE', 'PROCESSADO'] } },
-        select: { id: true, status: true },
-      });
       await tx.payroll.updateMany({
         where: { tenantId: ctx.tenantId, folhaId, status: { in: ['PENDENTE', 'PROCESSADO'] } },
         data: { status: 'CANCELADO' },
@@ -1289,7 +1302,7 @@ export const PayrollService = {
             salarioBruto: true,
             salarioLiquido: true,
             status: true,
-            colaborador: { select: { nome: true } },
+            colaborador: { select: { codigo: true, nome: true } },
           },
         }),
       { cursor: filter.cursor, take: filter.take, orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }, { createdAt: 'desc' }] },

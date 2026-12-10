@@ -483,6 +483,9 @@ model RegraComissao {
 }
 
 /// Comissão calculada e atribuída a um vendedor por uma venda específica.
+/// `acertoDeId` preenchido = acerto (#751): linha nova, em regra negativa, que corrige a comissão
+/// original quando a venda é anulada, devolvida ou creditada. Os valores nunca se alteram; a comissão
+/// efectiva é a soma da original com os seus acertos não cancelados.
 model Comissao {
   id                 String         @id @default(cuid())
   tenantId           String
@@ -496,16 +499,23 @@ model Comissao {
   detalhes           String?
   status             StatusComissao @default(PENDENTE)
   pagoEm             DateTime?
+  acertoDeId         String?        // comissão original que este acerto corrige
+  payrollId          String?        // FK escalar → Payroll (WS E): recibo processado que a inclui
+  transitaFolha      Boolean        @default(false) // saldo do mês negativo: entra na folha seguinte
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
   venda             Venda          @relation(fields: [vendaId], references: [id])
   regraComissao     RegraComissao? @relation(fields: [regraComissaoId], references: [id])
+  acertoDe          Comissao?      @relation("AcertosComissao", fields: [acertoDeId], references: [id], onDelete: NoAction)
+  acertos           Comissao[]     @relation("AcertosComissao")
 
   @@index([tenantId, vendedorId, status])
   @@index([tenantId, vendaId])
   @@index([tenantId, status])
   @@index([tenantId, pagoEm])
+  @@index([tenantId, payrollId])
+  @@index([acertoDeId])
   @@index([vendaId]) // include do Prisma sem tenantId (#711)
 }
 

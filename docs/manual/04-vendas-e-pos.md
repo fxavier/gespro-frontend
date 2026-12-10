@@ -201,7 +201,7 @@ seu perfil pode consultar (sem a permissão de ver vendas, não aparecem os ecr�
   liquidado**. Dinheiro → **111 Caixa**; crédito → **411 Clientes c/c**; cartão, transferência, M-Pesa e e-Mola → a
   conta configurada em **Contabilidade › Configurações › Meios de pagamento do POS** (sem configuração, **121
   Depósitos à ordem**). Ver [Contabilidade](05-contabilidade.md).
-- **Comissões:** é calculada uma comissão **Pendente** para quem vendeu.
+- **Comissões:** é registada, com a venda, uma comissão **Pendente** para quem vendeu.
 
 > **Atenção — limitações actuais do POS:**
 > - O **talão** (**Imprimir talão**, ou **Talão** no detalhe da venda) **não é documento fiscal**; o documento fiscal
@@ -238,7 +238,7 @@ onde **Descarregar PDF** descarrega o PDF fiscal; o talão também indica o docu
 |---|---|---|---|---|
 | Submeter | Rascunho | **Submeter** | **Pendente** — «Venda submetida com sucesso.» | Administrador, Gestor, Operador |
 | Confirmar | Pendente | **Confirmar** | **Confirmada** — «Venda confirmada com sucesso.» | Administrador, Gestor, Operador |
-| Cancelar | Não Concluída, Cancelada nem Devolvida | **Cancelar Venda** › **Motivo (opcional)** › **Confirmar Cancelamento** | **Cancelada**; comissões **Pendentes** canceladas; vinda de encomenda, o stock reservado é libertado | Administrador, Gestor |
+| Cancelar | Não Concluída, Cancelada nem Devolvida | **Cancelar Venda** › **Motivo (opcional)** › **Confirmar Cancelamento** | **Cancelada**; comissão cancelada ou, se já paga, [acertada](#o-que-acontece-à-comissão-quando-a-venda-muda); vinda de encomenda, o stock reservado é libertado | Administrador, Gestor |
 
 Também se chega às acções pelo menu da linha na lista. O cancelamento não se reverte.
 
@@ -268,7 +268,9 @@ armazém — tudo de uma vez. Serve para vendas **Concluídas** e **Faturadas**,
 3. Escreva o **Motivo** (fica na nota de crédito e no histórico) e clique **Anular venda**.
 
 **Resultado**
-- «Venda VND/… anulada — nota de crédito emitida.»; a venda passa a **Cancelada**; comissões **Pendentes** canceladas.
+- «Venda VND/… anulada — nota de crédito emitida.»; a venda passa a **Cancelada**.
+- **Comissão:** cancelada se ainda não foi paga; se já foi, é criado um
+  [acerto](#o-que-acontece-à-comissão-quando-a-venda-muda) negativo.
 - Nota de crédito de todas as linhas, liquidada logo, em **Notas de Crédito**.
 - **Contabilidade:** a nota estorna a venda (débito 711 e 44331, crédito 411) e a devolução credita os meios de
   pagamento originais; a parte a crédito fica compensada na factura, que deixa de ter valor em aberto. O documento
@@ -378,7 +380,8 @@ menos as notas de crédito já emitidas) — o ecrã só mostra essas.
 
 **Resultado:** «Nota de crédito emitida com sucesso.»; estado **Emitida**, com ligação à **Fatura Original**. É criado o
 lançamento de estorno (o inverso do da fatura). A fatura original **não muda** de estado nem de valor. O sistema recusa
-uma nota que, somada às já emitidas, ultrapasse o total da fatura.
+uma nota que, somada às já emitidas, ultrapasse o total da fatura. Se a fatura vem de uma venda com comissão, a
+comissão é [acertada](#o-que-acontece-à-comissão-quando-a-venda-muda) na mesma proporção.
 
 <!-- captura: 04-vendas-e-pos/nota-credito-nova.png | /faturacao/nota-credito/nova -->
 ![Nova Nota de Crédito](img/04-vendas-e-pos/nota-credito-nova.png)
@@ -488,6 +491,8 @@ crédito), de **e-mail confirmado**.
 - **Caixa:** com reembolso, o valor sai da sua sessão («Reembolso devolução NDV/…») e liquida a nota de crédito. Sem
   caixa aberto: «Esta devolução reembolsa o cliente em dinheiro: abra uma sessão de caixa antes de a processar.» e o
   botão fica indisponível.
+- **Comissão:** a da venda perde a parte devolvida, por um
+  [acerto](#o-que-acontece-à-comissão-quando-a-venda-muda).
 - O **Histórico** mostra aprovação (ou rejeição) e processamento.
 
 ### Como criar uma troca
@@ -511,7 +516,9 @@ dinheiro (diferença paga em dinheiro ou a devolver), **sessão de caixa aberta*
 crédito (e pela diferença); a devolução fica **Processada**. O devolvido entra e o substituto sai da mesma localização.
 Caixa só se houver dinheiro a receber ou devolver. A venda de substituição não se anula pelo POS (nota de crédito em
 Facturação). A diferença paga-se no acto — a troca não aceita crédito; para pagar mais tarde, emita uma factura em
-Facturação.
+Facturação. A comissão da venda original perde a parte devolvida e a venda de substituição gera uma comissão
+**Pendente** para o **mesmo vendedor**, seja quem for que faz a troca (se a venda original não tinha comissão, a troca
+não cria nenhuma).
 
 ### Como gerir vendedores e regras de comissão
 
@@ -545,7 +552,30 @@ Administrador e do Gestor (o Financeiro não paga comissões).
    motivo fica em **Motivo do cancelamento**.
 
 Pagas e canceladas são finais. **Marcar como paga** só regista o pagamento: **não** gera lançamento nem movimento de
-caixa.
+caixa. Use-o só para o que paga **fora do salário**: as comissões aprovadas entram na
+[folha de salários](07-recursos-humanos.md#como-processar-a-folha-de-salários-do-mês) e passam a **Paga** quando a folha é
+paga. Uma comissão que já está numa folha processada não tem botões; para a retirar, cancele a folha.
+
+### O que acontece à comissão quando a venda muda
+
+O valor de uma comissão nunca se altera. O que a venda perde fica num **acerto**: uma linha nova, em regra negativa,
+marcada **Acerto** na lista e ligada à comissão que corrige. O detalhe da comissão mostra os **Acertos** e a **Comissão
+depois dos acertos**.
+
+| O que acontece à venda | Comissão ainda não paga | Comissão já paga, ou numa folha processada |
+|---|---|---|
+| Cancelada ou anulada | **Cancelada** | Acerto negativo pelo valor que restava |
+| Devolução ou nota de crédito | Acerto na proporção do valor creditado (devolver metade tira metade) | O mesmo acerto, descontado na folha seguinte |
+| Troca | Acerto da parte devolvida e comissão nova da substituição | O mesmo, com o acerto descontado na folha seguinte |
+| Nota de crédito cancelada | Acerto positivo, que repõe a comissão | O mesmo, pago na folha seguinte |
+
+- O acerto de uma comissão por pagar **avança com ela**: aprovar, pagar ou cancelar a comissão faz o mesmo ao acerto.
+- O acerto de uma comissão já paga nasce **Aprovado** e entra na primeira folha a processar. Se o vendedor acertar contas
+  por fora, abra o acerto e clique **Marcar como regularizado**. Um acerto não se cancela.
+- Uma comissão paga por uma folha anterior a Dezembro de 2026 ainda aparece **Aprovada**. Antes de devolver ou anular a
+  venda, veja [o que fazer](07-recursos-humanos.md#como-processar-a-folha-de-salários-do-mês).
+- Os acertos só abatem **comissões**, nunca o salário: ver
+  [a folha do mês](07-recursos-humanos.md#como-processar-a-folha-de-salários-do-mês).
 
 ### Como criar um cliente
 
@@ -653,8 +683,9 @@ detalhe).
 · **Aprovada** → **Processada** (**Processar** ou **Criar Troca**; stock recebido e crédito tratado, final).
 
 **Comissão** (Administrador, Gestor): **Pendente** (calculada na venda) → **Aprovada** (**Aprovar**) ou **Cancelada**
-(**Cancelar comissão**, ou automaticamente se a venda for cancelada ou anulada) · **Aprovada** → **Paga** (**Marcar como
-paga**) ou **Cancelada** · **Paga** e **Cancelada** são finais.
+(**Cancelar comissão**, ou automaticamente se a venda for cancelada ou anulada) · **Aprovada** → **Paga** (folha de
+salários paga, ou **Marcar como paga**) ou **Cancelada** · **Paga** e **Cancelada** são finais: o que a venda perder
+depois entra num [acerto](#o-que-acontece-à-comissão-quando-a-venda-muda).
 
 **Cliente** (Administrador, Gestor)
 

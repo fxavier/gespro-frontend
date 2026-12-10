@@ -42,10 +42,17 @@ export interface EntradaHistoricoTransacao {
   status: StatusHistoricoTransacao;
 }
 
-/** Chamados por `faturacao.service` (emissão e recebimento de facturas). */
+/** Chamados por `faturacao.service` (emissão e recebimento de facturas, notas de crédito). */
 export interface GanchosFaturacao {
   /** #134: uma entrada no histórico de transacções do cliente, na tx do chamador. */
   registarHistoricoTransacaoEmTx(tx: Tx, dados: EntradaHistoricoTransacao, ctx: Ctx): Promise<void>;
+  /**
+   * #751: tranca a venda da factura e as comissões dela, ANTES de trancar a factura ou a nota (ordem
+   * Venda → Comissao → Fatura). Devolve a venda, ou `null` se a factura não vem de uma venda.
+   */
+  trancarComissoesDaFaturaEmTx(tx: Tx, faturaId: string, ctx: Ctx): Promise<string | null>;
+  /** #751: depois de emitir ou cancelar a nota de crédito, acerta as comissões pelo que resta da venda. */
+  acertarComissoesDaVendaEmTx(tx: Tx, vendaId: string, motivo: string, ctx: Ctx): Promise<void>;
 }
 
 export interface GanchosFinancas {

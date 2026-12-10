@@ -23,6 +23,7 @@ import type { IStockService } from '@/server/services/inventario/stock.interface
 import type { IFaturacaoService } from '@/server/services/financas/faturacao.interface';
 import type { ICaixaService } from '@/server/services/financas/caixa.interface';
 import { exigirEmailConfirmadoParaEmitir, proximoNumeroSerie } from '@/server/services/financas';
+import { acertarComissoesDaVendaEmTx, trancarComissoesDaFaturaEmTx, trancarComissoesDaVendaEmTx } from './comissao-ciclo';
 import { TRANSICOES_DEVOLUCAO } from '@/lib/state-machines';
 import { arredondarLinha } from '@/lib/vendas-totais';
 import type {
@@ -293,6 +294,22 @@ export async function lerDevolucaoTrancada(tx: Prisma.TransactionClient, id: str
   });
   if (!devolucao) throw new NotFoundError('Devolução não encontrada');
   return devolucao;
+}
+
+/**
+ * #751: tranca a venda da devolução e as comissões dela, antes de qualquer tranca na factura ou na NC
+ * (ordem Venda → Comissao → Fatura). Devolve a venda, ou `null` se a devolução não vem de uma.
+ */
+export async function trancarComissoesDaDevolucaoEmTx(
+  tx: Prisma.TransactionClient,
+  devolucao: Pick<DevolucaoComItens, 'vendaId' | 'faturaId'>,
+  ctx: Ctx,
+): Promise<string | null> {
+  if (devolucao.vendaId) {
+    await trancarComissoesDaVendaEmTx(tx, devolucao.vendaId, ctx);
+    return devolucao.vendaId;
+  }
+  return devolucao.faturaId ? trancarComissoesDaFaturaEmTx(tx, devolucao.faturaId, ctx) : null;
 }
 
 /**
@@ -591,6 +608,7 @@ export class DevolucaoService {
    *  4. Reembolso (com sessão de caixa): `MovimentoCaixa` DEVOLUCAO e, com NC, liquidação da NC
    *     por devolução em numerário (D 411 / C 111) — o cliente deixa de ter crédito na 411.
    *  5. PROCESSADA com `notaCreditoId`.
+   *  6. Acerto da comissão da venda, na proporção do devolvido (#751).
    *
    * Qualquer falha (caixa fechada, período fechado, NC acima da factura…) desfaz tudo: não fica
    * NC órfã nem número de série gasto, e a devolução continua APROVADA para nova tentativa.
@@ -632,6 +650,7 @@ export class DevolucaoService {
           `Devolução: transição inválida ${devolucao.status} → PROCESSADA`,
         );
       }
+      const vendaId = await trancarComissoesDaDevolucaoEmTx(tx, devolucao, ctx);
 
       const agora = new Date();
       const nc = await notaCreditoDaDevolucaoEmTx(this.faturacaoService, tx, devolucao, `Devolução ${devolucao.numero}: ${devolucao.motivo}`, agora, ctx);
@@ -696,6 +715,8 @@ export class DevolucaoService {
           ...(nc && { notaCreditoId: nc.id }),
         },
       });
+      // 6. A comissão da venda perde a parte devolvida (#751).
+      if (vendaId) await acertarComissoesDaVendaEmTx(tx, vendaId, `Devolução ${devolucao.numero}`, ctx);
 
       return mapDevolucao(updated as unknown as PrismaDevolucao);
     });

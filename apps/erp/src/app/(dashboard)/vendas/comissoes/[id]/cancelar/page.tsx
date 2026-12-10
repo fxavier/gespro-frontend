@@ -2,8 +2,8 @@
  * Cancelar Comissão (#131) — Server Component (NUNCA 'use client').
  *
  * Rota própria porque recolhe dados (o motivo): um campo de texto é formulário, logo é rota,
- * não AlertDialog. Só PENDENTE e APROVADA se cancelam, com a permissão `comissoes:gerir`; as
- * outras voltam ao detalhe.
+ * não AlertDialog. Só se cancela o que o serviço aceita (`cancelavel`: PENDENTE ou APROVADA,
+ * fora da folha e que não seja acerto — #751), com a permissão `comissoes:gerir`; o resto volta ao detalhe.
  */
 
 import { notFound, redirect } from 'next/navigation';
@@ -39,7 +39,7 @@ export default async function CancelarComissaoPage({ params }: Props) {
 
   const detalhe = `/vendas/comissoes/${id}`;
   if (
-    !['PENDENTE', 'APROVADA'].includes(comissao.status) ||
+    !comissao.cancelavel ||
     !permissoes.has('comissoes:gerir')
   ) {
     redirect(detalhe);

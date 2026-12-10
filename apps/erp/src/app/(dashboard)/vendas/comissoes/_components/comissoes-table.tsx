@@ -43,12 +43,15 @@ const columns: TableColumn<ComissaoRow>[] = [
     label: 'Comissão',
     sortKey: 'valorComissao',
     render: (row) => (
-      <Link
-        href={`/vendas/comissoes/${row.id}`}
-        className="font-medium tabular-nums text-primary hover:underline"
-      >
-        MT {parseFloat(row.valorComissao).toLocaleString('pt-MZ', { minimumFractionDigits: 2 })}
-      </Link>
+      <>
+        <Link
+          href={`/vendas/comissoes/${row.id}`}
+          className="font-medium tabular-nums text-primary hover:underline"
+        >
+          MT {parseFloat(row.valorComissao).toLocaleString('pt-MZ', { minimumFractionDigits: 2 })}
+        </Link>
+        {row.acertoDeId && <span className="ml-2 text-xs text-muted-foreground">Acerto</span>}
+      </>
     ),
   },
   {

@@ -55,6 +55,8 @@ export const AUDIT_MODELS = new Set<string>([
   'MovimentoStock', 'SaldoStock',
   // #708 — salário, subsídios e NIB do colaborador (escritas singulares pelo cliente estendido).
   'Colaborador',
+  // #751 — a comissão é remuneração: entra na folha e muda com a venda.
+  'Comissao',
   // #750 — `Candidato`, `Candidatura`, `Entrevista` e `DocumentoColaborador` ficam FORA de propósito:
   // a extensão copia o estado anterior, e o AuditLog é append-only. O que se elimina a pedido do
   // titular ficava lá para sempre. Os actos que interessam são escritos pelo serviço, só com ids.
@@ -75,6 +77,8 @@ export const AUDITORIA_EXPLICITA = new Set<string>([
   // #737 — identidade e autorização: `user-admin.service` e o provisionamento escrevem pelo
   // `prismaBase`; o trilho da gestão de utilizadores e papéis vai na tx do serviço.
   'User', 'Role', 'UserRole', 'RolePermission',
+  // #751 — escrita em lote e em tx dos dois clientes (venda, devolução, troca, NC, folha).
+  'Comissao',
 ]);
 
 /** A extensão audita o modelo? (`AUDIT_MODELS` menos os de auditoria explícita.) */

@@ -100,6 +100,7 @@ async function PayrollTableSection({
 
   const data: PayrollRow[] = page.items.map((p) => ({
     id: p.id,
+    colaboradorCodigo: p.colaborador.codigo,
     colaboradorNome: p.colaborador.nome,
     mesReferencia: p.mesReferencia,
     anoReferencia: p.anoReferencia,

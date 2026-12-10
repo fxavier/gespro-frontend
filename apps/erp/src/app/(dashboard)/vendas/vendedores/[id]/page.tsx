@@ -15,6 +15,7 @@ import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { vendedorService } from '@/server/services/comercial/index';
+import { resumirComissoes } from '@/lib/comissoes';
 import { NotFoundError } from '@/lib/errors';
 import { formatarData } from '@/lib/format-date';
 import { Button } from '@/components/ui/button';
@@ -35,10 +36,7 @@ async function VendedorKpis({ vendedorId, tenantId, userId }: { vendedorId: stri
     vendedorService.listarComissoes(vendedorId, { take: 100, orderBy: 'createdAt', order: 'desc' }, ctx)
   );
 
-  const total = resultado.items.length;
-  const pendentes = resultado.items.filter((c) => c.status === 'PENDENTE').length;
-  const pagas = resultado.items.filter((c) => c.status === 'PAGA').length;
-  const valorTotal = resultado.items.reduce((acc, c) => acc + parseFloat(c.valorComissao), 0);
+  const { total, pendentes, pagas, valorTotal } = resumirComissoes(resultado.items);
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -92,6 +90,7 @@ async function UltimasComissoes({ vendedorId, tenantId, userId }: { vendedorId: 
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">
                   {formatarData(c.createdAt)} · {parseFloat(c.percentualAplicado).toFixed(2)}%
+                  {c.acertoDeId && ' · Acerto'}
                 </p>
               </div>
               <div className="flex items-center gap-3">

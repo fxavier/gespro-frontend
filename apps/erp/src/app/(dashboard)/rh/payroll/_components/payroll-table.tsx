@@ -14,6 +14,7 @@ import type { TableColumn } from '@/components/patterns';
 
 export interface PayrollRow {
   id: string;
+  colaboradorCodigo: string;
   colaboradorNome: string;
   mesReferencia: number;
   anoReferencia: number;
@@ -28,6 +29,11 @@ const MESES = [
 ];
 
 const columns: TableColumn<PayrollRow>[] = [
+  {
+    key: 'colaboradorCodigo',
+    label: 'Código',
+    render: (row) => <span className="tabular-nums">{row.colaboradorCodigo}</span>,
+  },
   {
     key: 'colaboradorNome',
     label: 'Colaborador',
