@@ -223,8 +223,9 @@ describe.skipIf(skip)('#751 — comissões na folha (DB efémera, Testcontainers
     const v = await w.venderEm(M1, 2);
     await w.devolver(v, 1);
     await w.datarAcertos(v.id, M2);
-    // Pela ordem errada de propósito: M2 não pode levar só o acerto.
-    expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('0.00');
+    // Pela ordem errada de propósito: M2 paga só a sua venda, sem abater o acerto de M1.
+    await w.venderEm(M2, 3);
+    expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('348.00');
     expect(await w.foto(v.id)).toEqual(['232.00/APROVADA', '*-116.00/APROVADA']);
     expect(await w.comissoesDoRecibo(await w.fecharFolha(M1))).toBe('116.00');
   });
