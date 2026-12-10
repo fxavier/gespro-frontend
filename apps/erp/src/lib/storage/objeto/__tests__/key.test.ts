@@ -4,6 +4,7 @@ import {
   derivarKey,
   sanitizarSegmento,
   prefixoTenant,
+  keyDoRecurso,
   keyParaUrlRef,
   urlRefParaKey,
 } from '../key';
@@ -106,5 +107,39 @@ describe('keyParaUrlRef / urlRefParaKey', () => {
 
   it('aceita key crua (sem esquema) como fallback', () => {
     expect(urlRefParaKey('tenant/t/fornecedor/r/uuid-x.pdf')).toBe('tenant/t/fornecedor/r/uuid-x.pdf');
+  });
+});
+
+/** #750 — a pergunta que se faz antes de APAGAR: a key é da pasta deste registo? */
+describe('keyDoRecurso', () => {
+  const dono = { tenantId: 't1', recurso: 'colaborador', recursoId: 'c1' } as const;
+
+  it('reconhece toda a key que o presign deriva para o registo', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.string(), fc.string(), (tenantId, recursoId, nome) => {
+        const d = { tenantId, recurso: 'colaborador', recursoId } as const;
+        expect(keyDoRecurso(derivarKey({ ...d, nome }), d)).toBe(true);
+      }),
+    );
+  });
+
+  it.each([
+    ['outro tenant', 'tenant/t2/colaborador/c1/x.pdf'],
+    ['outro recurso', 'tenant/t1/fornecedor/c1/x.pdf'],
+    ['outro registo', 'tenant/t1/colaborador/c2/x.pdf'],
+    ['registo com o mesmo começo', 'tenant/t1/colaborador/c10/x.pdf'],
+    ['a própria pasta', 'tenant/t1/colaborador/c1/'],
+    ['a pasta sem barra', 'tenant/t1/colaborador/c1'],
+    ['`..` para outro registo', 'tenant/t1/colaborador/c1/../c2/x.pdf'],
+    ['`..` para outro tenant', 'tenant/t1/colaborador/c1/../../../t2/colaborador/c1/x.pdf'],
+    ['`..` no fim', 'tenant/t1/colaborador/c1/..'],
+    ['prefixo à frente', '/tenant/t1/colaborador/c1/x.pdf'],
+    ['vazia', ''],
+  ])('recusa %s', (_caso, key) => {
+    expect(keyDoRecurso(key, dono)).toBe(false);
+  });
+
+  it('um nome com dois pontos seguidos não é um segmento `..`', () => {
+    expect(keyDoRecurso('tenant/t1/colaborador/c1/contrato..final.pdf', dono)).toBe(true);
   });
 });
