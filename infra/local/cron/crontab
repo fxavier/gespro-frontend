@@ -17,6 +17,11 @@
 # Alertas de transporte: documentos a expirar e manutenções pendentes.
 30 3 * * * chamar /api/cron/transporte-alertas
 
+# Reenvio dos e-mails de notificação (#758): PENDENTE abandonadas e FALHA com tentativas por
+# gastar. A cada 15 min — a única rota que não é diária: a espera entre tentativas (5 min, 20 min…)
+# e o limiar de 10 min das PENDENTE só valem com uma cadência desta ordem.
+*/15 * * * * chamar /api/cron/despachar-notificacoes
+
 # Abertura do exercício contabilístico do ano seguinte (ADR-0033 §3).
 # Corre DIARIAMENTE: cada tenant decide, pela sua ConfiguracaoFiscal, se hoje é o seu dia.
 # A data deixou de viver aqui e passou a ser por tenant (diaAberturaExercicio/mesAberturaExercicio).

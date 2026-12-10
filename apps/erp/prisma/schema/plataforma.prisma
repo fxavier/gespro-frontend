@@ -161,12 +161,21 @@ model Notificacao {
   enviadoEm   DateTime?
   erroEnvio   String?
 
+  /// Tentativas de envio do e-mail já começadas (#758). Conta a reserva, não o desfecho.
+  tentativas         Int       @default(0)
+  /// #758 — em PENDENTE, fim da reserva de quem está a enviar (antes disto ninguém mais lhe
+  /// toca; depois, o envio é dado como perdido e o varredor retoma-o). Em FALHA, quando se
+  /// pode tentar de novo; NULL em FALHA é definitiva. NULL em PENDENTE: ainda ninguém a reservou.
+  proximaTentativaEm DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([tenantId, userId, lida])
   @@index([tenantId, userId, createdAt])
   @@index([tenantId, tipo, entidadeId])
+  /// Varredor de e-mails por enviar (#758): PENDENTE/FALHA são poucas entre as ENVIADO.
+  @@index([estadoEnvio, createdAt])
 }
 
 /// Preferências de notificação por utilizador e por tipo.

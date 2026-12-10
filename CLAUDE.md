@@ -604,8 +604,11 @@ meio verifica antes que nenhum `User` a referencia. Consequência aceite: uma ó
 
 **Notificações fora do `notificacao.service.criar()`** — quem escreve notificações dentro de uma
 `$transaction` não pode fazer I/O externo lá dentro: persiste com `createManyAndReturn`, guarda os
-ids e chama `despacharNotificacoes(ids)` **depois do commit**. Sem isso ficam `PENDENTE` para
-sempre — nada as varre, e foi assim que os avisos de subscrição nunca saíram durante duas waves.
+ids e chama `despacharNotificacoes(ids)` **depois do commit**. Sem isso ficam `PENDENTE` até o
+varredor `/api/cron/despachar-notificacoes` (a cada 15 min, #758) as retomar, mais de 10 min depois — foi
+por faltar esse varredor que os avisos de subscrição nunca saíram durante duas waves. Cada envio **reserva**
+a linha antes de enviar (`tentativas+1`, reserva de 30 min); a `FALHA` volta a tentar com espera crescente e
+é definitiva à 5.ª tentativa ou com `proximaTentativaEm` NULL. Não envies e-mail de notificação por fora disto.
 Para muitas de uma vez no mesmo tenant: `emitirEmLote(dtos, { tenantId })` (consultas fixas, #755), nunca um ciclo de
 `emitir`; devolve `porDespachar`, que vai para `despacharNotificacoes`. As duas partilham as regras (módulo, destinatário,
 uma por dia, preferências): uma regra nova entra em `emitirEmLote`. `despacharNotificacoes` nunca lança e envia no
