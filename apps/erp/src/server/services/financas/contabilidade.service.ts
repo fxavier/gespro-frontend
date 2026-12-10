@@ -56,6 +56,7 @@ import {
   type Ctx,
   type PeriodoContabil,
   type ExercicioContabil,
+  type LinhaFotografiaBalancete,
   type ResultadoFechoPeriodo,
   type ReaberturaPeriodo,
   type CalendarioContabilisticoRow,
@@ -2106,6 +2107,94 @@ export async function listarPeriodos(
   });
 }
 
+/**
+ * Balancete por conta dos períodos pedidos (pelo período do lançamento, não pela data), lido na tx do
+ * chamador: as somas, as contas com movimento por ordem de código e a fotografia que se grava no fecho
+ * e no encerramento. Com os períodos trancados `FOR UPDATE`, é exactamente o que fica fechado.
+ */
+export async function balancetePorContaEmTx(tx: Prisma.TransactionClient, periodoIds: string[], ctx: Ctx) {
+  const ZERO = new Prisma.Decimal(0);
+  const agregados = await tx.partidaLancamento.groupBy({
+    by: ['contaId', 'tipo'],
+    where: {
+      tenantId: ctx.tenantId,
+      lancamento: { status: FILTRO_LANCAMENTO_MAPA, periodoId: { in: periodoIds } },
+    },
+    _sum: { valor: true },
+  });
+  const somas = new Map<string, { debito: Prisma.Decimal; credito: Prisma.Decimal }>();
+  let totalDebito = ZERO;
+  let totalCredito = ZERO;
+  for (const a of agregados) {
+    const v = a._sum.valor ?? ZERO;
+    const s = somas.get(a.contaId) ?? { debito: ZERO, credito: ZERO };
+    if (a.tipo === 'DEBITO') {
+      s.debito = s.debito.plus(v);
+      totalDebito = totalDebito.plus(v);
+    } else {
+      s.credito = s.credito.plus(v);
+      totalCredito = totalCredito.plus(v);
+    }
+    somas.set(a.contaId, s);
+  }
+  const contas = await tx.contaPGC.findMany({
+    where: { tenantId: ctx.tenantId, id: { in: [...somas.keys()] } },
+    select: { id: true, codigo: true, nome: true, classe: true },
+    orderBy: { codigo: 'asc' },
+  });
+  const fotografia = contas.map((c): LinhaFotografiaBalancete => {
+    const s = somas.get(c.id)!;
+    const liquido = s.debito.minus(s.credito);
+    return {
+      contaId: c.id,
+      codigo: c.codigo,
+      nome: c.nome,
+      totalDebito: s.debito.toFixed(2),
+      totalCredito: s.credito.toFixed(2),
+      saldoDevedor: (liquido.greaterThan(0) ? liquido : ZERO).toFixed(2),
+      saldoCredor: (liquido.lessThan(0) ? liquido.negated() : ZERO).toFixed(2),
+    };
+  });
+  return { somas, totalDebito, totalCredito, contas, fotografia };
+}
+
+/** `sub` do autor no Keycloak, para os registos de fecho, reabertura e encerramento. */
+export async function keycloakSubDe(tx: Prisma.TransactionClient, ctx: Ctx): Promise<string> {
+  const utilizador = await tx.user.findFirst({
+    where: { id: ctx.userId, tenantId: ctx.tenantId },
+    select: { keycloakSub: true },
+  });
+  return utilizador?.keycloakSub ?? ctx.userId;
+}
+
+/**
+ * O único sítio que passa um período a FECHADO: muda o estado e regista o `FechoPeriodo` com a
+ * fotografia e a correlação (ADR-0033 §8.2 e §8.4, #752). Chamado por `fecharPeriodo` e pelo
+ * encerramento do exercício (período 13), com o período já trancado `FOR UPDATE` e a fotografia
+ * lida depois da tranca.
+ */
+export async function gravarFechoPeriodoEmTx(
+  tx: Prisma.TransactionClient,
+  fecho: { periodoId: string; fotografia: LinhaFotografiaBalancete[]; keycloakSub: string },
+  ctx: Ctx,
+): Promise<PeriodoContabil> {
+  const fechadoEm = new Date();
+  const periodo = await tx.periodoContabil.update({
+    where: { id: fecho.periodoId, tenantId: ctx.tenantId },
+    data: { estado: 'FECHADO', fechadoEm, fechadoPorId: ctx.userId },
+  });
+  await tx.fechoPeriodo.create({
+    data: {
+      tenantId: ctx.tenantId,
+      ...fecho,
+      fechadoEm,
+      fechadoPorId: ctx.userId,
+      requestId: getRequestContext()?.requestId ?? null,
+    },
+  });
+  return periodo;
+}
+
 /** Impedimento 8 do fecho (ADR-0042 + adenda, #764): o custo das vendas do período está reconhecido? */
 async function impedimentoDeInventario(
   tx: Prisma.TransactionClient,
@@ -2160,6 +2249,8 @@ async function impedimentoDeInventario(
  *    sistema e com stock movimentado no período) — ADR-0042 §5, #764
  *
  * Período 13 (encerramento): só 1, 5 e 6 — sem operações nem IVA (ADR-0035 §2/§7, #138).
+ *
+ * Ao fechar grava um `FechoPeriodo` com a fotografia do balancete do período (ADR-0033 §8, #752).
  */
 export async function fecharPeriodo(
   input: FecharPeriodoInput,
@@ -2249,17 +2340,9 @@ export async function fecharPeriodo(
     }
 
     // 5. Balancete equilibrado — total débitos === total créditos no período
-    const agregados = await tx.partidaLancamento.groupBy({
-      by: ['tipo'],
-      where: {
-        tenantId: ctx.tenantId,
-        lancamento: { periodoId: periodo.id, status: FILTRO_LANCAMENTO_MAPA },
-      },
-      _sum: { valor: true },
-    });
-    const totalDebitos = agregados.find((a) => a.tipo === 'DEBITO')?._sum.valor ?? new Prisma.Decimal(0);
-    const totalCreditos = agregados.find((a) => a.tipo === 'CREDITO')?._sum.valor ?? new Prisma.Decimal(0);
-    if (!totalDebitos.equals(totalCreditos)) impedimentos.push('BALANCETE_DESEQUILIBRADO');
+    //    A fotografia que se grava sai desta mesma leitura.
+    const { totalDebito, totalCredito, fotografia } = await balancetePorContaEmTx(tx, [periodo.id], ctx);
+    if (!totalDebito.equals(totalCredito)) impedimentos.push('BALANCETE_DESEQUILIBRADO');
 
     // 6. Período anterior fechado (ordem estrita; período 1 não tem anterior)
     if (periodo.ordem > 1) {
@@ -2297,14 +2380,11 @@ export async function fecharPeriodo(
     }
 
     // Todos os impedimentos passaram → fechar o período
-    const periodoFechado = await tx.periodoContabil.update({
-      where: { id: periodo.id },
-      data: {
-        estado: 'FECHADO',
-        fechadoEm: new Date(),
-        fechadoPorId: ctx.userId,
-      },
-    });
+    const periodoFechado = await gravarFechoPeriodoEmTx(
+      tx,
+      { periodoId: periodo.id, fotografia, keycloakSub: await keycloakSubDe(tx, ctx) },
+      ctx,
+    );
 
     return { ok: true, periodo: periodoFechado };
   });
@@ -2379,15 +2459,10 @@ export async function reabrirPeriodo(
       );
     }
 
-    // Obter keycloakSub do utilizador para o registo de auditoria
-    const utilizador = await tx.user.findFirst({
-      where: { id: ctx.userId, tenantId: ctx.tenantId },
-      select: { keycloakSub: true },
-    });
-    const keycloakSub = utilizador?.keycloakSub ?? ctx.userId;
+    const keycloakSub = await keycloakSubDe(tx, ctx);
     const requestId = getRequestContext()?.requestId ?? null;
 
-    // Reabrir + registar (tudo na mesma transacção)
+    // Reabrir + registar (tudo na mesma transacção). O FechoPeriodo fica: é a evidência desse fecho.
     const periodoAberto = await tx.periodoContabil.update({
       where: { id: periodo.id },
       data: { estado: 'ABERTO', fechadoEm: null, fechadoPorId: null },
