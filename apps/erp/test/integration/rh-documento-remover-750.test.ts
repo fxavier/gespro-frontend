@@ -303,6 +303,52 @@ describe.skipIf(skip)('Remover documento de colaborador (#750) — DB efémera',
       expect(await idsListados(c)).toEqual([]);
     });
 
+    it('dois documentos com o mesmo ficheiro: o primeiro a sair conserva-o, o segundo apaga-o', async () => {
+      const c = await novoColaborador();
+      const { id: primeiro, key } = await carregado(c);
+      const r = await adicionar({ colaboradorId: c, tipo: 'OUTRO', nome: 'copia.pdf', url: `gestpro-storage:${key}`, tamanho: 1 });
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+      const [segundo] = (await idsListados(c)).filter((id) => id !== primeiro);
+
+      expect((await remover({ documentoId: primeiro })).data).toEqual({ ficheiroApagado: false });
+      expect(armazem.tem(key)).toBe(true);
+      expect(await idsListados(c)).toEqual([segundo]);
+      expect((await descarregar(segundo!)).status).toBe(302);
+
+      // O primeiro já está removido: não conta como uso.
+      expect((await remover({ documentoId: segundo })).data).toEqual({ ficheiroApagado: true });
+      expect(armazem.tem(key)).toBe(false);
+    });
+
+    const candidatoCom = (tenantId: string, cvUrl: string) =>
+      db.candidato.create({ data: { tenantId, nome: 'Candidata', email: `d750-${++seq}-${sufixo}@test.mz`, telefone: '840000000', cvUrl } });
+
+    it.each<[string, (key: string, c: string) => Promise<unknown>]>([
+      ['documento antigo, referência no url', (k, c) => linha({ colaboradorId: c, url: `gestpro-storage:${k}`, storageKey: null })],
+      ['documento antigo, chave crua no url', (k, c) => linha({ colaboradorId: c, url: k, storageKey: null })],
+      ['documento com a chave só em storageKey', (k, c) => linha({ colaboradorId: c, url: 'https://x.mz/a', storageKey: k })],
+      ['CV de candidato', (k) => candidatoCom(A, `gestpro-storage:${k}`)],
+      ['CV de candidato, chave crua', (k) => candidatoCom(A, k)],
+      ['foto de colaborador', (k) => criarColaborador(db, A, { fotoUrl: `gestpro-storage:${k}` })],
+      ['foto de colaborador arquivado, chave crua', (k) => criarColaborador(db, A, { fotoUrl: k, deletedAt: new Date() })],
+    ])('ficheiro ainda usado por outro registo (%s): fica', async (_caso, usar) => {
+      const c = await novoColaborador();
+      const { id, key } = await carregado(c);
+      await usar(key, c);
+      expect((await remover({ documentoId: id })).data).toEqual({ ficheiroApagado: false });
+      expect(armazem.tem(key)).toBe(true);
+      expect(await idsListados(c)).not.toContain(id);
+    });
+
+    it('a mesma referência noutra empresa não impede o apagamento', async () => {
+      const { id, key } = await carregado(await novoColaborador());
+      const ref = `gestpro-storage:${key}`;
+      await linha({ tenantId: B, colaboradorId: await criarColaborador(db, B, { fotoUrl: ref }), url: ref, storageKey: key });
+      await candidatoCom(B, ref);
+      expect((await remover({ documentoId: id })).data).toEqual({ ficheiroApagado: true });
+      expect(armazem.tem(key)).toBe(false);
+    });
+
     it('registar a referência do ficheiro de outro colaborador é recusado à entrada', async () => {
       const c = await novoColaborador();
       const key = armazem.guardar(keyDe(A, await novoColaborador()));

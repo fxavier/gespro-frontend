@@ -346,19 +346,40 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
       expect(armazem.tem(key)).toBe(true);
     });
 
-    it('foto da ficha de um colaborador → não apagada', async () => {
+    it.each([
+      ['activo', null, 'gestpro-storage:'],
+      ['arquivado', new Date(), 'gestpro-storage:'],
+      ['activo, chave crua', null, ''],
+    ])('foto da ficha de um colaborador (%s) → não apagada', async (_caso, deletedAt, esquema) => {
       const key = armazem.guardar(`tenant/${A}/colaborador/cfoto/${uuid()}-foto.png`);
-      await criarColaborador(db, A, { fotoUrl: `gestpro-storage:${key}` });
+      await criarColaborador(db, A, { fotoUrl: `${esquema}${key}`, deletedAt });
       expect(await destino(`gestpro-storage:${key}`)).toBe('NAO_APAGADO');
       expect(armazem.tem(key)).toBe(true);
     });
 
-    it('CV que outro candidato também referencia → não apagado', async () => {
+    it('CV que outro candidato também referencia → fica; sai com o último candidato', async () => {
       const key = armazem.guardar(`tenant/${A}/candidato/outro/${uuid()}-cv.pdf`);
       const dono = await candidato(pessoa(), `gestpro-storage:${key}`);
       expect(await destino(`gestpro-storage:${key}`)).toBe('NAO_APAGADO');
       expect(armazem.tem(key)).toBe(true);
       expect((await lerCandidato(dono)).cvUrl).toBe(`gestpro-storage:${key}`);
+
+      expect((await ok('anonimizarCandidatoAction', { candidatoId: dono })).cv).toBe('APAGADO');
+      expect(armazem.tem(key)).toBe(false);
+    });
+
+    it('a mesma referência noutra empresa, ou num documento já removido, não impede o apagamento', async () => {
+      const key = armazem.guardar(`tenant/${A}/colaborador/cnovo/${uuid()}-cv.pdf`);
+      const ref = `gestpro-storage:${key}`;
+      const emB = await criarColaborador(db, B, { fotoUrl: ref });
+      const emA = await criarColaborador(db, A);
+      const doc = { tipo: 'CURRICULUM', nome: 'cv.pdf', url: ref, storageKey: key };
+      await db.documentoColaborador.create({ data: { ...doc, tenantId: B, colaboradorId: emB } });
+      await db.documentoColaborador.create({ data: { ...doc, tenantId: A, colaboradorId: emA, deletedAt: new Date() } });
+      const { nome, email, telefone } = pessoa();
+      await db.candidato.create({ data: { tenantId: B, nome, email, telefone, cvUrl: ref } });
+      expect(await destino(ref)).toBe('APAGADO');
+      expect(armazem.tem(key)).toBe(false);
     });
 
     it('armazenamento em baixo: nada é eliminado, o log não leva a chave, e repetir resulta', async () => {

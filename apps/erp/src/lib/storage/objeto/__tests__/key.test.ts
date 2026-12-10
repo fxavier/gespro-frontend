@@ -5,6 +5,7 @@ import {
   sanitizarSegmento,
   prefixoTenant,
   keyDoRecurso,
+  recursoDaKey,
   keyParaUrlRef,
   urlRefParaKey,
 } from '../key';
@@ -133,6 +134,10 @@ describe('keyDoRecurso', () => {
     ['`..` para outro registo', 'tenant/t1/colaborador/c1/../c2/x.pdf'],
     ['`..` para outro tenant', 'tenant/t1/colaborador/c1/../../../t2/colaborador/c1/x.pdf'],
     ['`..` no fim', 'tenant/t1/colaborador/c1/..'],
+    ['`.` no meio', 'tenant/t1/colaborador/c1/./x.pdf'],
+    ['`.` no fim', 'tenant/t1/colaborador/c1/.'],
+    ['segmento vazio no meio', 'tenant/t1/colaborador/c1//x.pdf'],
+    ['barra no fim', 'tenant/t1/colaborador/c1/x/'],
     ['prefixo à frente', '/tenant/t1/colaborador/c1/x.pdf'],
     ['vazia', ''],
   ])('recusa %s', (_caso, key) => {
@@ -141,5 +146,33 @@ describe('keyDoRecurso', () => {
 
   it('um nome com dois pontos seguidos não é um segmento `..`', () => {
     expect(keyDoRecurso('tenant/t1/colaborador/c1/contrato..final.pdf', dono)).toBe(true);
+  });
+});
+
+describe('recursoDaKey', () => {
+  it('devolve o recurso de toda a key derivada', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.string(), fc.string(), (tenantId, recursoId, nome) => {
+        const key = derivarKey({ tenantId, recurso: 'viatura', recursoId, nome });
+        expect(recursoDaKey(key, tenantId)).toBe('viatura');
+      }),
+    );
+  });
+
+  // #750: com `.`, o recurso lido era «.» e o driver local ia ao ficheiro do encerramento.
+  it.each([
+    ['`.` antes do recurso', 'tenant/t1/./encerramento/e1/x.pdf'],
+    ['`.` no meio', 'tenant/t1/colaborador/./c1/x.pdf'],
+    ['`..`', 'tenant/t1/colaborador/../encerramento/e1/x.pdf'],
+    ['segmento vazio', 'tenant/t1//encerramento/e1/x.pdf'],
+    ['barra no fim', 'tenant/t1/colaborador/c1/'],
+    ['sem objecto', 'tenant/t1/colaborador/c1'],
+    ['outro tenant', 'tenant/t2/colaborador/c1/x.pdf'],
+  ])('recusa %s', (_caso, key) => {
+    expect(recursoDaKey(key, 't1')).toBeNull();
+  });
+
+  it('um ficheiro que começa por ponto não é um segmento `.`', () => {
+    expect(recursoDaKey('tenant/t1/colaborador/c1/.perfil', 't1')).toBe('colaborador');
   });
 });

@@ -149,6 +149,15 @@ describe('#194 — PUT /api/documentos/local exige a permissão do recurso da ke
     expect(await existe(key)).toBe(false);
   });
 
+  // #750: o driver local resolve `.` e segmentos vazios — a key gravada não seria a autorizada.
+  it.each(['.', ''])('segmento «%s» na key → 404 e nada é gravado, mesmo com a permissão', async (seg) => {
+    mocks.auth.mockResolvedValue(sessao(['fornecedores:editar']));
+    const key = keyDe('fornecedor', TENANT, `${CUID}/${seg}`);
+    const res = await PUT(pedidoPut(key, PDF), segmento(key));
+    expect(res.status).toBe(404);
+    expect(await existe(key)).toBe(false);
+  });
+
   it('recurso só-servidor (encerramento) não aceita escrita do cliente, nem com financas:exportar', async () => {
     mocks.auth.mockResolvedValue(sessao(['financas:exportar']));
     const key = keyDe('encerramento');
