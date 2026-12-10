@@ -1,6 +1,7 @@
 import 'server-only';
 import { Prisma, type AcaoAuditoriaPlataforma, type Plano } from '@prisma/client';
 import { prismaBase } from '@/server/db/client';
+import { violaUnicidade } from '@/server/db/unicidade';
 import { BusinessRuleError, NotFoundError, ValidationError } from '@/lib/errors';
 import { RE_CODIGO_PLANO } from '@/lib/validations/common';
 import { PlanoCamposSchema, type PlanoCampos } from '@/lib/validations/planos';
@@ -103,13 +104,10 @@ async function exigirPricesLivres(tx: Tx, c: PlanoCampos, idProprio?: string): P
 
 /** P2002 traduzido: o código ou um Price (corrida entre a verificação e a escrita). */
 function traduzirUnicidade(e: unknown, codigo: string): never {
-  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-    // O alvo da violação (meta.target, ou a constraint do driver adapter) diz a coluna.
-    const meta = JSON.stringify(e.meta ?? {});
-    if (/stripePriceIdAnual/.test(meta)) throw erroPriceDuplicado('stripePriceIdAnual');
-    if (/stripePriceIdMensal/.test(meta)) throw erroPriceDuplicado('stripePriceIdMensal');
-    if (/\bcodigo\b/.test(meta)) throw erroCodigoDuplicado(codigo);
-  }
+  // A coluna sai do alvo da violação, em qualquer das formas do Prisma/adapter (#761).
+  if (violaUnicidade(e, 'stripePriceIdAnual')) throw erroPriceDuplicado('stripePriceIdAnual');
+  if (violaUnicidade(e, 'stripePriceIdMensal')) throw erroPriceDuplicado('stripePriceIdMensal');
+  if (violaUnicidade(e, 'codigo')) throw erroCodigoDuplicado(codigo);
   throw e;
 }
 

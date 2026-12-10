@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
+import { violaUnicidade } from '@/server/db/unicidade';
 import type { Ctx } from '@/server/services/types';
 import {
   TRANSICOES_PROJETO,
@@ -149,10 +150,9 @@ function projectoCodigoDuplicado(codigo: string): BusinessRuleError {
   return new BusinessRuleError('PROJECTO_CODIGO_DUPLICADO', mensagem, { fieldErrors: { codigo: [mensagem] } });
 }
 
-/** P2002 na unicidade do `codigo` (com o driver-adapter os campos vêm em `meta.driverAdapterError`). */
+/** P2002 na unicidade do `codigo`. */
 function violaCodigoProjecto(e: unknown): boolean {
-  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== 'P2002') return false;
-  return /\bcodigo\b/.test(JSON.stringify(e.meta ?? {}));
+  return violaUnicidade(e, 'codigo');
 }
 
 export const ProjetoService = {
