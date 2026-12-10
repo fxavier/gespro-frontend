@@ -17,6 +17,7 @@ import {
   estornarLancamentoEmTx,
   exigirPeriodoSemIvaApurado,
   periodoFiscalDe,
+  prepararLancamentoEmTx,
   registarLancamentoContabilistico,
 } from './contabilidade.service';
 import { resolverContaMeioPagamento, resolverContasPagamentoPOS } from './meio-pagamento.service';
@@ -484,6 +485,26 @@ export async function numerarDocumento(
 
   const { id, numero, prefixo, ano, formatoNumero } = rows[0];
   return { numero: formatarNumero(formatoNumero, { prefixo, ano, numero }), serieDocumentoId: id };
+}
+
+/**
+ * Tranca à cabeça, sem numerar, as séries activas que a transacção ainda vai usar (#835), pela
+ * ordem dada. Só é preciso em quem lança ANTES de acabar de numerar (troca, regularização das
+ * vendas de encomenda): as séries trancam-se antes do diário, senão há deadlock com a venda POS.
+ * Série em falta não falha aqui — quem a recusa é `numerarDocumento`.
+ */
+export async function trancarSeriesEmTx(
+  tx: Prisma.TransactionClient,
+  tipos: readonly TipoSerieDocumento[],
+  ctx: Ctx,
+  data: Date,
+): Promise<void> {
+  await tx.$queryRaw`
+    SELECT id FROM "SerieDocumento"
+    WHERE "tenantId" = ${ctx.tenantId} AND ativo = true AND ano = ${anoFiscalDe(data)}
+      AND tipo::text = ANY(${[...tipos]}::text[])
+    ORDER BY array_position(${[...tipos]}::text[], tipo::text), id
+    FOR UPDATE`;
 }
 
 /** Contrato dos outros domínios: só o número (a série fica por conta de `numerarDocumento`). */
@@ -1002,7 +1023,7 @@ export async function emitirDocumentoEmTx(
   ctx: Ctx,
   opcoes: OpcoesEmissaoDocumento = {},
 ): Promise<FaturaCompleta> {
-  const { tipoSerie = 'FATURA', pagamentos } = opcoes;
+  const { tipoSerie = 'FATURA', pagamentos, antesDeNumerar } = opcoes;
   exigirMoedaSuportada(input.moeda);
   exigirMotivoIsencao(input.linhas);
   exigirTotaisDasLinhas(input.linhas);
@@ -1050,6 +1071,14 @@ export async function emitirDocumentoEmTx(
   }
 
   await exigirPeriodoSemIvaApurado(tx, input.dataEmissao, ctx.tenantId, undefined, SO_APURAMENTO);
+  // O lançamento constrói-se aqui ainda sem id nem número só para saber as contas: período, contas e
+  // diário lêem-se antes de a série ficar trancada (#754).
+  const construirLancamento = (doc: { id: string; numero: string }) => {
+    const lancavel = { ...doc, ...totais, dataEmissao: input.dataEmissao };
+    return pagamentos ? construirLancamentoVendaPOS(lancavel, pagamentos, contasMeio) : construirLancamentoFatura(lancavel);
+  };
+  const preparado = await prepararLancamentoEmTx(tx, construirLancamento({ id: '', numero: '' }), ctx);
+  await antesDeNumerar?.();
   const { numero, serieDocumentoId } = await numerarDocumento(tx, tipoSerie, ctx, input.dataEmissao);
 
   const linhas = input.linhas.map((l, i) => ({
@@ -1109,19 +1138,7 @@ export async function emitirDocumentoEmTx(
   // O retorno é guardado para ligar Fatura.lancamentoId — sem esta ligação
   // a pré-condição DOCUMENTO_SEM_LANCAMENTO impede o apuramento de IVA e o
   // fecho do período em TODOS os meses com actividade (verificado em prod).
-  const lancavel = {
-    id: fatura.id,
-    numero: fatura.numero,
-    total: totais.total,
-    subtotal: totais.subtotal,
-    ivaTotal: totais.ivaTotal,
-    dataEmissao: input.dataEmissao,
-  };
-  const lancamentoFatura = await registarLancamentoContabilistico(
-    tx,
-    pagamentos ? construirLancamentoVendaPOS(lancavel, pagamentos, contasMeio) : construirLancamentoFatura(lancavel),
-    ctx,
-  );
+  const lancamentoFatura = await registarLancamentoContabilistico(tx, construirLancamento(fatura), ctx, preparado);
   await tx.fatura.update({
     where: { id: fatura.id },
     data: { lancamentoId: lancamentoFatura.id },
@@ -1447,7 +1464,14 @@ export async function procurarFaturasCreditaveis(
 
 export async function emitirNotaCredito(input: EmitirNotaCreditoInput, ctx: Ctx): Promise<NotaCreditoCompleta> {
   await exigirEmailConfirmadoParaEmitir();
-  return prismaBase.$transaction((tx) => emitirNotaCreditoEmTx(tx, input, ctx));
+  return prismaBase.$transaction(async (tx) => {
+    // #751: a nota pode desfazer uma venda — a comissão acompanha-a. Na devolução, na troca e na
+    // anulação é o comercial que o faz; aqui ninguém mais o faria.
+    const vendaId = await ganchosFaturacao().trancarComissoesDaFaturaEmTx(tx, input.faturaOriginalId, ctx);
+    const nc = await emitirNotaCreditoEmTx(tx, input, ctx);
+    if (vendaId) await ganchosFaturacao().acertarComissoesDaVendaEmTx(tx, vendaId, `Nota de crédito ${nc.numero}`, ctx);
+    return nc;
+  });
 }
 
 /** Núcleo da emissão de nota de crédito — idem a `emitirDocumentoEmTx`: sem sessão, na tx do chamador. */
@@ -1953,6 +1977,13 @@ export async function liquidarNotaCreditoEmTx(
  */
 export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx): Promise<NotaCredito> {
   return prisma.$transaction(async (tx) => {
+    // #751: a factura creditada não muda, por isso lê-se antes de trancar — a venda tranca-se primeiro.
+    const origem = await tx.notaCredito.findFirst({
+      where: { id, tenantId: ctx.tenantId },
+      select: { faturaOriginalId: true },
+    });
+    if (!origem) throw new NotFoundError('Nota de crédito não encontrada');
+    const vendaId = await ganchosFaturacao().trancarComissoesDaFaturaEmTx(tx, origem.faturaOriginalId, ctx);
     await trancarLinha(tx, 'NotaCredito', id, ctx.tenantId);
     const nc = await tx.notaCredito.findFirst({ where: { id, tenantId: ctx.tenantId } });
     if (!nc) throw new NotFoundError('Nota de crédito não encontrada');
@@ -2000,6 +2031,9 @@ export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx):
       { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nc, depois: cancelada },
       ctx,
     );
+    if (vendaId) {
+      await ganchosFaturacao().acertarComissoesDaVendaEmTx(tx, vendaId, `Nota de crédito ${nc.numero} cancelada`, ctx);
+    }
     return cancelada;
   });
 }

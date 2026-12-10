@@ -10,8 +10,8 @@ import type { Ctx, TxClient as Tx } from '@/server/services/types';
  * importava `registarHistoricoTransacaoEmTx`, ambos de comercial: um ciclo comercial ↔ finanças.
  * Agora finanças declara aqui a forma do que precisa e o comercial regista a implementação pela
  * composição (`src/server/composicao.ts`). O gancho corre NA tx do chamador e NO MESMO PONTO de
- * antes: a ordem de trancas (SessaoPOS → SessaoCaixa no fecho; Venda → Fatura → SessaoCaixa na
- * emissão) e a semântica não mudam.
+ * antes: a ordem de trancas (SessaoPOS → SessaoCaixa no fecho; na emissão, a «Ordem global de
+ * trancas» do CLAUDE.md) e a semântica não mudam.
  *
  * Sem registo não há omissão silenciosa: `ganchosCaixa()`/`ganchosFaturacao()` lançam
  * `GANCHOS_FINANCAS_NAO_REGISTADOS` no ponto de uso — um fecho de caixa que deixasse sessões POS
@@ -42,10 +42,17 @@ export interface EntradaHistoricoTransacao {
   status: StatusHistoricoTransacao;
 }
 
-/** Chamados por `faturacao.service` (emissão e recebimento de facturas). */
+/** Chamados por `faturacao.service` (emissão e recebimento de facturas, notas de crédito). */
 export interface GanchosFaturacao {
   /** #134: uma entrada no histórico de transacções do cliente, na tx do chamador. */
   registarHistoricoTransacaoEmTx(tx: Tx, dados: EntradaHistoricoTransacao, ctx: Ctx): Promise<void>;
+  /**
+   * #751: tranca a venda da factura e as comissões dela, ANTES de trancar a factura ou a nota (ordem
+   * Venda → Comissao → Fatura). Devolve a venda, ou `null` se a factura não vem de uma venda.
+   */
+  trancarComissoesDaFaturaEmTx(tx: Tx, faturaId: string, ctx: Ctx): Promise<string | null>;
+  /** #751: depois de emitir ou cancelar a nota de crédito, acerta as comissões pelo que resta da venda. */
+  acertarComissoesDaVendaEmTx(tx: Tx, vendaId: string, motivo: string, ctx: Ctx): Promise<void>;
 }
 
 export interface GanchosFinancas {

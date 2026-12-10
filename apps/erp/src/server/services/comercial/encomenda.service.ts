@@ -25,7 +25,9 @@ import type { IStockService } from '@/server/services/inventario/stock.interface
 import type { ICaixaService, IFaturacaoService, RegistarMovimentoCaixaInput } from '@/server/services/financas';
 import { exigirEmailConfirmadoParaEmitir } from '@/server/services/financas';
 import { proximoNumeroSerie } from '@/server/services/financas/faturacao.service';
-import { linhaDocumentoFiscal } from './venda.service';
+import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
+import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
+import { linhaDocumentoFiscal, saldosDosItens } from './venda.service';
 import { ESTADOS_ENCOMENDA_CONVERTIVEIS, TRANSICOES_ENCOMENDA } from '@/lib/state-machines';
 import type {
   CreateEncomendaInput,
@@ -504,6 +506,8 @@ export class EncomendaService {
         const itens = await tx.itemEncomenda.findMany({
           where: { tenantId: ctx.tenantId, encomendaId: encomenda.id },
         });
+        await trancarModulosPartilhado(tx, ctx.tenantId);
+        await trancarSaldosStock(tx, saldosDosItens(itens, input.localizacaoId!), ctx);
         for (const item of itens) {
           await this.stockService.reservarStock(
             tx,
@@ -530,6 +534,7 @@ export class EncomendaService {
           },
           select: { id: true },
         });
+        await trancarSaldosStock(tx, [], ctx, reservasActivas.map((r) => r.id));
         for (const reserva of reservasActivas) {
           await this.stockService.libertarStock(tx, reserva.id, ctx);
         }
@@ -620,11 +625,13 @@ export class EncomendaService {
       });
 
       if (reservasActivas.length > 0) {
+        await trancarSaldosStock(tx, [], ctx, reservasActivas.map((r) => r.id));
         for (const reserva of reservasActivas) {
           await this.stockService.confirmarConsumoStock(tx, reserva.id, ctx);
         }
       } else if (opts?.localizacaoId) {
         // Fallback: baixa directa (encomenda confirmada sem reserva activa)
+        await trancarSaldosStock(tx, saldosDosItens(encomenda.itens, opts.localizacaoId), ctx);
         for (const item of encomenda.itens) {
           await this.stockService.baixarStock(
             tx,

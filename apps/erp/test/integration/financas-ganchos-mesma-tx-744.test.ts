@@ -15,8 +15,12 @@
  *      SessaoPOS ABERTA, caixa ABERTA, sem FECHAMENTO.
  *   T3 (emissão) e T4 (recebimento): o gancho da faturação registado como o real seguido de uma
  *      falha. Nem a factura nem o pagamento nem a entrada da ficha do cliente ficam.
+ *   T5 (emitir NC) e T6 (cancelar NC) — ganchos do #751: o acerto da comissão corre na tx da nota. A
+ *      falha a seguir desfaz a nota, o número e o acerto.
+ *   T7 — `trancarComissoesDaFaturaEmTx` só escreve trancas: prova-se que são da tx do chamador porque
+ *      outra ligação as vê presas DEPOIS de o gancho voltar, e a factura ainda livre (Venda → Comissao → Fatura).
  *
- * O duplo de T2–T4 é um invólucro: chama a implementação REAL do comercial com o `tx` recebido e só
+ * O duplo de T2–T7 é um invólucro: chama a implementação REAL do comercial com o `tx` recebido e só
  * depois lança. Repõe-se a composição real no `afterEach`.
  *
  * Escrito pelo VERIFICADOR distinto; quem escreve a composição não escreve isto.
@@ -26,6 +30,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { nuitUnico } from './helpers/nuit';
+import { carregar, criarMundo } from './helpers/mundo-comissoes';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -181,6 +186,7 @@ describe.skipIf(skip)('#744 — ganchos de finanças na mesma transacção (DB e
     ganchos.registarGanchosFinancas({
       caixa: reais.caixa,
       faturacao: {
+        ...reais.faturacao,
         async registarHistoricoTransacaoEmTx(tx, dados, c) {
           chamado += 1;
           await reais.faturacao.registarHistoricoTransacaoEmTx(tx, dados, c);
@@ -205,6 +211,7 @@ describe.skipIf(skip)('#744 — ganchos de finanças na mesma transacção (DB e
     ganchos.registarGanchosFinancas({
       caixa: reais.caixa,
       faturacao: {
+        ...reais.faturacao,
         async registarHistoricoTransacaoEmTx(tx, dados, c) {
           await reais.faturacao.registarHistoricoTransacaoEmTx(tx, dados, c);
           throw new Error(FALHA);
@@ -232,5 +239,81 @@ describe.skipIf(skip)('#744 — ganchos de finanças na mesma transacção (DB e
     expect(new Prisma.Decimal(depois.totalPago).equals(new Prisma.Decimal(antes.totalPago))).toBe(true);
     expect(depois.status).toBe(antes.status);
     expect(await db.historicoTransacao.count({ where: { tenantId: TENANT } })).toBe(historicoAntes);
+  });
+
+  describe('#751 — comissões', () => {
+    /** Regista os ganchos reais com um deles trocado. */
+    const comGancho = (troca: Partial<import('@/server/services/financas/ganchos.interface').GanchosFaturacao>) =>
+      ganchos.registarGanchosFinancas({ caixa: reais.caixa, faturacao: { ...reais.faturacao, ...troca } });
+
+    /** O gancho real, com o acerto visível na tx, seguido de uma falha. */
+    const acertaEFalha = (chamadas: string[][]) =>
+      comGancho({
+        async acertarComissoesDaVendaEmTx(tx, vendaId, motivo, c) {
+          await reais.faturacao.acertarComissoesDaVendaEmTx(tx, vendaId, motivo, c);
+          const acertos = await tx.comissao.findMany({ where: { vendaId, acertoDeId: { not: null } }, orderBy: { valorComissao: 'asc' } });
+          chamadas.push(acertos.map((a) => a.valorComissao.toFixed(2)));
+          throw new Error(FALHA);
+        },
+      });
+
+    const rasto = async (w: any, vendaId: string) => ({
+      comissoes: await w.foto(vendaId),
+      notas: (await db.notaCredito.findMany({ where: { tenantId: w.T } })).map((n: any) => n.status),
+      lancamentos: await db.lancamento.count({ where: { tenantId: w.T } }),
+      trilho: await db.auditLog.count({ where: { tenantId: w.T } }),
+      serie: (await db.serieDocumento.findMany({ where: { tenantId: w.T, tipo: 'NOTA_CREDITO' } })).map((x: any) => x.proximoNumero),
+    });
+
+    it('T5: emitir NC que falha depois do gancho → nem nota, nem número, nem acerto', async () => {
+      const w = await criarMundo(await carregar());
+      const v = await w.vender(2);
+      const antes = await rasto(w, v.id);
+      const chamadas: string[][] = [];
+      acertaEFalha(chamadas);
+
+      const e = await capturarErro(() => w.notaCredito(v, 1));
+
+      expect(String(e?.message)).toContain(FALHA);
+      expect(chamadas).toEqual([['-116.00']]);
+      expect(await rasto(w, v.id)).toEqual(antes);
+    });
+
+    it('T6: cancelar NC que falha depois do gancho → a nota continua viva e o acerto não é reposto', async () => {
+      const w = await criarMundo(await carregar());
+      const v = await w.vender(2);
+      const nc = await w.notaCredito(v, 1);
+      const antes = await rasto(w, v.id);
+      const chamadas: string[][] = [];
+      acertaEFalha(chamadas);
+
+      const e = await capturarErro(() => w.cancelarNotaCredito(nc.id));
+
+      expect(String(e?.message)).toContain(FALHA);
+      expect(chamadas).toEqual([['-116.00', '116.00']]);
+      expect(await rasto(w, v.id)).toEqual(antes);
+    });
+
+    it('T7: o gancho tranca Venda e Comissao na tx da nota, antes da Fatura (emitir e cancelar)', async () => {
+      const w = await criarMundo(await carregar());
+      const v = await w.vender(2);
+      const original = await w.original(v.id);
+      const livre = async (tabela: string, id: string) =>
+        (await db.$queryRawUnsafe(`SELECT id FROM "${tabela}" WHERE id = $1 FOR UPDATE SKIP LOCKED`, id)).length === 1;
+      const visto: unknown[] = [];
+      comGancho({
+        async trancarComissoesDaFaturaEmTx(tx, faturaId, c) {
+          const r = await reais.faturacao.trancarComissoesDaFaturaEmTx(tx, faturaId, c);
+          visto.push([r, await livre('Venda', v.id), await livre('Comissao', original.id), await livre('Fatura', v.faturaId)]);
+          return r;
+        },
+      });
+
+      const nc = await w.notaCredito(v, 1);
+      await w.cancelarNotaCredito(nc.id);
+
+      expect(visto).toEqual([[v.id, false, false, true], [v.id, false, false, true]]);
+      expect(await Promise.all([livre('Venda', v.id), livre('Comissao', original.id)])).toEqual([true, true]);
+    });
   });
 });

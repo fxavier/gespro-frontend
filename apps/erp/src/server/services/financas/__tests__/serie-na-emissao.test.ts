@@ -37,6 +37,7 @@ vi.mock('@/lib/auth', () => ({
 
 vi.mock('@/server/services/financas/contabilidade.service', () => ({
   registarLancamentoContabilistico: vi.fn().mockResolvedValue({ id: 'lan-93' }),
+  prepararLancamentoEmTx: vi.fn(), // #754: leituras do lançamento, antes de numerar
   exigirPeriodoSemIvaApurado: vi.fn(),
 }));
 

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { comissaoService } from '@/server/services/comercial/index';
+import { resumirComissoes } from '@/lib/comissoes';
 import { FilterComissaoSchema } from '@/lib/validations/vendas';
 import { PageHeader, FilterBar, KpiCard } from '@/components/patterns';
 import type { FilterConfig } from '@/components/patterns';
@@ -35,10 +36,7 @@ async function ComissoesKpis({ tenantId, userId }: { tenantId: string; userId: s
     comissaoService.listar({ take: 100, orderBy: 'createdAt', order: 'desc' }, { tenantId, userId })
   );
 
-  const total = resultado.items.length;
-  const pendentes = resultado.items.filter((c) => c.status === 'PENDENTE').length;
-  const pagas = resultado.items.filter((c) => c.status === 'PAGA').length;
-  const valorTotal = resultado.items.reduce((acc, c) => acc + parseFloat(c.valorComissao), 0);
+  const { total, pendentes, pagas, valorTotal } = resumirComissoes(resultado.items);
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

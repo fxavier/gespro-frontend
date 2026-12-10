@@ -30,7 +30,7 @@ import { Prisma } from '@prisma/client';
 type Row = Record<string, any>;
 type Entrada =
   | { tipo: 'tranca'; texto: string }
-  | { tipo: 'leitura'; modelo: string; op: string }
+  | { tipo: 'leitura'; modelo: string; op: string; select?: Row }
   | { tipo: 'escrita'; modelo: string; op: string; data?: Row };
 
 // ---------------------------------------------------------------------------
@@ -79,6 +79,8 @@ class Duplo {
     notaCredito: [], fatura: [], periodoContabil: [], apuramentoIva: [], lancamento: [], user: [], auditLog: [],
   };
   registo: Entrada[] = [];
+  /** Corre quando uma tranca é pedida, antes de a conceder: o commit de um concorrente. */
+  aoTrancar?: (texto: string) => void;
 
   semear(modelo: Modelo, r: Row): Row {
     this.tabelas[modelo].push(r);
@@ -100,15 +102,17 @@ class Duplo {
   }
 
   private tabela(modelo: Modelo) {
-    const ler = (op: string) => this.registo.push({ tipo: 'leitura', modelo, op });
+    const ler = (op: string, select?: Row) => this.registo.push({ tipo: 'leitura', modelo, op, select });
     const proibido = (op: string) => async () => {
       throw new Error(`duplo: ${modelo}.${op} proibido (a auditoria só vê escritas singulares)`);
     };
     return {
       findFirst: async (args: Row = {}) => {
-        ler('findFirst');
+        ler('findFirst', args.select);
         const r = this.tabelas[modelo].find((x) => corresponde(x, args.where));
-        return r ? { ...r } : null;
+        if (!r) return null;
+        // #751: honra o `select` — uma leitura parcial não entrega o estado a quem não o pediu.
+        return args.select ? Object.fromEntries(Object.keys(args.select).map((k) => [k, r[k]])) : { ...r };
       },
       findUnique: async (args: Row = {}) => {
         ler('findUnique');
@@ -182,6 +186,7 @@ class Duplo {
   $queryRaw = async (...args: unknown[]) => {
     const { texto, valores } = textoRaw(args);
     this.registo.push({ tipo: 'tranca', texto });
+    this.aoTrancar?.(texto);
     return this.linhaTrancada(valores);
   };
 
@@ -489,16 +494,34 @@ describe('cancelarNotaCredito', () => {
     expect(nc.lancamentoLiquidacaoId).toBeNull();
   });
 
-  it('tranca a NC com FOR UPDATE (id + tenant) ANTES de a ler', async () => {
+  // #751: a venda tranca-se antes da NC (Venda → Comissao → Fatura/NC), e para a achar é preciso a
+  // factura creditada. Essa leitura prévia só pode trazer `faturaOriginalId`, que nunca muda; tudo o
+  // que decide (estado, lançamento, data) continua a vir da leitura feita depois da tranca.
+  it('tranca a NC com FOR UPDATE (id + tenant) ANTES de ler o que decide', async () => {
     semearNC();
     await cancelarNotaCredito(ID_NC, 'Emitida por engano', CTX_A);
 
     const tranca = indiceTranca(ID_NC, TA);
-    const leitura = indicePrimeiraLeitura('notaCredito');
     expect(tranca).toBeGreaterThanOrEqual(0);
-    expect(leitura).toBeGreaterThanOrEqual(0);
-    expect(tranca).toBeLessThan(leitura);
+    const leituras = d.registo.flatMap((e, i) => (e.tipo === 'leitura' && e.modelo === 'notaCredito' ? [{ i, select: e.select }] : []));
+    for (const l of leituras.filter((x) => x.i < tranca)) expect(l.select).toEqual({ faturaOriginalId: true });
+    expect(leituras.some((x) => x.i > tranca && x.select === undefined)).toBe(true);
   });
+
+  it.each(['LIQUIDADA', 'CANCELADA'])(
+    'NC que passa a %s entre a leitura prévia e a tranca ⇒ recusa, sem estorno nem escrita',
+    async (status) => {
+      semearNC();
+      d.aoTrancar = (texto) => {
+        if (texto.includes('"NotaCredito"')) d.obter('notaCredito', ID_NC).status = status;
+      };
+
+      await esperarRegra(cancelarNotaCredito(ID_NC, 'Emitida por engano', CTX_A), 'TRANSICAO_INVALIDA');
+
+      expect(mEstornar).not.toHaveBeenCalled();
+      expect(d.escritas()).toHaveLength(0);
+    },
+  );
 
   it('PERIODO_FECHADO no estorno: propaga e a NC fica EMITIDA, sem nada gravado', async () => {
     semearNC();

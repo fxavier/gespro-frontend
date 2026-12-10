@@ -571,6 +571,7 @@ model ContaPGC {
   @@index([tenantId, classe])
   @@index([tenantId, nivel])
   @@index([tenantId, ativo])
+  @@index([contaMaeId]) // FK sobre si própria: apagar um tenant lia o plano de todos, conta a conta
 }
 
 /// Diário contabilístico: agrupa lançamentos por natureza operacional.

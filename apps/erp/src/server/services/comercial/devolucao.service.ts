@@ -23,6 +23,9 @@ import type { IStockService } from '@/server/services/inventario/stock.interface
 import type { IFaturacaoService } from '@/server/services/financas/faturacao.interface';
 import type { ICaixaService } from '@/server/services/financas/caixa.interface';
 import { exigirEmailConfirmadoParaEmitir, proximoNumeroSerie } from '@/server/services/financas';
+import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
+import { saldosDosItens } from './venda.service';
+import { acertarComissoesDaVendaEmTx, trancarComissoesDaFaturaEmTx, trancarComissoesDaVendaEmTx } from './comissao-ciclo';
 import { TRANSICOES_DEVOLUCAO } from '@/lib/state-machines';
 import { arredondarLinha } from '@/lib/vendas-totais';
 import type {
@@ -296,8 +299,30 @@ export async function lerDevolucaoTrancada(tx: Prisma.TransactionClient, id: str
 }
 
 /**
- * NC dos bens devolvidos, na transacção do chamador (processar e troca): reutiliza a que a
- * devolução já traga (resíduo do desenho antigo) — trancada (`FOR UPDATE`) ANTES de a ler, para
+ * Tranca a origem da devolução, por ordem: a venda, as comissões dela (#751) e o documento — a NC
+ * que a devolução já traga (resíduo do desenho antigo) ou a factura a creditar. O stock e as séries
+ * só depois (#835). Devolve a venda, ou `null` se a devolução não vem de uma.
+ */
+export async function trancarOrigemDaDevolucaoEmTx(
+  tx: Prisma.TransactionClient,
+  devolucao: Pick<DevolucaoComItens, 'vendaId' | 'faturaId' | 'notaCreditoId'>,
+  ctx: Ctx,
+): Promise<string | null> {
+  let vendaId = devolucao.vendaId;
+  if (vendaId) await trancarComissoesDaVendaEmTx(tx, vendaId, ctx);
+  else if (devolucao.faturaId) vendaId = await trancarComissoesDaFaturaEmTx(tx, devolucao.faturaId, ctx);
+
+  if (devolucao.notaCreditoId) {
+    await tx.$queryRaw`SELECT id FROM "NotaCredito" WHERE id = ${devolucao.notaCreditoId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+  } else if (devolucao.faturaId) {
+    await tx.$queryRaw`SELECT id FROM "Fatura" WHERE id = ${devolucao.faturaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+  }
+  return vendaId;
+}
+
+/**
+ * NC dos bens devolvidos, na transacção do chamador (processar e troca), que já trancou a origem
+ * (`trancarOrigemDaDevolucaoEmTx`): reutiliza a que a devolução já traga, lida depois da tranca para
  * que o estado que o chamador verifica (`exigirNotaCreditoComCredito`) seja o de depois de
  * qualquer liquidação/cancelamento concorrente (#331); senão, com factura, emite-a pelo núcleo
  * `emitirNotaCreditoEmTx` (contrato D). Sem factura → `null`.
@@ -311,7 +336,6 @@ export async function notaCreditoDaDevolucaoEmTx(
   ctx: Ctx,
 ): Promise<{ id: string; numero: string; total: Prisma.Decimal; status: string } | null> {
   if (devolucao.notaCreditoId) {
-    await tx.$queryRaw`SELECT id FROM "NotaCredito" WHERE id = ${devolucao.notaCreditoId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
     const existente = await tx.notaCredito.findFirst({
       where: { id: devolucao.notaCreditoId, tenantId: ctx.tenantId },
       select: { id: true, numero: true, total: true, status: true },
@@ -321,9 +345,8 @@ export async function notaCreditoDaDevolucaoEmTx(
   }
   if (!devolucao.faturaId) return null;
 
-  // Tranca a factura ANTES de a ler e revalida por item (#562): duas devoluções criadas antes da
+  // Com a factura já trancada, revalida por item (#562): duas devoluções criadas antes da
   // primeira NC passavam ambas — o NC_EXCEDE_FATURA do núcleo só compara o valor total.
-  await tx.$queryRaw`SELECT id FROM "Fatura" WHERE id = ${devolucao.faturaId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
   const fatura = await tx.fatura.findFirst({
     where: { id: devolucao.faturaId, tenantId: ctx.tenantId },
     select: { numero: true },
@@ -591,6 +614,7 @@ export class DevolucaoService {
    *  4. Reembolso (com sessão de caixa): `MovimentoCaixa` DEVOLUCAO e, com NC, liquidação da NC
    *     por devolução em numerário (D 411 / C 111) — o cliente deixa de ter crédito na 411.
    *  5. PROCESSADA com `notaCreditoId`.
+   *  6. Acerto da comissão da venda, na proporção do devolvido (#751).
    *
    * Qualquer falha (caixa fechada, período fechado, NC acima da factura…) desfaz tudo: não fica
    * NC órfã nem número de série gasto, e a devolução continua APROVADA para nova tentativa.
@@ -632,6 +656,10 @@ export class DevolucaoService {
           `Devolução: transição inválida ${devolucao.status} → PROCESSADA`,
         );
       }
+      const vendaId = await trancarOrigemDaDevolucaoEmTx(tx, devolucao, ctx);
+      const localizacaoId = options?.localizacaoId;
+      // O stock tranca-se antes de a NC numerar e lançar (#835); as entradas são mais abaixo.
+      if (localizacaoId) await trancarSaldosStock(tx, saldosDosItens(devolucao.itens, localizacaoId), ctx);
 
       const agora = new Date();
       const nc = await notaCreditoDaDevolucaoEmTx(this.faturacaoService, tx, devolucao, `Devolução ${devolucao.numero}: ${devolucao.motivo}`, agora, ctx);
@@ -648,14 +676,14 @@ export class DevolucaoService {
       }
 
       // Entrada de stock por item devolvido (contrato A)
-      if (options?.localizacaoId) {
+      if (localizacaoId) {
         for (const item of devolucao.itens) {
           await this.stockService.entradaStock(
             tx,
             {
               produtoId: item.produtoId,
               varianteProdutoId: item.varianteId ?? undefined,
-              localizacaoDestinoId: options.localizacaoId,
+              localizacaoDestinoId: localizacaoId,
               quantidade: Number(item.quantidade),
               documentoReferenciaId: devolucao.id,
               documentoReferenciaTipo: 'DevolucaoVenda',
@@ -696,6 +724,8 @@ export class DevolucaoService {
           ...(nc && { notaCreditoId: nc.id }),
         },
       });
+      // 6. A comissão da venda perde a parte devolvida (#751).
+      if (vendaId) await acertarComissoesDaVendaEmTx(tx, vendaId, `Devolução ${devolucao.numero}`, ctx);
 
       return mapDevolucao(updated as unknown as PrismaDevolucao);
     });

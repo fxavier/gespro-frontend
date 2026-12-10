@@ -6,7 +6,7 @@
  * Tudo numa só `prismaBase.$transaction` — uma falha em qualquer passo não deixa nada (nem NC,
  * nem Venda, nem Fatura, nem Troca, nem números de série gastos):
  *
- *  1. Devolução trancada e relida (APROVADA, com factura).
+ *  1. Devolução trancada e relida (APROVADA, com factura); origem, saldos e séries trancados.
  *  2. NC dos bens devolvidos pelo núcleo `emitirNotaCreditoEmTx` (D 711 / D 44331 / C 411).
  *  3. Entrada de stock do devolvido; Venda de substituição; baixa de stock do substituto.
  *  4. Factura-Recibo (série FATURA_RECIBO, PAGA) pelo núcleo `emitirDocumentoEmTx`, com o
@@ -18,6 +18,8 @@
  *     + MovimentoCaixa DEVOLUCAO). Efeito líquido: 411 a zero, caixa/banco = diferença.
  *  6. Caixa: só a parte em DINHEIRO entra na gaveta (MovimentoCaixa VENDA).
  *  7. Devolução PROCESSADA com `notaCreditoId`; Troca criada, numerada pela série TROCA (#331).
+ *  8. Comissão (#751): a venda original perde a parte devolvida e a de substituição ganha a sua, para o
+ *     mesmo vendedor. Só se a original tinha comissão — a troca não a dá a quem não a tinha.
  */
 import 'server-only';
 
@@ -28,11 +30,20 @@ import type { Ctx } from '@/server/services/types';
 import type { IStockService } from '@/server/services/inventario/stock.interface';
 import type { ICaixaService, IFaturacaoService } from '@/server/services/financas';
 import { exigirEmailConfirmadoParaEmitir } from '@/server/services/financas';
+import { trancarSeriesEmTx } from '@/server/services/financas/faturacao.service';
+import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
 import { TRANSICOES_DEVOLUCAO } from '@/lib/state-machines';
 import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import type { CreateTrocaInput } from '@/lib/validations/vendas';
-import { exigirNotaCreditoComCredito, lerDevolucaoTrancada, notaCreditoDaDevolucaoEmTx } from './devolucao.service';
-import { linhaDocumentoFiscal } from './venda.service';
+import type { IComissaoService } from './comissao.interface';
+import { acertarComissoesDaVendaEmTx } from './comissao-ciclo';
+import {
+  exigirNotaCreditoComCredito,
+  lerDevolucaoTrancada,
+  notaCreditoDaDevolucaoEmTx,
+  trancarOrigemDaDevolucaoEmTx,
+} from './devolucao.service';
+import { linhaDocumentoFiscal, saldosDosItens } from './venda.service';
 
 // ---------------------------------------------------------------------------
 // Tipos de retorno
@@ -75,6 +86,7 @@ export class TrocaService {
       | 'emitirDocumentoEmTx'
       | 'motivoIsencaoAutomaticoEmTx'
     >,
+    private readonly comissaoService: Pick<IComissaoService, 'calcularComissao' | 'registarComissao'>,
   ) {}
 
   /**
@@ -120,7 +132,14 @@ export class TrocaService {
         );
       }
 
+      const vendaOriginalId = await trancarOrigemDaDevolucaoEmTx(tx, devolucao, ctx);
       const agora = new Date();
+      // A NC já lança, e a seguir ainda há stock e três números: tudo o que falta trancar tranca-se
+      // agora — saldos (devolvidos e substituto) e depois séries —, antes do diário (#835).
+      if (input.localizacaoId) {
+        await trancarSaldosStock(tx, saldosDosItens([...devolucao.itens, novoItem], input.localizacaoId), ctx);
+      }
+      await trancarSeriesEmTx(tx, ['VENDA', 'NOTA_CREDITO', 'FATURA_RECIBO', 'TROCA'], ctx, agora);
 
       // 2. NC dos bens devolvidos (ou a que a devolução já traga, se ainda tiver crédito).
       const nc = await notaCreditoDaDevolucaoEmTx(
@@ -334,6 +353,28 @@ export class TrocaService {
           observacoes: input.observacoes ?? null,
         },
       });
+
+      // 8. Comissão: acerto na venda original e comissão nova na de substituição. O acerto vem
+      //    primeiro, para a meta do mês já descontar o devolvido.
+      if (vendaOriginalId) {
+        await acertarComissoesDaVendaEmTx(tx, vendaOriginalId, `Troca ${numeroTroca}`, ctx);
+        const original = await tx.comissao.findFirst({
+          where: { tenantId: ctx.tenantId, vendaId: vendaOriginalId, acertoDeId: null, status: { not: 'CANCELADA' } },
+          orderBy: { createdAt: 'asc' },
+          select: { vendedorId: true },
+        });
+        if (original) {
+          const calculo = await this.comissaoService.calcularComissao(
+            original.vendedorId,
+            venda.id,
+            totais.total.toString(),
+            [{ categoriaId: novoItem.produtoId, valor: linha.subtotal.toString() }],
+            ctx,
+            tx,
+          );
+          await this.comissaoService.registarComissao(tx, calculo, ctx);
+        }
+      }
 
       return {
         id: troca.id,

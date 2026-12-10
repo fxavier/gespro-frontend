@@ -37,7 +37,7 @@ import { prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { AppError, BusinessRuleError } from '@/lib/errors';
 import { estornarLancamentoEmTx } from '@/server/services/financas/contabilidade.service';
-import { faturacaoService } from '@/server/services/financas/faturacao.service';
+import { faturacaoService, trancarSeriesEmTx } from '@/server/services/financas/faturacao.service';
 import { emitirDocumentoVendaEncomendaEmTx } from './encomenda.service';
 
 export type DocumentoARegularizar = 'FATURA' | 'FATURA_RECIBO';
@@ -171,6 +171,8 @@ async function regularizarVendaEmTx(
 
   const ctx = { tenantId, userId: venda.vendedorId };
   const data = antigo.data;
+  // O estorno tranca o diário: a série do documento tranca-se antes dele (#835).
+  await trancarSeriesEmTx(tx, [alvo.documento], ctx, data);
 
   await estornarLancamentoEmTx(
     tx,

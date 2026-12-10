@@ -9,6 +9,7 @@
  *
  * Invariante de ordem de trancas:
  *   Encomenda/OrdemProducao → advisory modulos (partilhada) → SaldoStock
+ * Quem reserva vários artigos chama-a antes de `trancarSaldosStock`; a de `reservarStock` já é imediata.
  *
  * A tx que segura a tranca EXCLUSIVA (ligar/desligar) só faz SELECT simples e
  * escreve em ModuloTenant — nunca espera por linhas de negócio; é isso que

@@ -25,6 +25,7 @@
  * Escrito pelo VERIFICADOR; um agente de implementação que o altere é BLOCKER.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { esperarPorTranca } from './helpers/corrida';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
@@ -252,17 +253,26 @@ describe.skipIf(skip)('Transacções movidas das actions para os serviços (#746
     it('transitar → LIBERADA: tranca a ordem antes do saldo, e reserva a BOM', async () => {
       const { id, madeira } = await ordemComBom();
       const visto: Record<string, boolean> = {};
-      await transitar(id, 'LIBERADA', {
-        ...stock.stockService,
-        reservarStock: async (...a: any[]) => {
-          visto.ordemAntes = await ordemTrancada(id);
-          visto.saldoAntes = await saldoTrancado(madeira.id);
-          const r = await stock.reservarStock(...a);
-          visto.saldoDepois = await saldoTrancado(madeira.id);
-          return r;
+      let corrida!: Promise<unknown>;
+      await db.$transaction(
+        async (tx: any) => {
+          await tx.$queryRaw`SELECT id FROM "OrdemProducao" WHERE id = ${id} FOR UPDATE`;
+          corrida = transitar(id, 'LIBERADA', {
+            ...stock.stockService,
+            reservarStock: async (...a: any[]) => {
+              visto.ordemNaReserva = await ordemTrancada(id);
+              visto.saldoNaReserva = await saldoTrancado(madeira.id);
+              return stock.reservarStock(...a);
+            },
+          });
+          expect(await esperarPorTranca(db, 1)).toBe(1);
+          visto.saldoAEsperaDaOrdem = await saldoTrancado(madeira.id);
         },
-      });
-      expect(visto).toEqual({ ordemAntes: true, saldoAntes: false, saldoDepois: true });
+        { timeout: 30_000 },
+      );
+      await corrida;
+      // #835: quem reserva já traz os saldos todos trancados (`trancarSaldosStock`), mas só depois da ordem.
+      expect(visto).toEqual({ saldoAEsperaDaOrdem: false, ordemNaReserva: true, saldoNaReserva: true });
       expect((await lerOrdem(id)).status).toBe('LIBERADA');
       expect(await saldo(madeira.id)).toEqual({ saldo: 100, reservado: 10 });
     });

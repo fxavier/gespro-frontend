@@ -17,7 +17,10 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
 import { diaCivilMaputo } from '@/lib/periodo-fiscal';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import { calcularComissaoPura, precisaMetaMensal } from './comissao-calculo';
+import { mudarComissoesEmTx } from './comissao-ciclo';
+import { comissaoLiquidada } from './comissao-folha.interface';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { Ctx, TxClient } from '@/server/services/types';
 import {
@@ -27,6 +30,7 @@ import {
   type StatusComissao,
   type RegraComissaoRow,
   type ComissaoRow,
+  type ComissaoDetalhe,
   type CalculoComissaoResult,
   type DashboardComissoes,
   type EstatisticasVendedor,
@@ -94,6 +98,9 @@ function mapComissaoRow(c: PrismaComissao): ComissaoRow {
     detalhes: c.detalhes,
     status: c.status as StatusComissao,
     pagoEm: c.pagoEm,
+    acertoDeId: c.acertoDeId,
+    payrollId: c.payrollId,
+    transitaFolha: c.transitaFolha,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
   };
@@ -226,12 +233,13 @@ export class ComissaoService implements IComissaoService {
     valorVenda: string,
     itens?: Array<{ categoriaId: string; valor: string }>,
     ctx?: Ctx,
+    tx: TxClient = prisma,
   ): Promise<CalculoComissaoResult> {
     const valor = new Prisma.Decimal(valorVenda);
     const tenantId = ctx?.tenantId;
 
     // Buscar regras ativas, ordenadas por prioridade
-    const regras = await prisma.regraComissao.findMany({
+    const regras = await tx.regraComissao.findMany({
       where: {
         ...(tenantId ? { tenantId } : {}),
         ativa: true,
@@ -242,7 +250,7 @@ export class ComissaoService implements IComissaoService {
 
     // Meta mensal só se alguma regra POR_META a pode usar (antes era lida dentro do ciclo).
     const metaMensalAtingida = precisaMetaMensal(regras)
-      ? await this._calcularMetaMensal(vendedorId, tenantId)
+      ? await this._calcularMetaMensal(vendedorId, tenantId, tx)
       : 0;
 
     // Vigência por dia civil de Maputo (#352): cobre também as regras gravadas à
@@ -295,9 +303,7 @@ export class ComissaoService implements IComissaoService {
     calculo: CalculoComissaoResult,
     ctx: Ctx,
   ): Promise<ComissaoRow> {
-    const txClient = tx as Prisma.TransactionClient;
-
-    const criada = await txClient.comissao.create({
+    const criada = await tx.comissao.create({
       data: {
         tenantId: ctx.tenantId,
         vendaId: calculo.vendaId,
@@ -311,6 +317,11 @@ export class ComissaoService implements IComissaoService {
         status: 'PENDENTE',
       },
     });
+    await registarAuditoriaEmTx(
+      tx,
+      { entidade: 'Comissao', entidadeId: criada.id, accao: 'CREATE', operacao: 'REGISTAR', depois: criada },
+      ctx,
+    );
 
     return mapComissaoRow(criada);
   }
@@ -344,54 +355,99 @@ export class ComissaoService implements IComissaoService {
     };
   }
 
-  async obter(id: string, ctx: Ctx): Promise<ComissaoRow> {
-    const comissao = await prisma.comissao.findFirst({ where: { id, tenantId: ctx.tenantId } });
+  async obter(id: string, ctx: Ctx): Promise<ComissaoDetalhe> {
+    const comissao = await prisma.comissao.findFirst({
+      where: { id, tenantId: ctx.tenantId },
+      include: {
+        acertoDe: { select: { status: true, payrollId: true } },
+        acertos: { where: { status: { not: 'CANCELADA' } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+      },
+    });
     if (!comissao) throw new NotFoundError(`Comissão ${id} não encontrada`);
-    return mapComissaoRow(comissao);
+    return {
+      ...mapComissaoRow(comissao),
+      acertos: comissao.acertos.map(mapComissaoRow),
+      valorEfectivo: dec(comissao.acertos.reduce((s, a) => s.plus(a.valorComissao), comissao.valorComissao)),
+      segueOriginal: comissao.acertoDe !== null && !comissaoLiquidada(comissao.acertoDe),
+      cancelavel:
+        TRANSICOES_COMISSAO[comissao.status].includes('CANCELADA') &&
+        !comissao.payrollId &&
+        !comissao.acertoDeId &&
+        !comissao.acertos.some(comissaoLiquidada),
+    };
   }
 
   async aprovar(id: string, ctx: Ctx): Promise<ComissaoRow> {
-    return this._transitar(id, 'APROVADA', { status: 'APROVADA' }, ctx);
+    return this._transitar(id, 'APROVADA', { status: 'APROVADA' }, 'APROVAR', ctx);
   }
 
   async marcarPaga(id: string, ctx: Ctx): Promise<ComissaoRow> {
-    return this._transitar(id, 'PAGA', { status: 'PAGA', pagoEm: new Date() }, ctx);
+    return this._transitar(id, 'PAGA', { status: 'PAGA', pagoEm: new Date() }, 'PAGAR', ctx);
   }
 
   async cancelar(id: string, motivo: string, ctx: Ctx): Promise<ComissaoRow> {
-    return this._transitar(id, 'CANCELADA', { status: 'CANCELADA', detalhes: motivo }, ctx);
+    return this._transitar(id, 'CANCELADA', { status: 'CANCELADA', detalhes: motivo }, 'CANCELAR', ctx);
   }
 
   /**
-   * Compare-and-set (#131, molde de #129): o UPDATE só escreve se a comissão ainda estiver no
-   * estado lido. Pagar e cancelar em simultâneo sobre a mesma APROVADA: o segundo UPDATE espera
-   * pelo commit do primeiro, reavalia o WHERE (count 0) e recebe TRANSICAO_INVALIDA.
+   * Transição sob tranca (#131, #751). A tranca é a da comissão ORIGINAL, a mesma que a anulação, a
+   * devolução e a folha tomam: serializa-a com os acertos. O estado que decide é o lido depois dela.
+   * Os acertos por liquidar mudam com a original, senão aprovava-se a comissão sem o abate.
    */
   private async _transitar(
     id: string,
     alvo: StatusComissao,
-    data: Prisma.ComissaoUpdateManyMutationInput,
+    data: { status: StatusComissao; pagoEm?: Date; detalhes?: string },
+    operacao: string,
     ctx: Ctx,
   ): Promise<ComissaoRow> {
-    const comissao = await prisma.comissao.findFirst({ where: { id, tenantId: ctx.tenantId } });
-    if (!comissao) throw new NotFoundError(`Comissão ${id} não encontrada`);
-    const actual = comissao.status as StatusComissao;
-    transitarComissao(actual, alvo);
+    const { tenantId } = ctx;
+    return prisma.$transaction(async (tx) => {
+      const lida = await tx.comissao.findFirst({ where: { id, tenantId }, select: { acertoDeId: true } });
+      if (!lida) throw new NotFoundError(`Comissão ${id} não encontrada`);
+      const originalId = lida.acertoDeId ?? id;
+      await tx.$queryRaw`SELECT id FROM "Comissao" WHERE id = ${originalId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+      const familia = await tx.comissao.findMany({
+        where: { tenantId, OR: [{ id: originalId }, { acertoDeId: originalId }] },
+      });
+      const comissao = familia.find((c) => c.id === id);
+      const original = familia.find((c) => c.id === originalId);
+      if (!comissao || !original) throw new NotFoundError(`Comissão ${id} não encontrada`);
 
-    const { count } = await prisma.comissao.updateMany({
-      where: { id, tenantId: ctx.tenantId, status: actual },
-      data,
+      transitarComissao(comissao.status, alvo);
+      if (comissao.payrollId) {
+        throw new BusinessRuleError(
+          'COMISSAO_EM_FOLHA',
+          'Esta comissão já está numa folha de salários processada: é paga com a folha. Para a retirar, cancele a folha.',
+        );
+      }
+      const acertos = familia.filter((c) => c.acertoDeId);
+      if (comissao.acertoDeId) {
+        if (!comissaoLiquidada(original)) {
+          throw new BusinessRuleError(
+            'ACERTO_SEGUE_COMISSAO',
+            'Este acerto avança com a comissão que corrige: aprove, pague ou cancele a comissão original.',
+          );
+        }
+        if (alvo === 'CANCELADA') {
+          throw new BusinessRuleError(
+            'ACERTO_NAO_CANCELAVEL',
+            'Um acerto resulta da anulação, devolução ou nota de crédito da venda e não se cancela.',
+          );
+        }
+      } else if (alvo === 'CANCELADA' && acertos.some(comissaoLiquidada)) {
+        throw new BusinessRuleError(
+          'COMISSAO_COM_ACERTO_LIQUIDADO',
+          'Esta comissão tem um acerto já descontado ao vendedor: cancelá-la tirava-lhe o valor duas vezes.',
+        );
+      }
+
+      const aMudar = comissao.acertoDeId
+        ? [comissao]
+        : [comissao, ...acertos.filter((a) => a.status === comissao.status && !a.payrollId)];
+      await mudarComissoesEmTx(tx, aMudar, data, operacao, ctx);
+      return mapComissaoRow(await tx.comissao.findFirstOrThrow({ where: { id, tenantId } }));
     });
-    const depois = await prisma.comissao.findFirst({ where: { id, tenantId: ctx.tenantId } });
-    if (!depois) throw new NotFoundError(`Comissão ${id} não encontrada`);
-    if (count !== 1) {
-      throw new BusinessRuleError(
-        'TRANSICAO_INVALIDA',
-        `A comissão mudou entretanto de estado (${depois.status}); a operação não foi aplicada.`,
-        { estadoActual: depois.status, estadoAlvo: alvo },
-      );
-    }
-    return mapComissaoRow(depois);
   }
 
   // --- Relatórios ---
@@ -435,6 +491,7 @@ export class ComissaoService implements IComissaoService {
           ...(vendedorId ? { vendedorId } : {}),
           createdAt: { gte: inicioMes },
           status: { not: 'CANCELADA' },
+          acertoDeId: null, // um acerto não é uma venda
         },
       }),
     ]);
@@ -472,9 +529,9 @@ export class ComissaoService implements IComissaoService {
       prisma.comissao.aggregate({
         where,
         _sum: { valorBase: true, valorComissao: true },
-        _count: { id: true },
       }),
-      prisma.comissao.count({ where }),
+      // Um acerto abate valor à venda, mas não é mais uma venda.
+      prisma.comissao.count({ where: { ...where, acertoDeId: null } }),
     ]);
 
     const totalVendas = new Prisma.Decimal(dec(totalAgg._sum.valorBase));
@@ -519,7 +576,6 @@ export class ComissaoService implements IComissaoService {
         by: ['vendedorId'],
         where,
         _sum: { valorComissao: true },
-        _count: { vendaId: true },
       }),
     ]);
 
@@ -528,6 +584,13 @@ export class ComissaoService implements IComissaoService {
       where: { ...where, status: 'PAGA' },
       _sum: { valorComissao: true },
     });
+    // Sem os acertos: abatem valor, não são vendas.
+    const vendasPorVendedor = await prisma.comissao.groupBy({
+      by: ['vendedorId'],
+      where: { ...where, acertoDeId: null },
+      _count: { vendaId: true },
+    });
+    const vendasMap = new Map(vendasPorVendedor.map((v) => [v.vendedorId, v._count.vendaId]));
 
     const pagoMap = new Map(porVendedorPago.map((p) => [p.vendedorId, dec(p._sum.valorComissao)]));
 
@@ -545,7 +608,7 @@ export class ComissaoService implements IComissaoService {
         totalPendente: new Prisma.Decimal(dec(pv._sum.valorComissao))
           .minus(new Prisma.Decimal(pagoMap.get(pv.vendedorId) ?? '0'))
           .toString(),
-        numeroVendas: pv._count.vendaId,
+        numeroVendas: vendasMap.get(pv.vendedorId) ?? 0,
       })),
     };
   }
@@ -554,14 +617,16 @@ export class ComissaoService implements IComissaoService {
   // Helpers privados
   // ---------------------------------------------------------------------------
 
+  /** Vendas do mês líquidas: os acertos (#751) têm `valorBase` negativo, logo uma troca não conta duas vezes. */
   private async _calcularMetaMensal(
     vendedorId: string,
     tenantId?: string,
+    tx: TxClient = prisma,
   ): Promise<number> {
     const agora = new Date();
     const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
 
-    const totalMes = await prisma.comissao.aggregate({
+    const totalMes = await tx.comissao.aggregate({
       where: {
         vendedorId,
         ...(tenantId ? { tenantId } : {}),

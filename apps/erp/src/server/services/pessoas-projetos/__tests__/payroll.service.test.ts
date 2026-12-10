@@ -46,7 +46,8 @@ const txMock = vi.hoisted(() => ({
   // #708: `findFirst` resolve o autor do trilho; `auditLog.createMany` grava-o na mesma tx.
   user: { findMany: vi.fn(), findFirst: vi.fn() },
   auditLog: { createMany: vi.fn() },
-  comissao: { findMany: vi.fn() },
+  // #751: processar liga as comissões ao recibo, pagar põe-nas PAGA, cancelar solta-as
+  comissao: { findMany: vi.fn(), updateMany: vi.fn() },
   tenant: { findUnique: vi.fn() },
   // #95 — o processamento carrega os benefícios do mês em lote (beneficiosDoMes)
   beneficioColaborador: { findMany: vi.fn(), groupBy: vi.fn() },
@@ -104,7 +105,22 @@ beforeEach(() => {
   txMock.beneficio.findMany.mockResolvedValue([]);
   // o lançamento da massa salarial, lido na tx pelo cancelar (#555)
   txMock.lancamento.findFirst.mockResolvedValue({ status: 'LANCADO' });
+  // #751 — por omissão sem payrolls nem comissões; os casos abaixo que os exercitam semeiam-nos
+  // (o ciclo completo é provado em test/integration/comissao-folha-751.test.ts)
+  txMock.payroll.findMany.mockResolvedValue([]);
+  txMock.comissao.findMany.mockResolvedValue([]);
+  txMock.comissao.updateMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) => ({
+    count: where.id.in.length,
+  }));
 });
+
+/** Comissão aprovada de 500,00 do vendedor `user-col-1`. */
+const comissao500 = (payrollId: string | null) => ({
+  id: 'com-1', tenantId: ctx.tenantId, vendedorId: 'user-col-1', valorComissao: D(500),
+  status: 'APROVADA', acertoDeId: null, payrollId,
+});
+/** Posição da 1.ª chamada na ordem global do vitest: prova «antes do lançamento». */
+const ordem = (f: unknown) => vi.mocked(f as (...a: unknown[]) => unknown).mock.invocationCallOrder[0];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TRANSICOES_PAYROLL — máquina de estados
@@ -446,9 +462,19 @@ describe('PayrollService.marcarProcessada', () => {
     txMock.payroll.count.mockResolvedValueOnce(3).mockResolvedValueOnce(0);
     txMock.payroll.updateMany.mockResolvedValue({ count: 3 });
     txMock.folhaPagamento.update.mockResolvedValue({});
+    // #751: o recibo calculado com 500,00 de comissões, que continuam a ser o devido
+    txMock.payroll.findMany.mockResolvedValue([
+      { id: 'pay-1', proventoComissoes: D(500), colaborador: { codigo: 'COL-1', email: 'a@demo.mz' } },
+    ]);
+    txMock.user.findMany.mockResolvedValue([{ id: 'user-col-1', email: 'a@demo.mz' }]);
+    txMock.comissao.findMany.mockResolvedValue([comissao500(null)]);
 
     const r = await PayrollService.marcarProcessada('f1', ctx);
     expect(r.lancamentoId).toBe('lan-001');
+    expect(txMock.comissao.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { payrollId: 'pay-1' } }),
+    );
+    expect(ordem(txMock.comissao.updateMany)).toBeLessThan(ordem(registarLancamentoContabilistico));
 
     const input = vi.mocked(registarLancamentoContabilistico).mock.calls[0][1];
     expect(input.diarioTipo).toBe('SALARIOS');
@@ -459,6 +485,25 @@ describe('PayrollService.marcarProcessada', () => {
     expect(txMock.payroll.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: 'PROCESSADO' } }),
     );
+  });
+
+  it('comissões diferentes das calculadas ⇒ COMISSOES_ALTERADAS, sem lançar nem congelar (#751)', async () => {
+    txMock.folhaPagamento.findFirst.mockResolvedValue(FOLHA_PENDENTE);
+    txMock.payroll.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    txMock.payroll.findMany.mockResolvedValue([
+      { id: 'pay-1', proventoComissoes: D(500), colaborador: { codigo: 'COL-1', email: 'a@demo.mz' } },
+    ]);
+    txMock.user.findMany.mockResolvedValue([{ id: 'user-col-1', email: 'a@demo.mz' }]);
+    txMock.comissao.findMany.mockResolvedValue([]); // a comissão foi entretanto cancelada
+
+    await expect(PayrollService.marcarProcessada('f1', ctx)).rejects.toMatchObject({
+      code: 'COMISSOES_ALTERADAS',
+      message: expect.stringContaining('COL-1'),
+      details: { payrollIds: ['pay-1'] },
+    });
+    expect(registarLancamentoContabilistico).not.toHaveBeenCalled();
+    expect(txMock.payroll.updateMany).not.toHaveBeenCalled();
+    expect(txMock.folhaPagamento.update).not.toHaveBeenCalled();
   });
 
   it('rejeita folha sem payrolls pendentes (FOLHA_VAZIA)', async () => {
@@ -522,9 +567,17 @@ describe('PayrollService.marcarPaga', () => {
 
   it('por banco: lançamento equilibrado D 4622 / C conta do meio, SALARIOS, na data escolhida; payrolls PAGO', async () => {
     txMock.folhaPagamento.findFirst.mockResolvedValue(FOLHA_PROCESSADA);
+    txMock.payroll.findMany.mockResolvedValue([{ id: 'pay-1' }]);
+    txMock.comissao.findMany.mockResolvedValue([comissao500('pay-1')]);
     const input = porBanco();
 
     await marcarPaga(input);
+
+    // #751: as comissões do recibo ficam PAGA na data da folha, antes do diário (ordem das trancas)
+    expect(txMock.comissao.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'PAGA', pagoEm: input.dataPagamento } }),
+    );
+    expect(ordem(txMock.comissao.updateMany)).toBeLessThan(ordem(registarLancamentoContabilistico));
 
     expect(resolverContaMeioPagamento).toHaveBeenCalledWith(
       expect.anything(),
@@ -609,8 +662,12 @@ describe('PayrollService.cancelar', () => {
     });
     txMock.payroll.updateMany.mockResolvedValue({ count: 3 });
     txMock.folhaPagamento.update.mockResolvedValue({});
+    txMock.payroll.findMany.mockResolvedValue([{ id: 'pay-1', status: 'PROCESSADO' }]);
+    txMock.comissao.findMany.mockResolvedValue([comissao500('pay-1')]);
 
     await PayrollService.cancelar('f1', 'valores errados', ctx);
+    // #751: a comissão solta-se do recibo e continua APROVADA
+    expect(txMock.comissao.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { payrollId: null } }));
     // #555: o estado do lançamento lê-se na tx, scoped ao tenant
     expect(txMock.lancamento.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'lan-001', tenantId: ctx.tenantId } }),

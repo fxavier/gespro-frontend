@@ -23,7 +23,11 @@ vi.mock('@/lib/auth', () => ({ auth: vi.fn(async () => null) }));
 
 vi.mock('@/server/services/financas/contabilidade.service', () => {
   h.registarLancamento = vi.fn().mockResolvedValue({ id: 'lan-723' });
-  return { registarLancamentoContabilistico: h.registarLancamento, exigirPeriodoSemIvaApurado: vi.fn() };
+  return {
+    registarLancamentoContabilistico: h.registarLancamento,
+    prepararLancamentoEmTx: vi.fn(), // #754: leituras do lançamento, antes de numerar
+    exigirPeriodoSemIvaApurado: vi.fn(),
+  };
 });
 
 vi.mock('@/server/db/client', () => {

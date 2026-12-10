@@ -88,7 +88,6 @@ export const EXCECOES = {
     'HistoricoCandidatura.candidaturaId',
   ]),
   ...grupo(CATALOGO, [
-    'ContaPGC.contaMaeId',
     'PeriodoContabil.exercicioId',
     'ReaberturaPeriodo.periodoId',
     'EncerramentoExercicio.exercicioId',

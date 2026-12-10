@@ -15,7 +15,7 @@
  * Sem `server-only`: só depende do Decimal e de `diaCivilMaputo` (client-safe).
  */
 import { Prisma } from '@prisma/client';
-import type { RegraComissao } from '@prisma/client';
+import type { Comissao, RegraComissao } from '@prisma/client';
 import { diaCivilMaputo } from '@/lib/periodo-fiscal';
 
 /** Campos da regra que o cálculo lê — um `RegraComissao` da BD serve tal como vem. */
@@ -156,4 +156,32 @@ export function calcularComissaoPura(
   }
 
   return { percentualFinal, valorComissao, regrasAplicadas, detalhes };
+}
+
+/**
+ * Acerto em falta numa comissão (#751), pelo valor ACUMULADO que a venda já perdeu: o devido é
+ * `valor × (total − creditado) / total`, a 2 casas, e o acerto é o devido menos o que já está
+ * registado. Por ser sobre o acumulado, várias devoluções parciais fecham ao cêntimo e a soma dos
+ * acertos nunca excede a comissão. Positivo quando um crédito é desfeito; `null` se não falta nada.
+ *
+ * @param original  a comissão da venda.
+ * @param acertos   os acertos não cancelados dela.
+ * @param total     total da venda (ou do seu documento).
+ * @param creditado quanto desse total já foi devolvido ou creditado.
+ */
+export function calcularAcertoPuro(
+  original: Pick<Comissao, 'valorBase' | 'valorComissao'>,
+  acertos: ReadonlyArray<Pick<Comissao, 'valorBase' | 'valorComissao'>>,
+  total: Prisma.Decimal,
+  creditado: Prisma.Decimal,
+): { valorBase: Prisma.Decimal; valorComissao: Prisma.Decimal } | null {
+  if (total.lte(0)) return null;
+  const resta = Prisma.Decimal.max(total.minus(creditado), 0);
+  const emFalta = (campo: 'valorBase' | 'valorComissao') =>
+    acertos.reduce(
+      (falta, a) => falta.minus(a[campo]),
+      original[campo].mul(resta).div(total).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).minus(original[campo]),
+    );
+  const acerto = { valorBase: emFalta('valorBase'), valorComissao: emFalta('valorComissao') };
+  return acerto.valorBase.isZero() && acerto.valorComissao.isZero() ? null : acerto;
 }
