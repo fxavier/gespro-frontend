@@ -327,6 +327,8 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
       ['PDF do encerramento', () => `tenant/${A}/encerramento/ex1/${uuid()}-balanco.pdf`],
       ['documento de fornecedor', () => `tenant/${A}/fornecedor/f1/${uuid()}-alvara.pdf`],
       ['`..` a sair da pasta', () => `tenant/${A}/candidato/x/../../encerramento/ex1/${uuid()}.pdf`],
+      // O driver local resolve `.` tal como `..`: esta key é o PDF do encerramento.
+      ['`.` a esconder o módulo', () => `tenant/${A}/./encerramento/ex1/${uuid()}.pdf`],
       ['fora de qualquer tenant', () => `logs/${uuid()}/a/b/c`],
     ])('%s → não apagado', async (_caso, montar) => {
       const key = armazem.guardar(montar());
@@ -342,6 +344,21 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
       });
       expect(await destino(`gestpro-storage:${key}`)).toBe('NAO_APAGADO');
       expect(armazem.tem(key)).toBe(true);
+    });
+
+    it('foto da ficha de um colaborador → não apagada', async () => {
+      const key = armazem.guardar(`tenant/${A}/colaborador/cfoto/${uuid()}-foto.png`);
+      await criarColaborador(db, A, { fotoUrl: `gestpro-storage:${key}` });
+      expect(await destino(`gestpro-storage:${key}`)).toBe('NAO_APAGADO');
+      expect(armazem.tem(key)).toBe(true);
+    });
+
+    it('CV que outro candidato também referencia → não apagado', async () => {
+      const key = armazem.guardar(`tenant/${A}/candidato/outro/${uuid()}-cv.pdf`);
+      const dono = await candidato(pessoa(), `gestpro-storage:${key}`);
+      expect(await destino(`gestpro-storage:${key}`)).toBe('NAO_APAGADO');
+      expect(armazem.tem(key)).toBe(true);
+      expect((await lerCandidato(dono)).cvUrl).toBe(`gestpro-storage:${key}`);
     });
 
     it('armazenamento em baixo: nada é eliminado, o log não leva a chave, e repetir resulta', async () => {
