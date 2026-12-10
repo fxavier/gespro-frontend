@@ -88,6 +88,16 @@ criação e variáveis: [`deploy-railway.md`](./deploy-railway.md).
   ainda está a correr. Cada rota corre sob `pg_try_advisory_lock(hashtext('cron:'||rota))`
   (`withCron`, #736): uma chamada concorrente — retentativa, réplica ou disparo manual — recebe
   **409 `CRON_EM_CURSO`** e não corre.
+- **E-mails do `transporte-alertas`** (#755): saem **depois** da resposta, no máximo 5 em simultâneo
+  por processo. O 2xx (e o batimento) diz que os estados e as notificações estão gravados, não que
+  o correio saiu — isso lê-se no `estadoEnvio` de cada `Notificacao` e nas linhas
+  `[notificacao:email]` do registo. Assim, um SMTP lento não gasta os 30 min do `--max-time`, e
+  repetir a corrida não reenvia nada (uma notificação por tipo, entidade e utilizador por dia). Um
+  deploy enquanto a fila corre deixa as restantes `PENDENTE`, e nada as retoma ainda (#758). Os do
+  `expirar-trials` continuam a sair antes da resposta, com o mesmo tecto de 5.
+- **Falha parcial do `transporte-alertas`** (#755): um tenant que falhe não impede os outros, mas a
+  resposta é **500** na mesma — retentativa, execução falhada e sem batimento. O corpo traz `data`
+  com `nErro` e, em `resultados`, `erro` nos que falharam; o detalhe está no registo.
 
 Duas coisas do lado da operação:
 

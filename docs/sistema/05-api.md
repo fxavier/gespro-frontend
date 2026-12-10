@@ -236,7 +236,7 @@ Contrato (detalhe operacional no [runbook do agendador](../runbooks/agendador.md
 | `expirar-trials` | `0 3 * * *` | Fim do Trial → Leitura; aviso a 7 dias do fecho; fim da Leitura → Fechada (ADR-0032). Para o fecho da Leitura é o **único** mecanismo | `trialsEmLeitura, fechadas, avisos, avaliadas` |
 | `expirar-registos-nao-verificados` | `10 3 * * *` | Expurga, em Postgres e no Keycloak, tenants registados há > 7 dias sem e-mail confirmado (ADR-0016) | `elegiveisEncontrados, expurgados, falhas` |
 | `reconciliar-identidades` | `15 3 * * *` | Compara utilizadores do realm `gespro` com `User`; **reporta, nunca repara** (ADR-0013 §3). `localSemKeycloak > 0` = utilizadores que não conseguem entrar | `keycloakSemLocal, localSemKeycloak, sinteticosIgnorados, totalKeycloak, totalLocal, alerta` |
-| `transporte-alertas` | `30 3 * * *` | Recalcula `VALIDO`/`PROXIMO_EXPIRAR`/`EXPIRADO` dos documentos de viatura e motorista e notifica quem tem `transporte:viatura:listar` | `tenants, totalViaturasActualizadas, totalMotoristasActualizados, totalNotificacoesEmitidas, resultados[]` (+ aliases obsoletos `…Motoistas…`, #201) |
+| `transporte-alertas` | `30 3 * * *` | Recalcula `VALIDO`/`PROXIMO_EXPIRAR`/`EXPIRADO` dos documentos de viatura e motorista e notifica quem tem `transporte:viatura:listar`. Os e-mails saem depois da resposta. Se algum tenant falhar, os outros correm e a resposta é 500 `ERRO_INTERNO` **com** `data` (#755) | `tenants, nErro, totalViaturasActualizadas, totalMotoristasActualizados, totalNotificacoesEmitidas, resultados[]` (+ aliases obsoletos `…Motoistas…`, #201) |
 
 Os horários são a fonte única `infra/local/cron/crontab`, espelhada em `ROTAS_CRON`
 (`infra/railway/servicos.ts`) — um serviço `cron-<rota>` por rota em produção (ver
