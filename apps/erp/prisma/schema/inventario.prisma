@@ -172,6 +172,10 @@ model Produto {
   @@index([tenantId, ativo])
   @@index([tenantId, categoriaId])
   @@index([tenantId, createdAt])
+  // #756: pesquisa por substring (ILIKE '%x%') no catálogo e no histórico de stock.
+  @@index([nome(ops: raw("gin_trgm_ops"))], type: Gin, map: "Produto_nome_trgm_idx")
+  @@index([sku(ops: raw("gin_trgm_ops"))], type: Gin, map: "Produto_sku_trgm_idx")
+  @@index([codigoBarras(ops: raw("gin_trgm_ops"))], type: Gin, map: "Produto_codigoBarras_trgm_idx")
 }
 
 model VarianteProduto {
@@ -268,6 +272,8 @@ model MovimentoStock {
   @@index([tenantId, localizacaoDestinoId])
   @@index([tenantId, documentoReferenciaId, documentoReferenciaTipo])
   @@index([transferenciaRefId])
+  // #756: o termo livre do histórico (`q`) procura também no motivo.
+  @@index([motivo(ops: raw("gin_trgm_ops"))], type: Gin, map: "MovimentoStock_motivo_trgm_idx")
 }
 
 // Snapshot de saldo calculado; actualizado em $transaction com o MovimentoStock.
