@@ -11,7 +11,7 @@
  *
  * As opções do Select de IVA escolhem-se pelo início do rótulo (/^0%/, /^16%/):
  * cobre os rótulos decididos (ROTULOS_TAXA_IVA: «0% (isento)», «16%») e os de
- * /vendas/faturas/nova («0% (isento)», «16% (padrão)»), e também os de hoje
+ * /vendas/faturas/nova antes do #747 («0% (isento)», «16% (padrão)»), e também os de então
  * («0%», «16%») — assim o vermelho de hoje é o defeito, não um rótulo em falta.
  */
 
@@ -224,20 +224,22 @@ test.describe('/compras/pedidos/novo — item isento', () => {
   });
 });
 
+// #747: /vendas/faturas/nova redirecciona para /faturacao/nova — um só formulário, pelos dois caminhos.
 test.describe('/vendas/faturas/nova — linha isenta', () => {
   test('linha a 0% × 1000: o documento emitido tem IVA 0,00 e total 1000,00', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto('/vendas/faturas/nova');
+    await expect(page).toHaveURL(/\/faturacao\/nova$/);
     await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({ timeout: 30_000 });
     await page.waitForLoadState('networkidle');
 
     // #93: a série já não se escolhe — é a activa do tipo no ano da data de emissão.
     await escolherCliente(page);
-    await preencherData(page.getByLabel(/Data de emissão/), diaMaputo(0));
-    await preencherData(page.getByLabel(/Data de vencimento/), diaMaputo(30));
-    await page.getByLabel(/Descrição/).first().fill('Livro escolar (isento) — E2E #77 vendas');
-    await page.getByLabel(/Preço Unit/).first().fill('1000');
-    await escolherTaxa(page, page.getByRole('combobox', { name: /^IVA/ }).first(), /^0%/);
+    await preencherData(page.getByLabel('Data de Emissão'), diaMaputo(0));
+    await preencherData(page.getByLabel('Data de Vencimento'), diaMaputo(30));
+    await page.getByLabel('Descrição da linha 1').fill('Livro escolar (isento) — E2E #77 vendas');
+    await page.getByLabel('Preço unitário linha 1').fill('1000');
+    await escolherTaxa(page, ivaLinha(page, 0), /^0%/);
     await preencherMotivoIsencao(page);
 
     const { id, corpo } = await submeterECapturar(page, page.getByRole('button', { name: 'Emitir Fatura' }));
@@ -256,14 +258,15 @@ test.describe('/vendas/faturas/nova — linha isenta', () => {
   test('sem tocar nas datas: o documento sai com a data de hoje em Maputo', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto('/vendas/faturas/nova');
+    await expect(page).toHaveURL(/\/faturacao\/nova$/);
     await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({ timeout: 30_000 });
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByLabel(/Data de emissão/)).toHaveValue(diaMaputo(0));
+    await expect(page.getByLabel('Data de Emissão')).toHaveValue(diaMaputo(0));
     await escolherCliente(page);
-    await page.getByLabel(/Descrição/).first().fill('Livro escolar (isento) — E2E #77 vendas, datas por omissão');
-    await page.getByLabel(/Preço Unit/).first().fill('1000');
-    await escolherTaxa(page, page.getByRole('combobox', { name: /^IVA/ }).first(), /^0%/);
+    await page.getByLabel('Descrição da linha 1').fill('Livro escolar (isento) — E2E #77 vendas, datas por omissão');
+    await page.getByLabel('Preço unitário linha 1').fill('1000');
+    await escolherTaxa(page, ivaLinha(page, 0), /^0%/);
     await preencherMotivoIsencao(page);
 
     const { id, corpo } = await submeterECapturar(page, page.getByRole('button', { name: 'Emitir Fatura' }));

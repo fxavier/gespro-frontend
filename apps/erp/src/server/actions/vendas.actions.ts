@@ -55,7 +55,7 @@ export const criarVenda = createSafeAction({
 
 export const atualizarVenda = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
+    id: idEntidade('ID inválido'),
     data: UpdateVendaSchema,
   }),
   permission: 'vendas:editar',
@@ -80,7 +80,7 @@ export const transitarVendaAction = createSafeAction({
 
 export const cancelarVenda = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
+    id: idEntidade('ID inválido'),
     motivo: z.string().max(500).optional(),
   }),
   permission: 'vendas:cancelar',
@@ -155,7 +155,7 @@ export const fecharSessaoPOS = createSafeAction({
 });
 
 export const suspenderSessaoPOS = createSafeAction({
-  schema: z.object({ sessaoPOSId: z.string().cuid() }),
+  schema: z.object({ sessaoPOSId: idEntidade() }),
   permission: 'pos:operar',
   revalidate: {
     tags: ['sessao-pos'],
@@ -166,7 +166,7 @@ export const suspenderSessaoPOS = createSafeAction({
 });
 
 export const retomarSessaoPOS = createSafeAction({
-  schema: z.object({ sessaoPOSId: z.string().cuid() }),
+  schema: z.object({ sessaoPOSId: idEntidade() }),
   permission: 'pos:operar',
   revalidate: {
     tags: ['sessao-pos'],
@@ -291,7 +291,7 @@ export const criarEncomenda = createSafeAction({
 
 export const atualizarEncomenda = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
+    id: idEntidade('ID inválido'),
     data: UpdateEncomendaSchema,
   }),
   permission: 'vendas:encomendas:editar',
@@ -333,7 +333,7 @@ export const confirmarEncomenda = createSafeAction({
  * sessão de caixa — o serviço emite uma Factura (D 411, #563). O total lê-se no servidor.
  */
 export const converterEncomendaEmVendaACredito = createSafeAction({
-  schema: z.object({ encomendaId: z.string().cuid('ID de encomenda inválido') }),
+  schema: z.object({ encomendaId: idEntidade('ID de encomenda inválido') }),
   permission: 'vendas:encomendas:converter',
   revalidate: {
     paths: ['/vendas/pedidos', '/vendas'],
@@ -368,8 +368,8 @@ export const converterEncomendaEmVenda = createSafeAction({
 
 export const cancelarEncomenda = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
-    localizacaoId: z.string().cuid().optional(),
+    id: idEntidade('ID inválido'),
+    localizacaoId: idEntidade().optional(),
   }),
   permission: 'vendas:encomendas:cancelar',
   encerramento: true,
@@ -402,7 +402,7 @@ export const criarDevolucao = createSafeAction({
 });
 
 export const aprovarDevolucao = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID inválido') }),
+  schema: z.object({ id: idEntidade('ID inválido') }),
   permission: 'vendas:devolucoes:aprovar',
   revalidate: {
     paths: ['/vendas/devolucoes'],
@@ -426,7 +426,7 @@ export const processarDevolucao = createSafeAction({
 });
 
 export const rejeitarDevolucao = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID inválido') }),
+  schema: z.object({ id: idEntidade('ID inválido') }),
   permission: 'vendas:devolucoes:rejeitar',
   revalidate: {
     paths: ['/vendas/devolucoes'],
@@ -471,7 +471,7 @@ export const criarVendedor = createSafeAction({
 
 export const atualizarVendedor = createSafeAction({
   schema: z.object({
-    id: z.string().cuid('ID inválido'),
+    id: idEntidade('ID inválido'),
     data: UpdateVendedorSchema,
   }),
   permission: 'vendas:vendedores:editar',
@@ -489,7 +489,7 @@ export const atualizarVendedor = createSafeAction({
  * (`excluir`) porque substitui o «Excluir» no ecrã.
  */
 export const desativarVendedor = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID inválido') }),
+  schema: z.object({ id: idEntidade('ID inválido') }),
   permission: 'vendas:vendedores:excluir',
   revalidate: {
     paths: ['/vendas/vendedores'],
@@ -501,7 +501,7 @@ export const desativarVendedor = createSafeAction({
 });
 
 export const excluirVendedor = createSafeAction({
-  schema: z.object({ id: z.string().cuid('ID inválido') }),
+  schema: z.object({ id: idEntidade('ID inválido') }),
   permission: 'vendas:vendedores:excluir',
   revalidate: {
     paths: ['/vendas/vendedores'],

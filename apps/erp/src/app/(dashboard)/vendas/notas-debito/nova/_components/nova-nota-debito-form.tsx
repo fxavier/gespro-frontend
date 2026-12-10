@@ -46,6 +46,7 @@ import {
   procurarFaturasParaNotaDebito,
 } from '@/server/actions/faturacao.actions';
 import { EmitirNotaDebitoSchema, exigirMotivoIsencaoNasLinhas, type EmitirNotaDebitoInput } from '@/lib/validations/faturacao';
+import { TAXA_IVA_NORMAL, TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
 import { NATUREZAS_NOTA_DEBITO, ROTULO_NATUREZA_ND, rotuloContaPGC } from '@/lib/nota-debito';
 
 // #329: a linha a 0% exige «Motivo de isenção» — marcado no campo antes de ir ao servidor.
@@ -93,7 +94,7 @@ export function NovaNotaDebitoForm({ clientes, contasPorNatureza, hoje }: NovaNo
       contaCreditoId: contasDe('ACERTO_PRECO')?.omissaoId ?? undefined,
       // O dia que o campo mostra está no estado desde o início (#242).
       dataEmissao: diaIsoParaData(hoje),
-      linhas: [{ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: 0.16, ordemLinha: 0, subtotal: '0', ivaItem: '0', total: '0' }],
+      linhas: [{ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: TAXA_IVA_NORMAL, ordemLinha: 0, subtotal: '0', ivaItem: '0', total: '0' }],
     },
     mode: 'onBlur',
   });
@@ -355,7 +356,7 @@ export function NovaNotaDebitoForm({ clientes, contasPorNatureza, hoje }: NovaNo
             <span className="text-sm text-muted-foreground">{fields.length} {fields.length === 1 ? 'linha' : 'linhas'}</span>
             <Button
               type="button" size="sm" variant="outline"
-              onClick={() => append({ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: 0.16, ordemLinha: fields.length, subtotal: '0', ivaItem: '0', total: '0' })}
+              onClick={() => append({ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: TAXA_IVA_NORMAL, ordemLinha: fields.length, subtotal: '0', ivaItem: '0', total: '0' })}
             >
               <Plus className="h-4 w-4 mr-1.5" />
               Adicionar linha
@@ -432,13 +433,19 @@ export function NovaNotaDebitoForm({ clientes, contasPorNatureza, hoje }: NovaNo
                     render={({ field: f }) => (
                       <FormItem>
                         <FormLabel className="text-xs">IVA</FormLabel>
-                        <Select onValueChange={(v) => f.onChange(parseFloat(v))} defaultValue="0.16">
+                        <Select
+                          value={ehTaxaIva(f.value) ? String(f.value) : ''}
+                          onValueChange={(v) => f.onChange(lerTaxaIva(v))}
+                        >
                           <FormControl>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectTrigger>
+                              <SelectValue>{ehTaxaIva(f.value) ? ROTULOS_TAXA_IVA[`${f.value}`] : null}</SelectValue>
+                            </SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            <SelectItem value="0.16">16%</SelectItem>
-                            <SelectItem value="0">0% (isento)</SelectItem>
+                            {TAXAS_IVA.map((taxa) => (
+                              <SelectItem key={taxa} value={String(taxa)}>{ROTULOS_TAXA_IVA[`${taxa}`]}</SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                         <FormMessage />

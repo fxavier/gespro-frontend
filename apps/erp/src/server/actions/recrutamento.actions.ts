@@ -1,6 +1,7 @@
 'use server';
 import { createSafeAction } from '@/server/safe-action';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import {
   VagaSchema,
   UpdateVagaSchema,
@@ -32,7 +33,7 @@ export const criarVagaAction = createSafeAction({
   handler: (input, ctx) => VagaService.criar(input, ctx),
 });
 
-const ActualizarVagaSchema = z.object({ id: z.string().cuid(), data: UpdateVagaSchema });
+const ActualizarVagaSchema = z.object({ id: idEntidade(), data: UpdateVagaSchema });
 
 export const actualizarVagaAction = createSafeAction({
   schema: ActualizarVagaSchema,
@@ -66,7 +67,7 @@ export const criarCandidatoAction = createSafeAction({
   handler: (input, ctx) => CandidatoService.criar(input, ctx),
 });
 
-const ActualizarCandidatoSchema = z.object({ id: z.string().cuid(), data: UpdateCandidatoSchema });
+const ActualizarCandidatoSchema = z.object({ id: idEntidade(), data: UpdateCandidatoSchema });
 
 export const actualizarCandidatoAction = createSafeAction({
   schema: ActualizarCandidatoSchema,

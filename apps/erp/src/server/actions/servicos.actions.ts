@@ -22,6 +22,7 @@ import {
 import { createSafeAction } from '@/server/safe-action';
 import { servicoService } from '@/server/services/compras/servico.service';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 
 // =====================================================================
 // Categorias
@@ -36,7 +37,7 @@ export const criarCategoriaServicoAction = createSafeAction({
 
 export const actualizarCategoriaServicoAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdateCategoriaServicoSchema,
   }),
   permission: 'servicos:configurar',
@@ -60,7 +61,7 @@ export const criarServicoAction = createSafeAction({
 
 export const actualizarServicoAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdateServicoSchema,
   }),
   permission: 'servicos:editar',
@@ -69,7 +70,7 @@ export const actualizarServicoAction = createSafeAction({
 });
 
 export const arquivarServicoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'servicos:arquivar',
   revalidate: {
     paths: ['/servicos'],
@@ -91,7 +92,7 @@ export const criarTecnicoServicoAction = createSafeAction({
 
 export const actualizarTecnicoServicoAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdateTecnicoServicoSchema,
   }),
   permission: 'servicos:tecnicos:editar',
@@ -115,7 +116,7 @@ export const criarAgendamentoAction = createSafeAction({
 
 export const actualizarAgendamentoAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdateAgendamentoServicoSchema,
   }),
   permission: 'servicos:agendamento:editar',
@@ -161,7 +162,7 @@ export const criarContratoServicoAction = createSafeAction({
 
 export const actualizarContratoServicoAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdateContratoServicoSchema,
   }),
   permission: 'servicos:contrato:editar',
@@ -170,7 +171,7 @@ export const actualizarContratoServicoAction = createSafeAction({
 });
 
 export const renovarContratoServicoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'servicos:contrato:renovar',
   revalidate: { tags: ['servicos:contratos'] },
   handler: async ({ id }, ctx) => servicoService.renovarContrato(id, ctx),

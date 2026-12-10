@@ -10,6 +10,7 @@ import {
   FilterAtribuicaoSchema,
 } from '@/lib/validations/beneficios';
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import {
   BeneficioService,
   BeneficioColaboradorService,
@@ -27,14 +28,14 @@ export const criarBeneficioAction = createSafeAction({
 });
 
 export const actualizarBeneficioAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: UpdateBeneficioSchema }),
+  schema: z.object({ id: idEntidade(), data: UpdateBeneficioSchema }),
   permission: 'rh:beneficios:update',
   revalidate: { tags: ['rh:beneficios'] },
   handler: ({ id, data }, ctx) => BeneficioService.actualizar(id, data, ctx),
 });
 
 export const arquivarBeneficioAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'rh:beneficios:delete',
   revalidate: { tags: ['rh:beneficios'] },
   handler: ({ id }, ctx) => BeneficioService.arquivar(id, ctx),
@@ -73,7 +74,7 @@ export const suspenderBeneficioAction = createSafeAction({
 });
 
 export const reactivarBeneficioAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'rh:beneficios:atribuir',
   revalidate: { tags: ['rh:beneficios', 'rh:colaboradores'] },
   handler: ({ id }, ctx) => BeneficioColaboradorService.reactivar(id, ctx),

@@ -8,6 +8,7 @@
 'use server';
 
 import { z } from 'zod';
+import { idEntidade } from '@/lib/validations/common';
 import { createSafeAction } from '@/server/safe-action';
 import {
   ticketService,
@@ -68,7 +69,7 @@ export const criarTicketAction = createSafeAction({
 });
 
 export const atualizarTicketAction = createSafeAction({
-  schema: AtualizarTicketSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarTicketSchema.extend({ id: idEntidade() }),
   permission: 'tickets:editar',
   revalidate: { tags: ['tickets'] },
   handler: async ({ id, ...input }, ctx) => ticketService.atualizarTicket(id, input, ctx),
@@ -139,7 +140,7 @@ export const criarCategoriaTicketAction = createSafeAction({
 });
 
 export const atualizarCategoriaTicketAction = createSafeAction({
-  schema: AtualizarCategoriaTicketSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarCategoriaTicketSchema.extend({ id: idEntidade() }),
   permission: 'tickets:categoria:editar',
   revalidate: { tags: ['tickets:categorias'] },
   handler: async ({ id, ...input }, ctx) => categoriaTicketService.atualizarCategoria(id, input, ctx),
@@ -157,7 +158,7 @@ export const criarEquipeSuporteAction = createSafeAction({
 });
 
 export const atualizarEquipeSuporteAction = createSafeAction({
-  schema: AtualizarEquipeSuporteSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarEquipeSuporteSchema.extend({ id: idEntidade() }),
   permission: 'tickets:equipe:editar',
   revalidate: { tags: ['tickets:equipes'] },
   handler: async ({ id, ...input }, ctx) => equipeSuporteService.atualizarEquipe(id, input, ctx),
@@ -179,7 +180,7 @@ export const criarArtigoBaseConhecimentoAction = createSafeAction({
 });
 
 export const atualizarArtigoBaseConhecimentoAction = createSafeAction({
-  schema: AtualizarArtigoBaseConhecimentoSchema.extend({ id: z.string().cuid() }),
+  schema: AtualizarArtigoBaseConhecimentoSchema.extend({ id: idEntidade() }),
   permission: 'tickets:base-conhecimento:editar',
   revalidate: { tags: ['tickets:base-conhecimento'] },
   handler: async ({ id, ...input }, ctx) => baseConhecimentoService.atualizarArtigo(id, input, ctx),

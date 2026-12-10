@@ -105,7 +105,7 @@ export const criarRequisicaoAction = createSafeAction({
 
 export const actualizarRequisicaoAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdateRequisicaoCompraSchema,
   }),
   permission: 'compras:requisicao:editar',
@@ -114,7 +114,7 @@ export const actualizarRequisicaoAction = createSafeAction({
 });
 
 export const submeterRequisicaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'compras:requisicao:submeter',
   revalidate: {
     paths: ['/compras/requisicoes'],
@@ -124,7 +124,7 @@ export const submeterRequisicaoAction = createSafeAction({
 });
 
 export const cancelarRequisicaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), motivo: z.string().min(1).max(500) }),
+  schema: z.object({ id: idEntidade(), motivo: z.string().min(1).max(500) }),
   permission: 'compras:requisicao:cancelar',
   revalidate: { tags: ['compras:requisicoes'] },
   handler: async ({ id, motivo }, ctx) => comprasService.cancelarRequisicao(id, motivo, ctx),
@@ -155,7 +155,7 @@ export const criarCotacaoAction = createSafeAction({
 });
 
 export const enviarCotacaoAction = createSafeAction({
-  schema: z.object({ cotacaoId: z.string().cuid() }),
+  schema: z.object({ cotacaoId: idEntidade() }),
   permission: 'compras:cotacao:enviar',
   revalidate: { paths: ['/compras/cotacoes'], tags: ['compras:cotacoes'] },
   handler: async ({ cotacaoId }, ctx) => comprasService.enviarCotacao(cotacaoId, ctx),
@@ -179,7 +179,7 @@ export const adjudicarCotacaoAction = createSafeAction({
 });
 
 export const cancelarCotacaoAction = createSafeAction({
-  schema: z.object({ cotacaoId: z.string().cuid(), motivo: z.string().min(1).max(500) }),
+  schema: z.object({ cotacaoId: idEntidade(), motivo: z.string().min(1).max(500) }),
   permission: 'compras:cotacao:cancelar',
   revalidate: { paths: ['/compras/cotacoes'], tags: ['compras:cotacoes'] },
   handler: async ({ cotacaoId, motivo }, ctx) => comprasService.cancelarCotacao(cotacaoId, motivo, ctx),
@@ -212,7 +212,7 @@ export const converterRequisicaoEmPedidoAction = createSafeAction({
 
 export const actualizarPedidoCompraAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     dados: UpdatePedidoCompraSchema,
   }),
   permission: 'compras:pedido:editar',
@@ -221,7 +221,7 @@ export const actualizarPedidoCompraAction = createSafeAction({
 });
 
 export const enviarPedidoCompraAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'compras:pedido:enviar',
   revalidate: { paths: ['/compras/pedidos'], tags: ['compras:pedidos'] },
   handler: async ({ id }, ctx) => comprasService.enviarPedido(id, ctx),
@@ -229,14 +229,14 @@ export const enviarPedidoCompraAction = createSafeAction({
 
 /** #110: passos do fornecedor; sem permissão nova (não chegaria aos tenants existentes sem re-seed). */
 export const confirmarPedidoCompraAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'compras:pedido:enviar',
   revalidate: { paths: ['/compras/pedidos'], tags: ['compras:pedidos'] },
   handler: async ({ id }, ctx) => comprasService.confirmarPedido(id, ctx),
 });
 
 export const marcarPedidoCompraEmTransitoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'compras:pedido:enviar',
   revalidate: { paths: ['/compras/pedidos'], tags: ['compras:pedidos'] },
   handler: async ({ id }, ctx) => comprasService.marcarPedidoEmTransito(id, ctx),

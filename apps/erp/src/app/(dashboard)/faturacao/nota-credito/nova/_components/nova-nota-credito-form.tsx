@@ -2,9 +2,9 @@
 
 import { useCallback, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm, useFieldArray, useWatch } from 'react-hook-form';
+import { Controller, useForm, useFieldArray, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { toast } from 'sonner';
 import { Plus, Trash2, Save, X, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,35 +18,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ComboboxRemoto, FormPage, FormSection, UnsavedChangesGuard } from '@/components/patterns';
+import { CampoDia, ComboboxRemoto, FormPage, FormSection, UnsavedChangesGuard } from '@/components/patterns';
 import type { ComboboxOption } from '@/components/patterns';
 import { emitirNotaCredito, procurarFaturasParaNotaCredito } from '@/server/actions/faturacao.actions';
-import { taxaIvaSchema, TAXA_IVA_NORMAL, ROTULOS_TAXA_IVA, TAXAS_IVA, lerTaxaIva, ehTaxaIva, type TaxaIva } from '@/lib/iva';
+import { TAXA_IVA_NORMAL, ROTULOS_TAXA_IVA, TAXAS_IVA, lerTaxaIva, ehTaxaIva, type TaxaIva } from '@/lib/iva';
 import { calcularLinha, calcularTotais } from '@/lib/documentos/linhas';
 import { diaIsoParaData } from '@/lib/format-date';
-import { exigirMotivoIsencaoNasLinhas } from '@/lib/validations/faturacao';
+import { EmitirNotaCreditoFormSchema } from '@/lib/validations/faturacao';
 
-// Mesmo bloco de linhas da fatura (LinhaDocumentoSchema)
-const LinhaFormSchema = z.object({
-  descricao: z.string().min(1, 'Descrição obrigatória'),
-  quantidade: z.coerce.number().positive('Quantidade positiva'),
-  precoUnitario: z.coerce.number().nonnegative('Preço não negativo'),
-  desconto: z.coerce.number().nonnegative().default(0),
-  taxaIva: taxaIvaSchema(),
-  motivoIsencao: z.string().optional(),
-});
+type FormInput = z.input<typeof EmitirNotaCreditoFormSchema>;
+type FormValues = z.output<typeof EmitirNotaCreditoFormSchema>;
 
-const FormSchema = z.object({
-  faturaOriginalId: z.string().min(1, 'Factura original obrigatória'),
-  motivo: z.string().min(1, 'Motivo obrigatório'),
-  dataEmissao: z.string().min(1, 'Data obrigatória'),
-  observacoes: z.string().optional(),
-  linhas: z.array(LinhaFormSchema).min(1, 'Mínimo 1 linha'),
-})
-  // #329: a linha a 0% exige «Motivo de isenção» — marcado no campo antes de ir ao servidor.
-  .superRefine(exigirMotivoIsencaoNasLinhas);
+/** Sugestões do campo «Motivo», que continua a aceitar texto livre. */
+const MOTIVOS = [
+  'Devolução de mercadoria',
+  'Produto com defeito',
+  'Erro no valor cobrado',
+  'Cancelamento de venda',
+  'Desconto posterior',
+];
 
-type FormValues = z.infer<typeof FormSchema>;
+/** Vazio é «em falta» (a mensagem é a do schema), não zero nem NaN. */
+const numerico = { setValueAs: (v: unknown) => (v === '' ? undefined : Number(v)) };
 
 export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; faturasIniciais: ComboboxOption[] }) {
   const router = useRouter();
@@ -62,14 +55,16 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
     register,
     control,
     handleSubmit,
+    setError,
     setValue,
     formState: { errors, isDirty },
-  } = useForm<z.input<typeof FormSchema>, unknown, FormValues>({
-    resolver: zodResolver(FormSchema),
+  } = useForm<FormInput, unknown, FormValues>({
+    resolver: zodResolver(EmitirNotaCreditoFormSchema),
     defaultValues: {
       faturaOriginalId: '',
       motivo: '',
-      dataEmissao: hoje,
+      moeda: 'MZN',
+      dataEmissao: diaIsoParaData(hoje),
       observacoes: '',
       linhas: [{ descricao: '', quantidade: 1, precoUnitario: 0, desconto: 0, taxaIva: TAXA_IVA_NORMAL }],
     },
@@ -93,33 +88,34 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
 
   const fmtMZN = new Intl.NumberFormat('pt-MZ', { style: 'currency', currency: 'MZN' });
 
+  // `root` é o erro do array no cliente; `message`, o que o servidor devolve para «linhas».
+  const erroLinhas = errors.linhas?.root?.message ?? errors.linhas?.message;
+
   const onSubmit = handleSubmit((values) => {
     startTransition(async () => {
       const result = await emitirNotaCredito({
-        faturaOriginalId: values.faturaOriginalId,
-        motivo: values.motivo,
-        moeda: 'MZN',
-        dataEmissao: diaIsoParaData(values.dataEmissao),
+        ...values,
         observacoes: values.observacoes || undefined,
-        linhas: values.linhas.map((l, i) => ({
-          descricao: l.descricao,
-          quantidade: Number(l.quantidade),
-          precoUnitario: Number(l.precoUnitario),
-          desconto: Number(l.desconto) || 0,
-          taxaIva: lerTaxaIva(l.taxaIva),
-          motivoIsencao: l.motivoIsencao,
-          ordemLinha: i,
-        })),
-      } as any);
+        linhas: values.linhas.map((l, i) => ({ ...l, ordemLinha: i })),
+      });
 
-      if (result?.ok) {
+      if (result.ok) {
         toast.success('Nota de crédito emitida com sucesso.');
         router.push('/faturacao/nota-credito');
       } else {
-        toast.error((result as any)?.error?.message ?? 'Erro ao emitir nota de crédito.');
+        const details = result.error.details as { fieldErrors?: Record<string, string[]> } | undefined;
+        Object.entries(details?.fieldErrors ?? {}).forEach(([campo, mensagens]) => {
+          setError(campo as keyof FormInput, { type: 'server', message: mensagens[0] });
+        });
+        toast.error(result.error.message);
       }
     });
   });
+
+  const cancelar = () => {
+    if (isDirty && !window.confirm('Tem alterações não guardadas. Pretende mesmo sair?')) return;
+    router.push('/faturacao/nota-credito');
+  };
 
   return (
     <>
@@ -127,7 +123,7 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
       <FormPage
         actions={
           <>
-            <Button type="button" variant="ghost" onClick={() => router.push('/faturacao/nota-credito')}>
+            <Button type="button" variant="ghost" disabled={isPending} onClick={cancelar}>
               <X className="h-4 w-4 mr-2" />
               Cancelar
             </Button>
@@ -162,7 +158,13 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="data-emissao">Data de Emissão *</Label>
-              <Input id="data-emissao" type="date" {...register('dataEmissao')} />
+              <Controller
+                control={control}
+                name="dataEmissao"
+                render={({ field: { ref: _ref, value, ...f } }) => (
+                  <CampoDia id="data-emissao" {...f} value={value as Date | undefined} aria-invalid={!!errors.dataEmissao} />
+                )}
+              />
               <p className="text-xs text-muted-foreground">
                 Numerada na série activa de nota de crédito do ano da data de emissão.
               </p>
@@ -172,7 +174,16 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
             </div>
             <div className="space-y-2">
               <Label htmlFor="motivo">Motivo *</Label>
-              <Input id="motivo" {...register('motivo')} placeholder="Motivo do crédito" />
+              <Input
+                id="motivo"
+                list="motivos-nota-credito"
+                maxLength={500}
+                {...register('motivo')}
+                placeholder="Escolha uma sugestão ou escreva o motivo"
+              />
+              <datalist id="motivos-nota-credito">
+                {MOTIVOS.map((m) => <option key={m} value={m} />)}
+              </datalist>
               {errors.motivo && (
                 <p className="text-sm text-destructive">{errors.motivo.message}</p>
               )}
@@ -204,22 +215,31 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
               <div key={field.id} className="grid grid-cols-12 gap-2 items-start">
                 <div className="col-span-12 md:col-span-4 space-y-1">
                   <Label className="md:hidden text-xs" htmlFor={`linha-descricao-${i}`}>Descrição *</Label>
-                  <Input id={`linha-descricao-${i}`} {...register(`linhas.${i}.descricao`)} placeholder="Descrição do item" aria-label={`Descrição da linha ${i + 1}`} />
+                  <Input id={`linha-descricao-${i}`} {...register(`linhas.${i}.descricao`)} maxLength={500} placeholder="Descrição do item" aria-label={`Descrição da linha ${i + 1}`} />
                   {errors.linhas?.[i]?.descricao && (
                     <p className="text-xs text-destructive">{errors.linhas[i]?.descricao?.message}</p>
                   )}
                 </div>
                 <div className="col-span-4 md:col-span-2 space-y-1">
                   <Label className="md:hidden text-xs">Qtd</Label>
-                  <Input type="number" min="0.01" step="0.01" {...register(`linhas.${i}.quantidade`)} aria-label={`Quantidade linha ${i + 1}`} />
+                  <Input type="number" min="0.001" step="0.001" {...register(`linhas.${i}.quantidade`, numerico)} aria-label={`Quantidade linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.quantidade} />
+                  {errors.linhas?.[i]?.quantidade && (
+                    <p className="text-xs text-destructive">{errors.linhas[i]?.quantidade?.message}</p>
+                  )}
                 </div>
                 <div className="col-span-4 md:col-span-2 space-y-1">
                   <Label className="md:hidden text-xs">Preço</Label>
-                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.precoUnitario`)} aria-label={`Preço unitário linha ${i + 1}`} />
+                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.precoUnitario`, numerico)} aria-label={`Preço unitário linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.precoUnitario} />
+                  {errors.linhas?.[i]?.precoUnitario && (
+                    <p className="text-xs text-destructive">{errors.linhas[i]?.precoUnitario?.message}</p>
+                  )}
                 </div>
                 <div className="col-span-4 md:col-span-1 space-y-1">
                   <Label className="md:hidden text-xs">Desc.</Label>
-                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.desconto`)} aria-label={`Desconto linha ${i + 1}`} />
+                  <Input type="number" min="0" step="0.01" {...register(`linhas.${i}.desconto`, numerico)} aria-label={`Desconto linha ${i + 1}`} aria-invalid={!!errors.linhas?.[i]?.desconto} />
+                  {errors.linhas?.[i]?.desconto && (
+                    <p className="text-xs text-destructive">{errors.linhas[i]?.desconto?.message}</p>
+                  )}
                 </div>
                 <div className="col-span-4 md:col-span-1 space-y-1">
                   <Label className="md:hidden text-xs">IVA %</Label>
@@ -264,6 +284,7 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
                     <Input
                       id={`linha-motivo-isencao-${i}`}
                       {...register(`linhas.${i}.motivoIsencao`)}
+                      maxLength={500}
                       placeholder="Ex.: Isento nos termos do artigo 9.º do Código do IVA"
                       aria-invalid={!!errors.linhas?.[i]?.motivoIsencao}
                     />
@@ -276,10 +297,10 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
             );
           })}
 
-          {errors.linhas?.root && (
+          {erroLinhas && (
             <p className="text-sm text-destructive flex items-center gap-1">
               <AlertCircle className="h-4 w-4" />
-              {errors.linhas.root.message}
+              {erroLinhas}
             </p>
           )}
 
@@ -312,6 +333,8 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
         <FormSection title="Observações" description="Notas adicionais">
           <Textarea
             {...register('observacoes')}
+            maxLength={1000}
+            aria-label="Observações"
             placeholder="Observações adicionais (opcional)…"
             rows={3}
           />

@@ -68,7 +68,7 @@ export const TipoSerieDocumentoEnum = z.enum([
 
 export const LinhaDocumentoSchema = z
   .object({
-    produtoId: z.string().cuid().optional(),
+    produtoId: idEntidade().optional(),
     descricao: z.string().min(1, 'Descrição obrigatória').max(500),
     quantidade: z
       .number(erroDeTipo('Quantidade obrigatória'))
@@ -76,8 +76,12 @@ export const LinhaDocumentoSchema = z
     precoUnitario: z
       .number(erroDeTipo('Preço unitário obrigatório'))
       .nonnegative('Preço não pode ser negativo')
-      .superRefine(duasCasas()),
-    desconto: z.number().nonnegative().superRefine(duasCasas()).default(0),
+      .superRefine(duasCasas('Máximo 2 casas decimais')),
+    desconto: z
+      .number()
+      .nonnegative('Desconto não pode ser negativo')
+      .superRefine(duasCasas('Máximo 2 casas decimais'))
+      .default(0),
     taxaIva: taxaIvaSchema(),
     // #329 (ADR-0039 §4): obrigatório a 0% em Factura/NC/ND — exigido no núcleo de emissão,
     // não aqui: Proforma e Cotação partilham este schema e aceitam 0% sem motivo.
@@ -211,6 +215,9 @@ export const EmitirFaturaSchema = z
 
 export type EmitirFaturaInput = z.infer<typeof EmitirFaturaSchema>;
 
+/** O formulário de /faturacao/nova: o schema da emissão mais o motivo de isenção a 0% (#329). */
+export const EmitirFaturaFormSchema = EmitirFaturaSchema.superRefine(exigirMotivoIsencaoNasLinhas);
+
 /**
  * Recebimento de uma factura (P2, fatura-pdf-pagamento): lança D meio / C 411. O meio
  * resolve-se como na devolução da NC — a sessão de caixa nunca vem do cliente.
@@ -239,7 +246,7 @@ export const FiltroFaturaSchema = z.object({
   dataVencimentoInicio: inicioDoDia().optional(),
   dataVencimentoFim: fimDoDia().optional(),
   search: z.string().max(100).optional(), // número ou nome de cliente
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -250,7 +257,7 @@ export type FiltroFaturaInput = z.infer<typeof FiltroFaturaSchema>;
 // ---------------------------------------------------------------------------
 
 export const EmitirNotaCreditoSchema = z.object({
-  faturaOriginalId: z.string().cuid('ID de factura original inválido'),
+  faturaOriginalId: idEntidade('ID de factura original inválido'),
   motivo: z.string().min(1, 'Motivo obrigatório').max(500),
   moeda: z.string().length(3).default('MZN'),
   dataEmissao: dataDocumento('Data de emissão'),
@@ -260,12 +267,20 @@ export const EmitirNotaCreditoSchema = z.object({
 
 export type EmitirNotaCreditoInput = z.infer<typeof EmitirNotaCreditoSchema>;
 
+/**
+ * O formulário de /faturacao/nota-credito/nova: o schema da emissão mais o motivo de isenção a
+ * 0% (#329). Na combobox, um id inválido só pode ser «nada escolhido» — daí a mensagem.
+ */
+export const EmitirNotaCreditoFormSchema = EmitirNotaCreditoSchema.extend({
+  faturaOriginalId: idEntidade('Factura original obrigatória'),
+}).superRefine(exigirMotivoIsencaoNasLinhas);
+
 export const FiltroNotaCreditoSchema = z.object({
-  faturaOriginalId: z.string().cuid().optional(),
+  faturaOriginalId: idEntidade().optional(),
   status: StatusNotaCreditoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -277,7 +292,7 @@ export type FiltroNotaCreditoInput = z.infer<typeof FiltroNotaCreditoSchema>;
 
 export const EmitirNotaDebitoSchema = z.object({
   clienteId: z.string().min(1, 'Cliente obrigatório'),
-  faturaReferenciaId: z.string().cuid().optional(),
+  faturaReferenciaId: idEntidade().optional(),
   motivo: z.string().min(1, 'Motivo obrigatório').max(500),
   /** Escolhe a conta de crédito do lançamento (ADR-0039 §1). */
   natureza: z.enum(NATUREZAS_NOTA_DEBITO).default('ACERTO_PRECO'),
@@ -296,7 +311,7 @@ export const FiltroNotaDebitoSchema = z.object({
   status: StatusNotaDebitoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -327,7 +342,7 @@ export const FiltroProformaSchema = z.object({
   status: StatusProformaEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -359,7 +374,7 @@ export const FiltroCotacaoComercialSchema = z.object({
   status: StatusCotacaoComercialEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 

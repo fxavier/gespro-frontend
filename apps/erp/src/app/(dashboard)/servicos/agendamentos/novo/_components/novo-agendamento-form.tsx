@@ -32,7 +32,7 @@ import {
   CreateAgendamentoServicoSchema,
   type CreateAgendamentoServicoInput,
 } from '@/lib/validations/servicos';
-import { TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
+import { TAXA_IVA_NORMAL, TAXAS_IVA, ROTULOS_TAXA_IVA, lerTaxaIva, ehTaxaIva } from '@/lib/iva';
 
 type FormState =
   | { ok: true; data: unknown }
@@ -104,7 +104,7 @@ export function NovoAgendamentoForm({ servicos, clientesIniciais }: Props) {
       cidade: '',
       provincia: '',
       precoServico: 0,
-      taxaIva: 0.16,
+      taxaIva: TAXA_IVA_NORMAL,
       observacoes: '',
     },
     mode: 'onBlur',

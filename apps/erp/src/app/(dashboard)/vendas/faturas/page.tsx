@@ -162,7 +162,7 @@ export default async function FaturasPage({ searchParams }: PageProps) {
         ]}
         actions={
           <Button asChild size="sm">
-            <Link href="/vendas/faturas/nova">
+            <Link href="/faturacao/nova">
               <Plus className="h-4 w-4 mr-2" />
               Nova Fatura
             </Link>

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { inicioDoDia, fimDoDia, erroDeTipo, parcial } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, erroDeTipo, parcial, idEntidade } from '@/lib/validations/common';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Enums
@@ -43,7 +43,7 @@ export const FilterCentroTrabalhoSchema = z.object({
   search: z.string().optional(),
   tipo: TipoCentroTrabalhoEnum.optional(),
   ativo: z.boolean().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -57,7 +57,7 @@ export const FilterCentroTrabalhoSchema = z.object({
  */
 export const CreateComponenteBOMSchema = z.object({
   // FK escalar → Produto no WS A
-  componenteProdutoId: z.string().cuid(),
+  componenteProdutoId: idEntidade(),
   codigoComponente: z.string().min(1).max(50),
   nomeComponente: z.string().min(1).max(200),
   categoria: CategoriaBOMEnum,
@@ -67,15 +67,15 @@ export const CreateComponenteBOMSchema = z.object({
   perdaPrevista: z.number().min(0).max(1).default(0),
   tempoLead: z.number().int().nonnegative().optional(),
   // FK escalar → Fornecedor no WS B
-  fornecedorPrincipalId: z.string().cuid().optional(),
-  componentePaiId: z.string().cuid().optional(),
+  fornecedorPrincipalId: idEntidade().optional(),
+  componentePaiId: idEntidade().optional(),
   ativo: z.boolean().default(true),
   observacoes: z.string().max(500).optional(),
 });
 
 export const CreateEstruturaProdutoSchema = z.object({
   // FK escalar → Produto no WS A
-  produtoId: z.string().cuid(),
+  produtoId: idEntidade(),
   codigo: z.string().min(1).max(30),
   nome: z.string().min(1).max(200),
   versao: z.string().min(1).max(20),
@@ -85,7 +85,7 @@ export const CreateEstruturaProdutoSchema = z.object({
   tempoProducao: z.number().int().positive().optional(),
   nivelComplexidade: ComplexidadeBOMEnum.optional(),
   // FK escalar → User (cross-WS)
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   observacoes: z.string().max(1000).optional(),
   componentes: z.array(CreateComponenteBOMSchema).default([]),
 });
@@ -97,10 +97,10 @@ export const UpdateEstruturaProdutoSchema = parcial(CreateEstruturaProdutoSchema
 
 export const FilterEstruturaProdutoSchema = z.object({
   search: z.string().optional(),
-  produtoId: z.string().cuid().optional(),
+  produtoId: idEntidade().optional(),
   status: StatusBOMEnum.optional(),
   nivelComplexidade: ComplexidadeBOMEnum.optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -112,14 +112,14 @@ export const CreateOperacaoRoteiroSchema = z.object({
   sequencia: z.number().int().positive(),
   nome: z.string().min(1).max(200),
   descricao: z.string().max(1000).optional(),
-  centroTrabalhoId: z.string().cuid().optional(),
+  centroTrabalhoId: idEntidade().optional(),
   maquina: z.string().max(100).optional(),
   tempoPreparacao: z.number().int().nonnegative(),
   tempoOperacao: z.number().int().positive(),
   tempoLimpeza: z.number().int().nonnegative(),
   custoHora: z.number().nonnegative(),
   eficienciaEsperada: z.number().min(0).max(1),
-  dependencias: z.array(z.string().cuid()).default([]),
+  dependencias: z.array(idEntidade()).default([]),
   paralela: z.boolean().default(false),
   obrigatoria: z.boolean().default(true),
   instrucoes: z.string().max(2000).optional(),
@@ -131,12 +131,12 @@ export const CreateOperacaoRoteiroSchema = z.object({
 export const CreateRoteiroSchema = z.object({
   codigo: z.string().min(1).max(30),
   nome: z.string().min(1).max(200),
-  estruturaProdutoId: z.string().cuid().optional(),
+  estruturaProdutoId: idEntidade().optional(),
   versao: z.string().min(1).max(20),
   status: StatusRoteiroEnum.default('RASCUNHO'),
   categoria: z.string().max(100).optional(),
   // FK escalar → User (cross-WS)
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   observacoes: z.string().max(1000).optional(),
   operacoes: z.array(CreateOperacaoRoteiroSchema).default([]),
 });
@@ -146,8 +146,8 @@ export const UpdateRoteiroSchema = parcial(CreateRoteiroSchema).omit({ codigo: t
 export const FilterRoteiroSchema = z.object({
   search: z.string().optional(),
   status: StatusRoteiroEnum.optional(),
-  estruturaProdutoId: z.string().cuid().optional(),
-  cursor: z.string().cuid().optional(),
+  estruturaProdutoId: idEntidade().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -157,23 +157,23 @@ export const FilterRoteiroSchema = z.object({
 
 const CreateOrdemProducaoBaseSchema = z.object({
   // FK escalar → Produto no WS A
-  produtoId: z.string().cuid(),
+  produtoId: idEntidade(),
   codigoProduto: z.string().min(1).max(50),
   nomeProduto: z.string().min(1).max(200),
   quantidade: z.number().positive(),
   unidadeMedida: z.string().min(1).max(20),
   prioridade: PrioridadeOrdemProducaoEnum.default('MEDIA'),
-  roteiroId: z.string().cuid().optional(),
+  roteiroId: idEntidade().optional(),
   lote: z.string().max(50).optional(),
   numeroSerie: z.string().max(50).optional(),
   // Conflito #15: operador é Colaborador
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   dataPrevisaoInicio: z.coerce.date(),
   dataPrevisaoFim: z.coerce.date(),
   custoEstimado: z.number().nonnegative().default(0),
   // FKs escalares cross-WS
-  pedidoVendaId: z.string().cuid().optional(),
-  clienteId: z.string().cuid().optional(),
+  pedidoVendaId: idEntidade().optional(),
+  clienteId: idEntidade().optional(),
   observacoes: z.string().max(2000).optional(),
 });
 
@@ -191,25 +191,25 @@ export const FilterOrdemProducaoSchema = z.object({
   search: z.string().optional(),
   status: StatusOrdemProducaoEnum.optional(),
   prioridade: PrioridadeOrdemProducaoEnum.optional(),
-  produtoId: z.string().cuid().optional(),
-  roteiroId: z.string().cuid().optional(),
-  responsavelId: z.string().cuid().optional(),
-  clienteId: z.string().cuid().optional(),
+  produtoId: idEntidade().optional(),
+  roteiroId: idEntidade().optional(),
+  responsavelId: idEntidade().optional(),
+  clienteId: idEntidade().optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
 // #166 — controlo de qualidade da ordem (escritor de `qualidadeAprovada`).
-// Ids com `.cuid()`, como o resto das acções de produção (as ordens nascem com cuid).
+// Ids com `idEntidade()`, como o resto das acções de produção.
 export const AprovarQualidadeOrdemSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   observacoes: z.string().trim().max(1000).optional(),
 });
 
 export const ReprovarQualidadeOrdemSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   motivo: z
     .string(erroDeTipo('Indique o motivo da reprovação'))
     .trim()
@@ -222,9 +222,9 @@ export const ReprovarQualidadeOrdemSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const RegistarConsumoSchema = z.object({
-  ordemProducaoId: z.string().cuid(),
+  ordemProducaoId: idEntidade(),
   // FK escalar → Produto no WS A
-  produtoId: z.string().cuid(),
+  produtoId: idEntidade(),
   codigoProduto: z.string().min(1).max(50),
   nomeProduto: z.string().min(1).max(200),
   quantidadePrevista: z.number().positive(),
@@ -238,7 +238,7 @@ export const RegistarConsumoSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const ExplodirBOMSchema = z.object({
-  estruturaProdutoId: z.string().cuid(),
+  estruturaProdutoId: idEntidade(),
   quantidade: z.number().positive(),
   // Se true, expande recursivamente todos os subconjuntos até ao nível mais baixo
   explosaoTotal: z.boolean().default(false),

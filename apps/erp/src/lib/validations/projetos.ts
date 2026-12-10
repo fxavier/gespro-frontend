@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { inicioDoDia, fimDoDia, parcial } from '@/lib/validations/common';
+import { inicioDoDia, fimDoDia, parcial, idEntidade } from '@/lib/validations/common';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Enums
@@ -44,13 +44,13 @@ export const UpdateEquipaSchema = parcial(CreateEquipaSchema);
 export const FilterEquipaSchema = z.object({
   search: z.string().optional(),
   status: StatusEquipaEnum.optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
 export const AddMembroEquipaSchema = z.object({
-  equipaId: z.string().cuid(),
-  colaboradorId: z.string().cuid(),
+  equipaId: idEntidade(),
+  colaboradorId: idEntidade(),
   papel: PapelMembroEquipaEnum,
   custoHora: z.number().nonnegative(),
   horasSemanais: z.number().int().min(1).max(80),
@@ -66,7 +66,7 @@ const CreateProjetoBaseSchema = z.object({
   nome: z.string().min(1).max(200),
   descricao: z.string().max(2000).optional(),
   // FK escalar → Cliente no WS C
-  clienteId: z.string().cuid().optional(),
+  clienteId: idEntidade().optional(),
   tipo: TipoProjetoEnum,
   prioridade: PrioridadeProjetoEnum.default('MEDIA'),
   dataInicio: z.coerce.date(),
@@ -74,7 +74,7 @@ const CreateProjetoBaseSchema = z.object({
   orcamentoPlanejado: z.number().nonnegative().optional(),
   horasEstimadas: z.number().int().positive().optional(),
   // FK escalar → User (cross-WS)
-  gerenteId: z.string().cuid().optional(),
+  gerenteId: idEntidade().optional(),
   tags: z.array(z.string().max(50)).default([]),
   cor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida (hex)').optional(),
   observacoes: z.string().max(2000).optional(),
@@ -92,9 +92,9 @@ export const FilterProjetoSchema = z.object({
   tipo: TipoProjetoEnum.optional(),
   status: StatusProjetoEnum.optional(),
   prioridade: PrioridadeProjetoEnum.optional(),
-  clienteId: z.string().cuid().optional(),
-  gerenteId: z.string().cuid().optional(),
-  cursor: z.string().cuid().optional(),
+  clienteId: idEntidade().optional(),
+  gerenteId: idEntidade().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -103,7 +103,7 @@ export const FilterProjetoSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CreateTarefaSchema = z.object({
-  projetoId: z.string().cuid(),
+  projetoId: idEntidade(),
   codigo: z.string().min(1).max(20),
   titulo: z.string().min(1).max(200),
   descricao: z.string().max(5000).optional(),
@@ -113,9 +113,9 @@ export const CreateTarefaSchema = z.object({
   dataFimPrevista: z.coerce.date(),
   horasEstimadas: z.number().int().positive().optional(),
   // FK escalar → User (cross-WS)
-  responsavelId: z.string().cuid().optional(),
-  tarefaPaiId: z.string().cuid().optional(),
-  dependencias: z.array(z.string().cuid()).default([]),
+  responsavelId: idEntidade().optional(),
+  tarefaPaiId: idEntidade().optional(),
+  dependencias: z.array(idEntidade()).default([]),
   tags: z.array(z.string().max(50)).default([]),
   observacoes: z.string().max(2000).optional(),
 });
@@ -124,19 +124,19 @@ export const UpdateTarefaSchema = parcial(CreateTarefaSchema).omit({ projetoId: 
 
 /** Reordenação via drag-and-drop: o cliente envia a nova posição fraccional calculada. */
 export const ReordenarTarefaSchema = z.object({
-  tarefaId: z.string().cuid(),
+  tarefaId: idEntidade(),
   novaPosicao: z.string().min(1),
   novoStatus: StatusTarefaEnum.optional(),
 });
 
 export const FilterTarefaSchema = z.object({
-  projetoId: z.string().cuid().optional(),
+  projetoId: idEntidade().optional(),
   tipo: TipoTarefaEnum.optional(),
   status: StatusTarefaEnum.optional(),
   prioridade: PrioridadeTarefaEnum.optional(),
-  responsavelId: z.string().cuid().optional(),
-  tarefaPaiId: z.string().cuid().nullish(),
-  cursor: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
+  tarefaPaiId: idEntidade().nullish(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -145,7 +145,7 @@ export const FilterTarefaSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CreateComentarioTarefaSchema = z.object({
-  tarefaId: z.string().cuid(),
+  tarefaId: idEntidade(),
   texto: z.string().min(1).max(5000),
 });
 
@@ -158,9 +158,9 @@ export const UpdateComentarioTarefaSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CreateTimesheetSchema = z.object({
-  projetoId: z.string().cuid(),
-  tarefaId: z.string().cuid().optional(),
-  colaboradorId: z.string().cuid(),
+  projetoId: idEntidade(),
+  tarefaId: idEntidade().optional(),
+  colaboradorId: idEntidade(),
   data: z.coerce.date(),
   horaInicio: z.coerce.date(),
   horaFim: z.coerce.date(),
@@ -173,14 +173,14 @@ export const CreateTimesheetSchema = z.object({
 );
 
 export const FilterTimesheetSchema = z.object({
-  projetoId: z.string().cuid().optional(),
-  tarefaId: z.string().cuid().optional(),
-  colaboradorId: z.string().cuid().optional(),
+  projetoId: idEntidade().optional(),
+  tarefaId: idEntidade().optional(),
+  colaboradorId: idEntidade().optional(),
   dataInicio: z.coerce.date().optional(),
   dataFim: z.coerce.date().optional(),
   faturavel: z.boolean().optional(),
   aprovado: z.boolean().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -189,7 +189,7 @@ export const FilterTimesheetSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const CreateMarcoSchema = z.object({
-  projetoId: z.string().cuid(),
+  projetoId: idEntidade(),
   nome: z.string().min(1).max(200),
   descricao: z.string().max(1000).optional(),
   dataPrevista: z.coerce.date(),
@@ -197,10 +197,10 @@ export const CreateMarcoSchema = z.object({
 
 /**
  * Rejeição de timesheet (#167, molde de `RejeitarAusenciaSchema`). O id valida como o de
- * `aprovarTimesheetAction` (`.cuid()`): os dois caminhos da mesma decisão aceitam os mesmos ids.
+ * `aprovarTimesheetAction` (`idEntidade()`): os dois caminhos da mesma decisão aceitam os mesmos ids.
  */
 export const RejeitarTimesheetSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   motivoRejeicao: z.string().trim().min(1, 'Motivo de rejeição é obrigatório').max(500),
 });
 
@@ -227,15 +227,15 @@ export const CategoriaOrcamentoSchema = z.object({
 });
 
 export const CreateOrcamentoProjetoSchema = z.object({
-  projetoId: z.string().cuid(),
+  projetoId: idEntidade(),
   categorias: z.array(CategoriaOrcamentoSchema).min(1),
   observacoes: z.string().max(1000).optional(),
 });
 
 export const FilterOrcamentoSchema = z.object({
-  projetoId: z.string().cuid().optional(),
+  projetoId: idEntidade().optional(),
   status: StatusOrcamentoEnum.optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
@@ -253,63 +253,63 @@ export const TipoComunicacaoEnum = z.enum(['REUNIAO', 'ATA', 'DECISAO', 'ANUNCIO
 
 // Risco
 export const CreateRiscoSchema = z.object({
-  projetoId: z.string().cuid(),
+  projetoId: idEntidade(),
   titulo: z.string().min(1).max(200),
   descricao: z.string().max(2000).optional(),
   probabilidade: ProbabilidadeRiscoEnum,
   impacto: ImpactoRiscoEnum,
   // severidade: derivada no serviço — nunca aceite do cliente
   estrategiaResposta: EstrategiaRiscoEnum,
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
   planoMitigacao: z.string().max(5000).optional(),
 });
 
 export const UpdateRiscoSchema = parcial(CreateRiscoSchema).omit({ projetoId: true });
 
 export const FilterRiscoSchema = z.object({
-  projetoId: z.string().cuid().optional(),
+  projetoId: idEntidade().optional(),
   status: StatusRiscoEnum.optional(),
   probabilidade: ProbabilidadeRiscoEnum.optional(),
   impacto: ImpactoRiscoEnum.optional(),
   search: z.string().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
 export const TransitarRiscoSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   novoStatus: StatusRiscoEnum,
 });
 
 // Qualidade
 export const CreateQualidadeSchema = z.object({
-  projetoId: z.string().cuid(),
-  tarefaId: z.string().cuid().optional(),
-  marcoId: z.string().cuid().optional(),
+  projetoId: idEntidade(),
+  tarefaId: idEntidade().optional(),
+  marcoId: idEntidade().optional(),
   tipo: TipoQualidadeEnum,
   descricao: z.string().min(1).max(5000),
   acaoCorretiva: z.string().max(5000).optional(),
-  responsavelId: z.string().cuid().optional(),
+  responsavelId: idEntidade().optional(),
 });
 
 export const UpdateQualidadeSchema = parcial(CreateQualidadeSchema).omit({ projetoId: true });
 
 export const FilterQualidadeSchema = z.object({
-  projetoId: z.string().cuid().optional(),
+  projetoId: idEntidade().optional(),
   status: StatusQualidadeEnum.optional(),
   tipo: TipoQualidadeEnum.optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
 export const TransitarQualidadeSchema = z.object({
-  id: z.string().cuid(),
+  id: idEntidade(),
   novoStatus: StatusQualidadeEnum,
 });
 
 // Comunicação
 export const CreateComunicacaoSchema = z.object({
-  projetoId: z.string().cuid(),
+  projetoId: idEntidade(),
   tipo: TipoComunicacaoEnum,
   data: z.coerce.date(),
   participantes: z.array(z.string().max(200)).min(1),
@@ -317,17 +317,17 @@ export const CreateComunicacaoSchema = z.object({
 });
 
 export const FilterComunicacaoSchema = z.object({
-  projetoId: z.string().cuid().optional(),
+  projetoId: idEntidade().optional(),
   tipo: TipoComunicacaoEnum.optional(),
   dataInicio: inicioDoDia().optional(),
   dataFim: fimDoDia().optional(),
-  cursor: z.string().cuid().optional(),
+  cursor: idEntidade().optional(),
   take: z.number().int().min(1).max(100).default(25),
 });
 
 // Configuração de Projecto
 export const UpdateConfiguracaoProjetoSchema = z.object({
-  projetoId: z.string().cuid(),
+  projetoId: idEntidade(),
   politicaAprovacaoTimesheet: z.enum(['MANUAL', 'AUTOMATICA']).default('MANUAL'),
   tiposTarefaAtivos: z.array(TipoTarefaEnum).default(['TAREFA', 'BUG', 'MELHORIA', 'DOCUMENTACAO', 'TESTE']),
   observacoes: z.string().max(2000).optional(),

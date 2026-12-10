@@ -79,14 +79,14 @@ export const criarProdutoAction = createSafeAction({
 });
 
 export const actualizarProdutoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: ProdutoUpdateSchema }),
+  schema: z.object({ id: idEntidade(), data: ProdutoUpdateSchema }),
   permission: 'produtos:write',
   revalidate: { tags: ['produtos'] },
   handler: ({ id, data }, ctx) => catalogoProdutoService.actualizarProduto(id, data, ctx),
 });
 
 export const arquivarProdutoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'produtos:write',
   revalidate: { tags: ['produtos'] },
   handler: ({ id }, ctx) => catalogoProdutoService.arquivarProduto(id, ctx),
@@ -100,14 +100,14 @@ export const criarVarianteProdutoAction = createSafeAction({
 });
 
 export const actualizarVarianteProdutoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: VarianteProdutoUpdateSchema }),
+  schema: z.object({ id: idEntidade(), data: VarianteProdutoUpdateSchema }),
   permission: 'produtos:write',
   revalidate: { tags: ['produtos'] },
   handler: ({ id, data }, ctx) => catalogoProdutoService.actualizarVariante(id, data, ctx),
 });
 
 export const removerVarianteProdutoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'produtos:write',
   revalidate: { tags: ['produtos'] },
   handler: ({ id }, ctx) => catalogoProdutoService.removerVariante(id, ctx),
@@ -123,14 +123,14 @@ export const criarLocalizacaoAction = createSafeAction({
 });
 
 export const actualizarLocalizacaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: LocalizacaoUpdateSchema }),
+  schema: z.object({ id: idEntidade(), data: LocalizacaoUpdateSchema }),
   permission: 'inventario:write',
   revalidate: { tags: ['localizacoes'] },
   handler: ({ id, data }, ctx) => stockService.actualizarLocalizacao(id, data, ctx),
 });
 
 export const desactivarLocalizacaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'inventario:write',
   revalidate: { tags: ['localizacoes'] },
   handler: ({ id }, ctx) => stockService.desactivarLocalizacao(id, ctx),
@@ -172,7 +172,7 @@ export const criarCategoriaAtivoAction = createSafeAction({
 });
 
 export const actualizarCategoriaAtivoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: CategoriaAtivoUpdateSchema }),
+  schema: z.object({ id: idEntidade(), data: CategoriaAtivoUpdateSchema }),
   permission: 'ativos:write',
   revalidate: { tags: ['categorias-ativo'] },
   handler: ({ id, data }, ctx) => ativosService.actualizarCategoria(id, data, ctx),
@@ -186,7 +186,7 @@ export const criarAtivoAction = createSafeAction({
 });
 
 export const actualizarAtivoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: AtivoUpdateSchema }),
+  schema: z.object({ id: idEntidade(), data: AtivoUpdateSchema }),
   permission: 'ativos:write',
   revalidate: { tags: ['ativos'] },
   handler: ({ id, data }, ctx) => ativosService.actualizarAtivo(id, data, ctx),
@@ -194,7 +194,7 @@ export const actualizarAtivoAction = createSafeAction({
 
 export const transitarEstadoAtivoAction = createSafeAction({
   schema: z.object({
-    id: z.string().cuid(),
+    id: idEntidade(),
     novoEstado: z.string(),
     observacoes: z.string().optional(),
   }),
@@ -205,7 +205,7 @@ export const transitarEstadoAtivoAction = createSafeAction({
 });
 
 export const arquivarAtivoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid() }),
+  schema: z.object({ id: idEntidade() }),
   permission: 'ativos:write',
   revalidate: { tags: ['ativos'] },
   handler: ({ id }, ctx) => ativosService.arquivarAtivo(id, ctx),
@@ -219,7 +219,7 @@ export const adicionarDocumentoAtivoAction = createSafeAction({
 });
 
 export const removerDocumentoAtivoAction = createSafeAction({
-  schema: z.object({ documentoId: z.string().cuid() }),
+  schema: z.object({ documentoId: idEntidade() }),
   permission: 'ativos:write',
   revalidate: { tags: ['ativos'] },
   handler: ({ documentoId }, ctx) => ativosService.removerDocumento(documentoId, ctx),
@@ -249,7 +249,7 @@ export const procurarResponsaveisAtivoAction = createSafeAction({
 });
 
 export const confirmarMovimentacaoAtivoAction = createSafeAction({
-  schema: z.object({ movimentacaoId: z.string().cuid(), confirmadaPor: z.string() }),
+  schema: z.object({ movimentacaoId: idEntidade(), confirmadaPor: z.string() }),
   permission: 'ativos:write',
   revalidate: { tags: ['movimentacoes-ativo'] },
   handler: ({ movimentacaoId, confirmadaPor }, ctx) =>
@@ -266,7 +266,7 @@ export const criarManutencaoAction = createSafeAction({
 });
 
 export const actualizarManutencaoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: ManutencaoAtivoUpdateSchema }),
+  schema: z.object({ id: idEntidade(), data: ManutencaoAtivoUpdateSchema }),
   permission: 'ativos:write',
   revalidate: { tags: ['manutencoes'] },
   handler: ({ id, data }, ctx) => manutencaoService.actualizarManutencao(id, data, ctx),
@@ -289,7 +289,7 @@ export const calcularPlanoAmortizacaoAction = createSafeAction({
 });
 
 export const processarAmortizacaoMensalAction = createSafeAction({
-  schema: z.object({ ativoId: z.string().cuid(), ano: z.number().int(), mes: z.number().int().min(1).max(12) }),
+  schema: z.object({ ativoId: idEntidade(), ano: z.number().int(), mes: z.number().int().min(1).max(12) }),
   permission: 'ativos:admin',
   revalidate: { tags: ['amortizacoes'] },
   handler: ({ ativoId, ano, mes }, ctx) =>
@@ -305,7 +305,7 @@ export const processarAmortizacaoTenantAction = createSafeAction({
 
 export const registarAbateAtivoAction = createSafeAction({
   schema: z.object({
-    ativoId: z.string().cuid(),
+    ativoId: idEntidade(),
     motivo: z.string().min(1),
     valorRealizado: z.number().nonnegative().optional(),
   }),
@@ -325,7 +325,7 @@ export const criarInventarioFisicoAction = createSafeAction({
 });
 
 export const actualizarInventarioFisicoAction = createSafeAction({
-  schema: z.object({ id: z.string().cuid(), data: InventarioFisicoUpdateSchema }),
+  schema: z.object({ id: idEntidade(), data: InventarioFisicoUpdateSchema }),
   permission: 'inventario:write',
   revalidate: { tags: ['inventarios-fisicos'] },
   handler: ({ id, data }, ctx) => inventarioFisicoService.actualizarInventario(id, data, ctx),
@@ -340,7 +340,7 @@ export const transitarStatusInventarioFisicoAction = createSafeAction({
 
 export const adicionarMembroInventarioAction = createSafeAction({
   schema: z.object({
-    inventarioId: z.string().cuid(),
+    inventarioId: idEntidade(),
     userId: z.string(),
     localizacoesAtribuidas: z.array(z.string()).default([]),
   }),
@@ -365,7 +365,7 @@ export const justificarDiscrepanciaAction = createSafeAction({
 });
 
 export const reconciliarInventarioAction = createSafeAction({
-  schema: z.object({ inventarioId: z.string().cuid() }),
+  schema: z.object({ inventarioId: idEntidade() }),
   permission: 'inventario:admin',
   revalidate: { tags: ['inventarios-fisicos', 'ativos'] },
   handler: ({ inventarioId }, ctx) => inventarioFisicoService.reconciliar(inventarioId, ctx),
