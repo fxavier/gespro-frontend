@@ -232,7 +232,7 @@ Providers: `aws ~> 5.80` nos módulos; os stacks commitam `.terraform.lock.hcl` 
 |---|---|
 | `lint-type` | `prisma validate`, `tsc`, ESLint |
 | `gates` | `pnpm gates` — os cinco gates de arquitectura ([Desenvolvimento](07-desenvolvimento.md#verificação)) |
-| `sca` | `pnpm audit --prod --audit-level=critical` (excepções só por GHSA em `pnpm.auditConfig.ignoreGhsas`) |
+| `sca` | `pnpm audit --prod --audit-level=high` (#761; correcções por override limitado à major em `pnpm-workspace.yaml`, excepções só por GHSA em `auditConfig.ignoreGhsas`) |
 | `test` | Migrações + seed + Vitest com cobertura |
 | `integration` | Testcontainers contra Postgres real (status check obrigatório; MinIO por `pgsty/minio` fixado por digest, #614) |
 | `e2e` | Playwright com Postgres + Keycloak do `docker compose` |
