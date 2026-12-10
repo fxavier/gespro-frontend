@@ -23,10 +23,17 @@
 #   - NUNCA usar `prisma migrate dev` em produção.
 #   - Padrão expand/contract: adicionar colunas antes de as usar; remover só
 #     depois de nenhum código as referenciar — durante o deploy, a versão
-#     anterior continua a servir sobre o schema já migrado.
+#     anterior continua a servir sobre o schema já migrado. Imposto pelo
+#     `scripts/gate-migracoes.mjs` (#759): DROP/RENAME/SET NOT NULL/TYPE… só
+#     numa migração com `-- contract: #<PR do expand>`.
+#   - Não há migrações de reversão: o rollback é roll-forward (migração nova);
+#     o restauro PITR é o último recurso. O instante UTC impresso por `migrar`
+#     é o alvo desse restauro (docs/runbooks/deploy-railway.md, §Migrações).
 set -eu
 
 migrar() {
+  # Instante anterior à primeira migração — o alvo de um restauro PITR (#759).
+  echo "[entrypoint] PITR: instante antes das migrations = $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "[entrypoint] A aplicar migrations pendentes (prisma migrate deploy)..."
   # Só aplica migrations já geradas (.sql committed); nunca gera nem altera o
   # schema. Corre a partir de apps/erp — é onde vivem prisma.config.ts e prisma/.
