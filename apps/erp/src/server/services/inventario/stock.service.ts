@@ -2,7 +2,7 @@
 // Contratos: trancarSaldosStock, entradaStock, baixarStock, reservarStock, confirmarConsumoStock, libertarStock
 import 'server-only';
 import { Prisma } from '@prisma/client';
-import { prisma } from '@/server/db/client';
+import { prisma, prismaBase } from '@/server/db/client';
 import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
@@ -344,6 +344,29 @@ export async function contarMovimentos(_filter: Record<string, never>, ctx: Ctx)
   return prisma.movimentoStock.count({ where: { tenantId: ctx.tenantId } });
 }
 
+/**
+ * #756: ids dos produtos do tenant cujo nome ou SKU contém o termo (sem distinguir maiúsculas) —
+ * a mesma regra que o filtro por relação `produto: { OR: [nome, sku] }` aplicava ao histórico.
+ * `prismaBase` com `tenantId` explícito: a extensão juntaria `deletedAt: null`, e um produto
+ * apagado continua a ter movimentos que a pesquisa encontrava.
+ * ponytail: sem tecto na lista — um termo que case com todos os produtos do tenant (≈5 000 no
+ * volume do ADR-0018) vira um `IN` desse tamanho; acima de ~32 000 produtos por tenant (tecto de
+ * parâmetros do Postgres) passa a subconsulta SQL.
+ */
+async function produtosComTermo(termo: string, ctx: Ctx): Promise<string[]> {
+  const produtos = await prismaBase.produto.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      OR: [
+        { nome: { contains: termo, mode: 'insensitive' } },
+        { sku: { contains: termo, mode: 'insensitive' } },
+      ],
+    },
+    select: { id: true },
+  });
+  return produtos.map((p) => p.id);
+}
+
 export async function listarMovimentos(
   filter: MovimentoStockFilter,
   ctx: Ctx,
@@ -355,6 +378,18 @@ export async function listarMovimentos(
     ? await prisma.movimentoStock.findFirst({ where: { id: filter.cursor }, select: { createdAt: true } })
     : null;
   const ate = ancora && (!filter.dataFim || ancora.createdAt < filter.dataFim) ? ancora.createdAt : filter.dataFim;
+  const filtrosTexto: Prisma.MovimentoStockWhereInput[] = [];
+  if (filter.search) {
+    filtrosTexto.push({ produtoId: { in: await produtosComTermo(filter.search, ctx) } });
+  }
+  if (filter.q) {
+    filtrosTexto.push({
+      OR: [
+        { produtoId: { in: await produtosComTermo(filter.q, ctx) } },
+        { motivo: { contains: filter.q, mode: 'insensitive' as const } },
+      ],
+    });
+  }
   const page = await paginate(
     (args) =>
       prisma.movimentoStock.findMany({
@@ -365,29 +400,10 @@ export async function listarMovimentos(
           ...(filter.tipo === 'TRANSFERENCIA'
             ? { tipo: { in: ['TRANSFERENCIA_ENTRADA', 'TRANSFERENCIA_SAIDA'] as const } }
             : filter.tipo ? { tipo: filter.tipo } : {}),
-          // Em `produto` (relação), não num segundo `OR` de topo, que apagaria o da localização.
-          ...(filter.search ? {
-            produto: {
-              OR: [
-                { nome: { contains: filter.search, mode: 'insensitive' as const } },
-                { sku: { contains: filter.search, mode: 'insensitive' as const } },
-              ],
-            },
-          } : {}),
+          // #756: os termos resolvem-se primeiro em produtos (índices trigram em nome/sku) e o
+          // histórico filtra por `produtoId IN` — nunca um ILIKE por JOIN sobre cada movimento.
           // Em AND: o filtro de localização já ocupa o `OR` do topo.
-          ...(filter.q
-            ? {
-                AND: [
-                  {
-                    OR: [
-                      { produto: { nome: { contains: filter.q, mode: 'insensitive' as const } } },
-                      { produto: { sku: { contains: filter.q, mode: 'insensitive' as const } } },
-                      { motivo: { contains: filter.q, mode: 'insensitive' as const } },
-                    ],
-                  },
-                ],
-              }
-            : {}),
+          ...(filtrosTexto.length ? { AND: filtrosTexto } : {}),
           ...(filter.dataInicio || ate ? {
             createdAt: {
               ...(filter.dataInicio ? { gte: filter.dataInicio } : {}),
