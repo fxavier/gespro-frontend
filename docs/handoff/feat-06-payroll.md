@@ -129,7 +129,7 @@ Cobertura do motor de cálculo: **100% stmts/lines/funcs, 95.5% branches** (≥9
    por omissão (Lei 23/2007, art. 90) — parâmetros do motor, configuráveis.
 5. **Comissões (WS C)**: `Comissao.vendedorId` referencia `User`; não existe
    ligação Colaborador↔User no schema → correspondência por **email** (único por
-   tenant em ambos). Comissões APROVADAS criadas no mês. Dívida: ligação formal
+   tenant em ambos). Comissões APROVADAS criadas no mês, e acertos (ver #751, no fim). Dívida: ligação formal
    Colaborador.userId (mudança de schema partilhada — coordenar).
 6. **Cancelamento de folha PROCESSADA** estorna o lançamento (`estornarLancamento`,
    fora da tx principal porque o contrato gere as suas escritas) — append-only.
@@ -178,3 +178,38 @@ Cobertura do motor de cálculo: **100% stmts/lines/funcs, 95.5% branches** (≥9
   INSS/e-declaração AT) quando houver especificação.
 - Pagamento credita sempre `121 Depósitos à ordem` (o PGC seedado não tem conta
   de caixa lançável); movimento físico de caixa opcional via `sessaoCaixaId`.
+
+## Comissões e folha (#751)
+
+Contrato: `src/server/services/comercial/comissao-folha.interface.ts`. Calcular a folha só lê; `marcarProcessada`
+tranca as comissões, recusa com `COMISSOES_ALTERADAS` se o valor calculado já não é o devido e grava `Comissao.payrollId`;
+`marcarPaga` põe-nas `PAGA` com a data do pagamento; `cancelar` limpa o `payrollId`.
+
+- **Originais**: criadas no mês (limites em UTC, como antes) ou com `transitaFolha`. A janela não se alargou a «todas as
+  aprovadas por pagar»: as folhas antigas não gravaram que comissões pagaram, e alargar pagava-as outra vez.
+- **Acertos**: seguem a original enquanto está por liquidar; depois entram na primeira folha por processar.
+- **Saldo negativo**: a folha leva 0 e as linhas do vendedor transitam inteiras. Descontar no salário exige parecer
+  laboral (limites aos descontos) e não está implementado.
+
+### Dados anteriores à migração `20261210100000_comissao_acertos`
+
+A migração não escreve dados. Ficam dois casos, a decidir por empresa:
+
+1. **Comissões `APROVADA` já pagas por uma folha antiga.** Nada as liga ao recibo. Anular hoje a venda cancela a
+   comissão, sem acerto a descontar. Candidatas (mês da comissão com folha processada ou paga para esse colaborador):
+
+   ```sql
+   SELECT c.id, c."tenantId", c."vendaId", c."valorComissao", p.id AS payroll, p."proventoComissoes", p.status
+   FROM "Comissao" c
+   JOIN "User" u ON u.id = c."vendedorId"
+   JOIN "Colaborador" k ON k."tenantId" = c."tenantId" AND k.email = u.email
+   JOIN "Payroll" p ON p."tenantId" = c."tenantId" AND p."colaboradorId" = k.id
+     AND p."anoReferencia" = EXTRACT(YEAR FROM c."createdAt") AND p."mesReferencia" = EXTRACT(MONTH FROM c."createdAt")
+   WHERE c.status = 'APROVADA' AND c."payrollId" IS NULL AND c."acertoDeId" IS NULL
+     AND p.status IN ('PROCESSADO', 'PAGO');
+   ```
+
+   Só é seguro ligá-las quando a soma por recibo é igual a `proventoComissoes`; nos outros casos decide uma pessoa.
+2. **Comissões vivas de vendas já anuladas, e vendas antigas sem comissão.** As primeiras
+   (`Venda.status IN ('CANCELADA','DEVOLVIDA')` com `Comissao.status IN ('PENDENTE','APROVADA')`) cancelam-se no ecrã. As
+   segundas não se recalculam: as regras de então podem já não existir.

@@ -249,7 +249,7 @@ Cotações e proformas não pedem motivo de isenção: na fatura convertida, as 
 2. **Factura a creditar** (pesquisa pelo número; só aparecem faturas com valor por creditar, «… · saldo …»), **Data de Emissão** e **Motivo** (série activa de notas de crédito do ano da emissão).
 3. **Linhas da Nota de Crédito**: itens e valores a creditar; uma linha a 0 % pede o **Motivo de isenção**, como na fatura. **Emitir Nota de Crédito**.
 
-**Resultado:** «Nota de crédito emitida com sucesso.» Fica **Emitida**, com número da série `NC`, e é criado automaticamente o lançamento contabilístico. Não se emite nota de crédito sobre uma fatura cancelada, nem com data num mês de IVA apurado ou declarado (ver a caixa **Atenção** em [Como emitir uma fatura](#como-emitir-uma-fatura)).
+**Resultado:** «Nota de crédito emitida com sucesso.» Fica **Emitida**, com número da série `NC`, e é criado automaticamente o lançamento contabilístico. Não se emite nota de crédito sobre uma fatura cancelada, nem com data num mês de IVA apurado ou declarado (ver a caixa **Atenção** em [Como emitir uma fatura](#como-emitir-uma-fatura)). Se a fatura vem de uma venda com comissão, a comissão do vendedor é [acertada](04-vendas-e-pos.md#o-que-acontece-à-comissão-quando-a-venda-muda) na proporção creditada.
 
 ### Como liquidar uma nota de crédito
 
@@ -273,7 +273,7 @@ Abra o documento (ou o menu ⋯ da lista) › **Cancelar** › **Motivo** (obrig
 
 | Documento | Quando se cancela | Notas |
 |---|---|---|
-| Nota de crédito | Só **Emitida** | O lançamento é **estornado** com a data de hoje e o detalhe liga ao estorno. Recusado se o mês da emissão já tiver o **IVA apurado ou declarado** ou o período estiver fechado — corrija então com uma **nota de débito** |
+| Nota de crédito | Só **Emitida** | O lançamento é **estornado** com a data de hoje e o detalhe liga ao estorno; a comissão que a nota tinha abatido é reposta. Recusado se o mês da emissão já tiver o **IVA apurado ou declarado** ou o período estiver fechado — corrija então com uma **nota de débito** |
 | Proforma | Rascunho, Enviada ou Aceite | — |
 | Cotação | Só **Rascunho** | Uma cotação já enviada não se cancela: use **Rejeitar** |
 

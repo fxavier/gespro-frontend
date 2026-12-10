@@ -282,6 +282,12 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   nunca «C 32» (32 é imobilizado no PGC-NIRF). Com `ConfiguracaoFiscal.sistemaInventario = PERIODICO` o período só
   fecha regularizado (`INVENTARIO_NAO_REGULARIZADO`); `NAO_APLICAVEL` com stock movimentado no período também não
   fecha (`SISTEMA_INVENTARIO_POR_ESCOLHER`). As vendas POS anteriores ao ADR-0041 não têm documento nem lançamento.
+- **Comissão (#751)** — nasce na tx da venda POS (falha a comissão, falha a venda) e nunca muda de valor: o que a venda
+  perde é um **acerto**, uma `Comissao` nova com `acertoDeId`. Quem credita ou desfaz uma venda chama
+  `trancarComissoesDaVendaEmTx` antes de trancar a factura e `acertarComissoesDaVendaEmTx` no fim (`comissao-ciclo.ts`; as
+  notas de crédito de Facturação, por gancho). Somas de valor incluem os acertos; **contagens** de vendas ou comissões
+  filtram `acertoDeId: null`. A folha usa só `comissao-folha.interface.ts`: processar liga as comissões ao recibo
+  (`payrollId`), pagar põe-nas `PAGA`, cancelar solta-as; saldo negativo nunca desconta no salário, transita (`transitaFolha`).
 - **Venda POS — armadilhas (ADR-0041)**:
   - Σ pagamentos = total ao cêntimo, verificado no início de `vendaService.criar` (`PAGAMENTOS_NAO_BATEM_TOTAL`);
     o total vem de `calcularTotaisVendaPOS` (`lib/vendas-totais.ts`), o **mesmo** que o terminal usa — não recalcules
@@ -468,7 +474,8 @@ quando a UI precisa dela para decidir que botões mostra.
 (caixa fechada duas vezes, stock libertado duas vezes — #554, #555, #557, #558, #559). Dentro da `$transaction`, primeiro
 `SELECT id FROM "<Tabela>" WHERE id = … AND "tenantId" = … FOR UPDATE`, **depois** ler o estado e decidir
 (`trancarLinha` em `faturacao.service`, `trancarSessaoCaixa` em `caixa.service`; quem só precisa que a linha continue
-num estado usa `FOR SHARE`). Respeita a ordem de trancas existente, senão há deadlock: `Venda → Fatura → SessaoCaixa`;
+num estado usa `FOR SHARE`). Respeita a ordem de trancas existente, senão há deadlock: `Venda → Comissao → Fatura →
+SessaoCaixa` (`trancarComissoesDaVendaEmTx`); `FolhaPagamento → Comissao → diário → SessaoCaixa`;
 `SessaoPOS → SessaoCaixa` (o fecho de caixa tranca as sessões POS antes da caixa, como a venda POS);
 `OrdemProducao → SaldoStock`; com módulos (ADR-0051), `Encomenda/OrdemProducao → advisory modulos (partilhada) → SaldoStock`.
 A tx que segura a advisory **exclusiva** de ligar/desligar (`pg_advisory_xact_lock(hashtext('modulos:'||tenantId))`) só faz
