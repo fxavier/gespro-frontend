@@ -9,7 +9,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
-import { entradaStock } from '@/server/services/inventario/stock.service';
+import { entradaStock, trancarSaldosStock } from '@/server/services/inventario/stock.service';
 import { proximoNumeroSerie } from '@/server/services/financas/faturacao.service';
 import { lancarReconhecimentoDivida } from './conta-pagar.service';
 import type {
@@ -1375,6 +1375,14 @@ export const comprasService: IComprasService = {
       });
 
       // Actualizar quantidadeRecebida em cada ItemPedidoCompra
+      await trancarSaldosStock(
+        tx,
+        input.itens.flatMap((i) => {
+          const produtoId = pedido.itens.find((p) => p.id === i.itemPedidoCompraId)?.produtoId;
+          return produtoId && i.quantidadeAceita > 0 ? [{ produtoId, localizacaoId: i.localizacaoDestinoId }] : [];
+        }),
+        ctx,
+      );
       for (const itemInput of input.itens) {
         const itemPedido = pedido.itens.find((i: any) => i.id === itemInput.itemPedidoCompraId);
         await tx.itemPedidoCompra.update({

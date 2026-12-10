@@ -15,7 +15,7 @@ import type {
   RegistarItemInput,
 } from '@/lib/validations/inventario-contagem';
 import type { Ctx, PaginatedResult, TxClient } from '@/server/services/types';
-import { entradaStock, baixarStock } from './stock.service';
+import { entradaStock, baixarStock, trancarSaldosStock } from './stock.service';
 import { proximoNumeroSerie } from '@/server/services/financas';
 import {
   TRANSICOES_CONTAGEM,
@@ -377,6 +377,7 @@ export async function reconciliar(
     }
 
     // ── 4. Ajustes de stock por item ──────────────────────────────────────────
+    await trancarSaldosStock(tx, itensParaAjuste, ctx);
     for (const item of itensParaAjuste) {
       const dif = new Prisma.Decimal(item.diferenca!.toString());
       const qtdAbs = dif.abs().toNumber();
