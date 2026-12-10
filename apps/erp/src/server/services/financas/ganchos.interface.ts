@@ -10,8 +10,8 @@ import type { Ctx, TxClient as Tx } from '@/server/services/types';
  * importava `registarHistoricoTransacaoEmTx`, ambos de comercial: um ciclo comercial ↔ finanças.
  * Agora finanças declara aqui a forma do que precisa e o comercial regista a implementação pela
  * composição (`src/server/composicao.ts`). O gancho corre NA tx do chamador e NO MESMO PONTO de
- * antes: a ordem de trancas (SessaoPOS → SessaoCaixa no fecho; Venda → Fatura → SessaoCaixa na
- * emissão) e a semântica não mudam.
+ * antes: a ordem de trancas (SessaoPOS → SessaoCaixa no fecho; na emissão, a «Ordem global de
+ * trancas» do CLAUDE.md) e a semântica não mudam.
  *
  * Sem registo não há omissão silenciosa: `ganchosCaixa()`/`ganchosFaturacao()` lançam
  * `GANCHOS_FINANCAS_NAO_REGISTADOS` no ponto de uso — um fecho de caixa que deixasse sessões POS

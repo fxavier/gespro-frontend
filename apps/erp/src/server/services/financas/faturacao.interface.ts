@@ -295,6 +295,12 @@ export interface OpcoesEmissaoDocumento {
    * Omissão: factura comum (D 411; FATURA EMITIDA, FATURA_RECIBO PAGA).
    */
   pagamentos?: ReadonlyArray<{ tipo: MetodoPagamentoTipo; valor: Prisma.Decimal }>;
+  /**
+   * Corre imediatamente antes de numerar o documento, com as validações e leituras já feitas: é onde
+   * o chamador pede outro número na mesma tx (a venda POS, o da venda) sem segurar a série dele
+   * durante essas leituras (#754). Não pode trancar stock nem diário.
+   */
+  antesDeNumerar?: () => Promise<void>;
 }
 
 export interface IFaturacaoService {

@@ -2490,12 +2490,24 @@ export async function atualizarCalendarioContabilistico(
 // Chamado por WS A, B, C dentro de $transaction.
 // ---------------------------------------------------------------------------
 
-export async function registarLancamentoContabilistico(
+/** O que um lançamento automático precisa de ler antes de trancar o diário. */
+export interface LancamentoPreparado {
+  diarioId: string;
+  periodo: { id: string; codigo: string };
+  contaIdPorCodigo: ReadonlyMap<string, string>;
+}
+
+/**
+ * Leituras e recusas de um lançamento automático que não dependem do diário: diário, período
+ * (trancado `FOR SHARE` e ABERTO), IVA por apurar e contas. Quem numera documentos chama-a ANTES de
+ * pedir o número e passa o resultado a `registarLancamentoContabilistico`: a série, que é de todo o
+ * tenant, não fica trancada durante estas leituras (#754).
+ */
+export async function prepararLancamentoEmTx(
   tx: Prisma.TransactionClient,
-  input: RegistarLancamentoContabilisticoInput,
+  input: Pick<RegistarLancamentoContabilisticoInput, 'data' | 'diarioTipo' | 'partidas'>,
   ctx: Ctx,
-): Promise<Lancamento> {
-  exigirOrigemNaoReservada(input.documentoOrigemTipo);
+): Promise<LancamentoPreparado> {
   const diario = await tx.diario.findFirst({
     where: { tipo: input.diarioTipo, tenantId: ctx.tenantId, ativo: true },
   });
@@ -2519,7 +2531,25 @@ export async function registarLancamentoContabilistico(
     await exigirPeriodoSemIvaApurado(tx, input.data, ctx.tenantId);
   }
 
-  const numero = await proximoNumeroLancamento(tx, diario.id, periodoLocked.codigo, ctx.tenantId);
+  const contaIdPorCodigo = new Map<string, string>();
+  for (const { contaCodigo } of input.partidas) {
+    if (contaIdPorCodigo.has(contaCodigo)) continue;
+    contaIdPorCodigo.set(contaCodigo, (await resolverContaPorCodigo(tx, contaCodigo, ctx.tenantId)).id);
+  }
+  return { diarioId: diario.id, periodo: periodoLocked, contaIdPorCodigo };
+}
+
+export async function registarLancamentoContabilistico(
+  tx: Prisma.TransactionClient,
+  input: RegistarLancamentoContabilisticoInput,
+  ctx: Ctx,
+  /** De `prepararLancamentoEmTx`, na mesma tx e com a mesma data, diário e contas. */
+  preparado?: LancamentoPreparado,
+): Promise<Lancamento> {
+  exigirOrigemNaoReservada(input.documentoOrigemTipo);
+  const { diarioId, periodo, contaIdPorCodigo } = preparado ?? (await prepararLancamentoEmTx(tx, input, ctx));
+
+  const numero = await proximoNumeroLancamento(tx, diarioId, periodo.codigo, ctx.tenantId);
 
   // Invariante débito=crédito sobre o valor que a coluna Decimal(18,2) vai gravar (#568):
   // arredondar primeiro (ROUND_HALF_UP), verificar depois, gravar exactamente o arredondado.
@@ -2548,20 +2578,21 @@ export async function registarLancamentoContabilistico(
       data: input.data,
       tipo: 'AUTOMATICO',
       origem: input.origem,
-      diarioId: diario.id,
-      periodoId: periodoLocked.id,
+      diarioId,
+      periodoId: periodo.id,
       documentoOrigemId: input.documentoOrigemId,
       documentoOrigemTipo: input.documentoOrigemTipo,
       historico: input.historico,
       valorTotal: totalDebito,
       status: 'LANCADO', // automático → directo para LANCADO
-      periodoFiscal: periodoLocked.codigo, // cópia de periodo.codigo (ADR-0033 §1)
+      periodoFiscal: periodo.codigo, // cópia de periodo.codigo (ADR-0033 §1)
       criadoPorId: ctx.userId,
     },
   });
 
   for (const p of partidas) {
-    const conta = await resolverContaPorCodigo(tx, p.contaCodigo, ctx.tenantId);
+    const contaId = contaIdPorCodigo.get(p.contaCodigo);
+    if (!contaId) throw new Error(`Conta "${p.contaCodigo}" fora do lançamento preparado`);
     const ccId = p.centroCustoCodigo
       ? await resolverCentroCustoPorCodigo(tx, p.centroCustoCodigo, ctx.tenantId)
       : null;
@@ -2569,7 +2600,7 @@ export async function registarLancamentoContabilistico(
       data: {
         tenantId: ctx.tenantId,
         lancamentoId: lancamento.id,
-        contaId: conta.id,
+        contaId,
         centroCustoId: ccId,
         tipo: p.tipo,
         valor: p.valor,
