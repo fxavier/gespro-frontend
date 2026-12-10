@@ -464,7 +464,7 @@ describe('PayrollService.marcarProcessada', () => {
     txMock.folhaPagamento.update.mockResolvedValue({});
     // #751: o recibo calculado com 500,00 de comissões, que continuam a ser o devido
     txMock.payroll.findMany.mockResolvedValue([
-      { id: 'pay-1', proventoComissoes: D(500), colaborador: { email: 'a@demo.mz' } },
+      { id: 'pay-1', proventoComissoes: D(500), colaborador: { codigo: 'COL-1', email: 'a@demo.mz' } },
     ]);
     txMock.user.findMany.mockResolvedValue([{ id: 'user-col-1', email: 'a@demo.mz' }]);
     txMock.comissao.findMany.mockResolvedValue([comissao500(null)]);
@@ -491,12 +491,16 @@ describe('PayrollService.marcarProcessada', () => {
     txMock.folhaPagamento.findFirst.mockResolvedValue(FOLHA_PENDENTE);
     txMock.payroll.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
     txMock.payroll.findMany.mockResolvedValue([
-      { id: 'pay-1', proventoComissoes: D(500), colaborador: { email: 'a@demo.mz' } },
+      { id: 'pay-1', proventoComissoes: D(500), colaborador: { codigo: 'COL-1', email: 'a@demo.mz' } },
     ]);
     txMock.user.findMany.mockResolvedValue([{ id: 'user-col-1', email: 'a@demo.mz' }]);
     txMock.comissao.findMany.mockResolvedValue([]); // a comissão foi entretanto cancelada
 
-    await expect(PayrollService.marcarProcessada('f1', ctx)).rejects.toMatchObject({ code: 'COMISSOES_ALTERADAS' });
+    await expect(PayrollService.marcarProcessada('f1', ctx)).rejects.toMatchObject({
+      code: 'COMISSOES_ALTERADAS',
+      message: expect.stringContaining('COL-1'),
+      details: { payrollIds: ['pay-1'] },
+    });
     expect(registarLancamentoContabilistico).not.toHaveBeenCalled();
     expect(txMock.payroll.updateMany).not.toHaveBeenCalled();
     expect(txMock.folhaPagamento.update).not.toHaveBeenCalled();
