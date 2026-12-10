@@ -6,7 +6,7 @@
  * Tudo numa só `prismaBase.$transaction` — uma falha em qualquer passo não deixa nada (nem NC,
  * nem Venda, nem Fatura, nem Troca, nem números de série gastos):
  *
- *  1. Devolução trancada e relida (APROVADA, com factura).
+ *  1. Devolução trancada e relida (APROVADA, com factura); origem, saldos e séries trancados.
  *  2. NC dos bens devolvidos pelo núcleo `emitirNotaCreditoEmTx` (D 711 / D 44331 / C 411).
  *  3. Entrada de stock do devolvido; Venda de substituição; baixa de stock do substituto.
  *  4. Factura-Recibo (série FATURA_RECIBO, PAGA) pelo núcleo `emitirDocumentoEmTx`, com o
@@ -30,6 +30,8 @@ import type { Ctx } from '@/server/services/types';
 import type { IStockService } from '@/server/services/inventario/stock.interface';
 import type { ICaixaService, IFaturacaoService } from '@/server/services/financas';
 import { exigirEmailConfirmadoParaEmitir } from '@/server/services/financas';
+import { trancarSeriesEmTx } from '@/server/services/financas/faturacao.service';
+import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
 import { TRANSICOES_DEVOLUCAO } from '@/lib/state-machines';
 import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import type { CreateTrocaInput } from '@/lib/validations/vendas';
@@ -39,9 +41,9 @@ import {
   exigirNotaCreditoComCredito,
   lerDevolucaoTrancada,
   notaCreditoDaDevolucaoEmTx,
-  trancarComissoesDaDevolucaoEmTx,
+  trancarOrigemDaDevolucaoEmTx,
 } from './devolucao.service';
-import { linhaDocumentoFiscal } from './venda.service';
+import { linhaDocumentoFiscal, saldosDosItens } from './venda.service';
 
 // ---------------------------------------------------------------------------
 // Tipos de retorno
@@ -130,8 +132,14 @@ export class TrocaService {
         );
       }
 
-      const vendaOriginalId = await trancarComissoesDaDevolucaoEmTx(tx, devolucao, ctx);
+      const vendaOriginalId = await trancarOrigemDaDevolucaoEmTx(tx, devolucao, ctx);
       const agora = new Date();
+      // A NC já lança, e a seguir ainda há stock e três números: tudo o que falta trancar tranca-se
+      // agora — saldos (devolvidos e substituto) e depois séries —, antes do diário (#835).
+      if (input.localizacaoId) {
+        await trancarSaldosStock(tx, saldosDosItens([...devolucao.itens, novoItem], input.localizacaoId), ctx);
+      }
+      await trancarSeriesEmTx(tx, ['VENDA', 'NOTA_CREDITO', 'FATURA_RECIBO', 'TROCA'], ctx, agora);
 
       // 2. NC dos bens devolvidos (ou a que a devolução já traga, se ainda tiver crédito).
       const nc = await notaCreditoDaDevolucaoEmTx(

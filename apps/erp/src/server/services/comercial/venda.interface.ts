@@ -280,7 +280,7 @@ export interface SessaoPOSRow {
 export interface IVendaService {
   /**
    * Cria uma Venda dentro de $transaction:
-   *  - Gera número de série via WS D: proximoNumeroSerie(tx, 'VENDA', ctx)
+   *  - Número de série via WS D, no fim: proximoNumeroSerie(tx, 'VENDA', ctx, dataVenda)
    *  - Para POS (origem=POS):
    *      baixarStock(tx, { produtoId, varianteProdutoId, localizacaoOrigemId, quantidade,
    *                         documentoReferenciaId: vendaId, documentoReferenciaTipo: 'Venda' }, ctx)
