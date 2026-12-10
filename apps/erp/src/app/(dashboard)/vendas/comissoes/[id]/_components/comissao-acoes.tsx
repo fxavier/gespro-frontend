@@ -22,13 +22,15 @@ interface Props {
   status: string;
   podeAprovar: boolean;
   podePagar: boolean;
+  /** Acerto de uma comissão já paga (#751): «pagar» é acertar contas com o vendedor por fora da folha. */
+  acerto: boolean;
 }
 
 /**
  * Avanço da comissão (#131): PENDENTE → «Aprovar», APROVADA → «Marcar como paga». Cada passo é
  * confirmado por AlertDialog (só confirma, não recolhe dados). Pagar não lança na contabilidade.
  */
-export function ComissaoAcoes({ id, status, podeAprovar, podePagar }: Props) {
+export function ComissaoAcoes({ id, status, podeAprovar, podePagar, acerto }: Props) {
   const router = useRouter();
   const [aCorrer, iniciar] = useTransition();
 
@@ -44,12 +46,13 @@ export function ComissaoAcoes({ id, status, podeAprovar, podePagar }: Props) {
         }
       : status === 'APROVADA' && podePagar
         ? {
-            rotulo: 'Marcar como paga',
+            rotulo: acerto ? 'Marcar como regularizado' : 'Marcar como paga',
             aCorrer: 'A registar…',
-            titulo: 'Marcar esta comissão como paga?',
-            descricao:
-              'Regista o pagamento ao vendedor com a data de hoje. Não gera lançamento contabilístico.',
-            sucesso: 'Comissão marcada como paga.',
+            titulo: acerto ? 'Marcar este acerto como regularizado?' : 'Marcar esta comissão como paga?',
+            descricao: acerto
+              ? 'O vendedor acertou este valor fora da folha: deixa de entrar na folha seguinte. Não gera lançamento contabilístico.'
+              : 'Regista o pagamento ao vendedor com a data de hoje. Não gera lançamento contabilístico.',
+            sucesso: acerto ? 'Acerto marcado como regularizado.' : 'Comissão marcada como paga.',
             action: marcarComissaoPaga,
           }
         : null;
