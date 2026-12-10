@@ -23,7 +23,7 @@ europeia do Railway; a latência Maputo↔Amesterdão está **por medir** (ADR-0
 | `keycloak-db` | Postgres gerido próprio do Keycloak, com PITR | rede privada | `servicos.ts` |
 | `keycloak-borda` | Caddy 2.11: só deixa passar `/realms/gespro/*` e `/resources/*` (ADR-0012 §4) | `auth.gespro.mz` | `servicos.ts` |
 | `valkey` | `valkey/valkey:8.1.10-alpine`, sem persistência nem palavra-passe | rede privada | `servicos.ts` |
-| `cron-<rota>` ×5 | `alpine` + `curl`; chama `/api/cron/<rota>` por `erp.railway.internal` e termina (`restartPolicyType: NEVER`) | — | `servicos.ts` (`ROTAS_CRON`) |
+| `cron-<rota>` ×6 | `alpine` + `curl`; chama `/api/cron/<rota>` por `erp.railway.internal` e termina (`restartPolicyType: NEVER`) | — | `servicos.ts` (`ROTAS_CRON`) |
 
 **Documentos fora do Railway.** Os Railway Buckets não têm versionamento, Object Lock nem ciclo de
 vida; anexos e PDF fiscais vão para um **bucket S3 da AWS na UE** provisionado por
@@ -135,8 +135,9 @@ Contrato inalterado entre ambientes ([runbook](../runbooks/agendador.md)): `GET`
 | 03:10 | `expirar-registos-nao-verificados` | Expurgo de registos sem e-mail confirmado (> 7 dias) |
 | 03:15 | `reconciliar-identidades` | Keycloak ↔ `User`: reporta, não repara |
 | 03:30 | `transporte-alertas` | Estado dos documentos de frota e notificações |
+| a cada 15 min | `despachar-notificacoes` | Reenvio dos e-mails de notificação por entregar (#758) |
 
-Local: um contentor `cron` com `crond`. Railway: **cinco serviços** `cron-<rota>` (um horário por
+Local: um contentor `cron` com `crond`. Railway: **seis serviços** `cron-<rota>` (um horário por
 serviço); o `chamar.sh` faz o pedido e, **só com 2xx**, bate em `CRON_HEARTBEAT_URL`. Limites: o
 horário pode variar alguns minutos; sem tranca para corridas sobrepostas (#572).
 

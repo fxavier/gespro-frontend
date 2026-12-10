@@ -45,7 +45,7 @@ Ordem por pedido: `requestId` (UUID v4) e rota normalizada (`/api/faturacao/[id]
 **`x-request-id`** em todas as respostas, erros incluídos.
 
 `withCron(handler)` (`src/lib/api/with-cron.ts`) é `withApi({ public: true })` mais a verificação de
-`Authorization: Bearer <CRON_SECRET>`. As cinco rotas `/api/cron/*` usam-no (#186).
+`Authorization: Bearer <CRON_SECRET>`. As seis rotas `/api/cron/*` usam-no (#186).
 
 ### 1.3 Envelopes
 
@@ -170,6 +170,7 @@ Gerado a partir do código (`grep` dos `export const <MÉTODO>` e das opções d
 | GET | `/api/cron/expirar-trials` | `CRON_SECRET` | — | — | Ciclo de vida das subscrições |
 | GET | `/api/cron/reconciliar-identidades` | `CRON_SECRET` | — | — | Divergências Keycloak ↔ `User` (só reporta) |
 | GET | `/api/cron/transporte-alertas` | `CRON_SECRET` | — | — | Estado dos documentos de frota + notificações |
+| GET | `/api/cron/despachar-notificacoes` | `CRON_SECRET` | — | — | Reenvio dos e-mails de notificação por entregar (#758) |
 | GET | `/api/documentos/[id]/download` | sessão · leitura do recurso (dinâmica) | — | ✓ | 302 para URL assinada (300 s) |
 | PUT, GET | `/api/documentos/local/[...key]` | sessão · escrita do recurso no PUT (só `STORAGE_DRIVER=local`) | — | GET | Armazenamento local (dev/CI) |
 | POST | `/api/documentos/presign` | sessão · escrita do recurso (dinâmica) | `presignLimiter` | ✗ | Assina upload directo |
@@ -237,6 +238,7 @@ Contrato (detalhe operacional no [runbook do agendador](../runbooks/agendador.md
 | `expirar-registos-nao-verificados` | `10 3 * * *` | Expurga, em Postgres e no Keycloak, tenants registados há > 7 dias sem e-mail confirmado (ADR-0016) | `elegiveisEncontrados, expurgados, falhas` |
 | `reconciliar-identidades` | `15 3 * * *` | Compara utilizadores do realm `gespro` com `User`; **reporta, nunca repara** (ADR-0013 §3). `localSemKeycloak > 0` = utilizadores que não conseguem entrar | `keycloakSemLocal, localSemKeycloak, sinteticosIgnorados, totalKeycloak, totalLocal, alerta` |
 | `transporte-alertas` | `30 3 * * *` | Recalcula `VALIDO`/`PROXIMO_EXPIRAR`/`EXPIRADO` dos documentos de viatura e motorista e notifica quem tem `transporte:viatura:listar`. Os e-mails saem depois da resposta. Se algum tenant falhar, os outros correm e a resposta é 500 `ERRO_INTERNO` **com** `data` (#755) | `tenants, nErro, totalViaturasActualizadas, totalMotoristasActualizados, totalNotificacoesEmitidas, resultados[]` (+ aliases obsoletos `…Motoistas…`, #201) |
+| `despachar-notificacoes` | `*/15 * * * *` | Reenvia e-mails de notificação por entregar: `PENDENTE` sem reserva há > 10 min ou com a reserva (30 min) expirada, e `FALHA` com espera vencida e < 5 tentativas. Reserva atómica (`FOR UPDATE SKIP LOCKED`); os e-mails saem antes da resposta, até 500 por corrida. 500 se algum desfecho ficou por gravar (#758) | `reservadas, enviadas, falhadas, porRegistar` |
 
 Os horários são a fonte única `infra/local/cron/crontab`, espelhada em `ROTAS_CRON`
 (`infra/railway/servicos.ts`) — um serviço `cron-<rota>` por rota em produção (ver
