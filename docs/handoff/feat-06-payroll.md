@@ -225,8 +225,9 @@ A migração não escreve dados. Ficam três casos, a decidir por empresa:
      AND p.status IN ('PROCESSADO', 'PAGO');
    ```
 
-   Quando `soma_no_recibo` é igual a `proventoComissoes`, o recibo pagou-as. Se for diferente, alguma foi aprovada depois
-   da folha, ou cancelada: decide uma pessoa. A consulta também devolve comissões aprovadas tarde, já depois da migração.
+   Corre-se **uma vez, antes de marcar qualquer comissão como paga**: cada marcação muda a soma, e uma comissão aprovada
+   tarde pode fazê-la bater por acaso. `soma_no_recibo` igual a `proventoComissoes` é um indício de que o recibo as pagou;
+   confirma-se no recibo. Se for diferente, alguma foi aprovada depois da folha, ou cancelada: decide uma pessoa. A consulta também devolve comissões aprovadas tarde, já depois da migração.
 2. **Folha `PROCESSADO` no momento do deploy.** Paga depois, deixa as comissões `APROVADA`, no caso 1. De preferência,
    pagar as folhas processadas e tratar as comissões pelo contorno acima; ou cancelar a folha e processá-la de novo
    **antes** de a pagar, o que liga as comissões ao recibo (exige o período do mês aberto).

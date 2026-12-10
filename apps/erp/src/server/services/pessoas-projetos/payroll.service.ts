@@ -1302,7 +1302,7 @@ export const PayrollService = {
             salarioBruto: true,
             salarioLiquido: true,
             status: true,
-            colaborador: { select: { nome: true } },
+            colaborador: { select: { codigo: true, nome: true } },
           },
         }),
       { cursor: filter.cursor, take: filter.take, orderBy: [{ anoReferencia: 'desc' }, { mesReferencia: 'desc' }, { createdAt: 'desc' }] },
