@@ -1,7 +1,33 @@
 import 'server-only';
 import { AppError } from '@/lib/errors';
-import { getObjectStorage } from '@/lib/storage/objeto';
+import { getObjectStorage, keyParaUrlRef } from '@/lib/storage/objeto';
+import { prismaBase } from '@/server/db/client';
 import { logger } from '@/server/observability/logger';
+import type { Ctx } from '@/server/services/types';
+
+/**
+ * Outro registo de pessoas ainda usa este ficheiro? Pergunta-se antes de apagar (#750): `url`,
+ * `cvUrl` e `fotoUrl` são escritos pelo cliente, e nada impede dois registos de apontarem para a
+ * mesma key. O ficheiro sai com o último que o usa.
+ *
+ * `prismaBase` de propósito: a foto de um colaborador arquivado também conta.
+ * ponytail: sem tranca — uma referência criada entre esta leitura e o apagamento fica sem ficheiro;
+ * para a fechar, as referências passavam a uma tabela com FK.
+ */
+export async function ficheiroUsadoPorOutro(key: string, registoId: string, ctx: Ctx): Promise<boolean> {
+  const { tenantId } = ctx;
+  const refs = { in: [key, keyParaUrlRef(key)] };
+  const select = { id: true } as const;
+  const usos = await Promise.all([
+    prismaBase.documentoColaborador.findFirst({
+      where: { tenantId, deletedAt: null, id: { not: registoId }, OR: [{ storageKey: key }, { url: refs }] },
+      select,
+    }),
+    prismaBase.candidato.findFirst({ where: { tenantId, id: { not: registoId }, cvUrl: refs }, select }),
+    prismaBase.colaborador.findFirst({ where: { tenantId, fotoUrl: refs }, select }),
+  ]);
+  return usos.some(Boolean);
+}
 
 /**
  * Apaga do armazenamento um ficheiro com dados pessoais (#750) — ANTES da escrita na base.

@@ -72,7 +72,7 @@ tarde. Só está feito quando a aplicação o confirma. O erro fica no log como 
 | Bucket réplica | A mesma versão. O marcador replica; a purga de uma versão **não** | Igual |
 | Cópias de segurança e WAL | A base inteira, tal como estava antes da eliminação | Até saírem da janela de recuperação. Em produção, a do plano do Railway **[HUMANO: confirmar, ADR-0050 D3]**. O arquivo de WAL local não tem retenção: cresce até alguém o podar |
 | `AuditLog` | Da eliminação: quem, quando, o id e contagens. Nada do candidato | Append-only (ADR-0015, adenda). Sem expurgo por prazo |
-| `AuditLog` de `Colaborador` | Criar ou editar uma ficha, incluindo a admissão de um candidato, copia o estado da ficha. São redigidos BI, NUIT, NISS, NIB, titular da conta, salário e subsídios. **Ficam em claro** nome, e-mail, telefones, morada, data de nascimento, contacto de emergência e observações | Idem |
+| `AuditLog` de `Colaborador` | Criar ou editar uma ficha copia o estado da ficha; a admissão de um candidato grava só o id, mas a primeira edição depois dela já copia tudo. São redigidos BI, NUIT, NISS, NIB, titular da conta, salário e subsídios. **Ficam em claro** nome, e-mail, telefones, morada, data de nascimento, contacto de emergência e observações | Idem |
 | Logs da aplicação | Ids. Os erros de remoção não escrevem a chave, que traz o nome do ficheiro | Retenção do destino dos logs **[HUMANO]** |
 | Fora do sistema | E-mails, exportações e ficheiros descarregados | **[HUMANO]** O cliente trata |
 

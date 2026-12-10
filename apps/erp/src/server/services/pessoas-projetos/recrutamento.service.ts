@@ -4,7 +4,7 @@ import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { recursoDaKey, urlRefParaKey } from '@/lib/storage/objeto';
 import { RECURSOS_DOCUMENTO } from '@/lib/storage/documento-config';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
-import { apagarFicheiroPessoal } from './ficheiro-pessoal';
+import { apagarFicheiroPessoal, ficheiroUsadoPorOutro } from './ficheiro-pessoal';
 import { transitar } from './rh.service';
 import { TRANSICOES_VAGA, TRANSICOES_CANDIDATURA, calcularMidpoint, candidaturaAdmissivel } from '@/lib/state-machines';
 import type { Ctx, TxClient } from '@/server/services/types';
@@ -234,21 +234,15 @@ async function trancarCandidatoComDados(tx: TxClient, candidatoId: string, ctx: 
 /**
  * A key do CV, se for um ficheiro que a eliminação do candidato pode apagar; senão `null`.
  * O `cvUrl` é escrito pelo cliente: uma ligação externa, a key de outra empresa, o ficheiro de
- * outro módulo (um PDF do encerramento, por exemplo) e um documento que está na ficha de um
- * colaborador não se apagam por aqui.
+ * outro módulo (um PDF do encerramento, por exemplo) e um ficheiro que outro candidato ou a ficha de
+ * um colaborador ainda usa não se apagam por aqui.
  */
-async function keyDoCvApagavel(cvUrl: string | null, ctx: Ctx): Promise<string | null> {
+async function keyDoCvApagavel(candidatoId: string, cvUrl: string | null, ctx: Ctx): Promise<string | null> {
   const key = cvUrl ? urlRefParaKey(cvUrl) : null;
   const recurso = key ? recursoDaKey(key, ctx.tenantId) : null;
-  if (!key || !recurso || key.split('/').includes('..')) return null;
-  if (recurso !== 'colaborador') {
-    return (RECURSOS_DOCUMENTO as readonly string[]).includes(recurso) ? null : key;
-  }
-  const naFicha = await prisma.documentoColaborador.findFirst({
-    where: { tenantId: ctx.tenantId, storageKey: key, deletedAt: null },
-    select: { id: true },
-  });
-  return naFicha ? null : key;
+  if (!key || !recurso) return null;
+  const deOutroModulo = recurso !== 'colaborador' && (RECURSOS_DOCUMENTO as readonly string[]).includes(recurso);
+  return deOutroModulo || (await ficheiroUsadoPorOutro(key, candidatoId, ctx)) ? null : key;
 }
 
 /** O que aconteceu ao CV: não havia; foi apagado; a ligação saiu mas o ficheiro não é nosso para apagar. */
@@ -327,7 +321,7 @@ export const CandidatoService = {
     if (!candidato) throw new NotFoundError('Candidato não encontrado');
     if (candidato.anonimizadoEm) throw candidatoAnonimizado();
 
-    const key = await keyDoCvApagavel(candidato.cvUrl, ctx);
+    const key = await keyDoCvApagavel(id, candidato.cvUrl, ctx);
     if (key) {
       await apagarFicheiroPessoal(
         key,

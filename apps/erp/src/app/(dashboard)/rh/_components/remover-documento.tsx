@@ -38,7 +38,7 @@ export function RemoverDocumento({ documentoId, nome }: { documentoId: string; n
         return;
       }
       if (r.data.ficheiroApagado) toast.success('Documento removido.');
-      else toast.warning('Documento retirado da lista. O ficheiro está fora do armazenamento do colaborador e não foi apagado.');
+      else toast.warning('Documento retirado da lista. O ficheiro não foi apagado: é externo ou pertence a outro registo.');
       setAberto(false);
       router.refresh();
     });

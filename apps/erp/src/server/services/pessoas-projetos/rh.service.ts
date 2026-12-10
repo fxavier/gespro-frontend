@@ -6,7 +6,7 @@ import { paginate } from '@/server/db/paginate';
 import type { Ctx } from '@/server/services/types';
 import { keyDoRecurso, prefixoTenant, urlRefParaKey } from '@/lib/storage/objeto';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
-import { apagarFicheiroPessoal } from './ficheiro-pessoal';
+import { apagarFicheiroPessoal, ficheiroUsadoPorOutro } from './ficheiro-pessoal';
 import {
   TRANSICOES_COLABORADOR,
   TRANSICOES_SOLICITACAO_FERIAS,
@@ -331,8 +331,8 @@ export const ColaboradorService = {
    * #750 — remove o documento e apaga o ficheiro (armazenamento primeiro: `apagarFicheiroPessoal`).
    * Não exige o colaborador activo: os documentos de um ex-colaborador também se removem.
    *
-   * `ficheiroApagado: false` quando não há ficheiro nosso para apagar — uma ligação externa, ou uma
-   * key fora da pasta do colaborador, em que nunca se toca. O trilho leva o id, o tipo e o
+   * `ficheiroApagado: false` quando não há ficheiro nosso para apagar — uma ligação externa, uma
+   * key fora da pasta do colaborador, ou um ficheiro que outro registo ainda usa. O trilho leva o id, o tipo e o
    * colaborador, sem o nome do ficheiro: o `AuditLog` é append-only e nada lá se apaga depois.
    */
   async removerDocumento(documentoId: string, ctx: Ctx): Promise<{ ficheiroApagado: boolean }> {
@@ -344,7 +344,9 @@ export const ColaboradorService = {
 
     const key = doc.storageKey ?? urlRefParaKey(doc.url);
     const ficheiroApagado =
-      !!key && keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'colaborador', recursoId: doc.colaboradorId });
+      !!key &&
+      keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'colaborador', recursoId: doc.colaboradorId }) &&
+      !(await ficheiroUsadoPorOutro(key, doc.id, ctx));
     if (ficheiroApagado) {
       await apagarFicheiroPessoal(
         key,
