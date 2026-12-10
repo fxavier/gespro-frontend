@@ -36,12 +36,6 @@ import { EmitirFaturaFormSchema } from '@/lib/validations/faturacao';
 type FormInput = z.input<typeof EmitirFaturaFormSchema>;
 type FormValues = z.output<typeof EmitirFaturaFormSchema>;
 
-const MOEDAS = [
-  { value: 'MZN', label: 'MZN — Metical' },
-  { value: 'USD', label: 'USD — Dólar' },
-  { value: 'EUR', label: 'EUR — Euro' },
-] as const;
-
 /** Vazio é «em falta» (a mensagem é a do schema), não zero nem NaN. */
 const numerico = { setValueAs: (v: unknown) => (v === '' ? undefined : Number(v)) };
 
@@ -98,7 +92,6 @@ export function NovaFaturaForm({ clientesIniciais, hoje, vencimento }: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: 'linhas' });
   const linhas = useWatch({ control, name: 'linhas' }) ?? [];
   const clienteId = useWatch({ control, name: 'clienteId' });
-  const moeda = useWatch({ control, name: 'moeda' }) ?? 'MZN';
 
   // Live totals — linhas com taxa inválida são ignoradas (erro do campo aparece)
   const { base: _subtotal, iva: _iva, total: _total } = calcularTotais(
@@ -113,7 +106,7 @@ export function NovaFaturaForm({ clientesIniciais, hoje, vencimento }: Props) {
   );
   const totais = { subtotal: _subtotal, iva: _iva, total: _total };
 
-  const fmt = new Intl.NumberFormat('pt-MZ', { style: 'currency', currency: moeda });
+  const fmt = new Intl.NumberFormat('pt-MZ', { style: 'currency', currency: 'MZN' });
 
   // `root` é o erro do array no cliente; `message`, o que o servidor devolve para «linhas».
   const erroLinhas = errors.linhas?.root?.message ?? errors.linhas?.message;
@@ -181,20 +174,6 @@ export function NovaFaturaForm({ clientesIniciais, hoje, vencimento }: Props) {
               {errors.clienteId && (
                 <p className="text-sm text-destructive">{errors.clienteId.message}</p>
               )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="moeda">Moeda</Label>
-              <Select value={moeda} onValueChange={(v) => setValue('moeda', v, { shouldDirty: true, shouldValidate: true })}>
-                <SelectTrigger id="moeda">
-                  <SelectValue>{MOEDAS.find((m) => m.value === moeda)?.label}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {MOEDAS.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {errors.moeda && <p className="text-sm text-destructive">{errors.moeda.message}</p>}
             </div>
           </div>
 
