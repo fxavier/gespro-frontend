@@ -66,6 +66,8 @@ exemplo, restaurar para um instante anterior a uma migração destrutiva):
    parar a pilha, substituir o conteúdo de `gespro-pgdata` pelo PGDATA restaurado,
    subir de novo.
 8. Registar o ensaio/incidente em `docs/runbooks/ensaio-restauro.md`.
+9. **Repetir as eliminações de dados pessoais** posteriores ao instante restaurado: o restauro
+   trouxe-as de volta ([purga-dados-pessoais](./purga-dados-pessoais.md) §5).
 
 ## Cenários (ADR-0020 §4, tradução local)
 
@@ -118,8 +120,9 @@ plano pede, não que a AWS o aceita).
 - **Purgar um objecto bloqueado** (pedido de apagamento de dados pessoais,
   ficheiro carregado por engano): só uma role de emergência com
   `s3:BypassGovernanceRetention` + `s3:DeleteObjectVersion`, com
-  `--bypass-governance-retention`, nos **dois** buckets; o acto fica no CloudTrail
-  e é registado no relatório do pedido. Essa role não é criada pelo IaC.
+  `--bypass-governance-retention`, nos **dois** buckets. Essa role não é criada pelo
+  IaC, nem o trilho do CloudTrail com eventos de dados que regista o acto.
+  Procedimento: [purga-dados-pessoais](./purga-dados-pessoais.md).
 - **Checksum nas escritas**: o S3 exige um checksum (`Content-MD5`/`x-amz-checksum-*`)
   nas escritas para um bucket com retenção por omissão. O `PutObject` do SDK v3 da
   app envia CRC32 por omissão; o **upload do browser por POST assinado** (#430)

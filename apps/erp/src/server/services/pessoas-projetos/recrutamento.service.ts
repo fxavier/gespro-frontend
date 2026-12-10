@@ -1,9 +1,13 @@
 import 'server-only';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
+import { recursoDaKey, urlRefParaKey } from '@/lib/storage/objeto';
+import { RECURSOS_DOCUMENTO } from '@/lib/storage/documento-config';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
+import { apagarFicheiroPessoal, ficheiroUsadoPorOutro } from './ficheiro-pessoal';
 import { transitar } from './rh.service';
 import { TRANSICOES_VAGA, TRANSICOES_CANDIDATURA, calcularMidpoint, candidaturaAdmissivel } from '@/lib/state-machines';
-import type { Ctx } from '@/server/services/types';
+import type { Ctx, TxClient } from '@/server/services/types';
 import type {
   VagaInput,
   UpdateVagaInput,
@@ -174,7 +178,7 @@ export const VagaService = {
       include: {
         candidaturas: {
           include: {
-            candidato: { select: { id: true, nome: true, email: true } },
+            candidato: { select: { id: true, nome: true, email: true, anonimizadoEm: true } },
             entrevistas: { orderBy: { dataHora: 'desc' }, take: 1, select: { id: true, tipo: true, dataHora: true, avaliacao: true, recomendaAvancar: true } },
           },
           orderBy: [{ etapa: 'asc' }, { posicao: 'asc' }],
@@ -206,6 +210,43 @@ export const VagaService = {
 // ─────────────────────────────────────────────────────────────────────────────
 // CandidatoService
 // ─────────────────────────────────────────────────────────────────────────────
+
+const candidatoAnonimizado = () =>
+  new BusinessRuleError(
+    'CANDIDATO_ANONIMIZADO',
+    'Os dados deste candidato foram eliminados. Se a pessoa voltar a candidatar-se, registe um candidato novo.',
+  );
+
+/**
+ * #750 — segura o candidato (`FOR SHARE`) e recusa se os dados já foram eliminados. Toda a escrita
+ * que possa pôr dados pessoais numa candidatura chama isto na sua tx, antes de escrever: sem a
+ * tranca, uma nota gravada ao mesmo tempo que a anonimização sobrevivia-lhe.
+ * Ordem das trancas: `Candidato` → `Candidatura` → `Vaga`.
+ */
+async function trancarCandidatoComDados(tx: TxClient, candidatoId: string, ctx: Ctx): Promise<void> {
+  const [c] = await tx.$queryRaw<{ anonimizadoEm: Date | null }[]>(
+    Prisma.sql`SELECT "anonimizadoEm" FROM "Candidato" WHERE id = ${candidatoId} AND "tenantId" = ${ctx.tenantId} FOR SHARE`,
+  );
+  if (!c) throw new NotFoundError('Candidato não encontrado');
+  if (c.anonimizadoEm) throw candidatoAnonimizado();
+}
+
+/**
+ * A key do CV, se for um ficheiro que a eliminação do candidato pode apagar; senão `null`.
+ * O `cvUrl` é escrito pelo cliente: uma ligação externa, a key de outra empresa, o ficheiro de
+ * outro módulo (um PDF do encerramento, por exemplo) e um ficheiro que outro candidato ou a ficha de
+ * um colaborador ainda usa não se apagam por aqui.
+ */
+async function keyDoCvApagavel(candidatoId: string, cvUrl: string | null, ctx: Ctx): Promise<string | null> {
+  const key = cvUrl ? urlRefParaKey(cvUrl) : null;
+  const recurso = key ? recursoDaKey(key, ctx.tenantId) : null;
+  if (!key || !recurso) return null;
+  const deOutroModulo = recurso !== 'colaborador' && (RECURSOS_DOCUMENTO as readonly string[]).includes(recurso);
+  return deOutroModulo || (await ficheiroUsadoPorOutro(key, candidatoId, ctx)) ? null : key;
+}
+
+/** O que aconteceu ao CV: não havia; foi apagado; a ligação saiu mas o ficheiro não é nosso para apagar. */
+export type DestinoCv = 'SEM_CV' | 'APAGADO' | 'NAO_APAGADO';
 
 export const CandidatoService = {
   async criar(input: CandidatoInput, ctx: Ctx): Promise<{ id: string }> {
@@ -242,8 +283,8 @@ export const CandidatoService = {
     });
     if (!candidato || candidato.tenantId !== ctx.tenantId) throw new NotFoundError('Candidato não encontrado');
 
-    await prisma.candidato.update({
-      where: { id },
+    const { count } = await prisma.candidato.updateMany({
+      where: { id, tenantId: ctx.tenantId, anonimizadoEm: null },
       data: {
         nome: input.nome,
         email: input.email,
@@ -255,6 +296,112 @@ export const CandidatoService = {
         observacoes: input.observacoes ?? undefined,
       },
     });
+    if (count === 0) throw candidatoAnonimizado();
+  },
+
+  /**
+   * #750 — elimina os dados pessoais do candidato. Irreversível.
+   *
+   * Anonimiza em vez de apagar a linha: as candidaturas ficam, sem a pessoa, para as contagens da
+   * vaga não mudarem e para a ligação `Candidatura.colaboradorId` de um admitido não se partir (o
+   * colaborador não é tocado). O email passa a um marcador único, o que liberta o endereço.
+   *
+   * Sai: nome, contactos, BI, NUIT, CV, LinkedIn e observações; fonte, pretensão, nota de triagem e
+   * motivo de rejeição; as notas do histórico; as entrevistas inteiras, que são apreciações da pessoa.
+   * Uma candidatura em curso passa a DESISTIU — não há a quem continuar o processo.
+   *
+   * O trilho é escrito aqui, à mão e só com contagens. `Candidato` está fora de `AUDIT_MODELS` de
+   * propósito: a extensão copiava o estado anterior para um `AuditLog` que não se apaga.
+   */
+  async anonimizar(id: string, ctx: Ctx): Promise<{ cv: DestinoCv }> {
+    const candidato = await prisma.candidato.findFirst({
+      where: { id, tenantId: ctx.tenantId },
+      select: { cvUrl: true, anonimizadoEm: true },
+    });
+    if (!candidato) throw new NotFoundError('Candidato não encontrado');
+    if (candidato.anonimizadoEm) throw candidatoAnonimizado();
+
+    const key = await keyDoCvApagavel(id, candidato.cvUrl, ctx);
+    if (key) {
+      await apagarFicheiroPessoal(
+        key,
+        { entidade: 'Candidato', id },
+        'Não foi possível apagar o CV no armazenamento. Os dados do candidato não foram eliminados; tente novamente.',
+      );
+    }
+    const cv: DestinoCv = key ? 'APAGADO' : candidato.cvUrl ? 'NAO_APAGADO' : 'SEM_CV';
+
+    await prisma.$transaction(async (tx) => {
+      const [actual] = await tx.$queryRaw<{ cvUrl: string | null; anonimizadoEm: Date | null }[]>(
+        Prisma.sql`SELECT "cvUrl", "anonimizadoEm" FROM "Candidato" WHERE id = ${id} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`,
+      );
+      if (!actual) throw new NotFoundError('Candidato não encontrado');
+      if (actual.anonimizadoEm) throw candidatoAnonimizado();
+      // Trocaram o CV entretanto: o novo ainda está no armazenamento. Repetir apaga-o.
+      if (actual.cvUrl !== candidato.cvUrl) {
+        throw new BusinessRuleError(
+          'CANDIDATO_ALTERADO',
+          'O CV do candidato foi alterado entretanto. Os dados não foram eliminados; tente novamente.',
+        );
+      }
+
+      const anonimizadoEm = new Date();
+      const candidaturas = await tx.candidatura.findMany({
+        where: { tenantId: ctx.tenantId, candidatoId: id },
+        select: { id: true, etapa: true },
+      });
+      const daPessoa = { tenantId: ctx.tenantId, candidaturaId: { in: candidaturas.map((c) => c.id) } };
+
+      await tx.candidato.update({
+        where: { id, tenantId: ctx.tenantId },
+        data: {
+          nome: 'Candidato anonimizado',
+          email: `anonimizado-${id}@anonimizado.invalid`,
+          telefone: '',
+          bi: null,
+          nuit: null,
+          cvUrl: null,
+          linkedinUrl: null,
+          observacoes: null,
+          anonimizadoEm,
+        },
+      });
+      await tx.candidatura.updateMany({
+        where: { tenantId: ctx.tenantId, candidatoId: id },
+        data: { fonte: null, pretensaoSalarial: null, notaTriagem: null, motivoRejeicao: null },
+      });
+      const entrevistas = await tx.entrevista.deleteMany({ where: daPessoa });
+      await tx.historicoCandidatura.updateMany({ where: daPessoa, data: { notas: null } });
+
+      const emCurso = candidaturas.filter((c) => (TRANSICOES_CANDIDATURA[c.etapa] ?? []).includes('DESISTIU'));
+      await tx.candidatura.updateMany({
+        where: { tenantId: ctx.tenantId, id: { in: emCurso.map((c) => c.id) } },
+        data: { etapa: 'DESISTIU' },
+      });
+      await tx.historicoCandidatura.createMany({
+        data: emCurso.map((c) => ({
+          tenantId: ctx.tenantId,
+          candidaturaId: c.id,
+          etapaAnterior: c.etapa,
+          etapaNova: 'DESISTIU' as const,
+          responsavelId: ctx.userId,
+          notas: 'Dados pessoais do candidato eliminados',
+        })),
+      });
+
+      await registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'Candidato',
+          entidadeId: id,
+          accao: 'UPDATE',
+          depois: { anonimizadoEm, candidaturas: candidaturas.length, entrevistasApagadas: entrevistas.count, cv },
+          operacao: 'ANONIMIZAR',
+        },
+        ctx,
+      );
+    });
+    return { cv };
   },
 
   async listar(filter: FilterCandidatoInput, ctx: Ctx) {
@@ -262,6 +409,7 @@ export const CandidatoService = {
 
     const where: Prisma.CandidatoWhereInput = {
       tenantId: ctx.tenantId,
+      anonimizadoEm: null,
       ...(q ? {
         OR: [
           { nome: { contains: q, mode: 'insensitive' } },
@@ -362,33 +510,36 @@ export const CandidaturaService = {
 
     const posicao = calcularMidpoint(ultima?.posicao ?? null, null);
 
-    const candidatura = await prisma.candidatura.create({
-      data: {
-        tenantId: ctx.tenantId,
-        vagaId: input.vagaId,
-        candidatoId: input.candidatoId,
-        fonte: input.fonte ?? null,
-        pretensaoSalarial: input.pretensaoSalarial != null ? new Prisma.Decimal(input.pretensaoSalarial) : null,
-        notaTriagem: input.notaTriagem != null ? new Prisma.Decimal(input.notaTriagem) : null,
-        posicao,
-        etapa: 'RECEBIDA',
-      },
-      select: { id: true },
-    });
+    return prisma.$transaction(async (tx) => {
+      await trancarCandidatoComDados(tx, input.candidatoId, ctx);
+      const candidatura = await tx.candidatura.create({
+        data: {
+          tenantId: ctx.tenantId,
+          vagaId: input.vagaId,
+          candidatoId: input.candidatoId,
+          fonte: input.fonte ?? null,
+          pretensaoSalarial: input.pretensaoSalarial != null ? new Prisma.Decimal(input.pretensaoSalarial) : null,
+          notaTriagem: input.notaTriagem != null ? new Prisma.Decimal(input.notaTriagem) : null,
+          posicao,
+          etapa: 'RECEBIDA',
+        },
+        select: { id: true },
+      });
 
-    // Histórico inicial
-    await prisma.historicoCandidatura.create({
-      data: {
-        tenantId: ctx.tenantId,
-        candidaturaId: candidatura.id,
-        etapaAnterior: null,
-        etapaNova: 'RECEBIDA',
-        responsavelId: ctx.userId,
-        notas: 'Candidatura recebida',
-      },
-    });
+      // Histórico inicial
+      await tx.historicoCandidatura.create({
+        data: {
+          tenantId: ctx.tenantId,
+          candidaturaId: candidatura.id,
+          etapaAnterior: null,
+          etapaNova: 'RECEBIDA',
+          responsavelId: ctx.userId,
+          notas: 'Candidatura recebida',
+        },
+      });
 
-    return candidatura;
+      return candidatura;
+    });
   },
 
   /**
@@ -398,7 +549,7 @@ export const CandidaturaService = {
   async moverEtapa(input: MoverEtapaInput, ctx: Ctx): Promise<void> {
     const candidatura = await prisma.candidatura.findUnique({
       where: { id: input.candidaturaId },
-      select: { id: true, tenantId: true, etapa: true, vagaId: true },
+      select: { id: true, tenantId: true, etapa: true, vagaId: true, candidatoId: true },
     });
     if (!candidatura || candidatura.tenantId !== ctx.tenantId) {
       throw new NotFoundError('Candidatura não encontrada');
@@ -420,6 +571,7 @@ export const CandidaturaService = {
     const posicao = calcularMidpoint(ultima?.posicao ?? null, null);
 
     await prisma.$transaction(async (tx) => {
+      await trancarCandidatoComDados(tx, candidatura.candidatoId, ctx);
       await tx.candidatura.update({
         where: { id: input.candidaturaId },
         data: {
@@ -449,7 +601,7 @@ export const CandidaturaService = {
   async moverPosicaoKanban(input: MoverPosicaoKanbanInput, ctx: Ctx): Promise<void> {
     const candidatura = await prisma.candidatura.findUnique({
       where: { id: input.candidaturaId },
-      select: { id: true, tenantId: true, etapa: true },
+      select: { id: true, tenantId: true, etapa: true, candidatoId: true },
     });
     if (!candidatura || candidatura.tenantId !== ctx.tenantId) {
       throw new NotFoundError('Candidatura não encontrada');
@@ -461,6 +613,7 @@ export const CandidaturaService = {
     }
 
     await prisma.$transaction(async (tx) => {
+      await trancarCandidatoComDados(tx, candidatura.candidatoId, ctx);
       await tx.candidatura.update({
         where: { id: input.candidaturaId },
         data: {
@@ -491,27 +644,28 @@ export const CandidaturaService = {
   async registarEntrevista(input: EntrevistaInput, ctx: Ctx): Promise<{ id: string }> {
     const candidatura = await prisma.candidatura.findUnique({
       where: { id: input.candidaturaId },
-      select: { id: true, tenantId: true },
+      select: { id: true, tenantId: true, candidatoId: true },
     });
     if (!candidatura || candidatura.tenantId !== ctx.tenantId) {
       throw new NotFoundError('Candidatura não encontrada');
     }
 
-    const entrevista = await prisma.entrevista.create({
-      data: {
-        tenantId: ctx.tenantId,
-        candidaturaId: input.candidaturaId,
-        tipo: input.tipo,
-        dataHora: input.dataHora,
-        entrevistadores: input.entrevistadores,
-        avaliacao: input.avaliacao != null ? new Prisma.Decimal(input.avaliacao) : null,
-        parecer: input.parecer ?? null,
-        recomendaAvancar: input.recomendaAvancar ?? null,
-      },
-      select: { id: true },
+    return prisma.$transaction(async (tx) => {
+      await trancarCandidatoComDados(tx, candidatura.candidatoId, ctx);
+      return tx.entrevista.create({
+        data: {
+          tenantId: ctx.tenantId,
+          candidaturaId: input.candidaturaId,
+          tipo: input.tipo,
+          dataHora: input.dataHora,
+          entrevistadores: input.entrevistadores,
+          avaliacao: input.avaliacao != null ? new Prisma.Decimal(input.avaliacao) : null,
+          parecer: input.parecer ?? null,
+          recomendaAvancar: input.recomendaAvancar ?? null,
+        },
+        select: { id: true },
+      });
     });
-
-    return entrevista;
   },
 
   /**
@@ -572,6 +726,8 @@ export const CandidaturaService = {
     if (colabCodigo) throw new BusinessRuleError('COLABORADOR_CODIGO_DUPLICADO', `Já existe um colaborador com o código '${input.codigo}'`);
 
     const result = await prisma.$transaction(async (tx) => {
+      await trancarCandidatoComDados(tx, candidatura.candidato.id, ctx);
+
       // 1. Criar Colaborador
       const colaborador = await tx.colaborador.create({
         data: {

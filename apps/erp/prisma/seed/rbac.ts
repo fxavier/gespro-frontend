@@ -244,6 +244,8 @@ export const PERMISSIONS: { code: string; descricao: string }[] = [
   { code: 'rh:recrutamento:vagas:update',          descricao: 'Actualizar/transitar estado de vaga' },
   { code: 'rh:recrutamento:candidatos:create',     descricao: 'Registar novo candidato' },
   { code: 'rh:recrutamento:candidatos:update',     descricao: 'Actualizar dados de candidato' },
+  // #750 — irreversível: só ADMIN (excluída do GESTOR abaixo). Papéis do cliente podem recebê-la.
+  { code: 'rh:recrutamento:candidatos:delete',     descricao: 'Eliminar os dados pessoais de um candidato' },
   { code: 'rh:recrutamento:candidaturas:create',   descricao: 'Submeter candidatura a vaga' },
   { code: 'rh:recrutamento:candidaturas:update',   descricao: 'Mover candidatura no pipeline (etapa/kanban)' },
   { code: 'rh:recrutamento:entrevistas:create',    descricao: 'Registar entrevista de candidatura' },
@@ -537,6 +539,7 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
       'financas:fluxo-caixa:validar',
       'faturacao:series:escrita',
       'rh:colaboradores:delete',
+      'rh:recrutamento:candidatos:delete',
       'ativos:admin',
     ];
     return !restricted.includes(code);

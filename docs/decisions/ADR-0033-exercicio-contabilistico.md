@@ -269,6 +269,37 @@ que a auditoria tinha ficado num comentário.
   livres), mas o produto assume ano civil em todo o lado — séries, cron de 1 de Dezembro, mapas.
   Quando aparecer o primeiro tenant com exercício desfasado, é ADR novo, não emenda deste.
 
+## Adenda — 2026-12-10 (#752): o registo do fecho
+
+Não altera o estado do ADR. Diz como se cumprem o §8.2 e o §8.4 no fecho.
+
+1. **Cada fecho cria um `FechoPeriodo`**, append-only, na mesma transacção: a fotografia, `fechadoEm`,
+   `fechadoPorId`, `keycloakSub` e `requestId`. Reabrir não lhe toca, e voltar a fechar cria outra linha. Colunas em
+   `PeriodoContabil` foram recusadas: o segundo fecho apagava a evidência do primeiro, e todas as leituras de
+   períodos passavam a carregar o JSON. O fecho em vigor é a linha com o mesmo `fechadoEm` do período.
+2. **A fotografia é o movimento do período por conta**, pelo período do lançamento, com código e nome à data e
+   valores em texto decimal, na forma de `EncerramentoExercicio.fotografia`. Sai da mesma leitura que verifica o
+   equilíbrio (§6), feita depois do `FOR UPDATE`. Os saldos são os do movimento. O acumulado do ADR-0040 fica de fora:
+   depende de outros períodos, que esta transacção não tranca e que podem reabrir. Com todos os períodos
+   fotografados, obtém-se somando as fotografias por `contaId`; só a abertura implícita, que não está lançada, não
+   se obtém assim.
+3. **Um só escritor**, `gravarFechoPeriodoEmTx`, usado pelo `fecharPeriodo` e pelo encerramento do exercício. A
+   fotografia do período 13 tem os lançamentos `EN`; a do `EncerramentoExercicio` continua a ser a dos doze meses
+   antes deles.
+4. **Sem retroactivos.** Um período fechado antes do #752 não tem linha: o nome das contas à data não se recupera.
+   Ganha-a se for reaberto e fechado de novo.
+5. **Consulta**: não há ecrã. Por SQL:
+
+   ```sql
+   SELECT p.codigo, f."fechadoEm", f."keycloakSub", f."requestId", l.*
+     FROM "FechoPeriodo" f
+     JOIN "PeriodoContabil" p ON p.id = f."periodoId"
+    CROSS JOIN LATERAL jsonb_to_recordset(f.fotografia) AS l(codigo text, nome text,
+          "totalDebito" numeric, "totalCredito" numeric, "saldoDevedor" numeric, "saldoCredor" numeric)
+    WHERE f."tenantId" = '<tenantId>' AND p.codigo = '2026-01'
+    ORDER BY f."fechadoEm", l.codigo;
+   ```
+
 ## Fontes
 
 - Código do IRPC e período de tributação; prazos das declarações Modelo 22 e Modelo 20 —

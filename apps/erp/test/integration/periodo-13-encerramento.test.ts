@@ -118,6 +118,7 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
       await db.periodoReconciliacao.deleteMany({ where });
       await db.contaBancaria.deleteMany({ where });
       await db.sessaoCaixa.deleteMany({ where });
+      await db.fechoPeriodo.deleteMany({ where }); // #752: FK RESTRICT para o período
       await db.periodoContabil.deleteMany({ where });
       await db.exercicioContabil.deleteMany({ where });
       await db.contaPGC.deleteMany({ where });

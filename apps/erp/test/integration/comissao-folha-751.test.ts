@@ -325,6 +325,135 @@ describe.skipIf(skip)('#751 — comissões na folha (DB efémera, Testcontainers
     expect(porLiquidar, passos.join('; ')).toBeLessThanOrEqual(0);
   }, 120_000);
 
+  /** Venda anulada antes do #751: o estado da venda mudou e a comissão ficou como estava, sem acerto. */
+  describe('venda desfeita', () => {
+    const desfeitaAntiga = (id: string, status: string) => m.db.venda.update({ where: { id }, data: { status } });
+
+    it.each(['CANCELADA', 'DEVOLVIDA'])('%s sem acerto: a comissão aprovada não entra nesta folha nem na seguinte', async (status) => {
+      const w = await criarMundo(m);
+      const morta = await w.venderEm(M1, 1);
+      const viva = await w.venderEm(M1, 2);
+      await desfeitaAntiga(morta.id, status);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M1))).toBe('232.00');
+      await w.venderEm(M2, 3);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('348.00');
+      expect([await w.foto(morta.id), await w.foto(viva.id)]).toEqual([['116.00/APROVADA'], ['232.00/APROVADA@']]);
+    });
+
+    it('a folha calculada com ela (antes da actualização) recusa, e recalculada já não a leva', async () => {
+      const w = await criarMundo(m);
+      const morta = await w.venderEm(M1, 1);
+      await w.venderEm(M1, 2);
+      const f = await w.calcularFolha(M1);
+      expect(await w.comissoesDoRecibo(f)).toBe('348.00');
+      await desfeitaAntiga(morta.id, 'CANCELADA');
+      expect(await recusa(() => w.processarFolha(f))).toBe('COMISSOES_ALTERADAS');
+      await w.fecharFolha(M1);
+      expect(await w.comissoesDoRecibo(f)).toBe('232.00');
+    });
+
+    it('também não entra a que já transitava de uma folha anterior', async () => {
+      const w = await criarMundo(m);
+      await pagaEAnulada(w, M1, M2, 2); // deve 232
+      const morta = await w.venderEm(M2, 1);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('0.00');
+      await desfeitaAntiga(morta.id, 'CANCELADA');
+      await w.venderEm(M3, 3);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M3))).toBe('116.00'); // 348 − 232
+    });
+
+    it('com o acerto já abatido noutra folha, a original continua a entrar: sem ela o vendedor perdia 116,00', async () => {
+      const w = await criarMundo(m);
+      const v = await w.venderEm(M1, 1);
+      const f1 = await w.fecharFolha(M1);
+      await w.anular(v.id);
+      await w.datarAcertos(v.id, M2);
+      await w.venderEm(M2, 3);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('232.00'); // 348 − 116
+      await w.cancelarFolha(f1);
+      await w.fecharFolha(M1);
+      expect(await w.comissoesDoRecibo(f1)).toBe('116.00');
+      expect(await w.foto(v.id)).toEqual(['116.00/APROVADA@', '*-116.00/APROVADA@']);
+    });
+
+    it('NC emitida e cancelada, venda anulada e folha cancelada: os quatro lançamentos da família somam zero', async () => {
+      const w = await criarMundo(m);
+      const v = await w.venderEm(M1, 2);
+      const f = await w.fecharFolha(M1);
+      await w.cancelarNotaCredito((await w.notaCredito(v, 1)).id);
+      await w.anular(v.id);
+      await w.cancelarFolha(f);
+      await w.venderEm(M1, 1);
+      await w.fecharFolha(M1);
+      expect(await w.comissoesDoRecibo(f)).toBe('116.00');
+      expect(await w.foto(v.id)).toEqual(['232.00/APROVADA@', '*-116.00/APROVADA@', '*116.00/APROVADA@', '*-232.00/APROVADA@']);
+    });
+  });
+
+  describe('COMISSOES_ALTERADAS diz que recibos recalcular', () => {
+    const erroDe = async (f: () => Promise<unknown>): Promise<any> => f().then(() => undefined, (e) => e);
+    const codigosDe = (e: any): string[] => e.message.match(/COL-\d+/g) ?? [];
+    const recalcular = (w: Mundo, id: string) => w.run(() => m.PayrollService.recalcularPayroll(id, w.ctx));
+
+    /** Mais um vendedor-colaborador, com uma comissão de 116,00 aprovada em M1. */
+    async function outroVendedor(w: Mundo, n: number) {
+      const { id: _id, createdAt: _c, updatedAt: _u, ...ficha } = await m.db.colaborador.findFirst({ where: { id: w.colaboradorId } });
+      const userId = `${w.U}v${n}`;
+      const email = `v${n}-${w.email}`;
+      await m.db.user.create({ data: { id: userId, tenantId: w.T, email, nome: `Vendedor ${n}`, keycloakSub: `kc-${userId}` } });
+      const c = await m.db.colaborador.create({ data: { ...ficha, codigo: `COL-${n}`, bi: `BI${n}-${w.T}`, nuit: `N${n}-${w.T}`, email } });
+      const v = await w.vender(1);
+      await m.db.comissao.updateMany({ where: { tenantId: w.T, vendaId: v.id }, data: { vendedorId: userId } });
+      await w.datar(v.id, M1);
+      await w.aprovar(v.id);
+      return { vendaId: v.id as string, colaboradorId: c.id as string };
+    }
+    const reciboDe = async (colaboradorId: string) => (await m.db.payroll.findFirst({ where: { colaboradorId } })).id as string;
+
+    it('só os alterados; o colaborador que ficou inactivo desbloqueia-se pelo «Recalcular» do recibo', async () => {
+      const w = await criarMundo(m);
+      await w.venderEm(M1, 1);
+      const b = await outroVendedor(w, 2);
+      const f = await w.calcularFolha(M1);
+      await m.db.colaborador.update({ where: { id: b.colaboradorId }, data: { status: 'INACTIVO' } });
+      await w.anular(b.vendaId);
+
+      const e = await erroDe(() => w.processarFolha(f));
+      const recibo = await reciboDe(b.colaboradorId);
+      expect([e?.code, codigosDe(e), e?.details]).toEqual(['COMISSOES_ALTERADAS', ['COL-2'], { payrollIds: [recibo] }]);
+      expect(e.message).toContain('Recalcular');
+      expect(e.message).not.toContain('e mais');
+
+      await w.calcularFolha(M1); // processar o mês de novo salta o inactivo
+      expect(await recusa(() => w.processarFolha(f))).toBe('COMISSOES_ALTERADAS');
+      await recalcular(w, recibo);
+      await w.processarFolha(f);
+      expect(await w.comissoesDoRecibo(f)).toBe('116.00');
+      expect((await m.db.payroll.findFirst({ where: { id: recibo } })).proventoComissoes.toFixed(2)).toBe('0.00');
+    });
+
+    it.each([[5, ''], [7, ' e mais 2']])('%i alterados: mostra 5 códigos%s, details traz todos e nada fica ligado', async (n, resto) => {
+      const w = await criarMundo(m);
+      const intacta = await w.venderEm(M1, 1);
+      const outros = [];
+      for (let i = 0; i < n; i++) outros.push(await outroVendedor(w, i + 2));
+      const f = await w.calcularFolha(M1);
+      for (const o of outros) await w.cancelarComissao(o.vendaId);
+
+      const e = await erroDe(() => w.processarFolha(f));
+      const codigos = codigosDe(e);
+      expect(new Set(codigos).size).toBe(5);
+      expect(codigos).not.toContain('COL-1');
+      expect(e.message).toContain(`${codigos.join(', ')}${resto}. `);
+      expect([...e.details.payrollIds].sort()).toEqual((await Promise.all(outros.map((o) => reciboDe(o.colaboradorId)))).sort());
+      expect(await w.foto(intacta.id)).toEqual(['116.00/APROVADA']);
+
+      for (const id of e.details.payrollIds) await recalcular(w, id);
+      await w.processarFolha(f);
+      expect(await w.foto(intacta.id)).toEqual(['116.00/APROVADA@']);
+    });
+  });
+
   /**
    * Antes da migração, a folha pagava a comissão APROVADA sem a marcar: folha PAGO com o valor no recibo,
    * comissão APROVADA e `payrollId` nulo. Reproduz-se esse estado repondo as colunas novas.
@@ -354,6 +483,49 @@ describe.skipIf(skip)('#751 — comissões na folha (DB efémera, Testcontainers
       await w.datarAcertos(v.id, M2);
       await w.venderEm(M2, 2);
       expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('116.00');
+    });
+
+    it('devolver antes de a marcar paga: o acerto não abate em folha nenhuma, nem depois (limite documentado)', async () => {
+      const { w, v } = await legado(2);
+      await w.devolver(v, 1);
+      await w.datarAcertos(v.id, M2);
+      await w.venderEm(M2, 1);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('116.00');
+      await w.marcarPaga(v.id);
+      expect(await w.foto(v.id)).toEqual(['232.00/PAGA', '*-116.00/PAGA']);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M3))).toBe('0.00');
+    });
+
+    /** Folha que estava PROCESSADO quando a migração correu: o lançamento existe, a ligação ao recibo não. */
+    async function processadaNoDeploy() {
+      const w = await criarMundo(m);
+      const v = await w.venderEm(M1, 1);
+      const f = await w.fecharFolha(M1);
+      await m.db.comissao.updateMany({ where: { tenantId: w.T }, data: { payrollId: null } });
+      return { w, v, f };
+    }
+
+    it('PROCESSADO no deploy, paga tal como está: não se repete; marcada paga, a anulação abate na seguinte', async () => {
+      const { w, v, f } = await processadaNoDeploy();
+      await w.pagarFolha(f);
+      expect(await w.foto(v.id)).toEqual(['116.00/APROVADA']);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('0.00');
+      await w.marcarPaga(v.id);
+      await w.anular(v.id);
+      await w.datarAcertos(v.id, M3);
+      await w.venderEm(M3, 2);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M3))).toBe('116.00');
+    });
+
+    it('PROCESSADO no deploy, cancelada e reprocessada: fica ligada e é paga uma só vez', async () => {
+      const { w, v, f } = await processadaNoDeploy();
+      await w.cancelarFolha(f);
+      await w.fecharFolha(M1);
+      expect(await w.comissoesDoRecibo(f)).toBe('116.00');
+      expect(await w.foto(v.id)).toEqual(['116.00/APROVADA@']);
+      await w.pagarFolha(f);
+      expect(await w.foto(v.id)).toEqual(['116.00/PAGA@']);
+      expect(await w.comissoesDoRecibo(await w.fecharFolha(M2))).toBe('0.00');
     });
   });
 });

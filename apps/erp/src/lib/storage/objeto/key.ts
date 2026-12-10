@@ -65,6 +65,9 @@ export function prefixoTenant(tenantId: string): string {
   return `tenant/${sanitizarSegmento(tenantId, 'tenant')}/`;
 }
 
+/** Segmento vazio, `.` ou `..`: o driver local resolve-os, e a key passa a apontar para outra pasta. */
+const segmentoInvalido = (s: string) => s === '' || s === '.' || s === '..';
+
 /**
  * Segmento `{recurso}` de uma key `tenant/{tenantId}/{recurso}/{recursoId}/…` do tenant dado.
  * `null` se a key não pertence ao tenant ou não tem a forma esperada (recurso + id + objecto).
@@ -73,8 +76,21 @@ export function recursoDaKey(key: string, tenantId: string): string | null {
   const prefixo = prefixoTenant(tenantId);
   if (!key.startsWith(prefixo)) return null;
   const segmentos = key.slice(prefixo.length).split('/');
-  if (segmentos.length < 3 || segmentos.some((s) => !s)) return null;
+  if (segmentos.length < 3 || segmentos.some(segmentoInvalido)) return null;
   return segmentos[0];
+}
+
+/**
+ * A key está na pasta `tenant/{tenantId}/{recurso}/{recursoId}/`? É a pergunta a fazer antes de
+ * apagar (#750): o prefixo do tenant sozinho deixaria uma ref forjada apagar o ficheiro de outro
+ * registo da mesma empresa.
+ */
+export function keyDoRecurso(
+  key: string,
+  dono: { tenantId: string; recurso: RecursoDocumento; recursoId: string },
+): boolean {
+  const pasta = `${prefixoTenant(dono.tenantId)}${dono.recurso}/${sanitizarSegmento(dono.recursoId, 'recurso')}/`;
+  return key.startsWith(pasta) && !key.split('/').some(segmentoInvalido);
 }
 
 /**

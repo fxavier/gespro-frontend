@@ -35,6 +35,7 @@ export {
   sanitizarSegmento,
   prefixoTenant,
   recursoDaKey,
+  keyDoRecurso,
   keyParaUrlRef,
   urlRefParaKey,
   ESQUEMA_REF,
