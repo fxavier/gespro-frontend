@@ -56,7 +56,7 @@ function correr(mexer?: (f: { crontab: string; servicos: string }) => { crontab:
 describe('#736 (b) — verificar-horarios.sh em caixa preta', () => {
   it('fontes do repositório tal como estão ⇒ exit 0', () => {
     const r = correr();
-    expect(r.saida).toMatch(/ok: 5 rotas/);
+    expect(r.saida).toMatch(/ok: 6 rotas/);
     expect(r.codigo).toBe(0);
   });
 

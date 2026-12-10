@@ -6,7 +6,7 @@
  * Contrato (fixado pelo orquestrador):
  *   - Cada `src/app/api/cron/<nome>/route.ts` exporta `export const MODULO: CodigoModulo`:
  *     transporte-alertas → 'TRANSPORTE'; abrir-exercicio, expirar-registos-nao-verificados,
- *     expirar-trials, reconciliar-identidades → 'NUCLEO'. Um cron novo sem entrada aqui faz falhar o
+ *     expirar-trials, reconciliar-identidades, despachar-notificacoes (#758) → 'NUCLEO'. Um cron novo sem entrada aqui faz falhar o
  *     teste de inventário (a lista de pastas tem de ser exactamente a deste ficheiro).
  *   - `transporte-alertas` só processa Tenants com TRANSPORTE `ACTIVO` (`estadoDoTenant`). Com
  *     TRANSPORTE DESLIGADO, em LEITURA ou INDISPONIVEL: sem recálculo (o documento fica `VALIDO`),
@@ -80,6 +80,11 @@ const CRONS: Record<string, { modulo: Codigo; carregar: () => Promise<Record<str
     modulo: 'NUCLEO',
     carregar: () => import('@/app/api/cron/reconciliar-identidades/route'),
   },
+  // #758 — o reenvio de e-mails é de todos os tipos e de todos os tenants.
+  'despachar-notificacoes': {
+    modulo: 'NUCLEO',
+    carregar: () => import('@/app/api/cron/despachar-notificacoes/route'),
+  },
 };
 
 const NAO_NUCLEO: Codigo[] = [
@@ -89,7 +94,7 @@ const NAO_NUCLEO: Codigo[] = [
 
 const TIPOS_TRANSPORTE = ['DOCUMENTO_EXPIRADO', 'DOCUMENTO_PROXIMO_EXPIRAR', 'MANUTENCAO_PENDENTE'] as const;
 
-describe('Spec 26 — os cinco crons declaram o seu módulo', () => {
+describe('Spec 26 — os seis crons declaram o seu módulo', () => {
   it('as pastas de src/app/api/cron são exactamente as deste oráculo (cron novo ⇒ declarar MODULO aqui)', () => {
     const pastas = readdirSync(DIR_CRON)
       .filter((n) => !n.startsWith('_') && statSync(path.join(DIR_CRON, n)).isDirectory())

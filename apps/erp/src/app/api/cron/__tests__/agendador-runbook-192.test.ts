@@ -6,7 +6,7 @@
  *   1. as rotas que existem: `apps/erp/src/app/api/cron/<nome>/route.ts`;
  *   2. o agendador local: `infra/local/cron/crontab` (`M H * * * chamar /api/cron/<nome>`);
  *   3. o contrato para produção: a tabela de `docs/runbooks/agendador.md`
- *      (`| \`/api/cron/<nome>\` | diário, HH:MM UTC | … |`).
+ *      (`| \`/api/cron/<nome>\` | diário, HH:MM UTC | … |`, ou «a cada N min» ↔ crontab de N em N minutos, #758).
  *
  * Contrato (decisão do orquestrador):
  *   - o conjunto de rotas é igual nas três fontes, sem duplicados;
@@ -42,6 +42,9 @@ const ler = (f: string) => readFileSync(f, 'utf8');
 const hhmm = (h: number, m: number) =>
   `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
+// Cadência por minutos (#758): «*/N * * * *» no crontab ↔ «a cada N min» no runbook.
+const aCada = (n: number) => `a cada ${n} min`;
+
 function rotasExistentes(): string[] {
   return readdirSync(DIR_CRON, { withFileTypes: true })
     .filter((d) => d.isDirectory() && d.name !== '__tests__')
@@ -60,7 +63,14 @@ function entradasCrontab(): Array<{ rota: string; horario: string; linha: string
       const m = linha.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+chamar\s+(\/api\/cron\/[\w-]+)\s*$/);
       expect(m, `linha do crontab fora do formato esperado: «${linha}»`).not.toBeNull();
       const [, min, hora, dia, mes, semana, rota] = m!;
+      // #758: além das diárias (`M H * * *`), aceita-se a cadência por minutos `*/N * * * *`.
+      const intervalo = min.match(/^\*\/(\d+)$/);
+      if (intervalo) {
+        expect([hora, dia, mes, semana], `«${linha}» não é «*/N * * * *»`).toEqual(['*', '*', '*', '*']);
+        return { rota, horario: aCada(Number(intervalo[1])), linha };
+      }
       expect([dia, mes, semana], `«${linha}» não é diária`).toEqual(['*', '*', '*']);
+      expect([min, hora].every((c) => /^\d{1,2}$/.test(c)), `«${linha}»: minuto e hora têm de ser números`).toBe(true);
       return { rota, horario: hhmm(Number(hora), Number(min)), linha };
     });
 }
@@ -107,11 +117,16 @@ describe('#192 — rotas /api/cron/* ↔ crontab ↔ runbook', () => {
     expect([...doRunbook].sort()).toEqual(rotasExistentes());
   });
 
-  it('o horário de cada rota no runbook é o do crontab (diário, HH:MM UTC)', () => {
+  it('o horário de cada rota no runbook é o do crontab (diário, HH:MM UTC, ou «a cada N min»)', () => {
     const porRota = new Map(entradasCrontab().map((e) => [e.rota, e.horario]));
     for (const { rota, quando } of tabelaRunbook()) {
+      const cada = quando.match(/^a cada (\d+) min$/i);
+      if (cada) {
+        expect(aCada(Number(cada[1])), `cadência de ${rota}`).toBe(porRota.get(rota));
+        continue;
+      }
       const m = quando.match(/di[áa]rio,\s*(\d{1,2}):(\d{2})\s*UTC/i);
-      expect(m, `runbook: «${quando}» para ${rota} não está no formato «diário, HH:MM UTC»`).not.toBeNull();
+      expect(m, `runbook: «${quando}» para ${rota} não está no formato «diário, HH:MM UTC» nem «a cada N min»`).not.toBeNull();
       expect(hhmm(Number(m![1]), Number(m![2])), `horário de ${rota}`).toBe(porRota.get(rota));
     }
   });
