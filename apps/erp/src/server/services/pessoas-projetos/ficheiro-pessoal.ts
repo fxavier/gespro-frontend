@@ -11,8 +11,9 @@ import type { Ctx } from '@/server/services/types';
  * mesma key. O ficheiro sai com o último que o usa.
  *
  * `prismaBase` de propósito: a foto de um colaborador arquivado também conta.
- * ponytail: sem tranca — uma referência criada entre esta leitura e o apagamento fica sem ficheiro;
- * para a fechar, as referências passavam a uma tabela com FK.
+ * ponytail: sem tranca. Uma referência criada entre esta leitura e o apagamento fica sem ficheiro; e
+ * dois registos com o mesmo ficheiro, removidos ao mesmo tempo, vêem-se um ao outro e deixam-no no
+ * armazenamento (o utilizador recebe o aviso). Para fechar as duas: tabela de referências com FK.
  */
 export async function ficheiroUsadoPorOutro(key: string, registoId: string, ctx: Ctx): Promise<boolean> {
   const { tenantId } = ctx;
