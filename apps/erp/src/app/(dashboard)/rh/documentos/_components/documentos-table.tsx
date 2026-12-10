@@ -11,6 +11,7 @@
 
 import { DataTable, StatusBadge, EmptyState } from '@/components/patterns';
 import type { TableColumn } from '@/components/patterns';
+import { RemoverDocumento } from '../../_components/remover-documento';
 
 export interface DocRow {
   id: string;
@@ -45,16 +46,24 @@ const columns: TableColumn<DocRow>[] = [
   },
 ];
 
+const colunaRemover: TableColumn<DocRow> = {
+  key: 'accoes',
+  label: 'Acções',
+  render: (row) => <RemoverDocumento documentoId={row.id} nome={row.nome} />,
+};
+
 interface DocumentosTableProps {
   data: DocRow[];
+  /** `rh:colaboradores:delete` (#750). */
+  podeRemover: boolean;
   nextCursor?: string | null;
 }
 
-export function DocumentosTable({ data, nextCursor }: DocumentosTableProps) {
+export function DocumentosTable({ data, podeRemover, nextCursor }: DocumentosTableProps) {
   return (
     <DataTable
       data={data}
-      columns={columns}
+      columns={podeRemover ? [...columns, colunaRemover] : columns}
       nextCursor={nextCursor}
       emptyState={
         <EmptyState

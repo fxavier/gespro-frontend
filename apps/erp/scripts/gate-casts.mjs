@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { parse } from '@babel/parser';
 
 /** Só desce. */
-export const TECTO = 254;
+export const TECTO = 253;
 
 function ehTeste(nome) {
   return /\.(test|spec)\.[cm]?[jt]sx?$/.test(nome);

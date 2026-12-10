@@ -433,6 +433,8 @@ migração `*_natureza_classe_4`; o `scripts/extract-pgc.mjs` só reproduz o JSO
 - Quem emite um documento **guarda o lançamento que criou** (`Fatura.lancamentoId`, notas de crédito e
   de débito idem). Não guardar não parte teste nenhum, não dá erro nenhum — e torna o período
   inapurável e infechável para sempre (`DOCUMENTO_SEM_LANCAMENTO`). Já aconteceu.
+- Ninguém escreve `estado: 'FECHADO'` num período fora de `gravarFechoPeriodoEmTx`: é ele que grava o `FechoPeriodo`
+  (append-only, um por fecho) com a fotografia do balancete e a correlação (ADR-0033 §8, #752).
 - `fecharPeriodo` verifica sete pré-condições e devolve-as **todas** em `impedimentos: string[]` — uma de
   cada vez obriga o utilizador a sete voltas. O estado que decide vem da leitura **trancada**
   (`FOR SHARE` na escrita, `FOR UPDATE` no fecho), nunca de uma leitura anterior à tranca.

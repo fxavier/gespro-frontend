@@ -116,3 +116,20 @@ mantêm-se. Acrescentam-se acção de registo, de listagem e de remoção, e cob
   implicações de protecção de dados, e não apenas de custo.
 - **Custo de armazenamento passa a ser observável**: métrica de dimensão do bucket por tenant, que
   alimenta a discussão de preço por escalão de plano.
+
+## Adenda — 2026-12-09 (#750): remoção de ficheiros com dados pessoais
+
+Não altera o estado do ADR.
+
+1. **`DocumentoColaborador` (§3)** ganha `storageKey` e `deletedAt`. O `url` mantém-se, como nos outros modelos de
+   documento, em vez do `RENAME COLUMN`: já havia dados desde a #163. A migração preenche a chave a partir da referência.
+   `nomeOriginal` e `tipoConteudo` não entraram, porque nada os lê.
+2. **A ordem inverte-se nestes ficheiros (§2)**: primeiro o objecto, depois a base. Vale para os documentos de
+   colaborador e para o CV do candidato. Com a ordem do §2, uma falha do armazenamento deixava o utilizador com a
+   confirmação de ter apagado um BI que continuava lá. Assim, qualquer falha dá erro, o registo continua visível e
+   repetir resolve, porque apagar é idempotente. O custo é o que o §2 queria evitar: se a base falhar logo a seguir,
+   o registo aponta para nada até alguém repetir.
+3. **«A remoção passa a ser efectiva» tem um limite.** Com Object Lock, apagar cria um marcador: o ficheiro deixa de
+   ser servido e a versão fica até ao fim da retenção. A purga é manual: `docs/runbooks/purga-dados-pessoais.md`.
+4. **Só se apaga o que é do registo.** A chave tem de estar na pasta do colaborador, e não apenas no prefixo do tenant.
+5. A reconciliação de órfãos (§2) continua por fazer.

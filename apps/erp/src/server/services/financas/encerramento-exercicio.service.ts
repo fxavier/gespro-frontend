@@ -20,6 +20,7 @@ import {
   FILTRO_LANCAMENTO_MAPA,
   aberturaEsperadaDeEmTx,
   aberturasAutomaticasEfectivasEmTx,
+  balancetePorContaEmTx,
   criarLancamentoEncerramentoEmTx,
   estornarLancamentoAberturaEmTx,
   estornarLancamentoEncerramentoEmTx,
@@ -27,12 +28,13 @@ import {
   gerarAberturaEmTx,
   gerarBalanceteVerificacao,
   gerarDRE,
+  gravarFechoPeriodoEmTx,
+  keycloakSubDe,
 } from './contabilidade.service';
 import type {
   Ctx,
   EncerramentoExercicio,
   ExercicioContabil,
-  LinhaFotografiaEncerramento,
   ReaberturaExercicio,
   ResultadoEncerramentoExercicio,
 } from './contabilidade.interface';
@@ -48,8 +50,9 @@ import type {
  *  4. fotografa o balancete dos períodos 1..12 e grava até três lançamentos no diário EN,
  *     período 13, com a data do fim do exercício — cada um só quando tem partidas (#366): um ano
  *     sem saldo nas classes 6/7 encerra sem lançamento nenhum, e as referências ficam nulas;
- *  5. fecha o período 13, passa o exercício a ENCERRADO_PROVISORIO, regista o
- *     `EncerramentoExercicio` e escreve as linhas de `AuditLog` da transição (#366);
+ *  5. fecha o período 13 com a fotografia dele (`gravarFechoPeriodoEmTx`, #752), passa o exercício
+ *     a ENCERRADO_PROVISORIO, regista o `EncerramentoExercicio` e escreve as linhas de `AuditLog`
+ *     da transição (#366);
  *  6. se o exercício SEGUINTE já existe, gera nele a abertura (diário AB, período 1 — #363,
  *     ADR-0035 §6), estornando antes uma abertura efectiva que ainda lá esteja.
  *
@@ -77,15 +80,6 @@ const CODIGOS_FIXOS = ['81', '82', '83', '88', '851', '4411'] as const;
 
 type Partida = { contaId: string; tipo: TipoPartida; valor: Prisma.Decimal };
 type Tx = Prisma.TransactionClient;
-
-/** `sub` do autor no Keycloak, para os registos e o `AuditLog`. */
-async function keycloakSubDe(tx: Tx, ctx: Ctx): Promise<string> {
-  const utilizador = await tx.user.findFirst({
-    where: { id: ctx.userId, tenantId: ctx.tenantId },
-    select: { keycloakSub: true },
-  });
-  return utilizador?.keycloakSub ?? ctx.userId;
-}
 
 /** Linha de `AuditLog` escrita na transacção do chamador (o `prismaBase` não é auditado). */
 async function auditar(
@@ -233,30 +227,10 @@ export async function encerrarExercicio(
       });
       if (rascunhos13 > 0) impedimentos.push('RASCUNHOS_NO_PERIODO_13');
 
-      // Somas por conta dos períodos 1..12 (pelo período do lançamento, não pela data).
-      const agregados = await tx.partidaLancamento.groupBy({
-        by: ['contaId', 'tipo'],
-        where: {
-          tenantId: ctx.tenantId,
-          lancamento: { status: FILTRO_LANCAMENTO_MAPA, periodoId: { in: mensais.map((p) => p.id) } },
-        },
-        _sum: { valor: true },
-      });
-      const somas = new Map<string, { debito: Prisma.Decimal; credito: Prisma.Decimal }>();
-      let totalDebito = ZERO;
-      let totalCredito = ZERO;
-      for (const a of agregados) {
-        const v = a._sum.valor ?? ZERO;
-        const s = somas.get(a.contaId) ?? { debito: ZERO, credito: ZERO };
-        if (a.tipo === 'DEBITO') {
-          s.debito = s.debito.plus(v);
-          totalDebito = totalDebito.plus(v);
-        } else {
-          s.credito = s.credito.plus(v);
-          totalCredito = totalCredito.plus(v);
-        }
-        somas.set(a.contaId, s);
-      }
+      // Somas por conta dos períodos 1..12 (pelo período do lançamento, não pela data) e a
+      // fotografia delas, antes dos lançamentos de encerramento.
+      const { somas, totalDebito, totalCredito, contas: contasMovimentadas, fotografia } =
+        await balancetePorContaEmTx(tx, mensais.map((p) => p.id), ctx);
       if (!totalDebito.equals(totalCredito)) impedimentos.push('BALANCETE_DESEQUILIBRADO');
 
       const saldo = (contaId: string) => {
@@ -264,11 +238,6 @@ export async function encerrarExercicio(
         return s ? s.debito.minus(s.credito) : ZERO;
       };
 
-      const contasMovimentadas = await tx.contaPGC.findMany({
-        where: { tenantId: ctx.tenantId, id: { in: [...somas.keys()] } },
-        select: { id: true, codigo: true, nome: true, classe: true },
-        orderBy: { codigo: 'asc' },
-      });
       const folhasResultados = contasMovimentadas.filter(
         (c) => (c.classe === 'CLASSE_6' || c.classe === 'CLASSE_7') && !saldo(c.id).isZero(),
       );
@@ -290,22 +259,7 @@ export async function encerrarExercicio(
         orderBy: { codigo: 'asc' },
       });
 
-      // 4b. Fotografia do balancete dos períodos 1..12 (antes dos lançamentos de encerramento).
-      const fotografia: LinhaFotografiaEncerramento[] = contasMovimentadas.map((cm) => {
-        const s = somas.get(cm.id)!;
-        const liquido = s.debito.minus(s.credito);
-        return {
-          contaId: cm.id,
-          codigo: cm.codigo,
-          nome: cm.nome,
-          totalDebito: s.debito.toFixed(2),
-          totalCredito: s.credito.toFixed(2),
-          saldoDevedor: (liquido.greaterThan(0) ? liquido : ZERO).toFixed(2),
-          saldoCredor: (liquido.lessThan(0) ? liquido.negated() : ZERO).toFixed(2),
-        };
-      });
-
-      // 4c. Lançamento 1 — apuramento dos resultados: 6/7 → 81 (correntes) / 82 (financeiros) → 83.
+      // 4b. Lançamento 1 — apuramento dos resultados: 6/7 → 81 (correntes) / 82 (financeiros) → 83.
       const partidasResultados: Partida[] = [];
       const paraAlvo = new Map<string, Prisma.Decimal>([
         [c('81'), ZERO],
@@ -329,7 +283,7 @@ export async function encerrarExercicio(
       }
       if (!transferido83.isZero()) partidasResultados.push(movimentar(c('83'), transferido83));
 
-      // 4d. Lançamento 3 (planeado antes de escrever) — 83 e as folhas de 85 → 88.
+      // 4c. Lançamento 3 (planeado antes de escrever) — 83 e as folhas de 85 → 88.
       const saldosParaLiquido: Array<[string, Prisma.Decimal]> = [
         [c('83'), saldo(c('83')).plus(transferido83)],
         ...folhas85.map((f): [string, Prisma.Decimal] => [
@@ -348,7 +302,7 @@ export async function encerrarExercicio(
       // Sem saldo nas classes 6/7, ou resultado corrente exactamente zero e sem imposto, não há
       // nada a lançar: o ano encerra na mesma, com a referência a nulo (#366).
 
-      // 4e. Escrita.
+      // 4d. Escrita.
       const comum = {
         periodoId: periodo13.id,
         data: exercicio.dataFim,
@@ -386,7 +340,7 @@ export async function encerrarExercicio(
             )
           : null;
 
-      // 4f. Abertura do exercício seguinte (#363) — depois dos lançamentos EN, que põem o
+      // 4e. Abertura do exercício seguinte (#363) — depois dos lançamentos EN, que põem o
       //     resultado no 88. Uma abertura efectiva que lá esteja (só por estado legado: a
       //     reabertura estorna-a) é estornada antes, para ficar uma só.
       if (seguinte) {
@@ -403,11 +357,11 @@ export async function encerrarExercicio(
       }
 
       // 5. Estados e registo (ids vindos das leituras trancadas, já filtradas por tenant).
-      const agora = new Date();
-      await tx.periodoContabil.update({
-        where: { id: periodo13.id },
-        data: { estado: 'FECHADO', fechadoEm: agora, fechadoPorId: ctx.userId },
-      });
+      const keycloakSub = await keycloakSubDe(tx, ctx);
+      //    O período 13 fotografa-se à parte, já com os lançamentos EN: a fotografia do
+      //    encerramento é a dos meses, antes deles.
+      const { fotografia: fotografia13 } = await balancetePorContaEmTx(tx, [periodo13.id], ctx);
+      await gravarFechoPeriodoEmTx(tx, { periodoId: periodo13.id, fotografia: fotografia13, keycloakSub }, ctx);
       await tx.exercicioContabil.update({
         where: { id: exercicio.id },
         data: { estado: estadoAlvo },
@@ -416,7 +370,6 @@ export async function encerrarExercicio(
       const anteriores = await tx.encerramentoExercicio.count({
         where: { tenantId: ctx.tenantId, exercicioId: exercicio.id },
       });
-      const keycloakSub = await keycloakSubDe(tx, ctx);
 
       const encerramento = await tx.encerramentoExercicio.create({
         data: {
@@ -427,7 +380,7 @@ export async function encerrarExercicio(
           lancamentoResultadosId: lancResultados?.id ?? null,
           lancamentoImpostoId: lancImposto?.id ?? null,
           lancamentoLiquidoId: lancLiquido?.id ?? null,
-          fotografia: fotografia as unknown as Prisma.InputJsonValue,
+          fotografia,
           totalDebito,
           totalCredito,
           encerradoPorId: ctx.userId,

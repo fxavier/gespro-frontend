@@ -207,6 +207,7 @@ em baixo — não coberto»).
 | [alertas-producao](../runbooks/alertas-producao.md) | Alarmes CloudWatch + SNS do alvo AWS (arquivado; nunca exercido) |
 | [restauro-bd](../runbooks/restauro-bd.md) | Restaurar a base do ERP (local e PITR) |
 | [restauro-keycloak](../runbooks/restauro-keycloak.md) | Restaurar a identidade |
+| [purga-dados-pessoais](../runbooks/purga-dados-pessoais.md) | Pedido de eliminação do titular: o que a aplicação apaga, o que fica retido, purga sob Object Lock |
 | [ensaio-restauro](../runbooks/ensaio-restauro.md) | Registo dos ensaios cronometrados |
 
 ## Infraestrutura como código

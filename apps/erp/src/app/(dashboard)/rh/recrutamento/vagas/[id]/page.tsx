@@ -68,7 +68,12 @@ export default async function VagaDetalhePage({ params }: Props) {
             id: c.id,
             etapa: c.etapa,
             posicao: c.posicao,
-            candidato: c.candidato,
+            candidato: {
+              id: c.candidato.id,
+              nome: c.candidato.nome,
+              // O email de um candidato anonimizado é um marcador interno (#750).
+              email: c.candidato.anonimizadoEm ? null : c.candidato.email,
+            },
             entrevistaCount: c.entrevistas.length,
             pretensaoSalarial: c.pretensaoSalarial?.toString() ?? null,
           }))}

@@ -33,7 +33,7 @@ export default async function AdmitirPage({ params }: Props) {
   if (!candidatura) notFound();
 
   // Só pode admitir enquanto não houver colaborador (PROPOSTA, ou CONTRATADO sem colaborador — #157)
-  if (!candidaturaAdmissivel(candidatura)) {
+  if (candidatura.candidato.anonimizadoEm || !candidaturaAdmissivel(candidatura)) {
     redirect(`/rh/recrutamento/candidaturas/${id}`);
   }
 

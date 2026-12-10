@@ -393,6 +393,8 @@ const APROVADO: Record<string, string> = {
   'recrutamento:listarVagasAction': 'rh:recrutamento:read',
   'recrutamento:criarCandidatoAction': 'rh:recrutamento:candidatos:create',
   'recrutamento:actualizarCandidatoAction': 'rh:recrutamento:candidatos:update',
+  // #750 — irreversível: permissão própria, que de origem só o ADMIN tem (não a de editar).
+  'recrutamento:anonimizarCandidatoAction': 'rh:recrutamento:candidatos:delete',
   'recrutamento:listarCandidatosAction': 'rh:recrutamento:read',
   'recrutamento:candidatarAction': 'rh:recrutamento:candidaturas:create',
   'recrutamento:moverEtapaAction': 'rh:recrutamento:candidaturas:update',
@@ -405,6 +407,8 @@ const APROVADO: Record<string, string> = {
   'rh:transitarStatusColaboradorAction': 'rh:colaboradores:update',
   'rh:arquivarColaboradorAction': 'rh:colaboradores:delete',
   'rh:adicionarDocumentoColaboradorAction': 'rh:colaboradores:update',
+  // #750 — apaga o ficheiro: a permissão de arquivar (só ADMIN), não a de carregar.
+  'rh:removerDocumentoColaboradorAction': 'rh:colaboradores:delete',
   'rh:listarColaboradoresAction': 'rh:colaboradores:read',
   'rh:procurarColaboradoresAction': 'rh:colaboradores:read',
   'rh:iniciarPeriodoFeriasAction': 'rh:ferias:create',

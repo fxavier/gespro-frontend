@@ -381,7 +381,8 @@ model ExercicioContabil {
 
 /// Período contabilístico mensal dentro de um exercício (ADR-0033 §1).
 /// ordem 1..12 = Janeiro..Dezembro; ordem 13 = período de encerramento (ADR-0035 §2).
-/// O fecho escreve fechadoEm e fechadoPorId; a reabertura é registada em ReaberturaPeriodo.
+/// O fecho escreve fechadoEm e fechadoPorId e regista-se em FechoPeriodo, com a fotografia do
+/// balancete; a reabertura limpa os dois campos e regista-se em ReaberturaPeriodo.
 model PeriodoContabil {
   id           String        @id @default(cuid())
   tenantId     String
@@ -398,6 +399,7 @@ model PeriodoContabil {
 
   exercicio    ExercicioContabil @relation(fields: [exercicioId], references: [id])
   lancamentos  Lancamento[]
+  fechos              FechoPeriodo[]
   reaberturasRegistos ReaberturaPeriodo[]
   apuramentosIva      ApuramentoIva[]
   regularizacoesInventario RegularizacaoInventario[]
@@ -405,6 +407,28 @@ model PeriodoContabil {
   @@unique([tenantId, codigo])
   @@index([tenantId, exercicioId, ordem])
   @@index([tenantId, estado])
+}
+
+/// Registo imutável de cada fecho de período (ADR-0033 §8.2 e §8.4, #752). Append-only: fechar de
+/// novo depois de uma reabertura cria outra linha e a anterior fica. O fecho em vigor é a linha com
+/// o mesmo `fechadoEm` do período. Os períodos fechados antes do #752 não têm linha.
+/// Tabela própria, e não colunas em PeriodoContabil, para guardar todos os fechos e para as
+/// leituras de períodos não carregarem o Json.
+model FechoPeriodo {
+  id           String   @id @default(cuid())
+  tenantId     String
+  periodoId    String   // FK PeriodoContabil
+  /// Movimento do período por conta, com código e nome à data do fecho. Mesma forma de
+  /// EncerramentoExercicio.fotografia; `[]` num período sem movimento.
+  fotografia   Json
+  fechadoEm    DateTime // o mesmo instante de PeriodoContabil.fechadoEm
+  fechadoPorId String   // FK User (escalar)
+  keycloakSub  String   // sub do Keycloak para correlação com trilho de auditoria
+  requestId    String?  // correlação com registo estruturado
+
+  periodo PeriodoContabil @relation(fields: [periodoId], references: [id])
+
+  @@index([periodoId, fechadoEm])
 }
 
 /// Registo imutável de cada reabertura de período (ADR-0033 §7). Append-only.
