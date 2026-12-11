@@ -236,9 +236,8 @@ Providers: `aws ~> 5.80` nos módulos; os stacks commitam `.terraform.lock.hcl` 
 | `sca` | `pnpm audit --prod --audit-level=high` (#761; correcções por override limitado à major em `pnpm-workspace.yaml`, excepções só por GHSA em `auditConfig.ignoreGhsas`) |
 | `test` | Migrações + seed + Vitest com cobertura |
 | `integration` | Testcontainers contra Postgres real (status check obrigatório; MinIO por `pgsty/minio` fixado por digest, #614) |
-| `e2e` | Playwright com Postgres + Keycloak do `docker compose`; instáveis (passaram só à 2.ª tentativa) no resumo do job, sem bloquear (#763) |
-| `e2e-producao` | Smoke Playwright (`e2e/*.smoke.ts`, retries 0) contra o standalone do `next build`: cabeçalhos do proxy em produção, `/novo` por navegação client-side (interceptor), POS e emissão de factura carregam (#763) |
-| `a11y` | Playwright + axe, ERP e site |
+| `e2e` | Playwright contra o **standalone do `next build`** (`apps/erp/scripts/ci-standalone.sh`), com Postgres + Keycloak do `docker compose` (#763). Três corridas: smoke `e2e/*.smoke.ts` (retries 0: cabeçalhos do proxy em produção, `/novo` por navegação client-side, POS e emissão de factura), a suite inteira, e o `07-sessao` com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`. Instáveis (passaram só à 2.ª tentativa) no resumo do job, sem bloquear |
+| `a11y` | Playwright + axe do ERP, contra o mesmo standalone (#763); o do site corre no job `site` |
 | `site` | Build e testes de `apps/site` |
 | `build` | `next build` (standalone) |
 | `image` | `docker build` da raiz, Node da imagem = `NODE_VERSION`, smoke: sem `MIGRAR_NO_ARRANQUE` o arranque **não** migra (#574, #577) |
