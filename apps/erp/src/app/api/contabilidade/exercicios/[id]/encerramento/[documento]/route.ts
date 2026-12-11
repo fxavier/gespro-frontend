@@ -7,8 +7,6 @@
  * nunca 403 — para outro tenant, sem encerramento em vigor (nunca encerrado, ou reaberto) e
  * documento por arquivar. A key reafirma-se sob o prefixo do tenant antes de assinar.
  */
-import type { NextRequest } from 'next/server';
-import { NextResponse } from 'next/server';
 import { withApi } from '@/lib/api/with-api';
 import { NotFoundError } from '@/lib/errors';
 import { getObjectStorage } from '@/lib/storage/objeto';
@@ -23,7 +21,7 @@ export const runtime = 'nodejs';
 const TTL_SEGUNDOS = 300;
 
 export const GET = withApi(
-  async (req: NextRequest, api) => {
+  async (_req, api) => {
     const exercicioId = String(api.params.id ?? '');
     const documento = String(api.params.documento ?? '');
     if (!(DOCUMENTOS_ARQUIVO_ENCERRAMENTO as readonly string[]).includes(documento)) {
@@ -35,9 +33,10 @@ export const GET = withApi(
       { tenantId: api.tenantId, userId: api.userId },
     );
     const assinado = await getObjectStorage().presignGet(key, TTL_SEGUNDOS);
-    // s3 devolve URL absoluta; o adaptador local um caminho, resolvido contra a origem do pedido.
-    const destino = /^https?:\/\//i.test(assinado) ? assinado : new URL(assinado, req.nextUrl.origin).toString();
-    return NextResponse.redirect(destino, 302);
+    // s3 devolve URL absoluta; o adaptador local um caminho, que segue relativo no `Location` e o
+    // browser resolve contra a origem que usou. `req.nextUrl.origin` não serve: no standalone é o
+    // endereço de bind (`http://[::]:3000`), sem os cookies da sessão (#763).
+    return new Response(null, { status: 302, headers: { Location: assinado } });
   },
   { rota: '/api/contabilidade/exercicios/[id]/encerramento/[documento]', permission: 'financas:exportar', limitarExportacao: true },
 );

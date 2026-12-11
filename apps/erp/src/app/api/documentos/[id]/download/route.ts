@@ -135,12 +135,10 @@ export const GET = withApi(async (req: NextRequest, ctx) => {
   }
 
   const signedUrl = await getObjectStorage().presignGet(key, 300);
-  // s3 devolve URL absoluta; o driver local devolve um caminho relativo que
-  // resolvemos contra a origem do pedido (redirect exige URL absoluta).
-  const destino = /^https?:\/\//i.test(signedUrl)
-    ? signedUrl
-    : new URL(signedUrl, req.nextUrl.origin).toString();
   log.info({ documentoId: id }, 'download de documento (presigned)');
 
-  return NextResponse.redirect(destino, 302);
+  // s3 devolve URL absoluta; o driver local um caminho, que segue relativo no `Location` e o
+  // browser resolve contra a origem que usou. `req.nextUrl.origin` não serve: no standalone é o
+  // endereço de bind (`http://[::]:3000`), sem os cookies da sessão (#763).
+  return new Response(null, { status: 302, headers: { Location: signedUrl } });
 }, { rota: '/api/documentos/[id]/download' });
