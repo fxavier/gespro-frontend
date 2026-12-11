@@ -4,6 +4,7 @@
  * Escrevem na base: só contra a base isolada (`gespro_e2e77`) ou a do CI.
  */
 import { expect, type Page, type Locator, type Route } from '@playwright/test';
+import { esperarPaginaPronta } from './pagina-pronta';
 
 // ─── utilitários ──────────────────────────────────────────────────────────────
 
@@ -88,7 +89,7 @@ export async function submeterECapturar(
 export async function abrir(page: Page, url: string, titulo: string | RegExp) {
   await page.goto(url);
   await expect(page.getByRole('heading', { name: titulo, level: 1 })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Badge de estado do cabeçalho do documento (o `StatusBadge` do `PageHeader`). */
@@ -180,7 +181,7 @@ export async function abrirNCPelaLista(page: Page, numero: string): Promise<stri
   await expect(page.getByRole('heading', { name: `Nota de crédito ${numero}`, level: 1 })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   return new URL(page.url()).pathname;
 }
 

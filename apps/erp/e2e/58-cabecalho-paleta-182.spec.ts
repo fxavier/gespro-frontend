@@ -12,6 +12,7 @@
  *    `/configuracoes` (404) nem a uma rota que só redirecciona para `/dashboard`.
  */
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PAGINAS = ['/dashboard', '/contabilidade'] as const;
 
@@ -20,7 +21,7 @@ function cabecalho(page: Page): Locator {
 }
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle', { timeout: 30_000 });
+  await esperarPaginaPronta(page, { timeout: 30_000 });
 }
 
 test.describe('cabecalho-paleta-182 — ADMIN', () => {

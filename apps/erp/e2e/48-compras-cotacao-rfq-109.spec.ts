@@ -39,6 +39,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'compras-cotacao-rfq-109';
@@ -176,7 +177,7 @@ async function estado(id: string): Promise<Estado> {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Nenhuma acção de ciclo de vida visível (estado terminal). */
@@ -234,7 +235,7 @@ test.describe(`/compras/cotacoes — enviar, responder, adjudicar, cancelar (#10
     await expect.poll(async () => (await estado(ID_COT_ENVIAR)).status, { timeout: 15_000 }).toBe('ENVIADA');
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('button', { name: /^enviar/i })).toHaveCount(0);
     await expect(page.locator(`a[href="/compras/cotacoes/${ID_COT_ENVIAR}/resposta?fornecedorId=${ID_F1}"]`)).toBeVisible();
   });
@@ -251,7 +252,7 @@ test.describe(`/compras/cotacoes — enviar, responder, adjudicar, cancelar (#10
     await ligacao.click();
 
     await page.waitForURL(new RegExp(`/compras/cotacoes/${ID_COT_RESPONDER}/resposta\\?fornecedorId=${ID_F1}$`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect(page.getByText(NOME_F1).first()).toBeVisible();
@@ -284,7 +285,7 @@ test.describe(`/compras/cotacoes — enviar, responder, adjudicar, cancelar (#10
     await ligacao.click();
 
     await page.waitForURL(new RegExp(`/compras/cotacoes/${ID_COT_RESPONDER}/adjudicar$`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
@@ -300,7 +301,7 @@ test.describe(`/compras/cotacoes — enviar, responder, adjudicar, cancelar (#10
     expect((await estado(ID_COT_RESPONDER)).vencedor).toBe(ID_F1);
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semAccoes(page, ID_COT_RESPONDER);
   });
 
@@ -319,7 +320,7 @@ test.describe(`/compras/cotacoes — enviar, responder, adjudicar, cancelar (#10
     await expect.poll(async () => (await estado(ID_COT_CANCELAR)).status, { timeout: 15_000 }).toBe('CANCELADA');
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semAccoes(page, ID_COT_CANCELAR);
   });
 });

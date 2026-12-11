@@ -33,6 +33,7 @@
 import path from 'node:path';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'utilizador-papeis-176';
@@ -166,7 +167,7 @@ test.describe(`/core-tenancy/utilizadores/[id]/editar — papéis (#176, ${MARCA
 
   test('a edição lista os papéis do tenant como caixas, marcadas as que o utilizador tem', async ({ page }) => {
     await page.goto(editar(leituraId));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Os cinco papéis de sistema do demo; papéis criados por outros testes podem ter nomes ambíguos.
     const nomes = PAPEIS_SISTEMA;
@@ -182,7 +183,7 @@ test.describe(`/core-tenancy/utilizadores/[id]/editar — papéis (#176, ${MARCA
 
   test('acrescentar OPERADOR e guardar grava a lista nova; retirar e guardar repõe', async ({ page }) => {
     await page.goto(editar(leituraId));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await caixaPapel(page, 'OPERADOR').click();
     await expect(caixaPapel(page, 'OPERADOR')).toBeChecked();
     await guardar(page);
@@ -192,11 +193,11 @@ test.describe(`/core-tenancy/utilizadores/[id]/editar — papéis (#176, ${MARCA
       .toContain('OPERADOR');
 
     await page.goto(detalhe(leituraId));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('link', { name: 'OPERADOR', exact: true })).toBeVisible();
 
     await page.goto(editar(leituraId));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(caixaPapel(page, 'OPERADOR')).toBeChecked();
     await caixaPapel(page, 'OPERADOR').click();
     await guardar(page);
@@ -212,7 +213,7 @@ test.describe(`/core-tenancy/utilizadores/[id]/editar — papéis (#176, ${MARCA
     expect(antes).toContain('ADMIN');
 
     await page.goto(editar(adminId));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(caixaPapel(page, 'ADMIN')).toBeChecked();
     await caixaPapel(page, 'ADMIN').click();
     // O AssignRoleSchema exige pelo menos um papel: fica com LEITURA no lugar do ADMIN.

@@ -8,7 +8,7 @@ import { expect } from '@playwright/test';
 
 /**
  * Navega para uma página e aguarda o carregamento completo.
- * Usa networkidle para garantir SSR + hydration.
+ * Espera o DOMContentLoaded (para hidratação: `esperarPaginaPronta`).
  */
 export async function gotoAndWait(page: Page, url: string): Promise<void> {
   await page.goto(url);

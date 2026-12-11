@@ -34,6 +34,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const LISTA = `${BASE}/rh/ferias`;
@@ -148,7 +149,7 @@ test.describe(`/rh/ferias — aprovar, rejeitar, cancelar e iniciar período (#1
 
   test('aprovar: AlertDialog de confirmação, estado APROVADA e o saldo desconta', async ({ page }) => {
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const linha = linhaDe(page, /10\/03\/2098|2098-03-10/);
     await expect(linha).toHaveCount(1);
@@ -172,7 +173,7 @@ test.describe(`/rh/ferias — aprovar, rejeitar, cancelar e iniciar período (#1
 
   test('rejeitar: rota própria com motivo (sem dialog), estado REJEITADA e motivo gravado', async ({ page }) => {
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const linha = linhaDe(page, /14\/04\/2098|2098-04-14/);
     await expect(linha).toHaveCount(1);
@@ -182,7 +183,7 @@ test.describe(`/rh/ferias — aprovar, rejeitar, cancelar e iniciar período (#1
       .click();
 
     await page.waitForURL(new RegExp(`/rh/ferias/.*${ID_ABRIL}`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
@@ -197,7 +198,7 @@ test.describe(`/rh/ferias — aprovar, rejeitar, cancelar e iniciar período (#1
 
     // Submeter o pedido pela UI — é isto que faz do admin «o próprio».
     await page.goto(`${BASE}/rh/ferias/nova`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const caixa = page.getByRole('combobox').first();
     await caixa.click();
     await page.locator('[data-radix-popper-content-wrapper]').last().getByPlaceholder(/Pesquisar/).fill('01/01/2098');
@@ -211,7 +212,7 @@ test.describe(`/rh/ferias — aprovar, rejeitar, cancelar e iniciar período (#1
     await expect.poll(() => estadoPorObservacao(obs)).toBe('PENDENTE');
 
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const linha = linhaDe(page, /10\/05\/2098|2098-05-10/);
     await expect(linha).toHaveCount(1);
     await linha.getByRole('button', { name: /cancelar/i }).click();
@@ -232,7 +233,7 @@ test.describe(`/rh/ferias — aprovar, rejeitar, cancelar e iniciar período (#1
 
   test('iniciar período aquisitivo: acção na lista leva a uma rota própria, sem dialog', async ({ page }) => {
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page
       .getByRole('link', { name: /iniciar período|novo período|período aquisitivo/i })
@@ -241,7 +242,7 @@ test.describe(`/rh/ferias — aprovar, rejeitar, cancelar e iniciar período (#1
       .click();
 
     await page.waitForURL((url) => url.pathname.startsWith('/rh/ferias/') && url.pathname !== '/rh/ferias/nova');
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect(page.locator('input[type="date"]')).toHaveCount(2);

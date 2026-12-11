@@ -34,6 +34,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'rotas-fornecedor-114-115';
@@ -84,7 +85,7 @@ async function estado(): Promise<{ arquivado: boolean; status: string } | null> 
 
 async function abrir(page: Page, rota: string) {
   const resp = await page.goto(`${BASE}${rota}`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   return resp;
 }
 
@@ -126,7 +127,7 @@ test.describe(`#115 — arquivar e reactivar fornecedor (${MARCA})`, () => {
     await expect(page.getByText(NOME_FORN)).toHaveCount(0);
 
     await page.getByRole('link', { name: /arquivados/i }).first().click();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const linha = page.getByText(NOME_FORN).first();
     await expect(linha, 'o fornecedor arquivado tem de aparecer na lista dos arquivados').toBeVisible();
     await linha.click();

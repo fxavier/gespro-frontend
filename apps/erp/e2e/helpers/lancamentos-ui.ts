@@ -8,6 +8,7 @@
  * `12-lancamentos` — o par não mexe em saldo nenhum que a DFC leia.
  */
 import { expect, type Page, type Locator } from '@playwright/test';
+import { esperarPaginaPronta } from './pagina-pronta';
 
 export const LISTA_LANCAMENTOS = '/contabilidade/lancamentos';
 
@@ -42,7 +43,7 @@ export async function criarRascunho(page: Page, rotulo: string, valor = '2500'):
   await expect(page.getByRole('heading', { name: 'Novo Lançamento Contabilístico' })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await escolherNoCombobox(page, page.getByRole('combobox', { name: /Diário/ }), 'Outros', /Outros/);
   await page.getByPlaceholder('Descrição do lançamento').fill(historico);
@@ -58,7 +59,7 @@ export async function criarRascunho(page: Page, rotulo: string, valor = '2500'):
   await page.goto(`${LISTA_LANCAMENTOS}?status=RASCUNHO`);
   const linha = page.locator('tbody tr', { hasText: historico });
   await expect(linha).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await linha.click();
   await page.waitForURL(/\/contabilidade\/lancamentos\/[a-z0-9-]+$/, { timeout: 60_000 });
 
@@ -73,7 +74,7 @@ export async function criarRascunho(page: Page, rotulo: string, valor = '2500'):
 /** Anula um rascunho pela rota `/anular`, com motivo; termina no detalhe. */
 export async function anularRascunho(page: Page, detalhe: string, motivo: string): Promise<void> {
   await page.goto(`${detalhe}/anular`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.getByLabel('Motivo').fill(motivo);
   await page.getByRole('button', { name: 'Anular lançamento' }).click();
   await page.waitForURL(new RegExp(`${detalhe}$`), { timeout: 60_000 });
@@ -94,7 +95,7 @@ export async function hrefLancamento(
   await expect(page.getByRole('heading', { name: /Lançamentos Contabilísticos/ })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const linhas = page.locator('tbody tr');
   const marcada = linhas.filter({ hasText: 'E2E #137' }).first();
   const linha = (await marcada.count()) > 0 ? marcada : linhas.first();

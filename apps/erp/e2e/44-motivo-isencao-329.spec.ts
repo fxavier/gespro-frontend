@@ -11,6 +11,7 @@
  */
 
 import { test, expect, type Page, type Locator, type Route } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'motivo-isencao-329';
 const MOTIVO = 'Isento nos termos do artigo 9.º do Código do IVA';
@@ -26,7 +27,7 @@ async function escolherTaxa(page: Page, seletor: Locator, rotulo: RegExp) {
 async function abrir(page: Page, rota: string, titulo: string) {
   await page.goto(rota);
   await expect(page.getByRole('heading', { name: titulo })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function escolherCliente(page: Page) {

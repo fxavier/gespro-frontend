@@ -60,6 +60,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'projectos-transicoes-167';
@@ -149,7 +150,7 @@ async function marcos(): Promise<Array<{ status: string; projetoId: string }>> {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function semModais(page: Page): Promise<void> {
@@ -270,7 +271,7 @@ test.describe(`Projectos: estado, tarefas, timesheets e marcos (#167, ${MARCA})`
     await expect(nova).toHaveAttribute('href', '/projetos/tarefas/novo');
     await nova.click();
     await page.waitForURL(/\/projetos\/tarefas\/novo$/, { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semModais(page);
 
     await escolher(page, /projecto/i, NOME_PROJ_TRABALHO, new RegExp(esc(NOME_PROJ_TRABALHO)));
@@ -283,14 +284,14 @@ test.describe(`Projectos: estado, tarefas, timesheets e marcos (#167, ${MARCA})`
     const tarefa = (await tarefaPorCodigo())!;
     expect(tarefa).toMatchObject({ titulo: TITULO_TAREFA, projetoId: ID_PROJ_TRABALHO });
     await page.waitForURL(new RegExp(`/projetos/tarefas/${tarefa.id}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByText(TITULO_TAREFA).first()).toBeVisible();
 
     const editar = page.locator(`a[href="/projetos/tarefas/${tarefa.id}/editar"]`);
     await expect(editar.first()).toBeVisible();
     await editar.first().click();
     await page.waitForURL(new RegExp(`/projetos/tarefas/${tarefa.id}/editar$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semModais(page);
 
     const titulo = page.getByLabel(/t[íi]tulo/i);
@@ -308,7 +309,7 @@ test.describe(`Projectos: estado, tarefas, timesheets e marcos (#167, ${MARCA})`
     await expect(linha.first()).toBeVisible();
     await linha.first().click();
     await page.waitForURL(new RegExp(`/projetos/timesheet/${ID_TS_APROVAR}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByRole('button', { name: /^aprovar/i }).click();
     // Confirmação opcional por AlertDialog (único modal permitido).
@@ -331,7 +332,7 @@ test.describe(`Projectos: estado, tarefas, timesheets e marcos (#167, ${MARCA})`
     const motivo = page.getByLabel(/motivo/i);
     if ((await motivo.count()) === 0) {
       await page.getByRole('link', { name: /rejeitar/i }).or(page.getByRole('button', { name: /rejeitar/i })).first().click();
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       await semModais(page);
     }
     await expect(page.getByLabel(/motivo/i)).toBeVisible();
@@ -357,7 +358,7 @@ test.describe(`Projectos: estado, tarefas, timesheets e marcos (#167, ${MARCA})`
     await expect(novo).toHaveAttribute('href', '/projetos/marcos/novo');
     await novo.click();
     await page.waitForURL(/\/projetos\/marcos\/novo$/, { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semModais(page);
 
     await escolher(page, /projecto/i, NOME_PROJ_TRABALHO, new RegExp(esc(NOME_PROJ_TRABALHO)));

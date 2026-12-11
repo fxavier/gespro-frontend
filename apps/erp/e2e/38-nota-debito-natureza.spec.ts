@@ -15,6 +15,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { abrir, escaparRegex, marca, submeterECapturar } from './helpers/faturacao-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const CLIENTE = 'Maria Santos'; // CLI-0003 do seed comercial
 
@@ -80,7 +81,7 @@ test.describe('/vendas/notas-debito/nova — natureza e conta a crédito (#85)',
     expect(corpo, 'a ND tem de ter sido gravada com a natureza escolhida').toContain('"natureza":"JUROS_MORA"');
 
     await page.waitForURL(/\/vendas\/notas-debito$/, { timeout: 60_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     // A lista ordena por data de emissão: a ND de hoje está na primeira página. Com várias do
     // mesmo dia a ordem entre elas não é garantida — afirma-se a presença, não a posição.
     await expect(page.getByText(numero!, { exact: true })).toBeVisible({ timeout: 20_000 });

@@ -23,6 +23,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const LISTA = '/contabilidade/plano-contas';
 const N = `${Date.now()}`.slice(-7);
@@ -37,7 +38,7 @@ async function caminhoDaConta(page: Page, codigo: string): Promise<string> {
     has: page.getByRole('cell', { name: codigo, exact: true }),
   });
   await expect(linha).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await linha.click();
   await page.waitForURL(/\/contabilidade\/plano-contas\/[a-z0-9-]+$/, { timeout: 60_000 });
   return new URL(page.url()).pathname;
@@ -50,7 +51,7 @@ function popover(page: Page) {
 async function criarConta(page: Page, codigo: string, nome: string, mae?: { codigo: string; nome: string }) {
   await page.goto(`${LISTA}/novo`);
   await expect(page.getByRole('heading', { name: 'Nova Conta PGC' })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.getByLabel('Código').fill(codigo);
   await page.getByLabel('Nome').fill(nome);
@@ -90,7 +91,7 @@ test.describe('issue #347 — «Nenhuma (conta raiz)» tira a mãe à conta', ()
     await expect(page.getByRole('heading', { name: new RegExp(`Editar ${COD_FILHA.replace(/\./g, '\\.')}`) })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const trigger = page.getByRole('combobox', { name: 'Conta Mãe' });
     await expect(trigger).toHaveText(`${COD_MAE} — ${NOME_MAE}`, { timeout: 10_000 });

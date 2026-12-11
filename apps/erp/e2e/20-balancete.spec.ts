@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import { comBaseDados, urlBaseDados } from './helpers/db';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 /**
  * Balancete de Verificação no modelo PHC — oracle E2E (#280 S1, #281 S2, #283 S3, #284 S4, #285 S5, #286 S6).
@@ -19,7 +20,7 @@ import { comBaseDados, urlBaseDados } from './helpers/db';
  * distribuição por período muda com o dia em que corre — #658. Em 2026-10-01 eram, p. ex.,
  * movD(6) = 398 555,17 e acumD(1..6) = 2 534 248,29; num seed de 2026-10-22, movD(6) = 278 772,34.
  *
- * Regras de casa: sem sleeps arbitrários; networkidle antes de interagir com
+ * Regras de casa: sem sleeps arbitrários; `esperarPaginaPronta` antes de interagir com
  * formulários; expect com auto-retry; só leitura da base.
  */
 
@@ -41,10 +42,10 @@ function parsePtNum(t: string): number {
   return Number(s);
 }
 
-/** Navega e aguarda networkidle — obrigatório antes de interagir com formulários. */
+/** Navega e espera a página pronta (rede + hidratação) — obrigatório antes de interagir com formulários. */
 async function navegar(page: Page, query: string): Promise<void> {
   await page.goto(`${BASE}?${query}`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /**
@@ -332,7 +333,7 @@ test('6. inicial>final normaliza para final..final e triggers reflectem URL (rem
   await expect(page).toHaveURL(/[?&]de=3(&|$)/);
   await expect(page).toHaveURL(/[?&]ate=3(&|$)/);
 
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Após router.push os triggers devem reflectir a URL (remount obrigatório).
   // Bug: sem remount o trigger «Período inicial» permanece «12 — Dezembro».
@@ -415,7 +416,7 @@ test('8. «Grau máximo»=2: URL nivel=2, sem linhas nivel>2, Totais inalterados
   await page.getByRole('button', { name: 'Aplicar' }).click();
 
   await expect(page).toHaveURL(/[?&]nivel=2/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Nenhuma linha CONTA com data-nivel > 2
   const nivels = await page.locator('tr[data-nivel]').evaluateAll((els) =>
@@ -457,7 +458,7 @@ test('9. «Ver apenas contas de razão»: URL razao=1, toda linha CONTA tem nive
   await page.getByRole('button', { name: 'Aplicar' }).click();
 
   await expect(page).toHaveURL(/[?&]razao=1/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Todas as linhas CONTA (com data-nivel) têm nivel=2 — só contas de razão visíveis
   const nivels = await page.locator('tr[data-nivel]').evaluateAll((els) =>
@@ -502,7 +503,7 @@ test('10. «Grau máximo» «Todos»: a partir de nivel=2 escolher «Todos» rem
 
   // URL não deve conter nivel=
   await expect(page).not.toHaveURL(/[?&]nivel=/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Linhas de nivel > 2 devem voltar (hierarquia completa restaurada)
   await expect(
@@ -531,7 +532,7 @@ test('11. sync selector: checkbox e «Grau máximo» reflectem URL após navigat
   await page.getByRole('button', { name: 'Aplicar' }).click();
 
   await expect(page).toHaveURL(/[?&]razao=1/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Checkbox deve estar marcado na página resultante (URL tem razao=1)
   await expect(
@@ -655,7 +656,7 @@ test('13. «Conta inicial»=6 e «Conta final»=7 → URL ci=6&cf=7; contas (nã
 
   await expect(page).toHaveURL(/[?&]ci=6(&|$)/);
   await expect(page).toHaveURL(/[?&]cf=7(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   const linhas = (await linhasContaS3(page)).filter((l) => !l.contexto);
   expect(linhas.length, 'deve haver contas das classes 6–7 (seed tem 6112, 63299, 711)').toBeGreaterThan(0);
@@ -680,7 +681,7 @@ test('14. «Classe»=7 → URL classe=7; só linhas da classe 7 e apenas «Total
   await page.getByRole('button', { name: 'Aplicar' }).click();
 
   await expect(page).toHaveURL(/[?&]classe=7(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   const todas = await todasLinhas(page);
   const contas = todas.filter((r) => r.nivel !== '');
@@ -710,7 +711,7 @@ test('15. «Ver apenas contas com saldo» → URL comSaldo=1; nenhuma conta (nã
   await page.getByRole('button', { name: 'Aplicar' }).click();
 
   await expect(page).toHaveURL(/[?&]comSaldo=1(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   const linhas = (await linhasContaS3(page)).filter((l) => !l.contexto);
   expect(linhas.length).toBeGreaterThan(0);
@@ -739,7 +740,7 @@ test('16. «Excluir contas»=121 → URL excluir=121; 121 e descendentes saem; l
   await page.getByRole('button', { name: 'Aplicar' }).click();
 
   await expect(page).toHaveURL(/[?&]excluir=121(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   const depois = await linhasContaS3(page);
   for (const l of depois) {
@@ -766,7 +767,7 @@ test('17. «Ver contas sem movimento e saldo» → URL zeradas=1; mais contas e 
   await page.getByRole('button', { name: 'Aplicar' }).click();
 
   await expect(page).toHaveURL(/[?&]zeradas=1(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   const linhas = await linhasContaS3(page);
   expect(linhas.length, 'zeradas=1 mostra mais contas do que a omissão').toBeGreaterThan(nDefault);
@@ -798,7 +799,7 @@ test('18. «Apresentação»: Por período (6 td, sem Acumulado) / Acumulado (6 
   // Por período
   await escolherApresentacao(page, 'Por período');
   await expect(page).toHaveURL(/[?&]tipo=periodo(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByRole('columnheader', { name: 'Movimento do período' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Acumulado' })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Saldo', exact: true })).toBeVisible();
@@ -809,7 +810,7 @@ test('18. «Apresentação»: Por período (6 td, sem Acumulado) / Acumulado (6 
   // Acumulado
   await escolherApresentacao(page, 'Acumulado');
   await expect(page).toHaveURL(/[?&]tipo=acumulado(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByRole('columnheader', { name: 'Movimento do período' })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Acumulado' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Saldo', exact: true })).toBeVisible();
@@ -820,7 +821,7 @@ test('18. «Apresentação»: Por período (6 td, sem Acumulado) / Acumulado (6 
   // Por período e acumulado
   await escolherApresentacao(page, 'Por período e acumulado');
   await expect(page).not.toHaveURL(/[?&]tipo=(periodo|acumulado)(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByRole('columnheader', { name: 'Movimento do período' })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Acumulado' })).toBeVisible();
   tds = await contagemTdContas(page);
@@ -867,13 +868,13 @@ test('19. selector reflecte ci/cf/excluir/q/classe/comSaldo/zeradas/tipo do URL,
   await expect(page).toHaveURL(/[?&]ci=6(&|$)/);
   await expect(page).toHaveURL(/[?&]q=merc(&|$)/);
   await expect(page).toHaveURL(/[?&]tipo=periodo(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByLabel('Pesquisar', { exact: true })).toHaveValue('merc');
   await expect(page.getByLabel('Apresentação', { exact: true })).toHaveText('Por período');
 
   await page.goBack();
   await expect(page).not.toHaveURL(/[?&]ci=/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByLabel('Conta inicial', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Conta final', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Pesquisar', { exact: true })).toHaveValue('');
@@ -984,7 +985,7 @@ test('23. Enter em «Pesquisar» (em #main-content) aplica o filtro → URL com 
   await pesquisa.fill('merc');
   await pesquisa.press('Enter');
   await expect(page).toHaveURL(/[?&]q=merc(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(pesquisa).toHaveValue('merc');
 });
 
@@ -1200,7 +1201,7 @@ test('27. clicar na ligação da 121 abre o razão da conta 121 nos períodos 3.
   // Parâmetros de datas NÃO devem estar no URL (#297)
   await expect(page).not.toHaveURL(/dataInicio/);
   await expect(page).not.toHaveURL(/dataFim/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await expect(page.getByRole('heading', { name: 'Razão Geral' })).toBeVisible();
   // O seletor mostra a conta e está no modo por períodos
@@ -1624,7 +1625,7 @@ test('35. depois de aplicar filtros pela UI os links de exportação levam-nos; 
   await escolherApresentacao(page, 'Por período'); // clica «Aplicar»
   await expect(page).toHaveURL(/[?&]excluir=121(&|$)/);
   await expect(page).toHaveURL(/[?&]tipo=periodo(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   for (const nome of ['Exportar CSV', 'Exportar Excel'] as const) {
     const link = page.getByRole('link', { name: nome, exact: true });
@@ -1640,7 +1641,7 @@ test('35. depois de aplicar filtros pela UI os links de exportação levam-nos; 
 
   await page.goBack();
   await expect(page).not.toHaveURL(/[?&]excluir=/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(
     page.getByRole('link', { name: 'Exportar CSV', exact: true }),
     'voltar atrás: href sem excluir',
@@ -1761,7 +1762,7 @@ test('39. depois de aplicar «Excluir contas»=121 pela UI o link PDF leva exclu
   await page.getByLabel('Excluir contas', { exact: true }).fill('121');
   await page.getByRole('button', { name: 'Aplicar' }).click();
   await expect(page).toHaveURL(/[?&]excluir=121(&|$)/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   const link = page.getByRole('link', { name: 'Exportar PDF', exact: true });
   await expect(link, 'href com excluir=121').toHaveAttribute('href', /[?&]excluir=121(&|$)/);

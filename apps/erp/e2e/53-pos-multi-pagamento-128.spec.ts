@@ -24,6 +24,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PRODUTO = { nome: 'Tomada Schuko de Embutir', sku: 'ELE-004' }; // 160 MT, IVA 16 % → 185,60
 
@@ -40,7 +41,7 @@ async function abrirTerminal(page: Page): Promise<void> {
 
   if (/\/caixa\/abertura/.test(page.url())) {
     await expect(page.getByRole('heading', { name: 'Abertura de Caixa' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const checkboxes = page.locator('[role="checkbox"]');
     const n = await checkboxes.count();
     for (let i = 0; i < n; i++) await checkboxes.nth(i).click();
@@ -52,7 +53,7 @@ async function abrirTerminal(page: Page): Promise<void> {
   }
 
   await expect(pesquisaProduto(page)).toBeVisible({ timeout: 60_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Pesquisa (no servidor) e põe uma Tomada no carrinho; abre o painel de pagamento. */

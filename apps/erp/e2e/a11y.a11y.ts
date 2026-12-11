@@ -25,6 +25,7 @@ import { esperarFormularioLogin, preencherLogin } from './helpers/auth';
 import { comBaseDados } from './helpers/db';
 import { emitirFatura, emitirNotaCredito } from './helpers/faturacao-ui';
 import { anularRascunho, criarRascunho, hrefLancamento } from './helpers/lancamentos-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 // ─── Testes ───────────────────────────────────────────────────────────────────
 
@@ -439,7 +440,7 @@ test.describe('A11y: Contabilidade — Demonstração de Fluxos de Caixa', () =>
       await expect(
         page.getByTestId('dfc-articulacao').or(page.getByTestId('dfc-impedimentos'))
       ).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
 
       const expandir = page.locator('[data-testid$="-expandir"]').first();
       if ((await expandir.count()) > 0) {
@@ -469,7 +470,7 @@ test.describe('A11y: Faturação — Séries de documento', () => {
         page.getByRole('heading', { name: 'Séries de documento', level: 1 })
       ).toBeVisible({ timeout: 20_000 });
       await expect(page.locator('#main-content').getByRole('table')).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
 
       await checkA11y(page, `lista de séries (${tema})`);
     });
@@ -483,7 +484,7 @@ test.describe('A11y: Faturação — Séries de documento', () => {
         page.getByRole('heading', { name: 'Nova série', level: 1 })
       ).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId('serie-previsualizacao')).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
 
       await checkA11y(page, `nova série (${tema})`);
     });
@@ -504,7 +505,7 @@ async function hrefNotaCredito(
 ): Promise<string | null> {
   await page.goto('/faturacao/nota-credito');
   await expect(page.getByRole('heading', { name: 'Notas de Crédito', level: 1 })).toBeVisible({ timeout: 20_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const linha = page.locator('tbody tr').filter({ has: page.getByText(estado, { exact: true }) }).first();
   if ((await linha.count()) === 0) return null;
   await linha.getByRole('button').last().click();
@@ -557,7 +558,7 @@ test.describe('A11y: Faturação — Nota de crédito (#148)', () => {
       for (const { estado, href } of alvos) {
         await page.goto(href);
         await expect(page.getByRole('heading', { name: /^Nota de crédito /, level: 1 })).toBeVisible({ timeout: 20_000 });
-        await page.waitForLoadState('networkidle');
+        await esperarPaginaPronta(page);
         if (estado !== 'Emitida') {
           await expect(
             page.getByTestId(estado === 'Liquidada' ? 'nc-liquidacao' : 'nc-cancelamento'),
@@ -573,7 +574,7 @@ test.describe('A11y: Faturação — Nota de crédito (#148)', () => {
       expect(href, 'sem NC EMITIDA na base').toBeTruthy();
       await page.goto(`${href}/liquidar`);
       await expect(page.getByRole('heading', { name: /^Liquidar /, level: 1 })).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       // Com a devolução escolhida aparecem a forma de pagamento e a conta: a superfície maior.
       const devolucao = page.getByRole('radio', { name: /Devolução ao cliente/ });
       if ((await devolucao.count()) > 0) {
@@ -589,7 +590,7 @@ test.describe('A11y: Faturação — Nota de crédito (#148)', () => {
       expect(href, 'sem NC EMITIDA na base').toBeTruthy();
       await page.goto(`${href}/cancelar`);
       await expect(page.getByRole('heading', { name: /^Cancelar /, level: 1 })).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       // Com o erro do campo à vista (motivo curto), que é o estado que o axe mais precisa de ver.
       await page.getByLabel('Motivo', { exact: true }).fill('ab');
       await page.getByRole('button', { name: 'Cancelar nota de crédito' }).click();
@@ -647,7 +648,7 @@ test.describe('A11y: Contabilidade — Lançamentos (#137)', () => {
       expect(href, 'sem RASCUNHO na base').toBeTruthy();
       await page.goto(href!);
       await expect(page.getByRole('heading', { name: /^Lançamento /, level: 1 })).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       await expect(
         page.locator('#main-content').getByRole('link', { name: 'Editar', exact: true }),
       ).toBeVisible({ timeout: 20_000 });
@@ -660,7 +661,7 @@ test.describe('A11y: Contabilidade — Lançamentos (#137)', () => {
       expect(href, 'sem RASCUNHO na base').toBeTruthy();
       await page.goto(`${href}/editar`);
       await expect(page.getByRole('heading', { name: /^Editar lançamento /, level: 1 })).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       await expect(page.getByPlaceholder('Descrição do lançamento')).toBeVisible({ timeout: 20_000 });
       await checkA11y(page, `editar lançamento (${tema})`);
     });
@@ -671,7 +672,7 @@ test.describe('A11y: Contabilidade — Lançamentos (#137)', () => {
       expect(href, 'sem RASCUNHO na base').toBeTruthy();
       await page.goto(`${href}/anular`);
       await expect(page.getByRole('heading', { name: /^Anular /, level: 1 })).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       // Com o erro do campo à vista (motivo curto), que é o estado que o axe mais precisa de ver.
       // Não chega à action: a validação do cliente recusa antes.
       await page.getByLabel('Motivo').fill('ab');
@@ -689,7 +690,7 @@ test.describe('A11y: Contabilidade — Lançamentos (#137)', () => {
       expect(href, 'sem ANULADO na base').toBeTruthy();
       await page.goto(href!);
       await expect(page.getByRole('heading', { name: /^Lançamento /, level: 1 })).toBeVisible({ timeout: 20_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       // O bloco onde o axe apanhou o contraste.
       await expect(page.locator('#main-content').getByText('Rascunho anulado')).toBeVisible({ timeout: 20_000 });
       await checkA11y(page, `detalhe de lançamento ANULADO (${tema})`);
@@ -708,7 +709,7 @@ test.describe('A11y: Contabilidade — Encerrar exercício (#138)', () => {
       test.setTimeout(120_000);
       await page.emulateMedia({ colorScheme: tema });
       await page.goto('/contabilidade/exercicios');
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       const link = page
         .locator('#main-content')
         .getByRole('link', { name: 'Encerrar exercício', exact: true })
@@ -736,7 +737,7 @@ test.describe('A11y: Contabilidade — Encerrar exercício (#138)', () => {
       ).toBeGreaterThan(0);
 
       await page.goto(href!);
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       await expect(page.getByLabel('Estimativa do imposto')).toBeVisible({ timeout: 30_000 });
       await page.getByLabel('Estimativa do imposto').fill('0');
       await page.getByRole('button', { name: 'Encerrar exercício' }).click();
@@ -801,7 +802,7 @@ test.describe('A11y: Plataforma — Editar plano com módulos (spec 26)', () => 
 
       await page.emulateMedia({ colorScheme: tema });
       await page.goto(`/plataforma/planos/${id}/editar`);
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       await expect(page.getByText('Módulos incluídos').first()).toBeVisible({ timeout: 30_000 });
 
       await checkA11y(page, `editar plano com módulos (${tema})`);

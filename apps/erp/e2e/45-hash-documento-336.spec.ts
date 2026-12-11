@@ -14,6 +14,7 @@
  */
 
 import { test, expect, type Page, type Locator, type Route } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'hash-documento-336';
 const HEX64 = /\b[0-9a-f]{64}\b/;
@@ -21,7 +22,7 @@ const HEX64 = /\b[0-9a-f]{64}\b/;
 async function abrir(page: Page, rota: string, titulo: string) {
   await page.goto(rota);
   await expect(page.getByRole('heading', { name: titulo })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function escolherCliente(page: Page) {
@@ -87,14 +88,14 @@ test.describe('#336 — «Hash de integridade» no detalhe da factura', () => {
 
     // /vendas/faturas/<id>
     await page.goto(`/vendas/faturas/${id}`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const hashVendas = await hashMostrado(page);
     await expect(page.getByText('Hash de validação')).toHaveCount(0);
     await expect(page.getByText(/certificad/i)).toHaveCount(0);
 
     // /faturacao/<id> — separador «Detalhes»
     await page.goto(`/faturacao/${id}`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     // A taxa da linha é guardada em fracção (0.16) e mostra-se em percentagem.
     const linha = page.getByRole('row').filter({ hasText: MARCA });
     await expect(linha.getByRole('cell', { name: '16%', exact: true })).toBeVisible();

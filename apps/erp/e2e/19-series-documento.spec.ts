@@ -18,6 +18,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -74,7 +75,7 @@ function principal(page: Page): Locator {
 async function abrir(page: Page, caminho: string, titulo: string | RegExp): Promise<void> {
   await page.goto(caminho);
   await expect(page.getByRole('heading', { name: titulo, level: 1 })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle', { timeout: 20_000 });
+  await esperarPaginaPronta(page, { timeout: 20_000 });
 }
 
 /** Linha da tabela cuja célula de prefixo é exactamente `prefixo`. */
@@ -202,7 +203,7 @@ test.describe('Séries de documento — ADMIN', () => {
     await expect(page.getByRole('heading', { name: `Série ${PREFIXO}/${ANO}`, level: 1 })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle', { timeout: 20_000 });
+    await esperarPaginaPronta(page, { timeout: 20_000 });
 
     const campo = principal(page).getByLabel('Prefixo');
     await expect(campo).toHaveValue(PREFIXO);
@@ -214,7 +215,7 @@ test.describe('Séries de documento — ADMIN', () => {
     await expect(linha(page, PREFIXO_EDITADO)).toHaveCount(1, { timeout: 20_000 });
     await expect(linha(page, PREFIXO)).toHaveCount(0);
     await expect(linha(page, PREFIXO_EDITADO)).toContainText(`${PREFIXO_EDITADO}/${ANO}/000500`);
-    await page.waitForLoadState('networkidle', { timeout: 20_000 });
+    await esperarPaginaPronta(page, { timeout: 20_000 });
 
     await confirmarAccao(page, 'Desactivar', PREFIXO_EDITADO, 'desactivada');
     await expect(linha(page, PREFIXO_EDITADO)).toContainText('Inactiva', { timeout: 20_000 });

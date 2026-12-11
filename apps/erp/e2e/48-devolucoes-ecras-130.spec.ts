@@ -59,6 +59,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'devolucoes-ecras-130';
 const CORRIDA = randomBytes(4).toString('hex');
@@ -160,7 +161,7 @@ async function estado(id: string) {
 async function abrirDetalhe(page: Page, d: Devolucao) {
   await page.goto(d.caminho);
   await expect(page.getByRole('heading', { name: `Devolução ${d.numero}` })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function semAccoes(page: Page) {
@@ -204,7 +205,7 @@ async function garantirCaixaAberta(page: Page): Promise<string> {
   if (!id) {
     await page.goto('/caixa/abertura');
     await expect(page.getByRole('heading', { name: 'Abertura de Caixa' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const caixas = page.locator('[role="checkbox"]');
     const n = await caixas.count();
     for (let i = 0; i < n; i++) await caixas.nth(i).click();
@@ -229,7 +230,7 @@ async function criarPeloEcra(page: Page, l: Linha, tag: string, reembolso: boole
   const marca = `${MARCA} ${CORRIDA} ${tag}`;
   await page.goto('/vendas/devolucoes/nova');
   await expect(page.getByRole('heading', { name: 'Nova Devolução' })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Sem venda (logo sem factura) não há reembolso.
   await expect(page.getByLabel('Reembolso ao cliente')).toBeDisabled();
@@ -323,7 +324,7 @@ test.describe(`/vendas/devolucoes e /vendas/trocas — ciclo de vida pela UI (#1
     await expect(page.getByRole('heading', { name: `Processar Devolução ${d.numero}` })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByLabel(/^Série/)).toHaveCount(0);
 
@@ -423,7 +424,7 @@ test.describe(`/vendas/devolucoes e /vendas/trocas — ciclo de vida pela UI (#1
     await page.getByRole('link', { name: 'Criar Troca', exact: true }).click();
     await page.waitForURL((url) => url.pathname === '/vendas/trocas/nova', { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: 'Nova Troca' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText(d.numero).first(), 'a devolução de origem está à vista').toBeVisible();
 

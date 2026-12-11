@@ -37,6 +37,7 @@
 
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 // ─── constantes ───────────────────────────────────────────────────────────────
 
@@ -185,7 +186,7 @@ test.describe('/rh/payroll — recalcular e ajustes manuais (#159)', () => {
 
     // Lê o Total bruto inicial antes de ir ao formulário
     await page.goto(pendentePath);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const totalBrutoEl = page
       .locator('text=Total bruto')
       .locator('..')
@@ -259,7 +260,7 @@ test.describe('/rh/payroll — recalcular e ajustes manuais (#159)', () => {
 
     // Volta ao detalhe: nenhuma linha com a descrição inválida
     await page.goto(pendentePath);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.locator('#main-content')).not.toContainText(descInvalida, {
       timeout: 20_000,
     });

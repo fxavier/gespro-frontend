@@ -24,6 +24,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { loginAs, USERS } from './helpers/auth';
 import { criarRascunho, LISTA_LANCAMENTOS as LISTA } from './helpers/lancamentos-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 // ─── utilitários ──────────────────────────────────────────────────────────────
 
@@ -42,7 +43,7 @@ function accao(page: Page, nome: 'Editar' | 'Anular'): Locator {
 
 /** Confirma o rascunho aberto (fica LANCADO). */
 async function confirmarAberto(page: Page) {
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Confirmar' }).click();
   await expect(page.getByRole('link', { name: /Estornar/ })).toBeVisible({ timeout: 30_000 });
@@ -53,7 +54,7 @@ async function abrirMenuDaLinha(page: Page, url: string, historico: string) {
   await page.goto(url);
   const linha = page.locator('tbody tr', { hasText: historico });
   await expect(linha).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await linha.getByRole('button', { name: /Acções para/ }).click();
   await expect(page.getByRole('menuitem', { name: 'Ver detalhe' })).toBeVisible({ timeout: 10_000 });
 }
@@ -74,7 +75,7 @@ test.describe('/contabilidade/lancamentos — rascunho editável e anulável (#1
     await expect(accao(page, 'Editar')).toBeVisible({ timeout: 20_000 });
     await accao(page, 'Editar').click();
     await page.waitForURL(new RegExp(`${r.detalhe}/editar$`), { timeout: 60_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Pré-preenchido com o que está gravado.
     const historico = page.getByPlaceholder('Descrição do lançamento');
@@ -118,10 +119,10 @@ test.describe('/contabilidade/lancamentos — rascunho editável e anulável (#1
 
     await page.goto(r.detalhe);
     await expect(accao(page, 'Anular')).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await accao(page, 'Anular').click();
     await page.waitForURL(new RegExp(`${r.detalhe}/anular$`), { timeout: 60_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Sem motivo: erro visível, e fica na página.
     const motivo = page.getByLabel('Motivo');
@@ -154,7 +155,7 @@ test.describe('/contabilidade/lancamentos — rascunho editável e anulável (#1
     await expect(page.getByRole('heading', { name: /Lançamentos Contabilísticos/ })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.locator('tbody tr', { hasText: r.historico })).toHaveCount(0);
 
     // …e o filtro «Anulado» mostra-o.
@@ -167,7 +168,7 @@ test.describe('/contabilidade/lancamentos — rascunho editável e anulável (#1
     // O filtro de estado (select nativo «Estado» do FilterBar) oferece «Anulado»,
     // e escolhê-lo leva à mesma lista filtrada.
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await page.getByLabel('Estado', { exact: true }).selectOption({ label: 'Anulado' });
     await page.waitForURL(/[?&]status=ANULADO/, { timeout: 30_000 });
     await expect(page.locator('tbody tr', { hasText: r.historico })).toHaveCount(1, { timeout: 30_000 });
@@ -244,7 +245,7 @@ test.describe('/contabilidade/lancamentos — rascunho editável e anulável (#1
       await expect(op.getByRole('heading', { name: `Lançamento ${r.numero}` })).toBeVisible({
         timeout: 30_000,
       });
-      await op.waitForLoadState('networkidle');
+      await esperarPaginaPronta(op);
       await expect(accao(op, 'Editar')).toHaveCount(0);
       await expect(accao(op, 'Anular')).toHaveCount(0);
 

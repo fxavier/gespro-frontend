@@ -35,6 +35,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { comBaseDados } from './helpers/db';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const AUTH_FILE = path.join(process.cwd(), 'playwright/.auth/admin.json');
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
@@ -97,7 +98,7 @@ async function mesLivreParaFolha(): Promise<{ mes: number; ano: number }> {
 async function processarFolhaPendente(page: Page): Promise<void> {
   const { mes, ano } = await mesLivreParaFolha();
   await page.goto(`${BASE}/rh/payroll/novo`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.locator('main').getByRole('combobox').first().click();
   await page.getByRole('option', { name: MESES[mes - 1], exact: true }).click();
   await page.locator('input[name="ano"]').fill(String(ano));
@@ -146,7 +147,7 @@ test.describe('payroll-recalcular-ajustes-159 — recalcular com confirmação p
   test('C1 — «Recalcular» abre AlertDialog; «Cancelar» fecha sem recalcular', async ({ page }) => {
     test.setTimeout(60_000);
     await page.goto(pendentePath);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByRole('button', { name: 'Recalcular', exact: true }).click();
 
@@ -168,7 +169,7 @@ test.describe('payroll-recalcular-ajustes-159 — recalcular com confirmação p
 
     // 1) Ajuste manual pela rota dedicada
     await page.goto(`${pendentePath}/ajuste`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await escolherOpcao(page, 'Tipo', 'Provento');
     await escolherOpcao(page, 'Natureza', 'Bónus');
     await page.getByLabel('Descrição', { exact: true }).fill(descricao);
@@ -177,7 +178,7 @@ test.describe('payroll-recalcular-ajustes-159 — recalcular com confirmação p
     await page.waitForURL(new RegExp(`${pendentePath}$`), { timeout: 30_000 });
     await expect(page.locator('#main-content')).toContainText(`${descricao} (ajuste)`, { timeout: 20_000 });
 
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(totalBruto(page)).toBeVisible({ timeout: 20_000 });
     const brutoAntes = parseValorMT((await totalBruto(page).textContent()) ?? '0');
 
@@ -192,7 +193,7 @@ test.describe('payroll-recalcular-ajustes-159 — recalcular com confirmação p
 
     // 3) A linha manual continua lá (também depois de recarregar) e o bruto não mudou
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.locator('#main-content')).toContainText(`${descricao} (ajuste)`, { timeout: 20_000 });
     const brutoDepois = parseValorMT((await totalBruto(page).textContent()) ?? '0');
     expect(brutoDepois).toBeCloseTo(brutoAntes, 2);

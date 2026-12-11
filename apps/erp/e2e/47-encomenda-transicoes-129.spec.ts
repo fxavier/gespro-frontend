@@ -21,6 +21,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const ESTADO_EM_BRUTO = /Estado:\s*(RASCUNHO|CONFIRMADA|CONCLUIDA|CANCELADA)/;
 
@@ -30,7 +31,7 @@ async function criarEncomenda(page: Page): Promise<{ numero: string; caminho: st
   await expect(page.getByRole('heading', { name: 'Nova Encomenda de Venda' })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.getByRole('combobox', { name: 'Cliente *' }).click();
   await page.getByPlaceholder(/Pesquisar por código/).fill('Maria');
@@ -66,7 +67,7 @@ async function confirmarEncomenda(page: Page, numero: string, caminho: string) {
   await expect(page.getByRole('heading', { name: `Confirmar Encomenda ${numero}` })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.getByRole('combobox', { name: 'Localização *' }).click();
   const opcaoLocal = page.getByRole('option', { name: /Armazém Principal/ });
@@ -98,7 +99,7 @@ test('encomenda-transicoes-129: rascunho → confirmar (com localização) → c
   await expect(page.getByRole('heading', { name: `Confirmar Encomenda ${numero}` })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.getByRole('button', { name: 'Confirmar Encomenda' }).click();
   // O erro do campo tem de ficar à vista (um zodResolver que recusa em silêncio não chega).
   await expect(page.locator('[aria-invalid="true"], [role="alert"]').first()).toBeVisible({ timeout: 15_000 });

@@ -27,6 +27,7 @@
 import { test, expect } from '@playwright/test';
 import { comBaseDados } from './helpers/db';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const TELEFONE_TESTE = '+258 84 066 0066';
 
@@ -60,7 +61,7 @@ test('editar colaborador grava dentro de uma transição e volta ao detalhe', as
   await loginAs(page, USERS.admin);
   const id = colaborador!.id;
   await page.goto(`/rh/colaboradores/${id}/editar`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   const telefone = page.getByLabel('Telefone');
   await telefone.fill(TELEFONE_TESTE);

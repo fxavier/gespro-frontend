@@ -10,12 +10,13 @@
  * (`hrefRazaoPeriodos`: contaId, exercicio, de, ate[, p13=1], por esta ordem).
  *
  * Só leitura da base (tenant demo, conta 121, exercício 2026 do seed).
- * Regras da casa: networkidle antes de interagir; sem sleeps; auto-retry nos expect.
+ * Regras da casa: `esperarPaginaPronta` antes de interagir; sem sleeps; auto-retry nos expect.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const RAZAO = '/contabilidade/razao-geral';
 const BALANCETE = '/contabilidade/balancete';
@@ -60,7 +61,7 @@ function queryDrillDown(contaId: string, de: number, ate: number, p13: boolean):
 }
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Abre um ui/Select pelo rótulo e escolhe a opção pelo texto exacto. */

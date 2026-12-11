@@ -44,6 +44,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'compras-pedido-110';
@@ -217,7 +218,7 @@ async function estadoRequisicao(id: string): Promise<{ status: string; pedidos: 
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Carrega num botão de acção; se pedir confirmação, só pode ser um AlertDialog. */
@@ -282,7 +283,7 @@ test.describe(`/compras/pedidos — converter, enviar, confirmar, em trânsito, 
     await ligacao.click();
 
     await page.waitForURL(new RegExp(`/compras/requisicoes/${ID_REQ_A}/converter$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
@@ -300,7 +301,7 @@ test.describe(`/compras/pedidos — converter, enviar, confirmar, em trânsito, 
     const { status, pedidos } = await estadoRequisicao(ID_REQ_A);
     expect(status).toBe('CONVERTIDA');
     await page.waitForURL(reDetalhePedido(pedidos[0]), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByText(NOME_FORN).first()).toBeVisible();
     expect((await estadoPedido(pedidos[0])).status).toBe('RASCUNHO');
     expect((await estadoRequisicao(ID_REQ_B)).status).toBe('APROVADA');
@@ -331,7 +332,7 @@ test.describe(`/compras/pedidos — converter, enviar, confirmar, em trânsito, 
       await accionar(page, botao);
       await expect.poll(async () => (await estadoPedido(ID_PC_CICLO)).status, { timeout: 15_000 }).toBe(alvo);
       await page.reload();
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       await expect(page.getByRole('button', { name: botao })).toHaveCount(0);
     }
 
@@ -346,7 +347,7 @@ test.describe(`/compras/pedidos — converter, enviar, confirmar, em trânsito, 
     await ligacao.click();
 
     await page.waitForURL(new RegExp(`/compras/pedidos/${ID_PC_CANCELAR}/cancelar$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect(page.getByText(numeros[ID_PC_CANCELAR]).first()).toBeVisible();
@@ -366,7 +367,7 @@ test.describe(`/compras/pedidos — converter, enviar, confirmar, em trânsito, 
     expect((await estadoPedido(ID_PC_CANCELAR)).observacoes ?? '').toContain(motivo);
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semAccoes(page, ID_PC_CANCELAR);
   });
 });

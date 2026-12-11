@@ -17,6 +17,7 @@ import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -92,7 +93,7 @@ async function produtoSemSaldos(): Promise<string | null> {
 
 async function abrirSeccaoStock(page: Page, produtoId: string): Promise<void> {
   await page.goto(`/produtos/${produtoId}`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const separador = page.getByRole('tab', { name: /stock/i });
   if ((await separador.count()) > 0) await separador.first().click();
   await expect(page.getByText(/Stock por localização/i).first()).toBeVisible({ timeout: 30_000 });

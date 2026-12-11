@@ -28,6 +28,7 @@ import {
   marca,
   submeterECapturar,
 } from './helpers/faturacao-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 /** Emite pela UI uma factura 1 × 1000 a 16% com as datas dadas (aaaa-mm-dd de Maputo). */
 async function emitirFaturaComDatas(
@@ -55,7 +56,7 @@ async function abrirDetalhe(page: Page, fatura: { id: string; numero: string }) 
   await expect(page.getByRole('heading', { name: `Factura ${fatura.numero}`, level: 1 })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe('/faturacao/[id] — marcar como vencida', () => {

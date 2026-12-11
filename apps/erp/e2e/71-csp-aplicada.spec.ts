@@ -21,6 +21,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { vigiarCsp } from './helpers/csp';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.setTimeout(90_000);
 
@@ -43,7 +44,7 @@ const AUTENTICADAS = [
 async function abrir(page: Page, caminho: string): Promise<void> {
   const res = await page.goto(caminho);
   expect(res?.status(), `${caminho} respondeu`).toBeLessThan(500);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe('CSP aplicada — páginas públicas', () => {
@@ -71,7 +72,7 @@ test.describe('CSP aplicada — páginas públicas', () => {
   test('o login hidrata e entra com a CSP aplicada, sem violações', async ({ page }) => {
     const csp = await vigiarCsp(page);
     await loginAs(page, USERS.admin);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     expect(csp.violacoes()).toEqual([]);
   });
 

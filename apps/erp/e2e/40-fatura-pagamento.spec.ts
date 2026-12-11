@@ -23,13 +23,14 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { emitirFatura, esperarEstado, esperarValor, valorAoLado, paraNumero, diaMaputo, escaparRegex } from './helpers/faturacao-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 async function abrirDetalhe(page: Page, fatura: { id: string; numero: string }) {
   await page.goto(`/faturacao/${fatura.id}`);
   await expect(page.getByRole('heading', { name: `Factura ${fatura.numero}`, level: 1 })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe('/faturacao/[id]/pagamento — registar pagamento', () => {
@@ -47,7 +48,7 @@ test.describe('/faturacao/[id]/pagamento — registar pagamento', () => {
     await expect(
       page.getByRole('heading', { name: `Registar pagamento — ${fatura.numero}`, level: 1 }),
     ).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Valor pré-preenchido com o pendente (factura sem pagamentos: o total).
     const valor = page.getByLabel(/^Valor\s*\*?$/);

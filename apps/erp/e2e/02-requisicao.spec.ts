@@ -18,6 +18,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe('Requisição de Compra', () => {
   test('criar requisição grava um rascunho numerado e volta à listagem', async ({ page }) => {
@@ -36,7 +37,7 @@ test.describe('Requisição de Compra', () => {
       timeout: 10_000,
     });
     // Preencher antes da hidratação muda o DOM e não o estado do React.
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByLabel('Departamento').fill(departamento);
     await page

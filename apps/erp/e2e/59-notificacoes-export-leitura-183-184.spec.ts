@@ -21,6 +21,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PREFIXO = 'notificacoes-export-leitura-183-184';
 const RE_SEGUINTE = /seguinte|pr[oó]xim|carregar mais|mais antigas|ver mais/i;
@@ -85,7 +86,7 @@ test.afterAll(async () => {
 });
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle', { timeout: 30_000 });
+  await esperarPaginaPronta(page, { timeout: 30_000 });
 }
 
 async function titulosVisiveis(page: Page): Promise<string[]> {

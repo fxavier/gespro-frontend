@@ -44,6 +44,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'tickets-agente-169';
@@ -109,7 +110,7 @@ let admin: { id: string; nome: string };
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function semModais(page: Page): Promise<void> {
@@ -201,7 +202,7 @@ test.describe(`Tickets: atribuir agente, comentar, avaliar (#169, ${MARCA})`, ()
     if ((await campo.count()) === 0) {
       // Alternativa admitida pelo contrato: rota própria a partir da ligação «Comentar».
       await page.getByRole('link', { name: /comentar/i }).first().click();
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       campo = page.getByRole('textbox', { name: /coment/i });
     }
     await semModais(page);

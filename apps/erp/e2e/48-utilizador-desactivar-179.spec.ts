@@ -39,6 +39,7 @@ import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import { KEYCLOAK_BASE, keycloakAdminToken } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'utilizador-desactivar-179';
@@ -104,7 +105,7 @@ const lista = () => `${BASE}/core-tenancy/utilizadores?search=${encodeURICompone
 
 async function abrirMenu(page: Page, nome: string): Promise<void> {
   await page.goto(lista());
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.getByRole('button', { name: `Acções para ${nome}` }).first().click();
 }
 
@@ -152,7 +153,7 @@ test.describe(`/core-tenancy/utilizadores — desactivar é reversível (#179, $
 
   test('o desactivado continua na listagem, como Inactivo', async ({ page }) => {
     await page.goto(lista());
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const linha = page.getByRole('row').filter({ hasText: EMAIL });
     await expect(linha, `${EMAIL} desapareceu da listagem depois de desactivado`).toHaveCount(1);
     await expect(linha).toContainText(/inactivo/i);
@@ -184,7 +185,7 @@ test.describe(`/core-tenancy/utilizadores — desactivar é reversível (#179, $
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.goto(lista());
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const linha = page.getByRole('row').filter({ hasText: EMAIL });
     await expect(linha).toHaveCount(1);
     await expect(linha).not.toContainText(/inactivo/i);

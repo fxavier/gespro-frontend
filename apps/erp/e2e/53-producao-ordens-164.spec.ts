@@ -50,6 +50,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'producao-ordens-164';
@@ -162,7 +163,7 @@ async function consumos(ordemId: string) {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Clica no botão de transição, confirma no AlertDialog (sem campos) e espera o novo estado. */
@@ -281,7 +282,7 @@ test.describe(`Ciclo de vida da ordem de produção (#164, ${MARCA})`, () => {
 
     await ligacao.click();
     await page.waitForURL(new RegExp(`${esc(rotaConsumo(ID_OP_CICLO))}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
@@ -300,7 +301,7 @@ test.describe(`Ciclo de vida da ordem de produção (#164, ${MARCA})`, () => {
     await page.getByLabel(/quantidade/i).first().fill('3');
     await page.getByRole('button', { name: /registar consumo/i }).click();
     await page.waitForURL(reDetalhe(ID_OP_CICLO), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const cs = await consumos(ID_OP_CICLO);
     expect(cs).toHaveLength(1);
@@ -319,7 +320,7 @@ test.describe(`Ciclo de vida da ordem de produção (#164, ${MARCA})`, () => {
     const aprovar = page.getByRole('alertdialog');
     await aprovar.getByRole('button', { name: /^aprovar$/i }).click();
     await expect(aprovar).toHaveCount(0, { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const paAntes = await saldo(ID_PROD_PA, locs.pa!);
     await transitarPelaUi(page, ID_OP_CICLO, BOTOES.concluir, 'CONCLUIDA');

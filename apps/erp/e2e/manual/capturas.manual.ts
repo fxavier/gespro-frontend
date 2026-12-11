@@ -19,6 +19,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { esperarPaginaPronta } from '../helpers/pagina-pronta';
 
 const RAIZ_MANUAL = path.resolve(process.cwd(), '../../docs/manual');
 const DIR_IMG = path.join(RAIZ_MANUAL, 'img');
@@ -44,7 +45,7 @@ function lerCapturas(): Captura[] {
 }
 
 async function estabilizar(page: Page) {
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   // Esqueletos de <Suspense> e animações de entrada.
   await page.waitForFunction(() => !document.querySelector('[data-slot="skeleton"], .animate-pulse'), null, {
     timeout: 10_000,

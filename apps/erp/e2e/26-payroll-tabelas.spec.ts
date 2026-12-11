@@ -32,6 +32,7 @@
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 // ─── constantes ────────────────────────────────────────────────────────────────
 
@@ -270,9 +271,9 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
     test.setTimeout(90_000);
 
     await page.goto(INSS_NOVA);
-    // Aguarda hidratação completa antes de ler/escrever campos; sem networkidle
+    // Aguarda hidratação completa antes de ler/escrever campos; sem ela
     // o react-hook-form pode repor o defaultValue após o fill (regra da casa).
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // ORACLE RED: a rota não existe → esta asserção falha.
     await expect(page.getByLabel('Mês', { exact: true })).toBeVisible({ timeout: 20_000 });
@@ -351,7 +352,7 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
     test.setTimeout(90_000);
 
     await page.goto(IRPS_NOVA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // ORACLE RED: a rota não existe → esta asserção falha.
     await expect(page.getByLabel('Mês', { exact: true })).toBeVisible({ timeout: 20_000 });
@@ -414,7 +415,7 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
 
     // Após AC2, a vigência actual do INSS é 2099-01; tentar criar a mesma deve falhar.
     await page.goto(INSS_NOVA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // ORACLE RED: a rota não existe → falha aqui.
     await expect(page.getByLabel('Mês', { exact: true })).toBeVisible({ timeout: 20_000 });
@@ -440,10 +441,10 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
     test.setTimeout(60_000);
 
     await page.goto(IRPS_NOVA);
-    // networkidle obrigatório: sem ele, o fill corre antes da hidratação do
+    // esperarPaginaPronta obrigatório: sem ele, o fill corre antes da hidratação do
     // useFieldArray e o register ref-callback repõe o defaultValue (3500),
     // submetendo uma tabela válida em vez de inválida.
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Aguarda o formulário pré-preenchido com todos os escalões
     const primeiraLinha = page.locator('[data-escalao-linha]').first();

@@ -29,6 +29,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'beneficios-editar-162';
@@ -95,7 +96,7 @@ async function nomeBeneficio(): Promise<string | null> {
 
 async function abrirDetalhe(page: Page): Promise<void> {
   await page.goto(`${BASE}/rh/beneficios/${ID_BENEFICIO}`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /**
@@ -155,7 +156,7 @@ test.describe(`/rh/beneficios — editar e suspender/terminar atribuições (#16
     await abrirDetalhe(page);
     await page.getByRole('link', { name: /^editar/i }).click();
     await page.waitForURL(new RegExp(`/rh/beneficios/${ID_BENEFICIO}/editar$`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByText(/404|página não encontrada|could not be found/i)).toHaveCount(0);
 
     const nome = page.getByLabel(/^nome/i);

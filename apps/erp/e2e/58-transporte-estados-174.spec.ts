@@ -27,6 +27,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'transporte-estados-174';
@@ -77,7 +78,7 @@ async function estadoGravado(): Promise<string | null> {
 
 async function abrirEditar(page: Page) {
   await page.goto(`${BASE}/transporte/motoristas/${ID_MOT}/editar`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByRole('heading', { name: new RegExp(`Editar ${NOME_MOT}`) })).toBeVisible({
     timeout: 15_000,
   });
