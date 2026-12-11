@@ -98,10 +98,20 @@ async function abrirDetalhe(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
 }
 
-async function confirmar(page: Page, accao: RegExp): Promise<void> {
+/**
+ * Confirma no AlertDialog e espera pelo EFEITO na base, só depois pelo fecho do diálogo.
+ *
+ * O `AtribuicaoAcoes` fecha o diálogo (`setAberto(false)`) dentro da mesma transição que faz
+ * `router.refresh()`: o diálogo só desaparece quando a acção E o refresh do detalhe acabam.
+ * Esperar primeiro pelo fecho punha a acção e o refresh no mesmo tecto de 10 s, e com o
+ * servidor de dev lento a CI via o diálogo ainda aberto (#763) sem saber se a escrita tinha
+ * acontecido. Agora cada espera é pelo seu estado: primeiro a base, depois o ecrã.
+ */
+async function confirmar(page: Page, accao: RegExp, estadoEsperado: string): Promise<void> {
   const dialogo = page.getByRole('alertdialog');
   await expect(dialogo).toBeVisible();
   await dialogo.getByRole('button', { name: accao }).click();
+  await expect.poll(async () => (await atribuicao())?.status).toBe(estadoEsperado);
   await expect(dialogo).toBeHidden();
 }
 
@@ -173,9 +183,8 @@ test.describe(`/rh/beneficios — editar e suspender/terminar atribuições (#16
     await abrirDetalhe(page);
     await expect(page.getByRole('button', { name: /^reactivar/i })).toHaveCount(0);
     await page.getByRole('button', { name: /^suspender/i }).click();
-    await confirmar(page, /suspender|confirmar/i);
+    await confirmar(page, /suspender|confirmar/i, 'SUSPENSO');
 
-    await expect.poll(async () => (await atribuicao())?.status).toBe('SUSPENSO');
     await abrirDetalhe(page);
     await expect(page.getByRole('button', { name: /^reactivar/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /^terminar/i })).toBeVisible();
@@ -185,16 +194,13 @@ test.describe(`/rh/beneficios — editar e suspender/terminar atribuições (#16
   test('Reactivar → AlertDialog → ACTIVO', async ({ page }) => {
     await abrirDetalhe(page);
     await page.getByRole('button', { name: /^reactivar/i }).click();
-    await confirmar(page, /reactivar|confirmar/i);
-    await expect.poll(async () => (await atribuicao())?.status).toBe('ACTIVO');
+    await confirmar(page, /reactivar|confirmar/i, 'ACTIVO');
   });
 
   test('Terminar → AlertDialog → TERMINADO com data de fim; deixa de oferecer acções', async ({ page }) => {
     await abrirDetalhe(page);
     await page.getByRole('button', { name: /^terminar/i }).click();
-    await confirmar(page, /terminar|confirmar/i);
-
-    await expect.poll(async () => (await atribuicao())?.status).toBe('TERMINADO');
+    await confirmar(page, /terminar|confirmar/i, 'TERMINADO');
     expect((await atribuicao())?.temFim, 'terminada sem data de fim').toBe(true);
 
     await abrirDetalhe(page);

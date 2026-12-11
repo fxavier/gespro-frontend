@@ -165,18 +165,18 @@ test.describe(`/contabilidade/contas-bancarias — desactivar e reactivar (#465,
     await expect(dialogo).toBeVisible();
     await expect(dialogo.getByText(/POS/)).toHaveCount(0);
     await dialogo.getByRole('button', { name: /desactivar|confirmar/i }).click();
-    await expect(dialogo).toBeHidden();
-
+    // Primeiro o efeito na base, depois o fecho: o diálogo só fecha quando a acção E o
+    // `router.refresh()` da mesma transição acabam (ver `ActivarContaBancaria`, #763).
     await expect.poll(() => ativo(ID_CORRENTE)).toBe(false);
+    await expect(dialogo).toBeHidden();
     await expect(page.getByRole('button', { name: /^reactivar/i })).toBeVisible();
 
     await page.getByRole('button', { name: /^reactivar/i }).click();
     const dialogo2 = page.getByRole('alertdialog');
     await expect(dialogo2).toBeVisible();
     await dialogo2.getByRole('button', { name: /reactivar|confirmar/i }).click();
-    await expect(dialogo2).toBeHidden();
-
     await expect.poll(() => ativo(ID_CORRENTE)).toBe(true);
+    await expect(dialogo2).toBeHidden();
     await expect(page.getByRole('button', { name: /^desactivar/i })).toBeVisible();
   });
 
@@ -202,9 +202,9 @@ test.describe(`/contabilidade/contas-bancarias — desactivar e reactivar (#465,
     await expect(dialogo).toBeVisible();
     await expect(dialogo.getByText(/POS/).first()).toBeVisible();
     await dialogo.getByRole('button', { name: /desactivar|confirmar/i }).click();
-    await expect(dialogo).toBeHidden();
-
+    // Base primeiro, ecrã depois — mesmo motivo do primeiro teste (#763).
     await expect.poll(() => ativo(ID_CARTEIRA)).toBe(false);
+    await expect(dialogo).toBeHidden();
     const meio = await withPg(async (c) =>
       c.query(`SELECT 1 FROM "ContaMeioPagamentoPOS" WHERE metodo = 'EMOLA' AND "contaBancariaId" = $1`, [ID_CARTEIRA]),
     );
