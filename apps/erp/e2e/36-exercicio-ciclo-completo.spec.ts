@@ -231,6 +231,13 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
       await page.locator('[name="confirmacao"]').fill(SENHA);
       // #727: sem a caixa marcada o zodResolver recusa no cliente e o botão não faz nada.
       await page.getByRole('checkbox', { name: /Li e aceito os Termos/ }).check();
+      // #763: com Turnstile (chaves de teste no standalone) o token chega depois da hidratação;
+      // clicar antes dele faz o zodResolver recusar em silêncio — e o token, ao chegar, apaga o erro.
+      if ((await page.getByRole('group', { name: /Turnstile/ }).count()) > 0) {
+        await expect(page.locator('input[name="cf-turnstile-response"]')).not.toHaveValue('', {
+          timeout: 30_000,
+        });
+      }
       await page.getByRole('button', { name: 'Criar conta e entrar' }).click();
 
       // Ou entra (o `#main-content` só existe nos layouts autenticados), ou o formulário recusa.
