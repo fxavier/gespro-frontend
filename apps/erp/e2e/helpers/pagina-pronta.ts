@@ -76,6 +76,24 @@ function hidratada(): boolean {
 }
 
 /**
+ * Só a metade «hidratada» de {@link esperarPaginaPronta}, sem a rede quieta. Para o caso raro em que
+ * o teste RETÉM pedidos da página de propósito (#782: os `GET /api/auth/session` atrasados até depois
+ * do login) — aí a rede nunca fica quieta por construção, mas escrever nos campos continua a exigir
+ * a hidratação. Fora disso, usa {@link esperarPaginaPronta}.
+ */
+export async function esperarHidratada(page: Page, opcoes: { timeout?: number } = {}): Promise<void> {
+  const timeout = opcoes.timeout ?? 30_000;
+  await page.waitForLoadState('load', { timeout });
+  await expect
+    .poll(() => page.evaluate(hidratada).catch(() => false), {
+      timeout,
+      intervals: [100],
+      message: 'a página não hidratou',
+    })
+    .toBe(true);
+}
+
+/**
  * Espera que a página esteja pronta: `load`, rede quieta (sem contar prefetch do router) e hidratada.
  * Substitui `page.waitForLoadState('networkidle')` — usa-o antes de escrever em campos e depois de
  * uma acção que navega ou chama uma Server Action, antes de ler a página.
