@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { registarLancamentoReal } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
@@ -42,7 +43,6 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
 
   let exercicio2026Id: string;
   let exercicio2025Id: string;
-  let diarioVendasId: string;
   let serieFaturaId: string;
   let serieNotaDebitoId: string;
   const contas: Record<string, string> = {};
@@ -77,31 +77,24 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     return p.id;
   }
 
-  /** Lançamento LANCADO com IVA liquidado (C 44331) e dedutível (D 44321), equilibrado. */
-  async function criarLancamentoIva(periodoId: string, codigoPeriodo: string, data: string): Promise<string> {
+  /**
+   * Lançamento LANCADO com IVA liquidado (C 44331) e dedutível (D 44321), equilibrado — pelo
+   * escritor real (#762): o período sai da data, o número da sequência do diário de vendas.
+   */
+  async function criarLancamentoIva(data: string): Promise<string> {
     nLancamento += 1;
-    const lanc = await db.lancamento.create({
-      data: {
-        tenantId: TENANT_ID,
-        numero: String(nLancamento).padStart(6, '0'),
-        data: new Date(data),
-        tipo: 'AUTOMATICO',
-        origem: 'VENDA',
-        diarioId: diarioVendasId,
-        periodoId,
-        periodoFiscal: codigoPeriodo,
-        historico: `Lançamento IVA #208 ${codigoPeriodo}`,
-        valorTotal: D('11600'),
-        status: 'LANCADO',
-        criadoPorId: USER_ID,
-      },
-    });
-    await db.partidaLancamento.createMany({
-      data: [
-        { tenantId: TENANT_ID, lancamentoId: lanc.id, contaId: contas['44331'], tipo: 'CREDITO', valor: D('1600') },
-        { tenantId: TENANT_ID, lancamentoId: lanc.id, contaId: contas['44321'], tipo: 'DEBITO', valor: D('1000') },
-        { tenantId: TENANT_ID, lancamentoId: lanc.id, contaId: contas['71-PR'], tipo: 'CREDITO', valor: D('10000') },
-        { tenantId: TENANT_ID, lancamentoId: lanc.id, contaId: contas['21-PR'], tipo: 'DEBITO', valor: D('10600') },
+    const lanc = await registarLancamentoReal(CTX, {
+      data: new Date(data),
+      diarioTipo: 'VENDAS',
+      origem: 'VENDA',
+      documentoOrigemId: `fonte-iva-${nLancamento}`,
+      documentoOrigemTipo: 'TesteIva',
+      historico: `Lançamento IVA #208 ${data.slice(0, 7)}`,
+      partidas: [
+        { contaCodigo: '44331', tipo: 'CREDITO', valor: '1600' },
+        { contaCodigo: '44321', tipo: 'DEBITO', valor: '1000' },
+        { contaCodigo: '71-PR', tipo: 'CREDITO', valor: '10000' },
+        { contaCodigo: '21-PR', tipo: 'DEBITO', valor: '10600' },
       ],
     });
     return lanc.id;
@@ -241,11 +234,9 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     await db.diario.create({
       data: { tenantId: TENANT_ID, codigo: 'OP-PR', nome: 'Operações Prorata', tipo: 'OPERACOES', ativo: true },
     });
-    diarioVendasId = (
-      await db.diario.create({
-        data: { tenantId: TENANT_ID, codigo: 'VD-PR', nome: 'Vendas Prorata', tipo: 'VENDAS', ativo: true },
-      })
-    ).id;
+    await db.diario.create({
+      data: { tenantId: TENANT_ID, codigo: 'VD-PR', nome: 'Vendas Prorata', tipo: 'VENDAS', ativo: true },
+    });
 
     const planoMinimo = [
       { codigo: '44331', nome: 'IVA liquidado — operações gerais', natureza: 'DEVEDORA', tipo: 'ATIVO', classe: 'CLASSE_4' },
@@ -323,7 +314,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     const periodoId = await criarPeriodo(
       exercicio2026Id, 3, '2026-03', '2026-02-28T22:00:00Z', '2026-03-31T21:59:59.999Z',
     );
-    const lancId = await criarLancamentoIva(periodoId, '2026-03', '2026-03-15T12:00:00Z');
+    const lancId = await criarLancamentoIva('2026-03-15T12:00:00Z');
     await criarFatura('2026-03-15T10:00:00Z', lancId, [
       { taxa: '0.16' },
       { taxa: '0', motivoIsencao: 'Isento — artigo 9 do CIVA' },
@@ -346,7 +337,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     const periodoId = await criarPeriodo(
       exercicio2026Id, 4, '2026-04', '2026-03-31T22:00:00Z', '2026-04-30T21:59:59.999Z',
     );
-    const lancId = await criarLancamentoIva(periodoId, '2026-04', '2026-04-15T12:00:00Z');
+    const lancId = await criarLancamentoIva('2026-04-15T12:00:00Z');
     await criarFatura('2026-04-15T10:00:00Z', lancId, [{ taxa: '0.16' }, { taxa: '0.16' }]);
 
     const erro = await apurarECapturar(periodoId);
@@ -362,7 +353,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     const periodoId = await criarPeriodo(
       exercicio2026Id, 5, '2026-05', '2026-04-30T22:00:00Z', '2026-05-31T21:59:59.999Z',
     );
-    const lancId = await criarLancamentoIva(periodoId, '2026-05', '2026-05-15T12:00:00Z');
+    const lancId = await criarLancamentoIva('2026-05-15T12:00:00Z');
     // A factura do período é standard: só a ND pode disparar a recusa.
     await criarFatura('2026-05-10T10:00:00Z', lancId, [{ taxa: '0.16' }]);
     await criarNotaDebito('2026-05-20T10:00:00Z', lancId, [
@@ -381,7 +372,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     const periodoId = await criarPeriodo(
       exercicio2026Id, 6, '2026-06', '2026-05-31T22:00:00Z', '2026-06-30T21:59:59.999Z',
     );
-    const lancId = await criarLancamentoIva(periodoId, '2026-06', '2026-06-15T12:00:00Z');
+    const lancId = await criarLancamentoIva('2026-06-15T12:00:00Z');
     await criarFatura('2026-06-10T10:00:00Z', lancId, [{ taxa: '0.16' }]);
     await criarNotaDebito('2026-06-20T10:00:00Z', lancId, [{ taxa: '0.05' }]);
 
@@ -395,7 +386,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     const periodoId = await criarPeriodo(
       exercicio2025Id, 12, '2025-12', '2025-11-30T22:00:00Z', '2025-12-31T21:59:59.999Z',
     );
-    const lancId = await criarLancamentoIva(periodoId, '2025-12', '2025-12-15T12:00:00Z');
+    const lancId = await criarLancamentoIva('2025-12-15T12:00:00Z');
     await criarFatura('2025-12-15T10:00:00Z', lancId, [
       { taxa: '0', motivoIsencao: 'Isento — artigo 9 do CIVA' },
     ]);

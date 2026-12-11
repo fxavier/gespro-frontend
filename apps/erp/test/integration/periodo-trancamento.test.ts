@@ -248,6 +248,7 @@ describe.skipIf(skip)('Trancamento de período — DB efémera (Testcontainers)'
 
         // ── T1: inserir lançamento e confirmar ──
         const lancId = `lanc-caso1-${Date.now()}`;
+        // gate-periodo: excepção — o T1 é um escritor simulado numa ligação pg crua que segura o FOR SHARE; o que se prova é o protocolo de trancas, não o escritor.
         await conn1.query(
           `INSERT INTO "Lancamento"
             (id, "tenantId", numero, data, tipo, origem, "diarioId", "periodoId",

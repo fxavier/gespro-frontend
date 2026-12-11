@@ -28,7 +28,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Prisma } from '@prisma/client';
+import { registarLancamentoReal } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
@@ -46,7 +46,6 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
   const CTX = { tenantId: TENANT_ID, userId: USER_ID };
 
   let exercicioId: string;
-  let diarioVendasId: string;
   const contas: Record<string, string> = {};
 
   /**
@@ -71,28 +70,22 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
       },
     });
 
-    const lancFonte = await db.lancamento.create({
-      data: {
-        tenantId: TENANT_ID,
-        numero: '000001',
-        data: new Date(Date.UTC(2026, mes - 1, 15, 12, 0, 0)),
-        tipo: 'AUTOMATICO',
-        origem: 'VENDA',
-        diarioId: diarioVendasId,
-        periodoId: periodo.id,
-        periodoFiscal: `2026-${mm}`,
-        historico: `IVA estorno concorrente ${mm}`,
-        valorTotal: new Prisma.Decimal('1600'),
-        status: 'LANCADO',
-        criadoPorId: USER_ID,
-      },
-    });
-    await db.partidaLancamento.createMany({
-      data: [
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contas['44331'], tipo: 'CREDITO', valor: new Prisma.Decimal('1600') },
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contas['44321'], tipo: 'DEBITO', valor: new Prisma.Decimal('1000') },
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contas['71-EST'], tipo: 'CREDITO', valor: new Prisma.Decimal('10000') },
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contas['22-EST'], tipo: 'DEBITO', valor: new Prisma.Decimal('11600') },
+    // Lançamento fonte pelo escritor real (#762): período resolvido e trancado, número da
+    // sequência do diário de vendas. A contrapartida em 22-EST é 10600 para equilibrar
+    // (o INSERT directo antigo tinha D 12600 / C 11600, que o escritor recusa); as partidas
+    // IVA — as únicas que o apuramento lê — são as mesmas.
+    await registarLancamentoReal(CTX, {
+      data: new Date(Date.UTC(2026, mes - 1, 15, 12, 0, 0)),
+      diarioTipo: 'VENDAS',
+      origem: 'VENDA',
+      documentoOrigemId: `fonte-iva-${mm}`,
+      documentoOrigemTipo: 'TesteIva',
+      historico: `IVA estorno concorrente ${mm}`,
+      partidas: [
+        { contaCodigo: '44331', tipo: 'CREDITO', valor: '1600' },
+        { contaCodigo: '44321', tipo: 'DEBITO', valor: '1000' },
+        { contaCodigo: '71-EST', tipo: 'CREDITO', valor: '10000' },
+        { contaCodigo: '22-EST', tipo: 'DEBITO', valor: '10600' },
       ],
     });
 
@@ -136,10 +129,9 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
     await db.diario.create({
       data: { tenantId: TENANT_ID, codigo: 'OP-EST', nome: 'Operações Estorno', tipo: 'OPERACOES', ativo: true },
     });
-    const diarioVd = await db.diario.create({
+    await db.diario.create({
       data: { tenantId: TENANT_ID, codigo: 'VD-EST', nome: 'Vendas Estorno', tipo: 'VENDAS', ativo: true },
     });
-    diarioVendasId = diarioVd.id;
 
     const definicoes = [
       { codigo: '44331', nome: 'IVA liquidado — operações gerais', classe: 'CLASSE_4', natureza: 'DEVEDORA', tipo: 'ATIVO' },
@@ -174,6 +166,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
       await db.linhaApuramentoIva.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.apuramentoIva.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.partidaLancamento.deleteMany({ where: { tenantId: TENANT_ID } });
+      // gate-periodo: excepção — limpeza do tenant de teste: desliga os estornos antes do deleteMany.
       await db.lancamento.updateMany({ where: { tenantId: TENANT_ID }, data: { lancamentoEstornoId: null } });
       await db.lancamento.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.periodoContabil.deleteMany({ where: { tenantId: TENANT_ID } });

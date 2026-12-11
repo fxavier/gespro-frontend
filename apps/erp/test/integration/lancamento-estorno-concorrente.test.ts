@@ -22,8 +22,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Prisma } from '@prisma/client';
 import { comLinhaSegura } from './helpers/corrida';
+import { lancarManualConfirmado } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
 
 type AnyDb = any;
@@ -39,37 +39,24 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
   const USER_ID = `user-lanc-estorno-conc-${TS}`;
   const CTX = { tenantId: TENANT_ID, userId: USER_ID };
 
-  let periodoId: string;
   let diarioId: string;
   const contas: Record<string, string> = {};
-  let sequencia = 0;
 
   /** Data dentro do período 2026-03 (meio-dia de Maputo, longe dos limites). */
   const DATA_MARCO = new Date(Date.UTC(2026, 2, 15, 10, 0, 0));
 
-  /** Cria um lançamento LANCADO e equilibrado no período 2026-03. */
+  /**
+   * Cria um lançamento LANCADO e equilibrado no período 2026-03, pelos escritores reais
+   * (`criarLancamento` + `confirmarLancamento`, #762): o número sai da sequência do diário.
+   */
   async function lancamentoLancado(rotulo: string) {
-    sequencia += 1;
-    const lanc = await db.lancamento.create({
-      data: {
-        tenantId: TENANT_ID,
-        numero: `L${String(sequencia).padStart(5, '0')}`,
-        data: DATA_MARCO,
-        tipo: 'MANUAL',
-        origem: 'MANUAL',
-        diarioId,
-        periodoId,
-        periodoFiscal: '2026-03',
-        historico: `Lançamento a estornar ${rotulo}`,
-        valorTotal: new Prisma.Decimal('500'),
-        status: 'LANCADO',
-        criadoPorId: USER_ID,
-      },
-    });
-    await db.partidaLancamento.createMany({
-      data: [
-        { tenantId: TENANT_ID, lancamentoId: lanc.id, contaId: contas['11-EST'], tipo: 'DEBITO', valor: new Prisma.Decimal('500') },
-        { tenantId: TENANT_ID, lancamentoId: lanc.id, contaId: contas['71-EST'], tipo: 'CREDITO', valor: new Prisma.Decimal('500') },
+    const lanc = await lancarManualConfirmado(CTX, {
+      data: DATA_MARCO,
+      diarioId,
+      historico: `Lançamento a estornar ${rotulo}`,
+      partidas: [
+        { contaId: contas['11-EST'], tipo: 'DEBITO', valor: 500 },
+        { contaId: contas['71-EST'], tipo: 'CREDITO', valor: 500 },
       ],
     });
     return lanc.id as string;
@@ -103,7 +90,7 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
         estado: 'ABERTO',
       },
     });
-    const periodo = await db.periodoContabil.create({
+    await db.periodoContabil.create({
       data: {
         tenantId: TENANT_ID,
         exercicioId: exercicio.id,
@@ -114,7 +101,6 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
         estado: 'ABERTO',
       },
     });
-    periodoId = periodo.id;
 
     const diario = await db.diario.create({
       data: { tenantId: TENANT_ID, codigo: 'OP-LEST', nome: 'Operações Estorno Lançamento', tipo: 'OPERACOES', ativo: true },
@@ -147,14 +133,15 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
     if (!db) return;
     try {
       await db.partidaLancamento.deleteMany({ where: { tenantId: TENANT_ID } });
+      // gate-periodo: excepção — limpeza do tenant de teste: desliga os estornos antes do deleteMany.
       await db.lancamento.updateMany({ where: { tenantId: TENANT_ID }, data: { lancamentoEstornoId: null } });
       await db.lancamento.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.periodoContabil.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.exercicioContabil.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.contaPGC.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.diario.deleteMany({ where: { tenantId: TENANT_ID } });
-      await db.user.deleteMany({ where: { tenantId: TENANT_ID } });
-      await db.tenant.deleteMany({ where: { id: TENANT_ID } });
+      // O utilizador e o tenant ficam (#762): o `confirmarLancamento` real deixa `AuditLog`, que é
+      // append-only — apagar o utilizador faria o SET NULL dele, que o trigger recusa. A base é efémera.
     } finally {
       await db.$disconnect();
     }

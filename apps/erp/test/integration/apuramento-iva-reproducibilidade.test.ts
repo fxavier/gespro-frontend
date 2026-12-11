@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { registarLancamentoReal } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,8 +48,6 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
   const USER_ID   = `user-repro-${TS}`;
 
   let periodoId: string;
-  let conta44331Id: string;
-  let conta44321Id: string;
 
   // ---------------------------------------------------------------------------
   // Setup: estrutura mínima para apurarIva funcionar
@@ -136,14 +135,8 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
       });
     }
 
-    // Resolver ids das contas IVA
-    const c44331 = await db.contaPGC.findFirst({ where: { tenantId: TENANT_ID, codigo: '44331' } });
-    const c44321 = await db.contaPGC.findFirst({ where: { tenantId: TENANT_ID, codigo: '44321' } });
-    conta44331Id = c44331!.id;
-    conta44321Id = c44321!.id;
-
-    // Diário de operações para a fonte dos lançamentos IVA
-    const diarioOp = await db.diario.create({
+    // Diário de vendas para a fonte dos lançamentos IVA
+    await db.diario.create({
       data: {
         tenantId: TENANT_ID,
         codigo: 'VD-REPRO',
@@ -153,52 +146,39 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
       },
     });
 
-    // Lançamento LANCADO com partidas IVA
-    // (inserção directa para evitar dependências de stock, facturas, etc.)
-    const lancFonte = await db.lancamento.create({
-      data: {
-        tenantId: TENANT_ID,
-        numero: '000001',
-        data: new Date('2026-06-15T12:00:00Z'),
-        tipo: 'AUTOMATICO',
-        origem: 'VENDA', // a origem que a faturacao.service grava
-        diarioId: diarioOp.id,
-        periodoId,
-        periodoFiscal: '2026-06',
-        historico: 'Lançamento IVA teste reprodutibilidade',
-        valorTotal: new Prisma.Decimal('1600'),
-        status: 'LANCADO',
-        criadoPorId: USER_ID,
-      },
-    });
-
-    // Partidas: C 44331 = 1600 (IVA liquidado, saldo credor)
-    //           D 44321 = 1000 (IVA dedutível, saldo devedor)
-    // + partidas de contrapartida para equilibrar o lançamento
-    // (as contas de contrapartida não têm de existir em ContaPGC aqui —
-    //  inserimos directamente sem resolver a conta, o que é válido no teste)
-    const contaReceitasId = (await db.contaPGC.create({
+    // Contas de contrapartida para equilibrar o lançamento fonte
+    await db.contaPGC.create({
       data: {
         tenantId: TENANT_ID, codigo: '71-REPRO', nome: 'Vendas Repro',
         nivel: 2, classe: 'CLASSE_7', natureza: 'CREDORA', tipo: 'RENDIMENTO',
         aceitaLancamento: true, ativo: true,
       },
-    })).id;
-    const contaFornId = (await db.contaPGC.create({
+    });
+    await db.contaPGC.create({
       data: {
         tenantId: TENANT_ID, codigo: '22-REPRO', nome: 'Clientes Repro',
         nivel: 2, classe: 'CLASSE_2', natureza: 'DEVEDORA', tipo: 'ATIVO',
         aceitaLancamento: true, ativo: true,
       },
-    })).id;
+    });
 
-    // Partidas do lançamento fonte
-    await db.partidaLancamento.createMany({
-      data: [
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: conta44331Id, tipo: 'CREDITO', valor: new Prisma.Decimal('1600'), historico: 'IVA liquidado' },
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: conta44321Id, tipo: 'DEBITO',  valor: new Prisma.Decimal('1000'), historico: 'IVA dedutível' },
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contaReceitasId, tipo: 'CREDITO', valor: new Prisma.Decimal('10000'), historico: 'Receitas' },
-        { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contaFornId,    tipo: 'DEBITO',  valor: new Prisma.Decimal('11600'), historico: 'Clientes' },
+    // Lançamento LANCADO com partidas IVA, pelo escritor real (#762): período resolvido e
+    // trancado, número da sequência do diário. Partidas: C 44331 = 1600 (IVA liquidado),
+    // D 44321 = 1000 (IVA dedutível) + contrapartidas. O 22-REPRO é 10600 para equilibrar
+    // (o INSERT directo antigo tinha D 12600 / C 11600, que o escritor recusa); as partidas
+    // IVA — as únicas que o apuramento lê — são as mesmas.
+    await registarLancamentoReal({ tenantId: TENANT_ID, userId: USER_ID }, {
+      data: new Date('2026-06-15T12:00:00Z'),
+      diarioTipo: 'VENDAS',
+      origem: 'VENDA', // a origem que a faturacao.service grava
+      documentoOrigemId: 'fonte-iva-2026-06',
+      documentoOrigemTipo: 'TesteIva',
+      historico: 'Lançamento IVA teste reprodutibilidade',
+      partidas: [
+        { contaCodigo: '44331', tipo: 'CREDITO', valor: '1600', historico: 'IVA liquidado' },
+        { contaCodigo: '44321', tipo: 'DEBITO', valor: '1000', historico: 'IVA dedutível' },
+        { contaCodigo: '71-REPRO', tipo: 'CREDITO', valor: '10000', historico: 'Receitas' },
+        { contaCodigo: '22-REPRO', tipo: 'DEBITO', valor: '10600', historico: 'Clientes' },
       ],
     });
   });
@@ -376,34 +356,20 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
       });
       const periodoSeteId = periodoSete.id;
 
-      // Lançamento fonte com partidas IVA no período 2026-07
-      const diarioVd = await db.diario.findFirst({ where: { tenantId: TENANT_ID, tipo: 'VENDAS' } });
-      const conta44331 = await db.contaPGC.findFirst({ where: { tenantId: TENANT_ID, codigo: '44331' } });
-      const conta44321 = await db.contaPGC.findFirst({ where: { tenantId: TENANT_ID, codigo: '44321' } });
-      const contaRec   = await db.contaPGC.findFirst({ where: { tenantId: TENANT_ID, codigo: '71-REPRO' } });
-      const contaClientes = await db.contaPGC.findFirst({ where: { tenantId: TENANT_ID, codigo: '22-REPRO' } });
-
-      const lancFonte = await db.lancamento.create({
-        data: {
-          tenantId: TENANT_ID,
-          numero: '000001',
-          data: new Date('2026-07-15T12:00:00Z'),
-          tipo: 'AUTOMATICO', origem: 'VENDA', // a origem que a faturacao.service grava
-          diarioId: diarioVd.id,
-          periodoId: periodoSeteId,
-          periodoFiscal: '2026-07',
-          historico: 'IVA §7 teste',
-          valorTotal: new Prisma.Decimal('1600'),
-          status: 'LANCADO',
-          criadoPorId: USER_ID,
-        },
-      });
-      await db.partidaLancamento.createMany({
-        data: [
-          { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: conta44331.id, tipo: 'CREDITO', valor: new Prisma.Decimal('1600') },
-          { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: conta44321.id, tipo: 'DEBITO',  valor: new Prisma.Decimal('1000') },
-          { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contaRec.id,   tipo: 'CREDITO', valor: new Prisma.Decimal('10000') },
-          { tenantId: TENANT_ID, lancamentoId: lancFonte.id, contaId: contaClientes.id, tipo: 'DEBITO', valor: new Prisma.Decimal('11600') },
+      // Lançamento fonte com partidas IVA no período 2026-07, pelo escritor real (#762);
+      // 22-REPRO a 10600 para equilibrar (ver o beforeAll).
+      await registarLancamentoReal({ tenantId: TENANT_ID, userId: USER_ID }, {
+        data: new Date('2026-07-15T12:00:00Z'),
+        diarioTipo: 'VENDAS',
+        origem: 'VENDA', // a origem que a faturacao.service grava
+        documentoOrigemId: 'fonte-iva-2026-07',
+        documentoOrigemTipo: 'TesteIva',
+        historico: 'IVA §7 teste',
+        partidas: [
+          { contaCodigo: '44331', tipo: 'CREDITO', valor: '1600' },
+          { contaCodigo: '44321', tipo: 'DEBITO', valor: '1000' },
+          { contaCodigo: '71-REPRO', tipo: 'CREDITO', valor: '10000' },
+          { contaCodigo: '22-REPRO', tipo: 'DEBITO', valor: '10600' },
         ],
       });
 
