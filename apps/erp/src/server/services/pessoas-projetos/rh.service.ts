@@ -1,8 +1,8 @@
 import 'server-only';
-import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
+import { violaUnicidade } from '@/server/db/unicidade';
 import type { Ctx } from '@/server/services/types';
 import { keyDoRecurso, prefixoTenant, urlRefParaKey } from '@/lib/storage/objeto';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
@@ -77,12 +77,7 @@ async function comUnicidadeColaborador<T>(escrever: () => Promise<T>): Promise<T
   try {
     return await escrever();
   } catch (e) {
-    if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== 'P2002') throw e;
-    // Com o driver-adapter os campos vêm em `meta.driverAdapterError`; sem ele, em `meta.target`.
-    const meta = JSON.stringify(e.meta ?? {});
-    const violado = CAMPOS_UNICOS_COLABORADOR.find(([campo]) =>
-      new RegExp(`(^|[^A-Za-z])${campo}([^A-Za-z]|$)`).test(meta),
-    );
+    const violado = CAMPOS_UNICOS_COLABORADOR.find(([campo]) => violaUnicidade(e, campo));
     if (!violado) throw e;
     const [campo, rotulo] = violado;
     const mensagem = `Já existe um colaborador com este ${rotulo}.`;

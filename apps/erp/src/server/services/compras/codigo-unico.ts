@@ -6,21 +6,15 @@
  */
 import 'server-only';
 
-import { Prisma } from '@prisma/client';
 import { BusinessRuleError } from '@/lib/errors';
-
-/** P2002 na unicidade do `codigo` (e não noutra, ex.: o NUIT do fornecedor). */
-function violaCodigo(e: unknown): boolean {
-  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== 'P2002') return false;
-  // Com o driver-adapter os campos vêm em `meta.driverAdapterError`; sem ele, em `meta.target`.
-  return /\bcodigo\b/.test(JSON.stringify(e.meta ?? {}));
-}
+import { violaUnicidade } from '@/server/db/unicidade';
 
 export async function comCodigoUnico<T>(entidade: string, codigo: string, criar: () => Promise<T>): Promise<T> {
   try {
     return await criar();
   } catch (e) {
-    if (violaCodigo(e)) {
+    // P2002 na unicidade do `codigo` (e não noutra, ex.: o NUIT do fornecedor).
+    if (violaUnicidade(e, 'codigo')) {
       throw new BusinessRuleError('CODIGO_DUPLICADO', `Já existe ${entidade} com o código «${codigo}».`);
     }
     throw e;

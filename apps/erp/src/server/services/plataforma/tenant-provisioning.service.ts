@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { Prisma } from '@prisma/client';
 import { prismaBase } from '@/server/db/client';
+import { violaUnicidade } from '@/server/db/unicidade';
 import { BusinessRuleError } from '@/lib/errors';
 import { logger } from '@/server/observability/logger';
 import { TRIAL_DIAS, type PlanoId } from '@/lib/planos';
@@ -111,14 +111,6 @@ export async function sugerirSlug(nome: string): Promise<string> {
 // Provisionamento
 // ---------------------------------------------------------------------------
 
-function isUniqueViolation(e: unknown, campo?: string): boolean {
-  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== 'P2002') return false;
-  if (!campo) return true;
-  const alvo = e.meta?.target;
-  const alvos = Array.isArray(alvo) ? alvo : typeof alvo === 'string' ? [alvo] : [];
-  return alvos.some((a) => String(a).includes(campo));
-}
-
 /**
  * Provisiona o tenant sobre a identidade Keycloak que quem chama já criou
  * (`keycloakSub`, ADR-0013 §2), numa `$transaction` Postgres com
@@ -170,11 +162,11 @@ export async function provisionarTenant(
       return await executarProvisionamento({ ...input, admin: { ...input.admin, email } }, slug);
     } catch (e) {
       // Corrida no slug: outro registo apanhou-o entre a sugestão e o commit.
-      if (isUniqueViolation(e, 'slug')) {
+      if (violaUnicidade(e, 'slug')) {
         ultimoErro = e;
         continue;
       }
-      if (isUniqueViolation(e, 'nuit')) {
+      if (violaUnicidade(e, 'nuit')) {
         throw new BusinessRuleError(
           'NUIT_JA_REGISTADO',
           'Já existe uma conta registada com este NUIT.',
