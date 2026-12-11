@@ -25,11 +25,17 @@ export default defineConfig({
   /* Correr testes em sequência (app local shared) */
   fullyParallel: false,
   workers: 1,
-  /* Não retentar em CI — falha deterministicamente */
+  /*
+   * Uma nova tentativa em CI é MEDIDA TEMPORÁRIA (#763): um teste que só passa à segunda é
+   * instável, não verde. O CI não os esconde — `scripts/e2e-flaky.mjs` lê o relatório JSON
+   * abaixo e publica-os no resumo do job e como aviso por teste, sem bloquear. Corrigidos os
+   * instáveis, um follow-up do #763 põe isto a 0 em CI (instável = falha). Local: sempre 0.
+   */
   retries: process.env.CI ? 1 : 0,
   reporter: [
     ['list'],
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
+    // Lido pelo `scripts/e2e-flaky.mjs` no CI (#763) — instáveis no resumo do job.
     ['json', { outputFile: 'playwright-report/results.json' }],
   ],
   use: {
@@ -83,7 +89,9 @@ export default defineConfig({
       dependencies: ['setup'],
     },
   ],
-  /* Iniciar o servidor de desenvolvimento automaticamente se não estiver a correr */
+  /* Iniciar o servidor de desenvolvimento automaticamente se não estiver a correr.
+     O smoke contra o build de produção (`e2e/*.smoke.ts`) tem config própria, sem
+     webServer: `playwright.producao.config.ts` (#763). */
   webServer: {
     command: 'pnpm dev',
     url: 'http://localhost:3000',
