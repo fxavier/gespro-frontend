@@ -21,7 +21,8 @@
 import { test, expect } from '@playwright/test';
 import { USERS, loginAs, terminarSessoesKeycloak } from './helpers/auth';
 
-// Tem de bater certo com o env do webServer (playwright.config.ts).
+// Tem de bater certo com o do servidor: o webServer do playwright.config.ts põe 8; no CI (#763) o
+// job põe 900 na suite (este spec salta) e 8 no passo próprio do 07, com o servidor rearrancado.
 const INTERVALO_S = Number(process.env.AUTH_SESSION_MAX_AGE ?? '8');
 
 // Sessões próprias — não tocar no storageState partilhado do admin.
@@ -33,7 +34,8 @@ test.describe('Sessão: renovação silenciosa e expiração', () => {
   test.skip(
     !Number.isFinite(INTERVALO_S) || INTERVALO_S > 60,
     'AUTH_SESSION_MAX_AGE tem de estar em segundos (≤60) para este cenário — ' +
-      'o webServer do Playwright define 8 s; um servidor pré-existente com 15 min não serve.',
+      'o webServer do Playwright define 8 s; um servidor pré-existente com 15 min não serve. ' +
+      'No CI (#763) corre num passo próprio, com o standalone rearrancado com AUTH_SESSION_MAX_AGE=8.',
   );
 
   test('a sessão renova em silêncio depois do intervalo de re-resolução', async ({ page }) => {

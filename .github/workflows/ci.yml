@@ -4,7 +4,7 @@
 # Todos os jobs têm de ser verdes para que o merge seja permitido (branch protection).
 #
 # Branch protection requerida (configurar em Settings → Branches → main):
-#   Required status checks: lint-type, gates, sca, test, integration, coverage, e2e, e2e-producao, a11y, site, build, image, terraform
+#   Required status checks: lint-type, gates, sca, test, integration, coverage, e2e, a11y, site, build, image, terraform
 #   Require branches to be up to date before merging: ✓
 #   Restrict who can push to matching branches: maintainers
 #
@@ -346,33 +346,61 @@ jobs:
           retention-days: 14
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 5. E2E (Playwright — 5 fluxos críticos)
-  #    Inicia a app via webServer (pnpm dev) + Postgres de serviço.
+  # 5. E2E (Playwright) CONTRA O BUILD DE PRODUÇÃO — #763
+  #    `next build` + o standalone (o que a imagem corre), arrancado pelo job; o
+  #    Playwright corre sem webServer (E2E_SERVIDOR_EXTERNO=1). Em `pnpm dev` cada
+  #    rota/action fria compilava 4–32 s no runner e estourava o tecto de 30 s.
+  #    Três corridas, cada uma com o seu relatório em playwright-report/<nome>:
+  #      1. smoke (`e2e/*.smoke.ts`, playwright.producao.config.ts, retries 0) — o que
+  #         só o build decide (cabeçalhos, proxy, interceptor `novo`, CSP sem eval);
+  #      2. a suite inteira (`--project=e2e`);
+  #      3. o e2e/07-sessao, com o servidor rearrancado com AUTH_SESSION_MAX_AGE=8 —
+  #         impor 8 s à suite inteira punha um refresh no Keycloak a cada 8 s.
+  #    SEM service containers: os `services:` arrancam ANTES do checkout e o
+  #    realm-gespro.json ainda não existe (ADR-0013). A pilha sobe num STEP.
   # ────────────────────────────────────────────────────────────────────────────
   e2e:
-    name: E2E tests (Playwright)
+    name: E2E tests (Playwright, next start)
     runs-on: ubuntu-latest
-    # SEM service containers para Postgres/Keycloak: os `services:` do GitHub
-    # Actions arrancam ANTES do actions/checkout, e o realm-gespro.json ainda
-    # não existe no disco nesse momento (ADR-0013, Consequências). A pilha
-    # sobe num STEP via docker compose — a mesma definição do dev local.
     env:
       DATABASE_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
       DIRECT_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
       AUTH_SECRET: ${{ secrets.AUTH_SECRET || 'ci-e2e-secret-at-least-32-chars-long-here' }}
       NEXTAUTH_URL: http://localhost:3000
-      NODE_ENV: development
-      CI: 'true'
-      # #739: CSP aplicada no servidor que o Playwright arranca (herda este ambiente) — o
-      # e2e/71-csp-aplicada.spec.ts falha numa violação e lê a métrica csp_violacoes_total.
+      AUTH_URL: http://localhost:3000
+      APP_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      BASE_URL: http://localhost:3000
+      # A suite corre contra o standalone que o job arranca (playwright.config.ts sem webServer).
+      E2E_SERVIDOR_EXTERNO: '1'
+      # Login real (ADR-0029): Direct Access Grant contra o Keycloak do compose. Em
+      # produção o segredo do cliente é obrigatório (sem placeholder de dev).
+      KEYCLOAK_ISSUER: http://localhost:8081/realms/gespro
+      KEYCLOAK_CLIENT_ID: gespro-erp
+      KEYCLOAK_CLIENT_SECRET: gespro-erp-dev-secret
+      # Uma instância, sem Valkey, e-mail, S3 nem Stripe (como o perf.yml e o job `image`).
+      # O limitador em memória nasce com o processo: o registo público (3/h por IP) tem o
+      # balde inteiro para o E2E 36 — a bandeira RATE_LIMIT_REGISTO_DESLIGADO é ignorada em
+      # produção e não faz falta.
+      RATE_LIMIT_MEMORIA_EM_PRODUCAO: '1'
+      AMBIENTE_PRODUCAO_INCOMPLETO: '1'
+      # Como em produção (#739): CSP aplicada, não report-only. O e2e/71-csp-aplicada.spec.ts
+      # lê a métrica csp_violacoes_total com o METRICS_SECRET (servidor e Playwright).
       CSP_ENFORCE: 'true'
       METRICS_SECRET: ci-e2e-metrics-secret
+      # Intervalo de re-resolução da sessão: o de produção (15 min). Só o e2e/07-sessao
+      # precisa de 8 s, e corre à parte, num arranque próprio do servidor (passo abaixo).
+      AUTH_SESSION_MAX_AGE: '900'
+      NEXT_TELEMETRY_DISABLED: '1'
+      CI: 'true'
+      # NODE_ENV NÃO está aqui (mesma razão do job `build`): o next build e o
+      # server.js do standalone põem-no a production; a job-level partia o install.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
-      # paralelo com o install; o passo de espera vem antes das migrations.
+      # paralelo com o install e o build; o passo de espera vem antes das migrations.
       - name: Start Postgres + Keycloak (docker compose)
         run: docker compose up -d
 
@@ -397,6 +425,20 @@ jobs:
         working-directory: apps/erp
         run: npx playwright install --with-deps chromium
 
+      - name: Cache .next/cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/erp/.next/cache
+          # Chave própria (o `build` grava a sua em paralelo); restaura a dele se não houver.
+          key: ${{ runner.os }}-nextjs-e2e-producao-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-e2e-producao-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-nextjs-build-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - name: Build de produção (ERP)
+        working-directory: apps/erp
+        run: pnpm build
+
       - name: Wait for Postgres + Keycloak health
         # Não usa `up --wait`: o one-shot db-init sai com 0 e algumas versões
         # do compose tratam qualquer saída como falha. Espera pelos healthchecks.
@@ -418,30 +460,50 @@ jobs:
       - name: Seed DB
         run: pnpm db:seed
 
-      - name: Cache .next/cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/erp/.next/cache
-          key: ${{ runner.os }}-nextjs-e2e-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
-          restore-keys: |
-            ${{ runner.os }}-nextjs-e2e-${{ hashFiles('pnpm-lock.yaml') }}-
-            ${{ runner.os }}-nextjs-e2e-
+      - name: Arrancar o standalone (produção) e esperar readiness
+        id: servidor
+        working-directory: apps/erp
+        run: scripts/ci-standalone.sh arrancar "$RUNNER_TEMP/erp.log"
+
+      - name: Smoke E2E contra o build de produção
+        working-directory: apps/erp
+        env:
+          E2E_RELATORIO: playwright-report/smoke
+        run: npx playwright test -c playwright.producao.config.ts
 
       - name: Run E2E tests
-        # O playwright.config.ts tem webServer que inicia pnpm dev automaticamente
-        run: pnpm e2e
+        if: ${{ !cancelled() && steps.servidor.outcome == 'success' }}
+        working-directory: apps/erp
+        env:
+          E2E_RELATORIO: playwright-report/suite
+        run: npx playwright test --project=e2e
+
+      - name: Sessão (07-sessao) — servidor rearrancado com AUTH_SESSION_MAX_AGE=8
+        if: ${{ !cancelled() && steps.servidor.outcome == 'success' }}
+        working-directory: apps/erp
+        env:
+          AUTH_SESSION_MAX_AGE: '8'
+          E2E_RELATORIO: playwright-report/sessao
+        run: |
+          scripts/ci-standalone.sh parar
+          scripts/ci-standalone.sh arrancar "$RUNNER_TEMP/erp-sessao.log"
+          npx playwright test --project=e2e e2e/07-sessao.spec.ts
 
       # #763: `retries: 1` em CI é temporário — os que só passaram à segunda ficam à vista
       # (resumo do job + aviso por teste), sem bloquear. Sai sempre com 0.
       - name: E2E instáveis (resumo, não bloqueia)
         if: always()
         working-directory: apps/erp
-        run: node scripts/e2e-flaky.mjs playwright-report/results.json
+        run: |
+          node scripts/e2e-flaky.mjs playwright-report/suite/results.json
+          node scripts/e2e-flaky.mjs playwright-report/sessao/results.json
 
-      - name: Keycloak logs (diagnóstico, só em falha)
+      - name: Logs do ERP e do Keycloak (diagnóstico, só em falha)
         # #614: o Keycloak morria no import do realm e ninguém via porquê.
         if: failure()
         run: |
+          tail -n 200 "$RUNNER_TEMP/erp.log" || true
+          tail -n 100 "$RUNNER_TEMP/erp-sessao.log" 2>/dev/null || true
           docker compose ps -a
           docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} health={{.State.Health.Status}}' gespro-keycloak || true
           docker logs --tail 150 gespro-keycloak 2>&1 || true
@@ -455,30 +517,52 @@ jobs:
           retention-days: 14
 
   # ────────────────────────────────────────────────────────────────────────────
-  # 6. ACESSIBILIDADE (axe — WCAG AA)
+  # 6. ACESSIBILIDADE (axe — WCAG AA), contra o build de produção (#763)
+  #    Mesma pilha e mesmo arranque do job `e2e` — as páginas que se auditam são
+  #    as que se entregam, sem as rotas frias do `pnpm dev`.
   # ────────────────────────────────────────────────────────────────────────────
   a11y:
     name: Accessibility (axe WCAG AA)
     runs-on: ubuntu-latest
-    # Keycloak num step, nunca em services: — mesma razão do job e2e
-    # (ADR-0013): o realm importado de ficheiro exige o checkout feito.
     env:
       DATABASE_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
       DIRECT_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
       AUTH_SECRET: ${{ secrets.AUTH_SECRET || 'ci-a11y-secret-at-least-32-chars-long-here' }}
       NEXTAUTH_URL: http://localhost:3000
-      NODE_ENV: development
-      CI: 'true'
-      # #739: CSP aplicada no servidor que o Playwright arranca (herda este ambiente) — o
-      # e2e/71-csp-aplicada.spec.ts falha numa violação e lê a métrica csp_violacoes_total.
+      AUTH_URL: http://localhost:3000
+      APP_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      BASE_URL: http://localhost:3000
+      # A suite corre contra o standalone que o job arranca (playwright.config.ts sem webServer).
+      E2E_SERVIDOR_EXTERNO: '1'
+      # Login real (ADR-0029): Direct Access Grant contra o Keycloak do compose. Em
+      # produção o segredo do cliente é obrigatório (sem placeholder de dev).
+      KEYCLOAK_ISSUER: http://localhost:8081/realms/gespro
+      KEYCLOAK_CLIENT_ID: gespro-erp
+      KEYCLOAK_CLIENT_SECRET: gespro-erp-dev-secret
+      # Uma instância, sem Valkey, e-mail, S3 nem Stripe (como o perf.yml e o job `image`).
+      # O limitador em memória nasce com o processo: o registo público (3/h por IP) tem o
+      # balde inteiro para o E2E 36 — a bandeira RATE_LIMIT_REGISTO_DESLIGADO é ignorada em
+      # produção e não faz falta.
+      RATE_LIMIT_MEMORIA_EM_PRODUCAO: '1'
+      AMBIENTE_PRODUCAO_INCOMPLETO: '1'
+      # Como em produção (#739): CSP aplicada, não report-only. O e2e/71-csp-aplicada.spec.ts
+      # lê a métrica csp_violacoes_total com o METRICS_SECRET (servidor e Playwright).
       CSP_ENFORCE: 'true'
-      METRICS_SECRET: ci-a11y-metrics-secret
+      METRICS_SECRET: ci-e2e-metrics-secret
+      # Intervalo de re-resolução da sessão: o de produção (15 min). Só o e2e/07-sessao
+      # precisa de 8 s, e corre à parte, num arranque próprio do servidor (passo abaixo).
+      AUTH_SESSION_MAX_AGE: '900'
+      NEXT_TELEMETRY_DISABLED: '1'
+      CI: 'true'
+      # NODE_ENV NÃO está aqui (mesma razão do job `build`): o next build e o
+      # server.js do standalone põem-no a production; a job-level partia o install.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Postgres + Keycloak (perfil por omissão do compose) sobem JÁ, em
-      # paralelo com o install; o passo de espera vem antes das migrations.
+      # paralelo com o install e o build; o passo de espera vem antes das migrations.
       - name: Start Postgres + Keycloak (docker compose)
         run: docker compose up -d
 
@@ -503,6 +587,20 @@ jobs:
         working-directory: apps/erp
         run: npx playwright install --with-deps chromium
 
+      - name: Cache .next/cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/erp/.next/cache
+          # Chave própria (o `build` grava a sua em paralelo); restaura a dele se não houver.
+          key: ${{ runner.os }}-nextjs-a11y-producao-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-a11y-producao-${{ hashFiles('pnpm-lock.yaml') }}-
+            ${{ runner.os }}-nextjs-build-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - name: Build de produção (ERP)
+        working-directory: apps/erp
+        run: pnpm build
+
       - name: Wait for Postgres + Keycloak health
         # Não usa `up --wait`: o one-shot db-init sai com 0 e algumas versões
         # do compose tratam qualquer saída como falha. Espera pelos healthchecks.
@@ -524,37 +622,29 @@ jobs:
       - name: Seed DB
         run: pnpm db:seed
 
-      - name: Cache .next/cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/erp/.next/cache
-          key: ${{ runner.os }}-nextjs-a11y-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
-          restore-keys: |
-            ${{ runner.os }}-nextjs-a11y-${{ hashFiles('pnpm-lock.yaml') }}-
-            ${{ runner.os }}-nextjs-a11y-
+      - name: Arrancar o standalone (produção) e esperar readiness
+        id: servidor
+        working-directory: apps/erp
+        run: scripts/ci-standalone.sh arrancar "$RUNNER_TEMP/erp.log"
 
       - name: Run accessibility tests
-        # Só o ERP (`pnpm --filter erp`, sem turbo). Duas razões, ambas vistas
-        # na #237:
-        #   1. O turbo corre em modo de env estrito e a tarefa `e2e:a11y` não
-        #      declara variáveis: AUTH_SECRET/DATABASE_URL não chegavam ao
-        #      `next dev` ⇒ Auth.js MissingSecret ⇒ login em
-        #      /auth/erro?error=Configuration.
-        #   2. `turbo run e2e:a11y` também corria o do site, cujo webServer faz
-        #      `next build` com o NODE_ENV=development deste job (globalEnv do
-        #      turbo) ⇒ prerender de /en/contacto rebenta em useContext null.
-        # O axe do site continua a correr — no job `site`, com o seu ambiente.
-        run: pnpm e2e:a11y:erp
+        # Só o ERP (o axe do site corre no job `site`, com o seu ambiente) e pelo
+        # Playwright directamente: sem turbo, cujo modo de env estrito não passava
+        # AUTH_SECRET/DATABASE_URL (#237).
+        working-directory: apps/erp
+        run: npx playwright test --project=a11y
 
       - name: Testes a11y instáveis (resumo, não bloqueia — #763)
         if: always()
         working-directory: apps/erp
         run: node scripts/e2e-flaky.mjs playwright-report/results.json
 
-      - name: Keycloak logs (diagnóstico, só em falha)
+      - name: Logs do ERP e do Keycloak (diagnóstico, só em falha)
         # #614: o Keycloak morria no import do realm e ninguém via porquê.
         if: failure()
         run: |
+          tail -n 200 "$RUNNER_TEMP/erp.log" || true
+          tail -n 100 "$RUNNER_TEMP/erp-sessao.log" 2>/dev/null || true
           docker compose ps -a
           docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} health={{.State.Health.Status}}' gespro-keycloak || true
           docker logs --tail 150 gespro-keycloak 2>&1 || true
@@ -694,138 +784,6 @@ jobs:
           rm -rf "$copia" && mkdir -p "$copia"
           cp -a apps/erp/.next/standalone/. "$copia/"
           node apps/erp/scripts/verificar-workers-standalone-713.mjs "$copia"
-
-  # ────────────────────────────────────────────────────────────────────────────
-  # 8a. E2E SMOKE CONTRA O BUILD DE PRODUÇÃO — #763 (TST-09)
-  #    O job `e2e` corre em `next dev`; os defeitos só-de-produção (interceptor
-  #    `@panel/(.)[id]` a apanhar `novo`, proxy fora de `src/`, cabeçalhos de
-  #    produção, CSP sem 'unsafe-eval') nunca lá aparecem. Aqui: `next build`,
-  #    o standalone (o que a imagem corre) e um subconjunto pequeno e explícito
-  #    (`e2e/*.smoke.ts`, `playwright.producao.config.ts`, retries 0).
-  #    Pilha igual à do `e2e` (Postgres + Keycloak do compose, seed demo);
-  #    RATE_LIMIT_MEMORIA_EM_PRODUCAO e AMBIENTE_PRODUCAO_INCOMPLETO como o
-  #    perf.yml: uma instância, sem Valkey, e-mail, S3 nem Stripe.
-  # ────────────────────────────────────────────────────────────────────────────
-  e2e-producao:
-    name: E2E smoke (next start)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      DATABASE_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
-      DIRECT_URL: postgresql://gespro:gespro@localhost:5432/gespro?schema=public
-      AUTH_SECRET: ${{ secrets.AUTH_SECRET || 'ci-e2e-prod-secret-at-least-32-chars-long' }}
-      NEXTAUTH_URL: http://localhost:3000
-      AUTH_URL: http://localhost:3000
-      APP_URL: http://localhost:3000
-      NEXT_PUBLIC_APP_URL: http://localhost:3000
-      BASE_URL: http://localhost:3000
-      # Login real (ADR-0029): Direct Access Grant contra o Keycloak do compose. Em
-      # produção o segredo do cliente é obrigatório (sem placeholder de dev).
-      KEYCLOAK_ISSUER: http://localhost:8081/realms/gespro
-      KEYCLOAK_CLIENT_ID: gespro-erp
-      KEYCLOAK_CLIENT_SECRET: gespro-erp-dev-secret
-      RATE_LIMIT_MEMORIA_EM_PRODUCAO: '1'
-      AMBIENTE_PRODUCAO_INCOMPLETO: '1'
-      # Como em produção (#739): CSP aplicada, não report-only.
-      CSP_ENFORCE: 'true'
-      NEXT_TELEMETRY_DISABLED: '1'
-      CI: 'true'
-      # NODE_ENV NÃO está aqui (mesma razão do job `build`): o next build e o
-      # server.js do standalone põem-no a production; a job-level partia o install.
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Start Postgres + Keycloak (docker compose)
-        run: docker compose up -d
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Generate Prisma client
-        working-directory: apps/erp
-        run: npx prisma generate
-
-      - name: Install Playwright browsers
-        working-directory: apps/erp
-        run: npx playwright install --with-deps chromium
-
-      - name: Cache .next/cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/erp/.next/cache
-          # Chave própria (o `build` grava a sua em paralelo); restaura a dele se não houver.
-          key: ${{ runner.os }}-nextjs-producao-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/erp/src/**/*.ts', 'apps/erp/src/**/*.tsx') }}
-          restore-keys: |
-            ${{ runner.os }}-nextjs-producao-${{ hashFiles('pnpm-lock.yaml') }}-
-            ${{ runner.os }}-nextjs-build-${{ hashFiles('pnpm-lock.yaml') }}-
-
-      - name: Build de produção (ERP)
-        working-directory: apps/erp
-        run: pnpm build
-
-      - name: Wait for Postgres + Keycloak health
-        # Comparação EXACTA (#614): `grep -q healthy` também casa com «unhealthy».
-        run: |
-          # shellcheck disable=SC2016 # o $(…) expande no bash -c, de propósito
-          timeout 120 bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" gespro-db 2>/dev/null)" = healthy ]; do [ "$(docker inspect -f "{{.State.Status}}" gespro-db 2>/dev/null)" = exited ] && { echo "gespro-db saiu antes de ficar saudável"; exit 1; }; sleep 3; done'
-          # shellcheck disable=SC2016
-          timeout 300 bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" gespro-keycloak 2>/dev/null)" = healthy ]; do [ "$(docker inspect -f "{{.State.Status}}" gespro-keycloak 2>/dev/null)" = exited ] && { echo "gespro-keycloak saiu antes de ficar saudável"; exit 1; }; sleep 3; done'
-          docker compose ps -a
-          curl -sS --fail --max-time 10 http://localhost:8081/realms/gespro/.well-known/openid-configuration -o /dev/null -w 'realm gespro: HTTP %{http_code}\n'
-
-      - name: Apply DB migrations
-        working-directory: apps/erp
-        run: npx prisma migrate deploy
-
-      - name: Seed DB
-        run: pnpm db:seed
-
-      - name: Arrancar o standalone (produção) e esperar readiness
-        # O standalone é o que a imagem corre (Dockerfile): server.js + static + public.
-        # HOSTNAME "::" como na imagem (dual-stack).
-        working-directory: apps/erp
-        run: |
-          set -euo pipefail
-          cp -r .next/static .next/standalone/apps/erp/.next/static
-          if [ -d public ]; then cp -r public .next/standalone/apps/erp/; fi
-          (cd .next/standalone && NODE_ENV=production PORT=3000 HOSTNAME='::' \
-            nohup node apps/erp/server.js > "$RUNNER_TEMP/erp-producao.log" 2>&1 &)
-          for _ in $(seq 1 60); do
-            if curl -sf http://localhost:3000/api/ready > /dev/null; then echo "ERP pronto"; exit 0; fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/erp-producao.log"
-          echo "::error::o standalone não ficou pronto em /api/ready"
-          exit 1
-
-      - name: Smoke E2E contra o build de produção
-        working-directory: apps/erp
-        run: npx playwright test -c playwright.producao.config.ts
-
-      - name: Logs do ERP e do Keycloak (diagnóstico, só em falha)
-        if: failure()
-        run: |
-          tail -n 200 "$RUNNER_TEMP/erp-producao.log" || true
-          docker compose ps -a
-          docker logs --tail 150 gespro-keycloak 2>&1 || true
-
-      - name: Upload Playwright report (produção)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: playwright-report-producao
-          path: apps/erp/playwright-report/
-          retention-days: 14
 
   # ────────────────────────────────────────────────────────────────────────────
   # 8b. IMAGEM DE PRODUÇÃO (Dockerfile) — #577, #574

@@ -16,6 +16,16 @@ import { defineConfig, devices } from '@playwright/test';
  *   leitura@demo.mz     / demo1234  (LEITURA)
  */
 
+/*
+ * Servidor EXTERNO (#763): com `E2E_SERVIDOR_EXTERNO=1` não há `webServer` — a suite corre contra o
+ * que estiver em `BASE_URL` (no CI, o standalone do `next build`). Sem servidor à escuta falha logo,
+ * em vez de arrancar `pnpm dev` em silêncio e provar o modo errado. Sem a variável, tudo como antes.
+ */
+const SERVIDOR_EXTERNO = process.env.E2E_SERVIDOR_EXTERNO === '1';
+/* Pasta do relatório (HTML + results.json): o CI corre a suite mais de uma vez no mesmo job e cada
+   corrida limpa a sua — sem isto, a segunda apagava o relatório da primeira. */
+export const RELATORIO = process.env.E2E_RELATORIO ?? 'playwright-report';
+
 export default defineConfig({
   testDir: './e2e',
   /* Timeout por teste — suficiente para SSR + hydration */
@@ -34,9 +44,9 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [
     ['list'],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
+    ['html', { outputFolder: RELATORIO, open: 'never' }],
     // Lido pelo `scripts/e2e-flaky.mjs` no CI (#763) — instáveis no resumo do job.
-    ['json', { outputFile: 'playwright-report/results.json' }],
+    ['json', { outputFile: `${RELATORIO}/results.json` }],
   ],
   use: {
     baseURL: process.env.BASE_URL ?? 'http://localhost:3000',
@@ -89,10 +99,10 @@ export default defineConfig({
       dependencies: ['setup'],
     },
   ],
-  /* Iniciar o servidor de desenvolvimento automaticamente se não estiver a correr.
-     O smoke contra o build de produção (`e2e/*.smoke.ts`) tem config própria, sem
-     webServer: `playwright.producao.config.ts` (#763). */
-  webServer: {
+  /* Iniciar o servidor de desenvolvimento automaticamente se não estiver a correr — excepto com
+     `E2E_SERVIDOR_EXTERNO=1` (acima). O smoke contra o build de produção (`e2e/*.smoke.ts`) tem
+     config própria, sem webServer: `playwright.producao.config.ts` (#763). */
+  webServer: SERVIDOR_EXTERNO ? undefined : {
     command: 'pnpm dev',
     url: 'http://localhost:3000',
     reuseExistingServer: true,

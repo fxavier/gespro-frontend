@@ -10,7 +10,9 @@
  * (`registoLimiter`); fora de produção, `RATE_LIMIT_REGISTO_DESLIGADO=1` desliga-o (#373), e o
  * `playwright.config.ts` liga-a no `pnpm dev` que arranca. Contra um servidor já a correr
  * (`reuseExistingServer`, `BASE_URL`), arranca-o com essa variável, senão o spec só corre três
- * vezes por hora.
+ * vezes por hora. No CI (#763) corre contra o standalone de produção, que IGNORA a bandeira: lá
+ * chega o limitador em memória, que nasce com o processo do job — o balde de 3 é todo deste spec
+ * (uma tentativa e um retry). Outro spec que submeta o registo nesse servidor gasta do mesmo balde.
  *
  * LIMPEZA (#373): o `afterAll` apaga o tenant registado nesta corrida (`limparTenant`, de
  * `helpers/db.ts`: todas as tabelas com `tenantId`, as junções `UserRole`/`RolePermission` e o
@@ -239,7 +241,7 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
       expect(
         motivo,
         /Demasiados pedidos/.test(motivo)
-          ? 'registo recusado pelo limite de 3/h (registoLimiter) — o servidor não tem RATE_LIMIT_REGISTO_DESLIGADO=1 (#373)'
+          ? 'registo recusado pelo limite de 3/h (registoLimiter) — em dev arranca o servidor com RATE_LIMIT_REGISTO_DESLIGADO=1 (#373); em produção (CI) o balde em memória já foi gasto por outro registo (#763)'
           : 'o registo foi recusado',
       ).toBe('');
       await page.waitForURL(/\/dashboard/, { timeout: 60_000 });
