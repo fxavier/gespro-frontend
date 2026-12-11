@@ -236,7 +236,8 @@ Providers: `aws ~> 5.80` nos módulos; os stacks commitam `.terraform.lock.hcl` 
 | `sca` | `pnpm audit --prod --audit-level=high` (#761; correcções por override limitado à major em `pnpm-workspace.yaml`, excepções só por GHSA em `auditConfig.ignoreGhsas`) |
 | `test` | Migrações + seed + Vitest com cobertura |
 | `integration` | Testcontainers contra Postgres real (status check obrigatório; MinIO por `pgsty/minio` fixado por digest, #614) |
-| `e2e` | Playwright com Postgres + Keycloak do `docker compose` |
+| `e2e` | Playwright com Postgres + Keycloak do `docker compose`; instáveis (passaram só à 2.ª tentativa) no resumo do job, sem bloquear (#763) |
+| `e2e-producao` | Smoke Playwright (`e2e/*.smoke.ts`, retries 0) contra o standalone do `next build`: cabeçalhos do proxy em produção, `/novo` por navegação client-side (interceptor), POS e emissão de factura carregam (#763) |
 | `a11y` | Playwright + axe, ERP e site |
 | `site` | Build e testes de `apps/site` |
 | `build` | `next build` (standalone) |

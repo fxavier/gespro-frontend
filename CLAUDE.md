@@ -94,6 +94,15 @@ O E2E 36 regista um tenant por corrida; o limite do `/registo` (3/h por IP) só 
 **ignorada com `NODE_ENV=production`**). Um servidor já a correr (`reuseExistingServer`, outra porta) precisa
 da variável no próprio arranque. O spec limpa o tenant que criou no `afterAll` (`e2e/helpers/db.ts`).
 
+**Smoke contra o build de produção (#763)**: o job `e2e-producao` faz `next build`, arranca o standalone
+(`RATE_LIMIT_MEMORIA_EM_PRODUCAO=1`, `AMBIENTE_PRODUCAO_INCOMPLETO=1`, `CSP_ENFORCE=true`, `KEYCLOAK_CLIENT_SECRET`)
+e corre `e2e/*.smoke.ts` com `playwright.producao.config.ts` (sem `webServer`, retries 0) — é ali que se provam os
+defeitos só-de-produção (interceptor `novo`, cabeçalhos/HSTS do proxy, CSP sem `'unsafe-eval'`). Caso novo desse
+género entra num `*.smoke.ts`: clica só depois de hidratado (antes disso o `<a>` faz navegação completa, que nunca é
+interceptada) e nunca espera `networkidle` (#594). O `retries: 1` dos E2E em CI é **temporário**: o passo
+`scripts/e2e-flaky.mjs` lista os que só passaram à segunda no resumo do job e como `::warning::`, sem bloquear —
+um teste nessa lista é instável, não verde; corrige-o antes do follow-up do #763 que põe retries a 0.
+
 ```bash
 # Desempenho (ADR-0018) — cenários k6, planos de execução e a linha de base
 ls perf/k6 perf/sql perf/explain     # os cenários e as consultas medidas
