@@ -10,6 +10,7 @@
 set -euo pipefail
 
 URL=http://localhost:3000
+PIDFILE="${RUNNER_TEMP:-/tmp}/erp-standalone.pid"
 
 case "${1:-}" in
   arrancar)
@@ -20,7 +21,7 @@ case "${1:-}" in
       if [ -d public ]; then cp -r public "$destino/"; fi
     fi
     (cd .next/standalone && NODE_ENV=production PORT=3000 HOSTNAME='::' \
-      nohup node apps/erp/server.js > "$log" 2>&1 &)
+      nohup node apps/erp/server.js > "$log" 2>&1 & echo $! > "$PIDFILE")
     for _ in $(seq 1 60); do
       if curl -sf "$URL/api/ready" > /dev/null; then echo "ERP pronto ($URL)"; exit 0; fi
       sleep 2
@@ -30,9 +31,17 @@ case "${1:-}" in
     exit 1
     ;;
   parar)
-    pkill -f 'node apps/erp/server.js' || true
-    for _ in $(seq 1 30); do
-      if ! curl -s -o /dev/null "$URL/api/health"; then echo "ERP parado"; exit 0; fi
+    # Pelo PID gravado no arranque (o padrão do pkill não chegava, #763). O Next só sai ao SIGTERM
+    # depois de fechar as ligações abertas: ao fim de 10 s, SIGKILL.
+    pid="$(cat "$PIDFILE" 2>/dev/null || true)"
+    if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
+    for i in $(seq 1 30); do
+      if ! curl -s -o /dev/null "$URL/api/health"; then echo "ERP parado"; rm -f "$PIDFILE"; exit 0; fi
+      if [ "$i" = 10 ]; then
+        echo "::warning::o standalone não saiu ao SIGTERM em 10 s — SIGKILL"
+        if [ -n "$pid" ]; then kill -9 "$pid" 2>/dev/null || true; fi
+        pkill -9 -f 'apps/erp/server.js' || true
+      fi
       sleep 1
     done
     echo "::error::o standalone não parou em 30 s"
