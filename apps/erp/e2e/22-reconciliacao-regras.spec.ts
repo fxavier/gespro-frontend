@@ -23,6 +23,7 @@
  */
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -43,7 +44,7 @@ function principal(page: Page): Locator {
 }
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle', { timeout: 30_000 });
+  await esperarPaginaPronta(page, { timeout: 30_000 });
 }
 
 /** Linha da lista de regras desta corrida (o padrão é único). */

@@ -52,6 +52,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'comissoes-vendedores-131';
 const MOTIVO = `Motivo E2E ${MARCA}: venda devolvida`;
@@ -121,7 +122,7 @@ async function linhaVendedor(id: string) {
 async function abrir(page: Page, caminho: string, titulo: RegExp | string) {
   await page.goto(caminho);
   await expect(page.getByRole('heading', { name: titulo }).first()).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function semAccoesComissao(page: Page) {
@@ -207,7 +208,7 @@ test.describe(`/vendas/comissoes e /vendas/vendedores — acções pela UI (#131
 
     await page.reload();
     await expect(page.getByText('Aprovada', { exact: true }).first()).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('button', { name: 'Aprovar', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /^Cancelar comissão$/i })).toBeVisible();
 
@@ -232,7 +233,7 @@ test.describe(`/vendas/comissoes e /vendas/vendedores — acções pela UI (#131
     await page.getByRole('link', { name: /^Cancelar comissão$/i }).click();
     await page.waitForURL(`**${caminho}/cancelar`, { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: 'Cancelar Comissão' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // Motivo curto: não sai da rota e o erro fica à vista.
@@ -283,7 +284,7 @@ test.describe(`/vendas/comissoes e /vendas/vendedores — acções pela UI (#131
     await page.getByRole('link', { name: /^Editar/ }).click();
     await page.waitForURL(`**${perfil}/editar`, { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: 'Editar Vendedor' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     const nome = page.getByLabel('Nome *');
     await expect(nome).toHaveValue(v.nome);
@@ -293,7 +294,7 @@ test.describe(`/vendas/comissoes e /vendas/vendedores — acções pela UI (#131
     await expect(page.getByRole('heading', { name: nomeNovo }).first()).toBeVisible({ timeout: 30_000 });
     expect((await linhaVendedor(v.id)).nome).toBe(nomeNovo);
 
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     // Voltar atrás no AlertDialog não desactiva.
     await page.getByRole('button', { name: 'Desactivar', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();

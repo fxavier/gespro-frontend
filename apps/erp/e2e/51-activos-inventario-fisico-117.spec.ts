@@ -40,6 +40,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'activos-inventario-fisico-117';
@@ -107,7 +108,7 @@ async function contagem(inventarioId: string, ativoId: string) {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Clica um botão de transição; se a UI pedir confirmação (AlertDialog), confirma com o mesmo nome. */
@@ -118,7 +119,7 @@ async function transitar(page: Page, nome: RegExp): Promise<void> {
     await confirmacao.getByRole('button', { name: nome }).click();
     await expect(confirmacao).toHaveCount(0);
   }
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function separadorContagem(page: Page): Promise<void> {
@@ -134,7 +135,7 @@ async function registarContagem(page: Page, inventarioId: string, codigo: string
   await separadorContagem(page);
   await linhaDoActivo(page, codigo).getByRole('link', { name: /registar contagem/i }).click();
   await page.waitForURL(reContagem(inventarioId), { timeout: 15_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByText(codigo).first()).toBeVisible();
   await expect(page.getByRole('combobox', { name: /estado encontrado/i })).toBeVisible();

@@ -20,6 +20,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe('/faturacao — Descarregar PDF', () => {
   test('menu ⋯ da lista descarrega o PDF da factura e o detalhe aponta para a mesma rota', async ({ page }) => {
@@ -27,7 +28,7 @@ test.describe('/faturacao — Descarregar PDF', () => {
 
     await page.goto('/faturacao');
     await expect(page.getByRole('heading', { name: 'Faturação', level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const primeiraLinha = page.locator('tbody tr').first();
     await expect(primeiraLinha, 'a lista de facturas está vazia — o seed demo tem de ter facturas').toBeVisible({

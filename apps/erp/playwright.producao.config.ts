@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import base from './playwright.config';
+import base, { RELATORIO } from './playwright.config';
 
 /**
  * Smoke E2E contra o BUILD DE PRODUÇÃO (#763) — job `e2e-producao` do CI.
@@ -15,7 +15,7 @@ export default defineConfig({
   ...base,
   retries: 0,
   webServer: undefined,
-  reporter: [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
+  reporter: [['list'], ['html', { outputFolder: RELATORIO, open: 'never' }]],
   use: { ...base.use, video: 'retain-on-failure', trace: 'retain-on-failure' },
   projects: [
     { name: 'setup', testMatch: /.*\.setup\.ts/ },

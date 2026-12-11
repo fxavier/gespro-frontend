@@ -22,6 +22,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { diaMaputo, escaparRegex } from './helpers/faturacao-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const LISTA = '/rh/payroll';
 const ROTA_PAGAR = /^\/rh\/payroll\/folhas\/([^/?#]+)\/pagar$/;
@@ -31,7 +32,7 @@ test.describe('/rh/payroll/folhas/[id]/pagar — pagar a folha (payroll-pagar-96
     test.setTimeout(240_000);
 
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const ligacoesPagar = page.getByRole('link', { name: 'Marcar como paga', exact: true });
     if ((await ligacoesPagar.count()) === 0) {
@@ -49,7 +50,7 @@ test.describe('/rh/payroll/folhas/[id]/pagar — pagar a folha (payroll-pagar-96
     await ligacoesPagar.first().click();
     await page.waitForURL(new RegExp(`/rh/payroll/folhas/${escaparRegex(folhaId)}/pagar$`), { timeout: 30_000 });
     await expect(page.getByRole('heading', { level: 1, name: /pag/i })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog'), 'sem modais: a recolha é numa rota').toHaveCount(0);
 
     await page.getByLabel(/^Data do pagamento\s*\*?$/).fill(diaMaputo(0));
@@ -73,7 +74,7 @@ test.describe('/rh/payroll/folhas/[id]/pagar — pagar a folha (payroll-pagar-96
 
     await page.getByRole('button', { name: 'Registar pagamento', exact: true }).click();
     await page.waitForURL(/\/rh\/payroll(\?.*)?$/, { timeout: 60_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Paga: a folha já não oferece o pagamento…
     await expect(page.locator(`a[href="/rh/payroll/folhas/${folhaId}/pagar"]`)).toHaveCount(0, { timeout: 30_000 });

@@ -42,6 +42,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'producao-qualidade-166';
@@ -118,7 +119,7 @@ async function estado(id: string): Promise<EstadoOrdem> {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe(`Controlo de qualidade da ordem de produção (#166, ${MARCA})`, () => {
@@ -184,7 +185,7 @@ test.describe(`Controlo de qualidade da ordem de produção (#166, ${MARCA})`, (
 
     await ligacao.click();
     await page.waitForURL(new RegExp(`${esc(rotaReprovar(ID_OP_PROD))}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
@@ -198,7 +199,7 @@ test.describe(`Controlo de qualidade da ordem de produção (#166, ${MARCA})`, (
     await page.getByRole('textbox', { name: /motivo/i }).fill(MOTIVO);
     await page.getByRole('button', { name: /reprovar qualidade/i }).click();
     await page.waitForURL(reDetalhe(ID_OP_PROD), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     expect(await estado(ID_OP_PROD)).toEqual({ status: 'EM_PRODUCAO', aprovada: false, observacoes: MOTIVO });
     await expect(page.getByText(MOTIVO).first()).toBeVisible();

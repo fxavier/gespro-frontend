@@ -30,6 +30,7 @@ import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import { apagarTrilho } from '../test/helpers/apagar-trilho';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'conta-form-etiquetas-142';
@@ -88,7 +89,7 @@ async function definirAtivo(valor: boolean): Promise<void> {
 
 async function abrirDetalhe(page: Page): Promise<void> {
   await page.goto(`${BASE}/contabilidade/plano-contas/${ID_CONTA}`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe(`/contabilidade/plano-contas — etiquetas PGC e reactivar (#142, ${MARCA})`, () => {
@@ -113,7 +114,7 @@ test.describe(`/contabilidade/plano-contas — etiquetas PGC e reactivar (#142, 
 
   test('novo: o selector Classe mostra os nomes PGC-NIRF e o Código não sugere 1.1.1', async ({ page }) => {
     await page.goto(`${BASE}/contabilidade/plano-contas/novo`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const codigo = page.getByLabel('Código');
     await expect(codigo).toBeVisible();

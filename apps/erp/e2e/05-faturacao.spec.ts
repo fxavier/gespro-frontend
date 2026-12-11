@@ -11,6 +11,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe('Faturação', () => {
   test('listagem de faturas carrega sem erros', async ({ page }) => {
@@ -113,7 +114,7 @@ test.describe('Faturação', () => {
     await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({
       timeout: 15_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await expect(page.getByLabel(/S[ée]rie/i)).toHaveCount(0);
     await expect(page.getByRole('combobox', { name: /S[ée]rie/i })).toHaveCount(0);
@@ -125,7 +126,7 @@ test.describe('Faturação', () => {
     await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({
       timeout: 15_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await expect(page.getByLabel(/Moeda/i)).toHaveCount(0);
     await expect(page.getByText(/USD|EUR/)).toHaveCount(0);

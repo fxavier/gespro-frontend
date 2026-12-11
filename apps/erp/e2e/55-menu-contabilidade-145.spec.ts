@@ -11,6 +11,7 @@
  * sem «Sem permissão» nem 404.
  */
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const ENTRADAS = [
   { href: '/contabilidade/dre', cabecalho: 'Demonstração do Resultado do Exercício' },
@@ -27,7 +28,7 @@ function principal(page: Page): Locator {
 }
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle', { timeout: 30_000 });
+  await esperarPaginaPronta(page, { timeout: 30_000 });
 }
 
 /** Barra expandida e grupo «Finanças & Contabilidade» aberto. */

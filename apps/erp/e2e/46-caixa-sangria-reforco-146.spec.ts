@@ -33,6 +33,7 @@ import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -85,7 +86,7 @@ async function sessaoAbertaDe(email: string): Promise<SessaoAberta | null> {
 async function abrirCaixaPelaUI(page: Page, fundo: string): Promise<void> {
   await page.goto('/caixa/abertura');
   await expect(page.getByRole('heading', { name: 'Abertura de Caixa' })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const caixas = page.locator('[role="checkbox"]');
   const n = await caixas.count();
   for (let i = 0; i < n; i++) await caixas.nth(i).click();
@@ -111,7 +112,7 @@ async function garantirSessaoAberta(page: Page, email: string): Promise<SessaoAb
 async function abrirDetalhe(page: Page, sessaoId: string): Promise<void> {
   await page.goto(`/caixa/${sessaoId}`);
   await expect(page.getByRole('heading', { name: /^Sessão / })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 const ligacaoSangria = (page: Page) => page.getByRole('link', { name: /sangria/i });
@@ -131,7 +132,7 @@ async function registarMovimento(
   await abrirDetalhe(page, sessaoId);
   await ligacao.click();
   await page.waitForURL((u) => u.pathname === `/caixa/${sessaoId}/${segmento}`, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Sem motivo: o erro aparece e nada é gravado (CLAUDE.md — formulário que recusa em silêncio).
   await page.getByLabel(/^Valor/i).fill(valor);
@@ -191,7 +192,7 @@ test.describe('caixa-sangria-reforco-146 — acções no detalhe da sessão de c
 
     // Sem caixa:cancelar, a rota de cancelamento não oferece o formulário.
     await page.goto(`/caixa/${sessaoId}/cancelar`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByLabel(/^Motivo/i)).toHaveCount(0);
     expect((await sessaoAbertaDe(USERS.operador.email))?.id, 'a sessão do operador continua ABERTA').toBe(sessaoId);
   });
@@ -211,7 +212,7 @@ test.describe('caixa-sangria-reforco-146 — acções no detalhe da sessão de c
     await expect(ligacaoCancelar(page)).toHaveAttribute('href', new RegExp(`/caixa/${sessaoId}/cancelar$`));
     await ligacaoCancelar(page).click();
     await page.waitForURL((u) => u.pathname === `/caixa/${sessaoId}/cancelar`, { timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const motivo = `${MARCA} aberto por engano`;
     await page.getByLabel(/^Motivo/i).fill(motivo);
@@ -224,7 +225,7 @@ test.describe('caixa-sangria-reforco-146 — acções no detalhe da sessão de c
     await dialogo.getByRole('button', { name: /confirmar/i }).click();
 
     await page.waitForURL((u) => u.pathname === `/caixa/${sessaoId}`, { timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const gravada = await comBase(async (c) => {
       const r = await c.query(

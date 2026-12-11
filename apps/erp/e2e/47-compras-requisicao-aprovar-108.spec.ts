@@ -39,6 +39,7 @@
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'compras-requisicao-aprovar-108';
@@ -208,7 +209,7 @@ test.describe(`/compras/requisicoes — aprovar/rejeitar e circuitos (#108, ${MA
 
   test('aprovador pendente: «Aprovar» pede confirmação em AlertDialog e aprova a requisição', async ({ page }) => {
     await page.goto(detalhe(ID_REQ_APROVAR));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const aprovar = page.getByRole('button', { name: /^aprovar/i });
     await expect(aprovar).toBeVisible();
@@ -224,14 +225,14 @@ test.describe(`/compras/requisicoes — aprovar/rejeitar e circuitos (#108, ${MA
     expect((await estado(ID_REQ_APROVAR)).decisoes).toEqual(['APROVADO|']);
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('button', { name: /^aprovar/i })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /^rejeitar/i })).toHaveCount(0);
   });
 
   test('aprovador pendente: «Rejeitar» é uma rota com motivo obrigatório e volta ao detalhe', async ({ page }) => {
     await page.goto(detalhe(ID_REQ_REJEITAR));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const rejeitar = page.getByRole('link', { name: /^rejeitar/i });
     await expect(rejeitar).toBeVisible();
@@ -239,7 +240,7 @@ test.describe(`/compras/requisicoes — aprovar/rejeitar e circuitos (#108, ${MA
     await rejeitar.click();
 
     await page.waitForURL(new RegExp(`/compras/requisicoes/${ID_REQ_REJEITAR}/rejeitar$`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
@@ -257,14 +258,14 @@ test.describe(`/compras/requisicoes — aprovar/rejeitar e circuitos (#108, ${MA
     await expect.poll(async () => (await estado(ID_REQ_REJEITAR)).status, { timeout: 15_000 }).toBe('REJEITADA');
     expect((await estado(ID_REQ_REJEITAR)).decisoes).toEqual([`REJEITADO|${motivo}`]);
 
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await page.getByRole('tab', { name: /aprovações/i }).click();
     await expect(page.getByText(motivo)).toBeVisible();
   });
 
   test('quem não é o aprovador pendente não vê «Aprovar» nem «Rejeitar»', async ({ page }) => {
     await page.goto(detalhe(ID_REQ_OUTRO));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('heading', { name: /requisição/i }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /^aprovar/i })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /^rejeitar/i })).toHaveCount(0);
@@ -273,7 +274,7 @@ test.describe(`/compras/requisicoes — aprovar/rejeitar e circuitos (#108, ${MA
 
   test('ecrã de circuitos lista o circuito (com aprovadores) e «Novo circuito» é uma rota', async ({ page }) => {
     await page.goto(`${BASE}/compras/configuracoes/circuitos-aprovacao`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await expect(page.getByRole('heading', { name: /circuitos de aprovação/i }).first()).toBeVisible();
     await expect(page.getByText(NOME_CIRCUITO)).toBeVisible();
@@ -284,7 +285,7 @@ test.describe(`/compras/requisicoes — aprovar/rejeitar e circuitos (#108, ${MA
     await expect(novo).toHaveAttribute('href', '/compras/configuracoes/circuitos-aprovacao/novo');
     await novo.click();
     await page.waitForURL(/\/compras\/configuracoes\/circuitos-aprovacao\/novo$/);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.locator('form')).toHaveCount(1);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });

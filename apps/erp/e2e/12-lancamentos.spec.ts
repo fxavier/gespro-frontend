@@ -31,6 +31,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 /** Escolhe uma opção num `Combobox` (filtro local) pelo início do rótulo. */
 async function escolher(page: Page, caixa: ReturnType<Page['getByRole']>, pesquisa: string, opcao: RegExp) {
@@ -50,7 +51,7 @@ async function criarLancamentoEstornado(page: Page): Promise<string> {
   await expect(page.getByRole('heading', { name: 'Novo Lançamento Contabilístico' })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await escolher(page, page.getByRole('combobox', { name: /Diário/ }), 'Outros', /Outros/);
   await page.getByPlaceholder('Descrição do lançamento').fill(historico);
@@ -67,7 +68,7 @@ async function criarLancamentoEstornado(page: Page): Promise<string> {
   await page.goto(`/contabilidade/lancamentos?q=${encodeURIComponent(historico)}`);
   const linha = page.locator('tbody tr', { hasText: historico });
   await expect(linha).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await linha.click();
   await page.waitForURL(/\/contabilidade\/lancamentos\/[a-z0-9-]+$/, { timeout: 60_000 });
 
@@ -78,7 +79,7 @@ async function criarLancamentoEstornado(page: Page): Promise<string> {
 
   await estornar.click();
   await page.waitForURL(/\/estornar$/, { timeout: 60_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.getByLabel('Motivo').fill('Reclassificação indevida — E2E #237.');
   await page.getByRole('button', { name: 'Estornar lançamento' }).click();
   await page.waitForURL(/\/contabilidade\/lancamentos\/[a-z0-9-]+$/, { timeout: 60_000 });
@@ -121,7 +122,7 @@ test('um lançamento estornado mostra o contra-lançamento e recusa novo estorno
   await page.goto(`/contabilidade/lancamentos?status=ESTORNADO&q=${encodeURIComponent(historico)}`);
   const primeira = page.locator('tbody tr', { hasText: historico }).filter({ hasNotText: 'ESTORNO:' });
   await expect(primeira).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await primeira.click();
   await page.waitForURL(/\/contabilidade\/lancamentos\/[a-z0-9-]+$/, { timeout: 60_000 });
 

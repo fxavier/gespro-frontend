@@ -22,6 +22,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { inflateSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -57,13 +58,13 @@ async function abrirDFC(page: Page, caminho = ROTA_DFC): Promise<void> {
   await expect(principal(page).getByTestId('dfc-articulacao').or(principal(page).getByTestId('dfc-impedimentos'))).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle', { timeout: 20_000 });
+  await esperarPaginaPronta(page, { timeout: 20_000 });
 }
 
 async function abrirRubricas(page: Page): Promise<void> {
   await page.goto(ROTA_RUBRICAS);
   await expect(principal(page).getByTestId('dfc-versao-actual')).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle', { timeout: 20_000 });
+  await esperarPaginaPronta(page, { timeout: 20_000 });
 }
 
 /** Texto de um montante tal como o ecrã o mostra é zero? («0,00 MT», com ou sem sinal). */
@@ -279,7 +280,7 @@ test('DFC: desmapear → impedimento → Mapear → gerar → validar → altera
     await page.waitForURL((u) => u.pathname === `${ROTA_RUBRICAS}/mapear`, { timeout: 30_000 });
     await expect(principal(page).getByTestId('mapear-conta')).toHaveValue(new RegExp(`^${escaparRegex(contaCodigo)} · `));
     await expect(principal(page).getByText('Actualmente sem mapeamento.')).toBeVisible();
-    await page.waitForLoadState('networkidle', { timeout: 20_000 });
+    await esperarPaginaPronta(page, { timeout: 20_000 });
     await escolherRubricaNoMapear(page, rubricaCodigo);
     await principal(page).getByTestId('mapear-guardar').click();
   });
@@ -296,7 +297,7 @@ test('DFC: desmapear → impedimento → Mapear → gerar → validar → altera
     expect(ehZero(diferenca), `diferença da articulação: «${diferenca}»`).toBe(true);
 
     // A conta voltou à rubrica de onde saiu.
-    await page.waitForLoadState('networkidle', { timeout: 20_000 });
+    await esperarPaginaPronta(page, { timeout: 20_000 });
     await principal(page).getByTestId(`dfc-rubrica-${rubricaCodigo}-expandir`).click();
     await expect(principal(page).getByTestId(`dfc-conta-${contaCodigo}`)).toBeVisible();
 
@@ -308,7 +309,7 @@ test('DFC: desmapear → impedimento → Mapear → gerar → validar → altera
   await test.step('4. validar a versão e ver a faixa desaparecer', async () => {
     await page.goto(`${ROTA_RUBRICAS}/validar?voltar=${encodeURIComponent(caminhoDFC)}`);
     await expect(principal(page).getByTestId('validar-versao-info')).toContainText(`Versão ${versaoPendente}`, { timeout: 30_000 });
-    await page.waitForLoadState('networkidle', { timeout: 20_000 });
+    await esperarPaginaPronta(page, { timeout: 20_000 });
     await principal(page).getByTestId('validar-observacao').fill(`E2E 10.1 — validação da versão ${versaoPendente}.`);
     await principal(page).getByTestId('validar-versao').click();
 
@@ -369,7 +370,7 @@ test.afterAll(async ({ browser }, testInfo) => {
     if ((await linhaRubrica.getByTestId(`conta-${contaCodigo}`).count()) === 0) {
       await page.goto(`${ROTA_RUBRICAS}/mapear?contaId=${encodeURIComponent(contaId)}`);
       await expect(principal(page).getByTestId('mapear-conta')).toBeVisible({ timeout: 30_000 });
-      await page.waitForLoadState('networkidle', { timeout: 20_000 });
+      await esperarPaginaPronta(page, { timeout: 20_000 });
       await escolherRubricaNoMapear(page, rubricaCodigo);
       await principal(page).getByTestId('mapear-guardar').click();
       await page.waitForURL((u) => u.pathname === ROTA_RUBRICAS, { timeout: 30_000 });

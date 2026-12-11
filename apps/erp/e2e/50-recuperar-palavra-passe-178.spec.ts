@@ -34,6 +34,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { KEYCLOAK_BASE, USERS, keycloakAdminToken, loginAs } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'recuperar-palavra-passe-178';
 const EXISTENTE = USERS.operador;
@@ -56,7 +57,7 @@ async function accoesObrigatorias(email: string): Promise<string[]> {
 async function pedirRecuperacao(page: Page, email: string): Promise<string> {
   await page.goto('/auth/recuperar');
   await expect(page).toHaveURL(/\/auth\/recuperar/);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const campo = page.getByLabel(/e-?mail/i);
   await expect(campo).toBeVisible();
   await campo.fill(email);
@@ -75,7 +76,7 @@ test.describe(`#178 — recuperação de palavra-passe (${MARCA})`, () => {
     await page.goto('/auth/login');
     const ligacao = page.locator('a[href="/auth/recuperar"]');
     await expect(ligacao).toBeVisible({ timeout: 20_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await ligacao.click();
     await expect(page).toHaveURL(/\/auth\/recuperar/);
     await expect(page.getByLabel(/e-?mail/i)).toBeVisible();

@@ -27,6 +27,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { preencherLogin } from './helpers/auth';
 import { comBaseDados } from './helpers/db';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PLATAFORMA = { email: 'plataforma@gespro.mz', password: 'demo1234' };
 const SUFIXO = `${Date.now()}`.slice(-8);
@@ -43,14 +44,14 @@ async function catalogoPublico(page: Page): Promise<Array<Record<string, any>>> 
 
 async function abrirDetalhe(page: Page): Promise<void> {
   await page.goto('/plataforma/planos');
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const linha = page.getByRole('row', { name: new RegExp(CODIGO) });
   await expect(linha).toBeVisible();
   const ligacao = linha.getByRole('link').first();
   if (await ligacao.count()) await ligacao.click();
   else await linha.click();
   await page.waitForURL(/\/plataforma\/planos\/(?!novo)[^/]+$/, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function confirmar(page: Page, verbo: RegExp): Promise<void> {
@@ -91,7 +92,7 @@ test.describe('gestao-planos — catálogo gerido em /plataforma/planos', () => 
     // ── criar ────────────────────────────────────────────────────────────────
     await page.getByRole('link', { name: /novo plano/i }).or(page.getByRole('button', { name: /novo plano/i })).first().click();
     await page.waitForURL(/\/plataforma\/planos\/novo$/, { timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByLabel(/^código/i).fill(CODIGO);
     await page.getByLabel(/^nome/i).fill(NOME);
@@ -117,7 +118,7 @@ test.describe('gestao-planos — catálogo gerido em /plataforma/planos', () => 
     await abrirDetalhe(page);
     await page.getByRole('link', { name: /^editar/i }).or(page.getByRole('button', { name: /^editar/i })).first().click();
     await page.waitForURL(/\/plataforma\/planos\/[^/]+\/editar$/, { timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // O código não é editável.
     await expect(page.getByRole('textbox', { name: /^código/i })).toHaveCount(0);
@@ -151,7 +152,7 @@ test.describe('gestao-planos — catálogo gerido em /plataforma/planos', () => 
       .toBe(false);
 
     await page.goto('/plataforma/planos');
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const linhaArquivada = page.getByRole('row', { name: new RegExp(CODIGO) });
     await expect(linhaArquivada).toBeVisible();
     await expect(linhaArquivada.getByText(/arquivado/i)).toBeVisible();
@@ -160,7 +161,7 @@ test.describe('gestao-planos — catálogo gerido em /plataforma/planos', () => 
     await abrirDetalhe(page);
     await confirmar(page, /^apagar/i);
     await page.waitForURL(/\/plataforma\/planos$/, { timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('row', { name: new RegExp(CODIGO) })).toHaveCount(0);
     await expect(page.getByRole('row', { name: /BASICO/ })).toBeVisible();
 

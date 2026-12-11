@@ -21,6 +21,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { abrir, escaparRegex, marca, submeterECapturar } from './helpers/faturacao-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const CLIENTE = 'Maria Santos'; // CLI-0003 do seed comercial
 const CONTA_BANCARIA = /Millennium bim/;
@@ -61,13 +62,13 @@ async function emitirEAbrirDetalhe(page: Page, rotulo: string, dataEmissao?: str
   expect(numero, `a emissão não devolveu o documento: ${corpo.slice(0, 400)}`).not.toBeNull();
 
   await page.waitForURL(/\/vendas\/notas-debito$/, { timeout: 60_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const linha = page.locator('tbody tr', { hasText: numero! });
   await expect(linha, `a ND ${numero} não aparece na lista`).toBeVisible({ timeout: 20_000 });
   await linha.getByText(numero!, { exact: true }).click();
   await page.waitForURL(/\/vendas\/notas-debito\/[^/]+$/, { timeout: 30_000 });
   await expect(page.getByRole('heading', { name: `Nota de débito ${numero}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   return numero!;
 }
 
@@ -78,7 +79,7 @@ test.describe('/vendas/notas-debito/[id] — cancelar e liquidar (#565)', () => 
 
     await page.getByRole('link', { name: 'Liquidar', exact: true }).click();
     await expect(page.getByRole('heading', { name: `Liquidar ${numero}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByTestId('nd-total')).toContainText('116');
 
     await expect(page.getByRole('combobox', { name: 'Forma de pagamento' })).toHaveText(/Transferência bancária/);
@@ -100,7 +101,7 @@ test.describe('/vendas/notas-debito/[id] — cancelar e liquidar (#565)', () => 
 
     await page.getByRole('link', { name: 'Cancelar', exact: true }).click();
     await expect(page.getByRole('heading', { name: `Cancelar ${numero}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await page.getByLabel('Motivo').fill('Emitida por engano (E2E #565)');
     await page.getByRole('button', { name: 'Cancelar nota de débito' }).click();
 

@@ -30,6 +30,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'cliente-motivo-desactivacao-136';
@@ -98,7 +99,7 @@ async function historico(id: string): Promise<{ tipo: string; valor: string; des
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(`${BASE}${url}`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe(`/clientes/[id]/desactivar — motivo da desactivação (#136, ${MARCA})`, () => {

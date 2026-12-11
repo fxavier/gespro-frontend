@@ -28,6 +28,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'conta-bancaria-desactivar-465';
@@ -91,7 +92,7 @@ async function ativo(id: string): Promise<boolean | null> {
 
 async function abrirEditar(page: Page, id: string): Promise<void> {
   await page.goto(`${BASE}/contabilidade/contas-bancarias/${id}/editar`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe(`/contabilidade/contas-bancarias — desactivar e reactivar (#465, ${MARCA})`, () => {
@@ -212,7 +213,7 @@ test.describe(`/contabilidade/contas-bancarias — desactivar e reactivar (#465,
 
     // O ecrã dos meios POS assinala a conta inactiva (comportamento já existente).
     await page.goto(`${BASE}/contabilidade/configuracoes/meios-pagamento-pos`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByText(/inactiva/i).first()).toBeVisible();
 
     // Reactivar repõe.

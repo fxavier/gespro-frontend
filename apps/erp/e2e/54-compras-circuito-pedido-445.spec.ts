@@ -35,6 +35,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'compras-circuito-pedido-445';
@@ -146,7 +147,7 @@ test.describe(`/compras/configuracoes/circuitos-aprovacao — editar e desactiva
 
   test('«Editar» é uma rota com o nome preenchido; guardar grava e volta à listagem', async ({ page }) => {
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const s = seccao(page, NOME_ORIGINAL);
     await expect(s).toHaveCount(1);
@@ -156,7 +157,7 @@ test.describe(`/compras/configuracoes/circuitos-aprovacao — editar e desactiva
     await editar.click();
 
     await page.waitForURL(new RegExp(`/compras/configuracoes/circuitos-aprovacao/${ID_WF}/editar$`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.locator('form')).toHaveCount(1);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -170,14 +171,14 @@ test.describe(`/compras/configuracoes/circuitos-aprovacao — editar e desactiva
     await expect.poll(async () => (await circuitoNaBase())?.nome, { timeout: 15_000 }).toBe(NOME_EDITADO);
     expect((await circuitoNaBase())?.ativo).toBe(true);
 
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(seccao(page, NOME_EDITADO)).toHaveCount(1);
     await expect(seccao(page, NOME_ORIGINAL)).toHaveCount(0);
   });
 
   test('«Desactivar» pede confirmação em AlertDialog e desactiva o circuito', async ({ page }) => {
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const s = seccao(page, NOME_EDITADO);
     await expect(s).toHaveCount(1);
@@ -194,7 +195,7 @@ test.describe(`/compras/configuracoes/circuitos-aprovacao — editar e desactiva
     await expect.poll(async () => (await circuitoNaBase())?.ativo, { timeout: 15_000 }).toBe(false);
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const depois = seccao(page, NOME_EDITADO);
     await expect(depois.getByText(/^inactivo$/i)).toBeVisible();
     await expect(depois.getByRole('button', { name: /^desactivar/i })).toHaveCount(0);

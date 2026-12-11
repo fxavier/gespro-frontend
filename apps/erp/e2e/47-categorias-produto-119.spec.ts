@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PREFIXO = 'categorias-produto-119';
 
@@ -89,12 +90,12 @@ async function gravar(page: Page) {
 /** Cria uma categoria pela UI a partir da lista. */
 async function criarPelaUI(page: Page, nome: string): Promise<void> {
   await page.goto('/produtos/categorias');
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByRole('heading', { name: /categorias/i }).first()).toBeVisible();
 
   await page.getByRole('link', { name: /nova categoria/i }).first().click();
   await page.waitForURL(URL_CRIAR);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.getByLabel(/^nome/i).fill(nome);
   await gravar(page);
@@ -120,7 +121,7 @@ test.describe('#119 — categorias de produto: lista, criação e edição', () 
     expect(linha, 'a categoria criada existe na base').toBeTruthy();
 
     await page.goto(`/produtos/categorias/${linha.id}/editar`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const campoNome = page.getByLabel(/^nome/i);
     await expect(campoNome).toHaveValue(nome);
 
@@ -138,7 +139,7 @@ test.describe('#119 — categorias de produto: lista, criação e edição', () 
     await criarPelaUI(page, nome);
 
     await page.goto('/produtos/novo');
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const caixa = page
       .getByRole('combobox')

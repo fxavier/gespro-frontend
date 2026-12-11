@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { comBaseDados } from './helpers/db';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'e2e-ag-63';
 const cuid = () => `c${randomUUID().replace(/-/g, '').slice(0, 24)}`;
@@ -65,7 +66,7 @@ test('Pendente → Confirmado → Em andamento → Concluído, com notas', async
 
   await page.getByRole('link', { name: 'Concluir', exact: true }).click();
   await page.waitForURL(`**/servicos/agendamentos/${ID_AG}/concluir`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.getByLabel('Notas de conclusão').fill('Filtro substituído.');
   await page.getByRole('button', { name: 'Concluir', exact: true }).click();
 

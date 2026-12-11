@@ -19,13 +19,14 @@
  * #343 (verificador): testes 3, 7, 8 e 13 adaptados ao ui/Select — `toHaveValue`/`fill`
  * passaram a rótulo mostrado e escolha de opção; nenhuma asserção removida.
  *
- * Regras de casa: sem sleeps arbitrários; networkidle antes de ler valores;
+ * Regras de casa: sem sleeps arbitrários; `esperarPaginaPronta` antes de ler valores;
  * expect com auto-retry; só leitura da base.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 // ---------------------------------------------------------------------------
 // Constantes
@@ -91,7 +92,7 @@ function parsePtNum(t: string): number {
 }
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@
 
 import { test, expect } from '@playwright/test';
 import { USERS, preencherLogin } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -35,7 +36,7 @@ test.describe('Login: callbackUrl só para a mesma origem (#551)', () => {
   ]) {
     test(`callbackUrl=${query} termina em /dashboard`, async ({ page, baseURL }) => {
       await page.goto(`/auth/login?callbackUrl=${query}`);
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
       await preencherLogin(page, USERS.admin);
 
       await page.waitForURL(/\/dashboard(\?|$)/, { timeout: 60_000 });
@@ -47,7 +48,7 @@ test.describe('Login: callbackUrl só para a mesma origem (#551)', () => {
 
   test('callbackUrl=/faturacao continua a funcionar', async ({ page, baseURL }) => {
     await page.goto(`/auth/login?callbackUrl=${encodeURIComponent('/faturacao')}`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await preencherLogin(page, USERS.admin);
 
     await page.waitForURL(/\/faturacao(\?|$)/, { timeout: 60_000 });
@@ -58,7 +59,7 @@ test.describe('Login: callbackUrl só para a mesma origem (#551)', () => {
     await page.goto('/faturacao');
     await page.waitForURL(/\/auth\/login\?/, { timeout: 30_000 });
     expect(new URL(page.url()).searchParams.get('callbackUrl')).toBe('/faturacao');
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await preencherLogin(page, USERS.admin);
 
     await page.waitForURL(/\/faturacao(\?|$)/, { timeout: 60_000 });

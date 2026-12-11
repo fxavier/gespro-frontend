@@ -16,6 +16,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -74,7 +75,7 @@ function principal(page: Page): Locator {
 async function abrir(page: Page): Promise<void> {
   await page.goto(ROTA);
   await expect(page.getByRole('heading', { name: 'Séries de documento', level: 1 })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle', { timeout: 20_000 });
+  await esperarPaginaPronta(page, { timeout: 20_000 });
 }
 
 // ─── ADMIN ──────────────────────────────────────────────────────────────────

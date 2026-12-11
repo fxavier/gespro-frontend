@@ -19,6 +19,7 @@
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const LISTA = '/contabilidade/exercicios';
 const CODIGO = '2026';
@@ -42,7 +43,7 @@ function cartaoExercicio(page: Page, codigo: string, alvo: Locator): Locator {
 async function abrirLista(page: Page) {
   await page.goto(LISTA);
   await expect(page.getByRole('heading', { name: `Exercício ${CODIGO}` })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /**
@@ -128,7 +129,7 @@ test.describe('/contabilidade/exercicios — encerramento do exercício (ADR-003
     const href = await hrefEncerrar2026(page);
     await exigirMesAberto(page, cartaoExercicio(page, CODIGO, page.locator('table')));
     await page.goto(href);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByLabel('Estimativa do imposto').fill('0');
     await page.getByRole('button', { name: 'Encerrar exercício' }).click();
@@ -150,7 +151,7 @@ test.describe('/contabilidade/exercicios — encerramento do exercício (ADR-003
     test.setTimeout(120_000);
     const href = await hrefEncerrar2026(page);
     await page.goto(href);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByLabel('Estimativa do imposto').fill('-5');
     await page.getByRole('button', { name: 'Encerrar exercício' }).click();
@@ -183,7 +184,7 @@ test.describe('/contabilidade/exercicios — encerramento do exercício (ADR-003
     const href = await hrefEncerrar2026(page);
     const reabrir = href.replace(/\/encerrar$/, '/reabrir');
     await page.goto(reabrir);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Espelha a página de reabrir período: fora de ENCERRADO_PROVISORIO não há formulário.
     const main = page.locator('#main-content');

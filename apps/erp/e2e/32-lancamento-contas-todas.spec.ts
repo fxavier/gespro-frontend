@@ -37,6 +37,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const LISTA = '/contabilidade/lancamentos';
 
@@ -112,7 +113,7 @@ test.describe('issue #87 — contas de classe 6, 7 e 8 seleccionáveis no formul
     await expect(page.getByRole('heading', { name: 'Novo Lançamento Contabilístico' })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const contas = page.getByRole('combobox', { name: 'Conta' });
 
@@ -142,7 +143,7 @@ test.describe('issue #87 — contas de classe 6, 7 e 8 seleccionáveis no formul
     await expect(page.getByRole('heading', { name: 'Novo Lançamento Contabilístico' })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await escolherDiario(page, 'Outros', /Outros/);
     await page.getByPlaceholder('Descrição do lançamento').fill(historico);
@@ -188,7 +189,7 @@ test.describe('issue #87 — contas de classe 6, 7 e 8 seleccionáveis no formul
     await expect(page.getByRole('heading', { name: 'Novo Lançamento Contabilístico' })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Abrir o combobox da primeira partida SEM escrever nada.
     const contas = page.getByRole('combobox', { name: 'Conta' });
@@ -228,7 +229,7 @@ test.describe('issue #87 — contas de classe 6, 7 e 8 seleccionáveis no formul
     await expect(page.getByRole('heading', { name: 'Novo Lançamento Contabilístico' })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await escolherDiario(page, 'Outros', /Outros/);
     await page.getByPlaceholder('Descrição do lançamento').fill(historico);
@@ -248,7 +249,7 @@ test.describe('issue #87 — contas de classe 6, 7 e 8 seleccionáveis no formul
     await page.goto(`${LISTA}?status=RASCUNHO&q=${encodeURIComponent(historico)}`);
     const linha = page.locator('tbody tr', { hasText: historico });
     await expect(linha).toHaveCount(1, { timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await linha.click();
     await page.waitForURL(/\/contabilidade\/lancamentos\/[a-z0-9-]+$/, { timeout: 60_000 });
 
@@ -260,7 +261,7 @@ test.describe('issue #87 — contas de classe 6, 7 e 8 seleccionáveis no formul
     await expect(page.getByRole('heading', { name: /Editar lançamento/ })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const contasEdicao = page.getByRole('combobox', { name: 'Conta' });
 

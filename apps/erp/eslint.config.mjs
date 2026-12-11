@@ -29,6 +29,14 @@ const semTaxaIvaLiteral = {
   message: "Não escrevas a taxa de IVA à mão: usa `TAXA_IVA_NORMAL` ou `TAXAS_IVA` de `@/lib/iva` (#747).",
 };
 
+// #594/#763: contra o build de produção o prefetch de segmentos pendura e o `networkidle` nunca chega.
+const semNetworkidle = {
+  // A chamada directa e a opção `waitUntil: 'networkidle'` (goto, waitForURL, reload…).
+  selector:
+    "CallExpression[callee.property.name='waitForLoadState'] > Literal[value='networkidle'], Property[key.name='waitUntil'] > Literal[value='networkidle']",
+  message: "Usa `esperarPaginaPronta(page)` de `e2e/helpers/pagina-pronta` (rede quieta sem prefetch + hidratação): o `networkidle` pendura contra `next start` (#594).",
+};
+
 // Base partilhada em packages/eslint-config (flat config nativo do eslint-config-next).
 const eslintConfig = [
   ...base,
@@ -56,6 +64,10 @@ const eslintConfig = [
   {
     files: ["src/**/__tests__/**", "src/**/*.test.ts", "src/**/*.test.tsx"],
     rules: { "no-restricted-syntax": ["error", ordemNoPaginate] },
+  },
+  {
+    files: ["e2e/**/*.ts"],
+    rules: { "no-restricted-syntax": ["error", semNetworkidle] },
   },
 ];
 

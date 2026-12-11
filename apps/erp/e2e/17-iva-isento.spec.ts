@@ -16,6 +16,7 @@
  */
 
 import { test, expect, type Page, type Locator, type Route } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 /** aaaa-mm-dd no dia civil de Maputo, com deslocamento em dias. */
 function diaMaputo(deslocamentoDias = 0): string {
@@ -118,7 +119,7 @@ async function preencherData(campo: Locator, iso: string) {
 async function abrirNovaFatura(page: Page) {
   await page.goto('/faturacao/nova');
   await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 const ivaLinha = (page: Page, i: number) => page.getByRole('combobox', { name: /IVA/i }).nth(i);
@@ -192,7 +193,7 @@ test.describe('/compras/pedidos/novo — item isento', () => {
 
     await page.goto('/compras/pedidos/novo');
     await expect(page.getByRole('heading', { name: 'Novo Pedido de Compra' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // #265: o fornecedor escolhe-se na combobox (já não se cola o id). Escolhe-se o primeiro
     // fornecedor da lista inicial — o mesmo que antes se tirava da listagem de fornecedores.
@@ -231,7 +232,7 @@ test.describe('/vendas/faturas/nova — linha isenta', () => {
     await page.goto('/vendas/faturas/nova');
     await expect(page).toHaveURL(/\/faturacao\/nova$/);
     await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // #93: a série já não se escolhe — é a activa do tipo no ano da data de emissão.
     await escolherCliente(page);
@@ -260,7 +261,7 @@ test.describe('/vendas/faturas/nova — linha isenta', () => {
     await page.goto('/vendas/faturas/nova');
     await expect(page).toHaveURL(/\/faturacao\/nova$/);
     await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await expect(page.getByLabel('Data de Emissão')).toHaveValue(diaMaputo(0));
     await escolherCliente(page);

@@ -39,6 +39,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'combobox-ids-101-265';
 const SUF = Date.now().toString(36);
@@ -68,7 +69,7 @@ async function withPg<T>(fn: (c: Client) => Promise<T>): Promise<T> {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

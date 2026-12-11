@@ -44,6 +44,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'producao-bom-roteiro-165';
@@ -115,7 +116,7 @@ async function centroPorCodigo(codigo: string): Promise<Centro | undefined> {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Clica no botão; se aparecer uma confirmação, tem de ser AlertDialog sem campos — confirma-a. */
@@ -227,7 +228,7 @@ test.describe(`Activar BOM/roteiro e gerir centros de trabalho (#165, ${MARCA})`
     // o clique tem de ir à linha da tabela, não ao primeiro texto que case.
     await page.locator('tbody').getByText(COD.bomRasc).first().click();
     await page.waitForURL(new RegExp(`/producao/estrutura/${ID_BOM_RASC}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByText(COD.bomRasc).first()).toBeVisible();
   });
 

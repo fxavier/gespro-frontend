@@ -29,6 +29,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const LISTA = `${BASE}/rh/ausencias`;
@@ -129,7 +130,7 @@ test.describe(`/rh/ausencias — aprovar e rejeitar (#94, ${MARCA})`, () => {
 
   test('aprovar: AlertDialog de confirmação, aviso de folha a recalcular, estado APROVADA', async ({ page }) => {
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const linha = page.getByRole('row').filter({ hasText: /10\/03\/2098|2098-03-10/ });
     await expect(linha).toHaveCount(1);
@@ -153,7 +154,7 @@ test.describe(`/rh/ausencias — aprovar e rejeitar (#94, ${MARCA})`, () => {
 
   test('rejeitar: rota própria com motivo (sem dialog), estado REJEITADA e motivo gravado', async ({ page }) => {
     await page.goto(LISTA);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const linha = page.getByRole('row').filter({ hasText: /14\/04\/2098|2098-04-14/ });
     await expect(linha).toHaveCount(1);
@@ -163,7 +164,7 @@ test.describe(`/rh/ausencias — aprovar e rejeitar (#94, ${MARCA})`, () => {
       .click();
 
     await page.waitForURL(new RegExp(`/rh/ausencias/.*${ID_ABRIL}`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
 

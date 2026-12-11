@@ -32,6 +32,7 @@ import path from 'node:path';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { Client } from 'pg';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'empresa-config-fiscal-177';
 const ROTA = '/definicoes/empresa';
@@ -102,7 +103,7 @@ function principal(page: Page): Locator {
 }
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle', { timeout: 30_000 });
+  await esperarPaginaPronta(page, { timeout: 30_000 });
 }
 
 async function abrir(page: Page): Promise<void> {

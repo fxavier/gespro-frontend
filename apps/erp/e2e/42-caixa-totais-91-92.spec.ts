@@ -23,6 +23,7 @@ import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -114,7 +115,7 @@ async function centimosDaLinha(page: Page, rotulo: RegExp): Promise<number> {
 async function abrirCaixaPelaUI(page: Page, fundo: string): Promise<void> {
   await page.goto('/caixa/abertura');
   await expect(page.getByRole('heading', { name: 'Abertura de Caixa' })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   const caixas = page.locator('[role="checkbox"]');
   const n = await caixas.count();
   for (let i = 0; i < n; i++) await caixas.nth(i).click();
@@ -169,7 +170,7 @@ test.describe('caixa-totais-91-92 — fecho compara o contado com o saldo espera
 
     await page.goto('/caixa/fechamento');
     await expect(page.getByRole('heading', { name: 'Fecho de Caixa' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await page.getByRole('button', { name: 'Prosseguir para Contagem' }).click();
     await expect(page.getByText('Contagem Física', { exact: true })).toBeVisible({ timeout: 10_000 });
 

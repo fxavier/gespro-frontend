@@ -161,6 +161,8 @@ export function WidgetTurnstile({
     <div
       ref={contentorRef}
       data-testid="turnstile"
+      // Um `aria-label` num `div` sem papel é proibido (axe `aria-prohibited-attr`, #763).
+      role="group"
       aria-label="Verificação anti-robô Cloudflare Turnstile"
     />
   );

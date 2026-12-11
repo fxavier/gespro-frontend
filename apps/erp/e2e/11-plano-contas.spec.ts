@@ -9,6 +9,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 /**
  * 711 Mercadorias, tenant demo — tem lançamentos da facturação seeded.
@@ -23,7 +24,7 @@ async function caminhoDaConta(page: Page, codigo: string): Promise<string> {
     has: page.getByRole('cell', { name: codigo, exact: true }),
   });
   await expect(linha).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await linha.click();
   await page.waitForURL(/\/contabilidade\/plano-contas\/[a-z0-9-]+$/, { timeout: 60_000 });
   return new URL(page.url()).pathname;

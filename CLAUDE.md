@@ -76,11 +76,11 @@ com uma sessão fresca; depois de qualquer corrida, `git checkout -- apps/erp/pl
 O ficheiro versionado tem uma sessão expirada — um script ad-hoc com esse `storageState` cai no login;
 corre `npx playwright test --project=setup` primeiro, **numa invocação à parte** — juntar ficheiros a um
 comando com `--project=setup` corre só o setup («No tests found»).
-Para correr os E2E contra outro servidor (ex.: worktree na 3109) o `BASE_URL` não chega: o `webServer.url` do
-`playwright.config.ts` está fixo em `:3000`, e o `reuseExistingServer` só olha para essa porta (arranca ou reutiliza o
-da 3000). Usa um config temporário dentro de `apps/erp/` — `import base from './playwright.config'; export default
-{ ...base, webServer: undefined };` — e `BASE_URL=http://localhost:3109 npx playwright test -c <cfg> --project=e2e …`
-(o projecto `e2e` corre o `setup` como dependência). O `next dev` gera `apps/erp/AGENTS.md` e `apps/erp/CLAUDE.md`
+Para correr os E2E contra outro servidor (ex.: worktree na 3109, ou um `next start`) o `BASE_URL` sozinho não chega:
+o `webServer.url` está fixo em `:3000` e o `reuseExistingServer` só olha para essa porta. Com `E2E_SERVIDOR_EXTERNO=1`
+o `playwright.config.ts` não tem `webServer` — `E2E_SERVIDOR_EXTERNO=1 BASE_URL=http://localhost:3109 npx playwright
+test --project=e2e …` (o projecto `e2e` corre o `setup` como dependência); sem servidor à escuta, falha logo.
+`E2E_RELATORIO=<pasta>` muda a pasta do relatório (HTML + `results.json`; por omissão `playwright-report`). O `next dev` gera `apps/erp/AGENTS.md` e `apps/erp/CLAUDE.md`
 não versionados — não os commites. Relatório HTML com trace
 de cada passo: `npx playwright show-report` (em `apps/erp/playwright-report/`). Os E2E que concluem vendas
 (`27-pos-documento-fiscal`) e os que emitem ou pagam documentos (`13` encomendas, `38` nota de débito, `40`/`41`
@@ -90,16 +90,21 @@ rascunhos de 1,00 MT (SQL de limpeza no cabeçalho do `32`). Em combobox, o camp
 no popover aberto — `page.locator('[data-radix-popper-content-wrapper]').last()` —, senão, durante os ~150 ms da
 animação de fecho do anterior, há dois e o modo estrito falha. Corrige-se o locator, nunca a animação nem o produto.
 O E2E 36 regista um tenant por corrida; o limite do `/registo` (3/h por IP) só o deixa passar porque o
-`playwright.config.ts` arranca o servidor com `RATE_LIMIT_REGISTO_DESLIGADO=1` (lida pela porta de rate-limit,
-**ignorada com `NODE_ENV=production`**). Um servidor já a correr (`reuseExistingServer`, outra porta) precisa
-da variável no próprio arranque. O spec limpa o tenant que criou no `afterAll` (`e2e/helpers/db.ts`).
+`playwright.config.ts` arranca o `pnpm dev` com `RATE_LIMIT_REGISTO_DESLIGADO=1` (lida pela porta de rate-limit,
+**ignorada com `NODE_ENV=production`**). Um servidor de dev já a correr (`reuseExistingServer`, outra porta) precisa
+da variável no próprio arranque. No CI (standalone de produção, que a ignora) não faz falta: o limitador em memória
+nasce com o processo do job e o 36 gasta 1–2 dos 3 — um segundo spec que submeta o registo esgota-o. O spec limpa o tenant que criou no `afterAll` (`e2e/helpers/db.ts`).
 
-**Smoke contra o build de produção (#763)**: o job `e2e-producao` faz `next build`, arranca o standalone
-(`RATE_LIMIT_MEMORIA_EM_PRODUCAO=1`, `AMBIENTE_PRODUCAO_INCOMPLETO=1`, `CSP_ENFORCE=true`, `KEYCLOAK_CLIENT_SECRET`)
-e corre `e2e/*.smoke.ts` com `playwright.producao.config.ts` (sem `webServer`, retries 0) — é ali que se provam os
-defeitos só-de-produção (interceptor `novo`, cabeçalhos/HSTS do proxy, CSP sem `'unsafe-eval'`). Caso novo desse
-género entra num `*.smoke.ts`: clica só depois de hidratado (antes disso o `<a>` faz navegação completa, que nunca é
-interceptada) e nunca espera `networkidle` (#594). O `retries: 1` dos E2E em CI é **temporário**: o passo
+**O CI corre os E2E contra o build de produção (#763)**: os jobs `e2e` e `a11y` fazem `next build` e arrancam o
+standalone (`apps/erp/scripts/ci-standalone.sh`; `RATE_LIMIT_MEMORIA_EM_PRODUCAO=1`, `AMBIENTE_PRODUCAO_INCOMPLETO=1`,
+`CSP_ENFORCE=true`, `KEYCLOAK_CLIENT_SECRET`), com `E2E_SERVIDOR_EXTERNO=1`. O `e2e` faz três corridas, cada uma em
+`playwright-report/<nome>`: o smoke `e2e/*.smoke.ts` (`playwright.producao.config.ts`, retries 0 — interceptor `novo`,
+cabeçalhos/HSTS do proxy, CSP sem `'unsafe-eval'`), a suite inteira com `AUTH_SESSION_MAX_AGE=900` (o `07-sessao` salta)
+e, com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`, só o `07-sessao`. Caso novo só-de-produção entra num
+`*.smoke.ts`: clica só depois de hidratado (antes disso o `<a>` faz navegação completa, que nunca é interceptada).
+**Nunca `networkidle`** (o ESLint recusa-o em `e2e/`): em `next start` o router faz prefetch de segmentos — também
+de pais sem `page.tsx` (#695) — e esse 404 fica pendurado no browser (#594). Usa `esperarPaginaPronta(page)`
+(`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI é **temporário**: o passo
 `scripts/e2e-flaky.mjs` lista os que só passaram à segunda no resumo do job e como `::warning::`, sem bloquear —
 um teste nessa lista é instável, não verde; corrige-o antes do follow-up do #763 que põe retries a 0.
 
@@ -125,7 +130,7 @@ O `e2e:funil` espera `NEXT_PUBLIC_APP_URL=http://localhost:3000`; um `.env` com 
 
 `pnpm check` **não** apanha: (1) erros de runtime RSC (ver "Fronteira Servidor↔Cliente"); (2) erros que **só o build de produção** revela; (3) formulários que se recusam a submeter — o `zodResolver` rejeita e, se o campo não renderizar o seu erro, não acontece nada visível. Para UI, confirma sempre com um **smoke autenticado** (`pnpm dev` + login) ou `pnpm e2e`; antes de entregar algo que toque em build/deploy, corre também `pnpm build` (ver "Build de produção" nas regras invioláveis).
 
-Na suite E2E completa (`workers: 1`, `timeout: 30_000`) cai quase sempre **um** teste por corrida, e nem sempre o mesmo: com o `pnpm dev` a compilar rotas à medida, uma rota fria estoura o tecto. Antes de culpar uma alteração, corre o ficheiro sozinho. Falha conhecida e alheia ao código: `e2e/07-sessao.spec.ts:60` precisa de `AUTH_SESSION_MAX_AGE=8`, que só se aplica quando é o Playwright a arrancar o servidor (`reuseExistingServer`). `e2e/21-nc-proforma-cotacao.spec.ts:84`
+Na suite E2E completa local (`workers: 1`, `timeout: 30_000`, contra `pnpm dev`) cai muitas vezes **um** teste por corrida, e nem sempre o mesmo: com o `pnpm dev` a compilar rotas à medida, uma rota fria estoura o tecto (é por isso que o CI corre contra o standalone). Antes de culpar uma alteração, corre o ficheiro sozinho. `e2e/07-sessao.spec.ts` precisa de `AUTH_SESSION_MAX_AGE=8` no servidor **e** no processo do Playwright: o `webServer` põe-no quando é ele a arrancar o servidor; um servidor reutilizado (`reuseExistingServer`) com 15 min faz o spec saltar. `e2e/21-nc-proforma-cotacao.spec.ts:84`
 (cancelar NC, `waitForURL` estoura) falha também no `main` desde 2026-10 — por investigar, não é regressão de quem o vê.
 
 **Goldens da spec 22 e do ADR-0040** (projecção, DFC, balancete de verificação, sentinela, impedimentos) vivem em
@@ -139,8 +144,9 @@ estado que as fixtures assumem deixa-as vermelhas. Re-deriva a fixture à mão (
 — nunca `vitest -u`. Correr só estas: `npx vitest run -c vitest.integration.config.ts test/integration/financas-golden/`.
 
 **Scripts ad-hoc de smoke** (Playwright fora da suite): o pacote instalado é `@playwright/test` (não
-`playwright`), e o script tem de viver dentro de `apps/erp/` para o resolver. Em `pnpm dev`, espera
-`networkidle` antes de escrever num campo: preencher antes da hidratação muda o DOM e não o estado do React,
+`playwright`), e o script tem de viver dentro de `apps/erp/` para o resolver. Espera
+`esperarPaginaPronta(page)` (`e2e/helpers/pagina-pronta.ts`) antes de escrever num campo — nunca `networkidle`, que em
+`next start` pendura (#594): preencher antes da hidratação muda o DOM e não o estado do React,
 e o teste afirma sobre valores que a página nunca usou. Para a sessão, importa `loginAs(page, USERS.admin)` de
 `e2e/helpers/auth` e dá ao script um config mínimo com `use: { baseURL }` — `--config=/dev/null` rebenta com `EBADF`.
 

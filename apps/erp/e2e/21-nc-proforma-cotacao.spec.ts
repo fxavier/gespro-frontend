@@ -41,6 +41,7 @@ import {
   abrirNCPelaLista,
   escolherCliente,
 } from './helpers/faturacao-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 // ─── testes ───────────────────────────────────────────────────────────────────
 
@@ -57,7 +58,7 @@ test.describe('/faturacao/nota-credito — liquidar e cancelar (#148)', () => {
     await page.getByRole('link', { name: 'Liquidar', exact: true }).click();
     await page.waitForURL(new RegExp(`${detalhe}/liquidar$`), { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: `Liquidar ${nc}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Saldo mostrado: factura de 1160 sem pagamentos.
     await esperarValor(page.getByTestId('nc-saldo-fatura'), 1160, 'saldo em aberto da factura mostrado');
@@ -92,7 +93,7 @@ test.describe('/faturacao/nota-credito — liquidar e cancelar (#148)', () => {
     await page.getByRole('link', { name: 'Cancelar', exact: true }).click();
     await page.waitForURL(new RegExp(`${detalhe}/cancelar$`), { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: `Cancelar ${nc}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByTestId('cancelar-aviso')).toContainText('estornado');
 
     // Motivo com 2 caracteres ⇒ erro no campo, e nenhuma Server Action pedida.
@@ -149,7 +150,7 @@ test.describe('/faturacao/nota-credito — liquidar e cancelar (#148)', () => {
 
     await page.goto(`${detalhe}/liquidar`);
     await expect(page.getByRole('heading', { name: `Liquidar ${nc}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByRole('radio', { name: /Devolução ao cliente/ }).click();
     const formaPagamento = page.getByRole('combobox', { name: 'Forma de pagamento' });
@@ -211,7 +212,7 @@ test.describe('/faturacao/proforma e /faturacao/cotacoes — cancelar (#148)', (
     await page.getByRole('menuitem', { name: 'Cancelar', exact: true }).click();
     await page.waitForURL(new RegExp(`/faturacao/proforma/${id}/cancelar$`), { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: `Cancelar ${numero}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const motivo = `O cliente desistiu — ${m}`;
     await page.getByLabel('Motivo', { exact: true }).fill(motivo);
@@ -249,7 +250,7 @@ test.describe('/faturacao/proforma e /faturacao/cotacoes — cancelar (#148)', (
     await page.getByRole('link', { name: 'Cancelar', exact: true }).click();
     await page.waitForURL(new RegExp(`/faturacao/cotacoes/${id}/cancelar$`), { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: `Cancelar ${numero}`, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const motivo = `Pedido retirado — ${m}`;
     await page.getByLabel('Motivo', { exact: true }).fill(motivo);

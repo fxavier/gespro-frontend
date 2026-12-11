@@ -11,6 +11,7 @@
  * para a conta continuar em aberto e o teste poder repetir-se.
  */
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -26,7 +27,7 @@ async function sessaoDeCaixaAberta(page: Page): Promise<string> {
   if (await semSessao.isVisible()) {
     await page.goto('/caixa/abertura');
     await expect(page.getByRole('heading', { name: 'Abertura de Caixa' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const checkboxes = page.locator('[role="checkbox"]');
     const n = await checkboxes.count();
     for (let i = 0; i < n; i++) await checkboxes.nth(i).click();
@@ -47,7 +48,7 @@ async function sessaoDeCaixaAberta(page: Page): Promise<string> {
 
   await page.goto('/caixa');
   await expect(page.getByRole('heading', { name: /Gestão de Caixa/ })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await page.locator('tbody tr', { hasText: numero }).first().click();
   await page.waitForURL(/\/caixa\/[a-z0-9-]+$/, { timeout: 60_000 });
   return new URL(page.url()).pathname;
@@ -57,7 +58,7 @@ async function sessaoDeCaixaAberta(page: Page): Promise<string> {
 async function abrirPagamentoDeContaEmAberto(page: Page): Promise<string> {
   for (const status of ['ABERTA', 'PARCIALMENTE_PAGA', 'VENCIDA']) {
     await page.goto(`/fornecedores/contas-pagar?status=${status}`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const linha = page.locator('tbody tr').filter({ has: page.locator('td') }).first();
     if (!(await linha.isVisible({ timeout: 10_000 }).catch(() => false))) continue;
     if (/Nenhum|Sem resultados|Ainda não/i.test(await linha.innerText())) continue;
@@ -66,7 +67,7 @@ async function abrirPagamentoDeContaEmAberto(page: Page): Promise<string> {
     const detalhe = new URL(page.url()).pathname;
     await page.goto(`${detalhe}/pagar`);
     await expect(page.getByRole('button', { name: 'Registar pagamento' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     return detalhe;
   }
   throw new Error('O seed não tem nenhuma conta a pagar em aberto');

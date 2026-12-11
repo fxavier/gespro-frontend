@@ -33,6 +33,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const LISTA = '/contabilidade/plano-contas';
 
@@ -51,7 +52,7 @@ async function caminhoDaConta(page: Page, codigo: string): Promise<string> {
     has: page.getByRole('cell', { name: codigo, exact: true }),
   });
   await expect(linha).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await linha.click();
   await page.waitForURL(/\/contabilidade\/plano-contas\/[a-z0-9-]+$/, { timeout: 60_000 });
   return new URL(page.url()).pathname;
@@ -112,7 +113,7 @@ test.describe('issue #344 — conta mãe seleccionável além das primeiras 200 
     await expect(page.getByRole('heading', { name: 'Nova Conta PGC' })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Tenta encontrar e seleccionar «71 — Vendas».
     // Com o bug: expira em 15 s → VERMELHO.
@@ -131,7 +132,7 @@ test.describe('issue #344 — conta mãe seleccionável além das primeiras 200 
     await expect(page.getByRole('heading', { name: 'Nova Conta PGC' })).toBeVisible({
       timeout: 30_000,
     });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const trigger = page.getByRole('combobox', { name: 'Conta Mãe' });
     await trigger.click();
@@ -171,7 +172,7 @@ test.describe('issue #344 — conta mãe seleccionável além das primeiras 200 
     await expect(
       page.getByRole('heading', { name: /Editar 711 — Mercadorias/ }),
     ).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const trigger = page.getByRole('combobox', { name: 'Conta Mãe' });
 

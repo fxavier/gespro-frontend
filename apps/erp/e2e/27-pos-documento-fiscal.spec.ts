@@ -17,6 +17,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PRODUTO = 'Agrafador Metálico'; // PAP-004, IVA 16 %, com stock no seed
 const CLIENTE_CREDITO = { pesquisa: 'CLI-0002', nome: /Empresa ABC/ };
@@ -32,7 +33,7 @@ async function abrirTerminal(page: Page): Promise<void> {
 
   if (/\/caixa\/abertura/.test(page.url())) {
     await expect(page.getByRole('heading', { name: 'Abertura de Caixa' })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const checkboxes = page.locator('[role="checkbox"]');
     const n = await checkboxes.count();
     for (let i = 0; i < n; i++) await checkboxes.nth(i).click();
@@ -45,7 +46,7 @@ async function abrirTerminal(page: Page): Promise<void> {
 
   // Com caixa aberto e sem sessão POS, «A iniciar o POS…» abre-a sozinho e recarrega.
   await expect(pesquisaProduto(page)).toBeVisible({ timeout: 60_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 interface VendaFeita {
@@ -170,7 +171,7 @@ test.describe('POS — a venda emite o documento fiscal (ADR-0041, #313)', () =>
     await page.getByRole('link', { name: 'Anular venda' }).click();
     await page.waitForURL(new RegExp(`/vendas/${venda.id}/anular$`), { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: `Anular venda ${venda.numero}` })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await page.getByRole('textbox', { name: 'Motivo' }).fill(motivo);
     await page.getByRole('button', { name: 'Anular venda' }).click();

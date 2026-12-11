@@ -30,6 +30,7 @@
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'recrutamento-admitir-157';
@@ -129,7 +130,7 @@ test.describe(`/rh/recrutamento — admitir a partir de CONTRATADO (#157, ${MARC
 
   test('CONTRATADO sem colaborador: o detalhe oferece «Admitir como Colaborador» e o formulário abre', async ({ page }) => {
     await page.goto(detalhe(ID_CANDIDATURA_SEM));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     const admitir = page.getByRole('link', { name: /admitir como colaborador/i });
     await expect(admitir).toBeVisible();
@@ -137,7 +138,7 @@ test.describe(`/rh/recrutamento — admitir a partir de CONTRATADO (#157, ${MARC
 
     await admitir.click();
     await page.waitForURL(new RegExp(`/rh/recrutamento/candidaturas/${ID_CANDIDATURA_SEM}/admitir$`));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     // A página não redirigiu para o detalhe: o formulário de admissão está lá.
     expect(new URL(page.url()).pathname).toBe(`/rh/recrutamento/candidaturas/${ID_CANDIDATURA_SEM}/admitir`);
     await expect(page.getByRole('heading', { name: /admitir como colaborador/i })).toBeVisible();
@@ -147,13 +148,13 @@ test.describe(`/rh/recrutamento — admitir a partir de CONTRATADO (#157, ${MARC
 
   test('CONTRATADO com colaborador: sem botão de admitir, e /admitir devolve ao detalhe', async ({ page }) => {
     await page.goto(detalhe(ID_CANDIDATURA_COM));
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await expect(page.getByRole('link', { name: /ver ficha do colaborador/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /admitir como colaborador/i })).toHaveCount(0);
 
     await page.goto(`${detalhe(ID_CANDIDATURA_COM)}/admitir`);
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     expect(new URL(page.url()).pathname).toBe(`/rh/recrutamento/candidaturas/${ID_CANDIDATURA_COM}`);
   });
 });

@@ -11,6 +11,7 @@
  */
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PAGINA = '/contabilidade/configuracoes/naturezas-nota-debito';
 const TITULO = 'Contas por natureza de nota de débito';
@@ -25,7 +26,7 @@ const opcaoDaConta = (popover: Locator, codigo: string) =>
 async function abrirPagina(page: Page) {
   await page.goto(PAGINA);
   await expect(page.getByRole('heading', { name: TITULO, level: 1 })).toBeVisible({ timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 function linha(page: Page, natureza: string) {
@@ -61,7 +62,7 @@ async function definirJurosMora(page: Page, codigo: string) {
   );
   await linha(page, 'JUROS_MORA').getByRole('button', { name: 'Guardar' }).click();
   expect((await gravado).ok(), 'a Server Action de guardar falhou').toBe(true);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe('/contabilidade/configuracoes/naturezas-nota-debito (#139)', () => {
@@ -74,7 +75,7 @@ test.describe('/contabilidade/configuracoes/naturezas-nota-debito (#139)', () =>
     const combobox = comboboxDe(page, 'JUROS_MORA', 'Juros de mora');
     if (!/^\s*781 — /.test((await combobox.textContent()) ?? '')) await definirJurosMora(page, '781');
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(comboboxDe(page, 'JUROS_MORA', 'Juros de mora')).toHaveText(/^\s*781 — Juros obtidos/, { timeout: 20_000 });
     alterado = false;
   });
@@ -83,11 +84,11 @@ test.describe('/contabilidade/configuracoes/naturezas-nota-debito (#139)', () =>
     test.setTimeout(120_000);
 
     await page.goto('/contabilidade/configuracoes');
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await page.getByRole('link', { name: 'Configurar contas por natureza de nota de débito' }).click();
     await page.waitForURL(new RegExp(`${escaparRegex(PAGINA)}$`), { timeout: 30_000 });
     await expect(page.getByRole('heading', { name: TITULO, level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     // Uma linha por natureza, com o rótulo PT.
     for (const [natureza, rotulo] of [
@@ -110,7 +111,7 @@ test.describe('/contabilidade/configuracoes/naturezas-nota-debito (#139)', () =>
     await definirJurosMora(page, '7819');
 
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(comboboxDe(page, 'JUROS_MORA', 'Juros de mora')).toHaveText(/^\s*7819 — Outros juros/, { timeout: 20_000 });
     // As outras naturezas não mudaram.
     await expect(comboboxDe(page, 'ACERTO_PRECO', 'Acerto de preço')).toHaveText(/^\s*711 — /);

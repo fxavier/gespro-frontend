@@ -40,6 +40,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'activos-movimentacao-amortizacao-118';
@@ -118,7 +119,7 @@ async function amortizacoesDoMes(id: string, ano: number, mes: number): Promise<
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Clica o botão; se a UI pedir confirmação (AlertDialog), confirma com o mesmo nome. */
@@ -129,7 +130,7 @@ async function carregarComConfirmacao(page: Page, nome: RegExp): Promise<void> {
     await confirmacao.getByRole('button', { name: nome }).click();
     await expect(confirmacao).toHaveCount(0);
   }
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 test.describe(`Activos — movimentação e amortização do mês (#118, ${MARCA})`, () => {
@@ -184,7 +185,7 @@ test.describe(`Activos — movimentação e amortização do mês (#118, ${MARCA
     await abrir(page, detalhe(ID_AT));
     await page.getByRole('link', { name: /^movimentar$/i }).click();
     await page.waitForURL(reMovimentar(ID_AT), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.getByRole('combobox', { name: /localiza[çc][ãa]o de destino/i }).click();

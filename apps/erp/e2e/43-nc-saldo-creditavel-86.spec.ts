@@ -24,6 +24,7 @@ import {
   escolherFaturaACreditar,
   submeterECapturar,
 } from './helpers/faturacao-ui';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const PREFIXO = 'nc-saldo-creditavel-86';
 const marca = (r: string) => `${PREFIXO} ${r} ${Date.now().toString(36)}`;
@@ -115,7 +116,7 @@ test.describe('/vendas/notas-credito/nova — a mesma combobox remota (#86)', ()
 
     // A creditada por inteiro não é oferecida.
     await page.goto('/vendas/notas-credito/nova');
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const semSaldo = await pesquisar(page, creditada.numero.slice(-6), creditada.numero);
     await expect(semSaldo).toHaveCount(0, { timeout: 15_000 });
   });

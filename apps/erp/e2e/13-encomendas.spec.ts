@@ -11,6 +11,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test('cliente, vendedor e produto escolhem-se por pesquisa', async ({ page }) => {
   await page.goto('/vendas/pedidos/novo');
@@ -88,7 +89,7 @@ test('uma encomenda em rascunho edita-se e o detalhe mostra os valores novos', a
   await expect(page.getByRole('heading', { name: 'Nova Encomenda de Venda' })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.getByRole('combobox', { name: 'Cliente *' }).click();
   await page.getByPlaceholder(/Pesquisar por código/).fill('Maria');
@@ -122,7 +123,7 @@ test('uma encomenda em rascunho edita-se e o detalhe mostra os valores novos', a
   await expect(page.getByRole('heading', { name: `Editar Encomenda ${numero}` })).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await expect(page.getByRole('combobox', { name: 'Cliente *' })).toHaveText(rotuloCliente);
   await expect(page.getByRole('combobox', { name: 'Produto *' })).toHaveText(/TONER-001/);

@@ -17,6 +17,7 @@
  */
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { loginAs, USERS } from './helpers/auth';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const ROTA_UTILIZADORES = '/core-tenancy/utilizadores';
 const ROTA_AUDITORIA = '/core-tenancy/auditoria';
@@ -30,7 +31,7 @@ function navegacao(page: Page): Locator {
 }
 
 async function aguardar(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle', { timeout: 30_000 });
+  await esperarPaginaPronta(page, { timeout: 30_000 });
 }
 
 test.describe('visibilidade-permissao-76 — OPERADOR', () => {

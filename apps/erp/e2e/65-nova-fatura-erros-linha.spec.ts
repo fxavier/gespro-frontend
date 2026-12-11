@@ -12,13 +12,14 @@
  */
 import { test, expect } from '@playwright/test';
 import { comBaseDados } from './helpers/db';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test('linha com quantidade 0 e preço negativo mostra o erro em cada campo e não grava', async ({ page }) => {
   const descricao = `E2E-65 linha inválida ${Date.now()}`;
 
   await page.goto('/faturacao/nova');
   await expect(page.getByRole('heading', { name: 'Nova Fatura' })).toBeVisible({ timeout: 15_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   // Cliente
   const campoCliente = page.getByRole('combobox', { name: /Cliente/ });

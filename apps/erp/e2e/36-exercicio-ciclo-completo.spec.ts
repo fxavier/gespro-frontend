@@ -10,7 +10,9 @@
  * (`registoLimiter`); fora de produção, `RATE_LIMIT_REGISTO_DESLIGADO=1` desliga-o (#373), e o
  * `playwright.config.ts` liga-a no `pnpm dev` que arranca. Contra um servidor já a correr
  * (`reuseExistingServer`, `BASE_URL`), arranca-o com essa variável, senão o spec só corre três
- * vezes por hora.
+ * vezes por hora. No CI (#763) corre contra o standalone de produção, que IGNORA a bandeira: lá
+ * chega o limitador em memória, que nasce com o processo do job — o balde de 3 é todo deste spec
+ * (uma tentativa e um retry). Outro spec que submeta o registo nesse servidor gasta do mesmo balde.
  *
  * LIMPEZA (#373): o `afterAll` apaga o tenant registado nesta corrida (`limparTenant`, de
  * `helpers/db.ts`: todas as tabelas com `tenantId`, as junções `UserRole`/`RolePermission` e o
@@ -37,6 +39,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { checkA11y } from './helpers/a11y';
 import { comBaseDados, limparTenant, residuoDoTenant, tenantIdDoUtilizador } from './helpers/db';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -88,7 +91,7 @@ async function abrirLista(page: Page, codigo = '2020') {
   await expect(page.getByRole('heading', { name: `Exercício ${codigo}`, exact: true })).toBeVisible({
     timeout: 60_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 /** Segue uma ligação do cartão de 2020 e espera pela rota dedicada. */
@@ -98,7 +101,7 @@ async function seguirLigacao(page: Page, nome: string, rota: RegExp) {
   await expect(link).toBeVisible({ timeout: 20_000 });
   await link.click();
   await page.waitForURL(rota, { timeout: 60_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
@@ -144,7 +147,7 @@ async function lancarEConfirmar(
   await expect(page.getByRole('heading', { name: 'Novo Lançamento Contabilístico' })).toBeVisible({
     timeout: 60_000,
   });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.locator(`${MAIN} input[type="date"]`).first().fill(dia);
   await escolherNoPopover(page, page.getByRole('combobox', { name: /Diário/ }), 'Outros', /Outros/);
@@ -161,10 +164,10 @@ async function lancarEConfirmar(
   await page.goto('/contabilidade/lancamentos?status=RASCUNHO');
   const linha = page.locator('tbody tr', { hasText: historico });
   await expect(linha).toHaveCount(1, { timeout: 30_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
   await linha.click();
   await page.waitForURL(/\/contabilidade\/lancamentos\/[a-z0-9-]+$/, { timeout: 60_000 });
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Confirmar' }).click();
@@ -217,7 +220,7 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
     await test.step('1. registo de um tenant novo → sessão do admin', async () => {
       await page.goto('/registo?plano=PROFISSIONAL');
       await expect(page.locator('[name="empresa.nome"]')).toBeVisible({ timeout: 60_000 });
-      await page.waitForLoadState('networkidle');
+      await esperarPaginaPronta(page);
 
       await page.locator('[name="empresa.nome"]').fill(EMPRESA);
       await page.locator('[name="empresa.nuit"]').fill(NUIT);
@@ -228,6 +231,13 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
       await page.locator('[name="confirmacao"]').fill(SENHA);
       // #727: sem a caixa marcada o zodResolver recusa no cliente e o botão não faz nada.
       await page.getByRole('checkbox', { name: /Li e aceito os Termos/ }).check();
+      // #763: com Turnstile (chaves de teste no standalone) o token chega depois da hidratação;
+      // clicar antes dele faz o zodResolver recusar em silêncio — e o token, ao chegar, apaga o erro.
+      if ((await page.getByRole('group', { name: /Turnstile/ }).count()) > 0) {
+        await expect(page.locator('input[name="cf-turnstile-response"]')).not.toHaveValue('', {
+          timeout: 30_000,
+        });
+      }
       await page.getByRole('button', { name: 'Criar conta e entrar' }).click();
 
       // Ou entra (o `#main-content` só existe nos layouts autenticados), ou o formulário recusa.
@@ -238,7 +248,7 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
       expect(
         motivo,
         /Demasiados pedidos/.test(motivo)
-          ? 'registo recusado pelo limite de 3/h (registoLimiter) — o servidor não tem RATE_LIMIT_REGISTO_DESLIGADO=1 (#373)'
+          ? 'registo recusado pelo limite de 3/h (registoLimiter) — em dev arranca o servidor com RATE_LIMIT_REGISTO_DESLIGADO=1 (#373); em produção (CI) o balde em memória já foi gasto por outro registo (#763)'
           : 'o registo foi recusado',
       ).toBe('');
       await page.waitForURL(/\/dashboard/, { timeout: 60_000 });
@@ -248,7 +258,7 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
       for (const ano of ['2020', '2021']) {
         await page.goto(`${LISTA}/novo`);
         await expect(campo(page, 'Ano')).toBeVisible({ timeout: 60_000 });
-        await page.waitForLoadState('networkidle');
+        await esperarPaginaPronta(page);
         await campo(page, 'Ano').fill(ano);
         await page.getByRole('button', { name: 'Abrir exercício' }).click();
         await expect(page.getByText(new RegExp(`Exercício ${ano} aberto`)).first()).toBeVisible({
@@ -315,7 +325,7 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
         .poll(
           async () => {
             await page.reload();
-            await page.waitForLoadState('networkidle');
+            await esperarPaginaPronta(page);
             return cartao(page, '2020').getByRole('link', { name: /\(PDF\)$/ }).count();
           },
           { timeout: 90_000 },
@@ -363,7 +373,7 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
         await page.emulateMedia({ colorScheme: tema });
         await page.goto('/contabilidade/balanco?exercicio=2021');
         await expect(totalBalanco(page, 'Activo')).toBeVisible({ timeout: 60_000 });
-        await page.waitForLoadState('networkidle');
+        await esperarPaginaPronta(page);
         await checkA11y(page, `balanço (${tema})`);
       }
       await page.emulateMedia({ colorScheme: 'light' });
@@ -378,7 +388,7 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
         await page.emulateMedia({ colorScheme: tema });
         await page.goto(rotaAplicar);
         await expect(campo(page, 'Referência da acta')).toBeVisible({ timeout: 60_000 });
-        await page.waitForLoadState('networkidle');
+        await esperarPaginaPronta(page);
         await checkA11y(page, `aplicar resultado (${tema})`);
       }
       await page.emulateMedia({ colorScheme: 'light' });

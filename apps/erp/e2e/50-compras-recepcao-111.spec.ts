@@ -53,6 +53,7 @@
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 const MARCA = 'compras-recepcao-111';
@@ -219,7 +220,7 @@ async function partidasDoLancamento(contaPagarId: string): Promise<string[]> {
 
 async function abrir(page: Page, url: string): Promise<void> {
   await page.goto(url);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 }
 
 async function semModais(page: Page): Promise<void> {
@@ -316,7 +317,7 @@ test.describe(`Recepção de mercadoria e conta a pagar manual (#111, ${MARCA})`
     await abrir(page, detalhePedido(ID_PC_TRANSITO));
     await page.locator(`a[href="${rotaReceber(ID_PC_TRANSITO)}"]`).click();
     await page.waitForURL(new RegExp(`${esc(rotaReceber(ID_PC_TRANSITO))}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semModais(page);
     await expect(page.getByText(numeros[ID_PC_TRANSITO]).first()).toBeVisible();
 
@@ -346,12 +347,12 @@ test.describe(`Recepção de mercadoria e conta a pagar manual (#111, ${MARCA})`
 
     // Ainda parcialmente recebido: a ligação continua.
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     const ligacao = page.locator(`a[href="${rotaReceber(ID_PC_TRANSITO)}"]`);
     await expect(ligacao).toBeVisible();
     await ligacao.click();
     await page.waitForURL(new RegExp(`${esc(rotaReceber(ID_PC_TRANSITO))}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
 
     await escolher(page, /localiza/i, NOME_LOC, new RegExp(esc(NOME_LOC)));
     await quantidade(page, DESC_A).fill('6');
@@ -369,7 +370,7 @@ test.describe(`Recepção de mercadoria e conta a pagar manual (#111, ${MARCA})`
 
     // Recebido na totalidade: sem ligação.
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.locator(`a[href="${rotaReceber(ID_PC_TRANSITO)}"]`)).toHaveCount(0);
   });
 
@@ -383,7 +384,7 @@ test.describe(`Recepção de mercadoria e conta a pagar manual (#111, ${MARCA})`
     await ligacao.first().click();
 
     await page.waitForURL(/\/fornecedores\/contas-pagar\/nova$/, { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await semModais(page);
 
     await escolher(page, /fornecedor/i, NOME_FORN, new RegExp(esc(NOME_FORN)));
@@ -405,7 +406,7 @@ test.describe(`Recepção de mercadoria e conta a pagar manual (#111, ${MARCA})`
     const [cp] = await contasManuais();
     expect(cp).toMatchObject({ status: 'ABERTA', valor: 1234.5, pedido: null, fornecedor: ID_FORN });
     await page.waitForURL(new RegExp(`/fornecedores/contas-pagar/${cp.id}$`), { timeout: 15_000 });
-    await page.waitForLoadState('networkidle');
+    await esperarPaginaPronta(page);
     await expect(page.getByText(DESC_CP).first()).toBeVisible();
 
     expect(await partidasDoLancamento(cp.id)).toEqual([`CREDITO|421|1234.50`, `DEBITO|${conta.codigo}|1234.50`].sort());

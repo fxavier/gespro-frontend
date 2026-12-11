@@ -29,6 +29,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { Client } from 'pg';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const MARCA = 'rh-documentos-upload-163';
 const NOME_FICHEIRO = `${MARCA}-${randomUUID().slice(0, 8)}.pdf`;
@@ -79,7 +80,7 @@ test.afterAll(async () => {
 
 test('ficha do colaborador: separador «Documentos» com upload, lista e download (#163)', async ({ page }) => {
   await page.goto(`/rh/colaboradores/${colaboradorId}`);
-  await page.waitForLoadState('networkidle');
+  await esperarPaginaPronta(page);
 
   await page.getByRole('tab', { name: /Documentos/ }).click();
   const painel = page.getByRole('tabpanel');
