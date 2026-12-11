@@ -10,7 +10,7 @@
  * IDs torna os testes imunes a ajustes de copy.
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
 export interface TestUser {
@@ -29,9 +29,19 @@ export const USERS = {
 /** Base pública do Keycloak — a mesma que o browser usa. */
 export const KEYCLOAK_BASE = process.env.KEYCLOAK_E2E_BASE ?? 'http://localhost:8081';
 
+/**
+ * Campo do formulário de login, só o VISÍVEL. Durante a hidratação o React pode ter, por um
+ * instante, duas cópias do formulário no DOM — a do servidor escondida (`display: none`) e a do
+ * cliente —, ambas com o mesmo `id`; `page.locator('#identificador')` resolvia a dois elementos
+ * e o modo estrito falhava logo (#763, 01-login:55). A pessoa só vê e escreve na visível.
+ */
+export function campoLogin(page: Page, seletor: string): Locator {
+  return page.locator(seletor).filter({ visible: true });
+}
+
 /** Espera pelo nosso formulário em `/auth/login` — já não há salto a esperar. */
 export async function esperarFormularioLogin(page: Page): Promise<void> {
-  await expect(page.locator('#identificador')).toBeVisible({ timeout: 20_000 });
+  await expect(campoLogin(page, '#identificador')).toBeVisible({ timeout: 20_000 });
 }
 
 /**
@@ -40,9 +50,9 @@ export async function esperarFormularioLogin(page: Page): Promise<void> {
  */
 export async function preencherLogin(page: Page, user: TestUser): Promise<void> {
   await esperarFormularioLogin(page);
-  await page.locator('#identificador').fill(user.email);
-  await page.locator('#palavraPasse').fill(user.password);
-  await page.locator('button[type=submit]').click();
+  await campoLogin(page, '#identificador').fill(user.email);
+  await campoLogin(page, '#palavraPasse').fill(user.password);
+  await campoLogin(page, 'button[type=submit]').click();
 }
 
 /**
