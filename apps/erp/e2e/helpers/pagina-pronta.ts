@@ -9,9 +9,10 @@
  * quieta e o `networkidle` estoura o tecto do teste.
  *
  * Aqui as duas coisas provam-se à parte:
- *   1. rede quieta durante {@link QUIETO_MS}, CONTANDO todos os pedidos da página EXCEPTO os de
- *      prefetch do router (cabeçalhos `next-router-prefetch`/`next-router-segment-prefetch`) — os
- *      únicos que penduram, e os únicos de que nenhum teste depende;
+ *   1. rede quieta durante {@link QUIETO_MS}, CONTANDO os pedidos da app (frame principal, mesma
+ *      origem) EXCEPTO os de prefetch do router (cabeçalhos `next-router-prefetch`/
+ *      `next-router-segment-prefetch`) — os únicos que penduram, e os únicos de que nenhum teste
+ *      depende. Terceiros (o iframe do Turnstile) não contam;
  *   2. hidratação: o `<body>` e todos os controlos de formulário visíveis ao utilizador (`input` que não
  *      seja `hidden`, `textarea`, `select`, `button`) têm a fibra do React (`__reactFiber$…`) — o mesmo critério do `producao.smoke.ts`.
  *
@@ -33,6 +34,19 @@ function ehPrefetchDoRouter(req: Request): boolean {
   return 'next-router-prefetch' in h || 'next-router-segment-prefetch' in h;
 }
 
+/**
+ * Só a rede da APP conta: pedidos do frame principal à mesma origem da página. O widget do Turnstile
+ * (`/registo`) carrega um iframe da Cloudflare que nunca fica quieto, e nada nos testes espera por ele.
+ */
+function ehDaApp(page: Page, req: Request): boolean {
+  if (req.frame() !== page.mainFrame()) return false;
+  try {
+    return new URL(req.url()).origin === new URL(page.url()).origin;
+  } catch {
+    return false;
+  }
+}
+
 function rede(page: Page): Rede {
   let r = redes.get(page);
   if (r) return r;
@@ -41,7 +55,7 @@ function rede(page: Page): Rede {
     if (nova.emVoo.delete(req)) nova.ultimaActividade = Date.now();
   };
   page.on('request', (req) => {
-    if (ehPrefetchDoRouter(req)) return;
+    if (ehPrefetchDoRouter(req) || !ehDaApp(page, req)) return;
     nova.emVoo.add(req);
     nova.ultimaActividade = Date.now();
   });
