@@ -438,7 +438,9 @@ test.describe('A11y: Contabilidade — Demonstração de Fluxos de Caixa', () =>
       ).toBeVisible({ timeout: 20_000 });
       // Sai do skeleton: o mapa (ou o painel de impedimentos) tem de estar lá.
       await expect(
-        page.getByTestId('dfc-articulacao').or(page.getByTestId('dfc-impedimentos'))
+        // Âmbito no conteúdo principal: em produção, o RSC em streaming deixa por momentos uma
+        // cópia escondida fora dele, e o modo estrito apanharia as duas (#763).
+        page.locator('#main-content').getByTestId('dfc-articulacao').or(page.locator('#main-content').getByTestId('dfc-impedimentos'))
       ).toBeVisible({ timeout: 20_000 });
       await esperarPaginaPronta(page);
 

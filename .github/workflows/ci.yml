@@ -384,6 +384,11 @@ jobs:
       # produção e não faz falta.
       RATE_LIMIT_MEMORIA_EM_PRODUCAO: '1'
       AMBIENTE_PRODUCAO_INCOMPLETO: '1'
+      # O registo público em produção exige captcha (CAPTCHA_PROVIDER=none é recusado, fail-closed).
+      # Chaves de TESTE da Cloudflare, documentadas no .env.example: passam sempre (E2E 36, #763).
+      CAPTCHA_PROVIDER: turnstile
+      CAPTCHA_SECRET_KEY: 1x0000000000000000000000000000000AA
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
       # Como em produção (#739): CSP aplicada, não report-only. O e2e/71-csp-aplicada.spec.ts
       # lê a métrica csp_violacoes_total com o METRICS_SECRET (servidor e Playwright).
       CSP_ENFORCE: 'true'
@@ -546,6 +551,11 @@ jobs:
       # produção e não faz falta.
       RATE_LIMIT_MEMORIA_EM_PRODUCAO: '1'
       AMBIENTE_PRODUCAO_INCOMPLETO: '1'
+      # O registo público em produção exige captcha (CAPTCHA_PROVIDER=none é recusado, fail-closed).
+      # Chaves de TESTE da Cloudflare, documentadas no .env.example: passam sempre (E2E 36, #763).
+      CAPTCHA_PROVIDER: turnstile
+      CAPTCHA_SECRET_KEY: 1x0000000000000000000000000000000AA
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
       # Como em produção (#739): CSP aplicada, não report-only. O e2e/71-csp-aplicada.spec.ts
       # lê a métrica csp_violacoes_total com o METRICS_SECRET (servidor e Playwright).
       CSP_ENFORCE: 'true'

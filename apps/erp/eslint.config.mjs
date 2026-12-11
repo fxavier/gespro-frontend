@@ -31,7 +31,9 @@ const semTaxaIvaLiteral = {
 
 // #594/#763: contra o build de produção o prefetch de segmentos pendura e o `networkidle` nunca chega.
 const semNetworkidle = {
-  selector: "CallExpression[callee.property.name='waitForLoadState'] > Literal[value='networkidle']",
+  // A chamada directa e a opção `waitUntil: 'networkidle'` (goto, waitForURL, reload…).
+  selector:
+    "CallExpression[callee.property.name='waitForLoadState'] > Literal[value='networkidle'], Property[key.name='waitUntil'] > Literal[value='networkidle']",
   message: "Usa `esperarPaginaPronta(page)` de `e2e/helpers/pagina-pronta` (rede quieta sem prefetch + hidratação): o `networkidle` pendura contra `next start` (#594).",
 };
 
