@@ -153,6 +153,19 @@ export class ComissaoService implements IComissaoService {
       throw new NotFoundError(`Regra de comissão ${id} não encontrada`);
     }
 
+    // #861: o schema de edição não conhece o tipo — as regras valem para o estado que fica gravado.
+    const minimo = input.valorMinimo !== undefined ? input.valorMinimo : regra.valorMinimo;
+    const maximo = input.valorMaximo !== undefined ? input.valorMaximo : regra.valorMaximo;
+    if (regra.tipo === 'ESCALONADA' && minimo == null) {
+      throw new BusinessRuleError(
+        'ESCALONADA_SEM_VALOR_MINIMO',
+        'Indique a partir de que valor de venda a regra escalonada se aplica',
+      );
+    }
+    if (minimo != null && maximo != null && new Prisma.Decimal(minimo).gt(new Prisma.Decimal(maximo))) {
+      throw new BusinessRuleError('VALOR_MINIMO_ACIMA_DO_MAXIMO', 'Valor mínimo deve ser menor ou igual ao valor máximo');
+    }
+
     const atualizada = await prisma.regraComissao.update({
       where: { id },
       data: {
@@ -189,6 +202,13 @@ export class ComissaoService implements IComissaoService {
     const regra = await prisma.regraComissao.findUnique({ where: { id } });
     if (!regra || regra.tenantId !== ctx.tenantId) {
       throw new NotFoundError(`Regra de comissão ${id} não encontrada`);
+    }
+    // #861: activar uma ESCALONADA sem mínimo seria uma regra que nunca se aplica.
+    if (ativa && regra.tipo === 'ESCALONADA' && regra.valorMinimo == null) {
+      throw new BusinessRuleError(
+        'ESCALONADA_SEM_VALOR_MINIMO',
+        'Indique a partir de que valor de venda a regra escalonada se aplica antes de a activar',
+      );
     }
     const atualizada = await prisma.regraComissao.update({ where: { id }, data: { ativa } });
     return mapRegraRow(atualizada);

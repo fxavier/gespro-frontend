@@ -144,3 +144,23 @@ export async function mudarComissoesEmTx(
     ctx,
   );
 }
+
+/**
+ * #861 — itens de uma venda para o cálculo da comissão, com a categoria REAL de cada produto (antes ia
+ * o `produtoId` no lugar da categoria, e uma regra POR_CATEGORIA nunca casava). Uma leitura só.
+ */
+export async function itensComCategoriaParaComissao(
+  tx: Pick<Prisma.TransactionClient, 'produto'>,
+  itens: ReadonlyArray<{ produtoId: string; valor: string }>,
+  ctx: Ctx,
+): Promise<Array<{ categoriaId: string; valor: string }>> {
+  const produtos = await tx.produto.findMany({
+    where: { tenantId: ctx.tenantId, id: { in: [...new Set(itens.map((i) => i.produtoId))] } },
+    select: { id: true, categoriaId: true },
+  });
+  const categoria = new Map(produtos.map((p) => [p.id, p.categoriaId]));
+  return itens.flatMap((i) => {
+    const categoriaId = categoria.get(i.produtoId);
+    return categoriaId ? [{ categoriaId, valor: i.valor }] : [];
+  });
+}

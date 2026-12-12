@@ -22,7 +22,7 @@ import {
 import { ComboboxRemoto, FormPage, FormSection, UnsavedChangesGuard } from '@/components/patterns';
 import type { ComboboxOption } from '@/components/patterns';
 import { criarRegraComissao } from '@/server/actions/comissoes.actions';
-import { procurarVendedores } from '@/server/actions/vendas.actions';
+import { procurarCategoriasProduto, procurarVendedores } from '@/server/actions/vendas.actions';
 
 const TIPOS = [
   { value: 'FIXA', label: 'Fixa' },
@@ -41,11 +41,17 @@ const FormSchema = z
     prioridade: z.coerce.number().int().min(1).max(99).default(1),
     ativa: z.boolean().default(true),
     vendedorId: z.string().optional(),
+    categoriaId: z.string().optional(),
     percentualBonus: z.union([z.coerce.number().min(0).max(100), z.literal('')]).optional(),
     valorMinimo: z.union([z.coerce.number().nonnegative('Não pode ser negativo'), z.literal('')]).optional(),
     valorMaximo: z.union([z.coerce.number().positive('Tem de ser maior do que zero'), z.literal('')]).optional(),
     dataInicio: z.string().optional(),
     dataFim: z.string().optional(),
+  })
+  // #861: a POR_CATEGORIA aplica-se às vendas de produtos de UMA categoria — sem ela nunca se aplicava.
+  .refine((d) => d.tipo !== 'POR_CATEGORIA' || !!d.categoriaId, {
+    message: 'Escolha a categoria de produtos a que a regra se aplica',
+    path: ['categoriaId'],
   })
   // #815: a ESCALONADA só se aplica a partir do valor mínimo — sem ele nunca se aplicava.
   .refine((d) => d.tipo !== 'ESCALONADA' || (d.valorMinimo !== undefined && d.valorMinimo !== ''), {
@@ -68,8 +74,18 @@ const FormSchema = z
   );
 type FormValues = z.infer<typeof FormSchema>;
 
-export function NovaRegraComissaoForm({ vendedoresIniciais }: { vendedoresIniciais: ComboboxOption[] }) {
+export function NovaRegraComissaoForm({
+  vendedoresIniciais,
+  categoriasIniciais,
+}: {
+  vendedoresIniciais: ComboboxOption[];
+  categoriasIniciais: ComboboxOption[];
+}) {
   const router = useRouter();
+  const procurarCategoria = useCallback(async (q: string): Promise<ComboboxOption[] | null> => {
+    const r = await procurarCategoriasProduto({ q });
+    return r.ok ? r.data.map((c) => ({ value: c.id, label: c.nome })) : null;
+  }, []);
   const procurarVendedor = useCallback(async (q: string): Promise<ComboboxOption[] | null> => {
     const r = await procurarVendedores({ q });
     return r.ok ? r.data.map((v) => ({ value: v.id, label: v.nome })) : null;
@@ -92,6 +108,7 @@ export function NovaRegraComissaoForm({ vendedoresIniciais }: { vendedoresInicia
       prioridade: 1,
       ativa: true,
       vendedorId: '',
+      categoriaId: '',
       percentualBonus: '',
       valorMinimo: '',
       valorMaximo: '',
@@ -110,6 +127,7 @@ export function NovaRegraComissaoForm({ vendedoresIniciais }: { vendedoresInicia
         prioridade: Number(values.prioridade),
         ativa: values.ativa,
         vendedorId: values.vendedorId || undefined,
+        categoriaId: values.tipo === 'POR_CATEGORIA' ? values.categoriaId || undefined : undefined,
         percentualBonus:
           values.percentualBonus === '' || values.percentualBonus === undefined
             ? undefined
@@ -237,6 +255,28 @@ export function NovaRegraComissaoForm({ vendedoresIniciais }: { vendedoresInicia
         </FormSection>
 
         <FormSection title="Aplicação (opcional)" description="Restringir a um vendedor ou período">
+          {watch('tipo') === 'POR_CATEGORIA' && (
+            <div className="space-y-2">
+              <Label htmlFor="categoriaId">Categoria de produtos *</Label>
+              <Controller
+                control={control}
+                name="categoriaId"
+                render={({ field }) => (
+                  <ComboboxRemoto
+                    id="categoriaId"
+                    opcoesIniciais={categoriasIniciais}
+                    procurar={procurarCategoria}
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    placeholder="Escolha a categoria"
+                    searchPlaceholder="Pesquisar categoria…"
+                    emptyText="Nenhuma categoria encontrada."
+                  />
+                )}
+              />
+              {errors.categoriaId && <p className="text-sm text-destructive">{errors.categoriaId.message}</p>}
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="vendedorId">Vendedor</Label>
             <Controller

@@ -61,8 +61,11 @@ describe('#815 ESCALONADA exige valorMinimo', () => {
   });
 
   it('os outros tipos continuam a não exigir valorMinimo', () => {
+    // #861: a POR_CATEGORIA passou a exigir `categoriaId` (sem ele nunca se aplicava) — dá-se-lhe a
+    // categoria para que este caso continue a provar só a ausência de `valorMinimo`.
     for (const tipo of ['FIXA', 'POR_META', 'POR_CATEGORIA'] as const) {
-      expect(CreateRegraComissaoSchema.safeParse({ ...base, tipo }).success).toBe(true);
+      const extra = tipo === 'POR_CATEGORIA' ? { categoriaId: 'clx861categoria0000000000' } : {};
+      expect(CreateRegraComissaoSchema.safeParse({ ...base, tipo, ...extra }).success).toBe(true);
     }
   });
 });

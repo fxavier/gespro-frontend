@@ -36,7 +36,7 @@ import { TRANSICOES_DEVOLUCAO } from '@/lib/state-machines';
 import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import type { CreateTrocaInput } from '@/lib/validations/vendas';
 import type { IComissaoService } from './comissao.interface';
-import { acertarComissoesDaVendaEmTx } from './comissao-ciclo';
+import { acertarComissoesDaVendaEmTx, itensComCategoriaParaComissao } from './comissao-ciclo';
 import {
   exigirNotaCreditoComCredito,
   lerDevolucaoTrancada,
@@ -368,7 +368,7 @@ export class TrocaService {
             original.vendedorId,
             venda.id,
             totais.total.toString(),
-            [{ categoriaId: novoItem.produtoId, valor: linha.subtotal.toString() }],
+            await itensComCategoriaParaComissao(tx, [{ produtoId: novoItem.produtoId, valor: linha.subtotal.toString() }], ctx),
             ctx,
             tx,
           );

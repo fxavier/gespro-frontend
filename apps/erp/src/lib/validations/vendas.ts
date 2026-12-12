@@ -212,6 +212,11 @@ export const CreateRegraComissaoSchema = z
       path: ['valorMaximo'],
     },
   )
+  // #861: a POR_CATEGORIA casa com a categoria do produto vendido; sem ela nunca se aplicava.
+  .refine((data) => data.tipo !== 'POR_CATEGORIA' || data.categoriaId !== undefined, {
+    message: 'Escolha a categoria de produtos a que a regra se aplica',
+    path: ['categoriaId'],
+  })
   // #815: a ESCALONADA aplica-se a partir do valor mínimo; sem ele nunca se aplicava.
   .refine((data) => data.tipo !== 'ESCALONADA' || data.valorMinimo !== undefined, {
     message: 'Indique a partir de que valor de venda a regra escalonada se aplica',
