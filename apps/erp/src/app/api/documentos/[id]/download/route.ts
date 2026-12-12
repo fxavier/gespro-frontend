@@ -22,7 +22,7 @@ import { withApi } from '@/lib/api/with-api';
 import { ForbiddenError, NotFoundError } from '@/lib/errors';
 import { logger } from '@/server/observability/logger';
 import { prismaBase } from '@/server/db/client';
-import { getObjectStorage, urlRefParaKey, prefixoTenant } from '@/lib/storage/objeto';
+import { getObjectStorage, urlRefParaKey, recursoDaKey } from '@/lib/storage/objeto';
 import {
   PERMISSAO_LEITURA_POR_RECURSO,
   type RecursoDocumento,
@@ -127,10 +127,11 @@ export const GET = withApi(async (req: NextRequest, ctx) => {
     throw new NotFoundError('Documento sem ficheiro associado');
   }
 
-  // B1: a key TEM de viver sob o prefixo do tenant do contexto. Bloqueia keys
-  // (via url/anexo do registo) a apontar para objetos de outro tenant no bucket.
-  if (!key.startsWith(prefixoTenant(ctx.tenantId))) {
-    log.warn({ documentoId: id }, 'download bloqueado: key fora do prefixo do tenant');
+  // B1 + #833: a key TEM de viver sob o prefixo do tenant do contexto E na pasta do módulo do
+  // registo — a permissão verificada acima é a desse módulo. Um documento de fornecedor com a key
+  // de um colaborador daria o BI a quem só pode ler fornecedores.
+  if (recursoDaKey(key, ctx.tenantId) !== recurso) {
+    log.warn({ documentoId: id }, 'download bloqueado: key fora da pasta do tenant/recurso');
     throw new NotFoundError('Documento não encontrado');
   }
 
