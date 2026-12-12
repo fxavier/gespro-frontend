@@ -6,6 +6,7 @@ import {
   dispararEmailAccoes,
   definirActivo,
   definirPalavraPasse,
+  dispararRecuperacaoPalavraPasse,
   eliminarUtilizador,
 } from '@/server/auth/keycloak';
 import { logger } from '@/server/observability/logger';
@@ -304,6 +305,30 @@ async function exigirPapelDominado(papel: PrismaRoleWithPerms, ctx: Ctx): Promis
   );
 }
 
+/**
+ * #800 — mudar as permissões de um papel (ou removê-lo) muda as de quem o tem: o actor tem de
+ * dominar cada titular, senão um GESTOR rebaixava, através de um papel que domina, alguém que não
+ * domina. Conta com as permissões ACTUAIS dos titulares (todas, não só as deste papel).
+ */
+async function exigirTitularesDominados(roleId: string, ctx: Ctx): Promise<void> {
+  // As permissões de um utilizador são a união das dos seus papéis (`mapUser`): basta ler os
+  // pares papel→permissão de todos os papéis que algum titular tem.
+  const dosTitulares = await prismaBase.rolePermission.findMany({
+    where: {
+      role: {
+        tenantId: ctx.tenantId,
+        users: { some: { user: { tenantId: ctx.tenantId, deletedAt: null, roles: { some: { roleId } } } } },
+      },
+    },
+    select: { permission: { select: { code: true } } },
+  });
+  await exigirPermissoesDelegaveis(
+    dosTitulares.map((rp) => rp.permission.code),
+    ctx,
+    'Não pode alterar um papel de que dependem utilizadores com permissões que não tem',
+  );
+}
+
 /** Permissões que os papéis `roleIds` (do tenant) conferem, em conjunto. */
 async function permissoesDosPapeis(roleIds: string[], ctx: Ctx): Promise<string[]> {
   if (roleIds.length === 0) return [];
@@ -547,13 +572,15 @@ export const userAdminService: IUserAdminService = {
   },
 
   /**
-   * Repõe a palavra-passe de um utilizador (ADR-0030 §6).
+   * Repõe a palavra-passe de um utilizador (ADR-0030 §6, emendado pelo #800).
    *
-   * Gera uma temporária, devolve-a UMA vez ao administrador e deixa o Keycloak
-   * a exigir a mudança no acesso seguinte — o mesmo caminho do primeiro acesso.
-   * É o caso real de quem se esquece, e não depende de e-mail nenhum.
+   * Pede ao Keycloak o e-mail de acções com `UPDATE_PASSWORD` para o PRÓPRIO
+   * utilizador — o mesmo da recuperação self-service (#178). O actor nunca vê
+   * palavra-passe nenhuma: com a temporária devolvida, um GESTOR repunha a de
+   * outro GESTOR (que domina, #706) e entrava como ele, falsificando a autoria
+   * no trilho. A palavra-passe actual continua válida até o titular a mudar.
    */
-  async reporPalavraPasse(userId: string, ctx: Ctx): Promise<string> {
+  async reporPalavraPasse(userId: string, ctx: Ctx): Promise<void> {
     const user = await findUser(userId, ctx); // garante que existe e é do tenant
     await exigirAlvoDominado(user, ctx); // #706
 
@@ -565,11 +592,14 @@ export const userAdminService: IUserAdminService = {
       );
     }
 
-    const nova = gerarPalavraPasseInicial();
-    await definirPalavraPasse(user.keycloakSub, nova, { temporaria: true });
+    if (!(await dispararRecuperacaoPalavraPasse(user.keycloakSub))) {
+      throw new BusinessRuleError(
+        'ENVIO_REPOSICAO_FALHOU',
+        'Não foi possível enviar o e-mail de reposição. Tente novamente dentro de alguns minutos.',
+      );
+    }
 
-    // #737: só o Keycloak mudou — o trilho vai numa tx própria, depois de a reposição passar.
-    // Regista o acto e o alvo; o valor (`nova`) não entra em nenhum dos retratos.
+    // #737: só o Keycloak mudou — o trilho vai numa tx própria, depois de o pedido passar.
     const retrato = retratoUtilizador(user);
     await prismaBase.$transaction((tx) =>
       registarAuditoriaEmTx(
@@ -580,12 +610,11 @@ export const userAdminService: IUserAdminService = {
           accao: 'UPDATE',
           operacao: 'REPOR_PALAVRA_PASSE',
           antes: retrato,
-          depois: { ...retrato, mudancaObrigatoriaNoAcesso: true },
+          depois: { ...retrato, ligacaoDeReposicaoEnviada: true },
         },
         ctx,
       ),
     );
-    return nova;
   },
 
   async actualizarUtilizador(userId: string, input: UpdateUserInput, ctx: Ctx) {
@@ -815,6 +844,7 @@ export const userAdminService: IUserAdminService = {
     await exigirPapelDominado(antes, ctx); // #706: o ADMIN só o edita o ADMIN
     if (input.permissionCodes !== undefined) {
       await exigirPermissoesDelegaveis(input.permissionCodes, ctx); // #181
+      await exigirTitularesDominados(roleId, ctx); // #800
     }
 
     await prismaBase.$transaction(async (tx) => {
@@ -870,6 +900,7 @@ export const userAdminService: IUserAdminService = {
       throw new BusinessRuleError('ROLE_SISTEMA', 'Papéis de sistema não podem ser removidos');
     }
     await exigirPapelDominado(role, ctx); // #706
+    await exigirTitularesDominados(roleId, ctx); // #800
 
     // Guarda ULTIMO_ADMIN (Wave 3): se este role for o único a conferir estado ADMIN no tenant,
     // e a sua remoção deixaria o tenant sem admins activos, bloqueia.

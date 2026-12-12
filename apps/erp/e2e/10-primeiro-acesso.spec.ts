@@ -98,27 +98,34 @@ test('convite por e-mail continua a ser o caminho por omissão', async ({ page }
   await page.waitForURL(/\/core-tenancy\/utilizadores$/, { timeout: 60_000 });
   await expect(page.getByRole('heading', { name: 'Utilizador criado' })).toHaveCount(0);
 
-  // #185: repor gera uma provisória, mas o convite continua por concluir
-  // (`VERIFY_EMAIL` pendente). O ecrã «Defina a sua palavra-passe» não o
-  // resolve — mudar a palavra-passe deixava o `VERIFY_EMAIL` e o login voltava
-  // a recusar, em ciclo. O login tem de dizer que é o convite que falta.
+  // #800: repor a palavra-passe envia ao PRÓPRIO a ligação UPDATE_PASSWORD e não mostra
+  // palavra-passe nenhuma a quem repõe (com a temporária na mão, um par entrava como o outro).
+  //
+  // O sub-cenário do #185 (entrar com a provisória de um convite por concluir → o login diz que
+  // falta o convite) saiu daqui: dependia da provisória que a reposição devolvia, e já não há
+  // caminho na UI para pôr uma palavra-passe conhecida numa conta convidada. Continua provado nos
+  // unitários `convite-provisoria-185` (login e mudar-palavra-passe) e `direct-grant-convite-185`.
   await page.getByRole('row', { name: new RegExp(email) }).click();
   await page.waitForURL(/\/core-tenancy\/utilizadores\/[a-z0-9]+$/, { timeout: 60_000 });
   await page.getByRole('button', { name: /Repor palavra-passe/ }).click();
-  await page.getByRole('button', { name: /^Repor palavra-passe$/ }).last().click();
-  await expect(page.getByRole('heading', { name: 'Palavra-passe reposta' })).toBeVisible({
-    timeout: 30_000,
-  });
-  const provisoria = (await page.locator('p.font-mono.text-lg').innerText()).trim();
+  const dialogo = page.getByRole('alertdialog');
+  await expect(dialogo).toBeVisible();
+  await expect(dialogo).toContainText(/ligação/i);
+  await dialogo.getByRole('button', { name: 'Enviar ligação' }).click();
 
-  await page.context().clearCookies();
-  await page.goto('/auth/login');
-  await page.locator('#identificador').fill(email);
-  await page.locator('#palavraPasse').fill(provisoria);
-  await page.locator('button[type=submit]').click();
-  await expect(page.locator(alerta)).toContainText(/convite/i, { timeout: 60_000 });
-  // Mensagem própria: não é «dados errados» — a palavra-passe estava certa.
-  await expect(page.locator(alerta)).not.toContainText(/incorrect/i);
-  await expect(page).toHaveURL(/\/auth\/login/);
-  await expect(page).not.toHaveURL(/\/auth\/mudar-palavra-passe/);
+  // O CI não tem SMTP no Keycloak (ci.yml): aí o envio falha e o produto diz-o
+  // (ENVIO_REPOSICAO_FALHOU). Com SMTP (Mailpit, perfil `full`) sai o sucesso. Ambos servem —
+  // o que não pode acontecer, em nenhum dos dois, é aparecer uma palavra-passe.
+  // Âmbito no toast: a descrição do diálogo também fala na «ligação» e fica no DOM durante a
+  // animação de fecho.
+  const toast = page.locator('[data-sonner-toast]');
+  const sucesso = toast.filter({ hasText: /Enviámos a E2E Convite a ligação/ });
+  const falhaEnvio = toast.filter({ hasText: /Não foi possível enviar o e-mail de reposição/ });
+  await expect(sucesso.or(falhaEnvio).first()).toBeVisible({ timeout: 30_000 });
+
+  await expect(page.getByRole('heading', { name: 'Palavra-passe reposta' })).toHaveCount(0);
+  await expect(page.locator('.font-mono.text-lg')).toHaveCount(0);
+  // Formato das provisórias (`gerarPalavraPasseInicial`): três grupos de quatro, isolados.
+  const texto = await page.locator('body').innerText();
+  expect(texto).not.toMatch(/(?<![\w-])[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}(?![\w-])/);
 });

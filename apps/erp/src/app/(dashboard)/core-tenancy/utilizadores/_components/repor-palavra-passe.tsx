@@ -1,17 +1,16 @@
 'use client';
 
 /**
- * Repor a palavra-passe de um utilizador (ADR-0030 §6).
+ * Repor a palavra-passe de um utilizador (ADR-0030 §6, emendado pelo #800).
  *
- * O AlertDialog é a única excepção à regra sem-modais, e vale aqui pelo mesmo
- * motivo de sempre: é uma confirmação destrutiva — a palavra-passe actual
- * deixa de funcionar no instante em que se carrega no botão.
- *
- * A nova aparece uma única vez, neste ecrã. Não é guardada em lado nenhum.
+ * O AlertDialog é a única excepção à regra sem-modais e vale aqui por ser uma
+ * confirmação: o utilizador recebe por e-mail a ligação para definir uma nova
+ * palavra-passe. Quem repõe não vê palavra-passe nenhuma — com a temporária na
+ * mão, um par entrava como o outro e falsificava a autoria no trilho (#800).
  */
 
-import { useState, useTransition } from 'react';
-import { Check, Copy, KeyRound } from 'lucide-react';
+import { useTransition } from 'react';
+import { KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,8 +28,6 @@ import { reporPalavraPasse } from '@/server/actions/plataforma.actions';
 
 export function ReporPalavraPasse({ id, nome }: { id: string; nome: string }) {
   const [aCorrer, iniciarTransicao] = useTransition();
-  const [nova, setNova] = useState<string | null>(null);
-  const [copiado, setCopiado] = useState(false);
 
   const repor = () => {
     iniciarTransicao(async () => {
@@ -39,78 +36,30 @@ export function ReporPalavraPasse({ id, nome }: { id: string; nome: string }) {
         toast.error(res.error.message ?? 'Não foi possível repor a palavra-passe.');
         return;
       }
-      setNova(res.data.palavraPasse);
+      toast.success(`Enviámos a ${nome} a ligação para definir uma nova palavra-passe.`);
     });
   };
 
-  const copiar = async () => {
-    if (!nova) return;
-    try {
-      await navigator.clipboard.writeText(nova);
-      setCopiado(true);
-      setTimeout(() => setCopiado(false), 2500);
-    } catch {
-      toast.error('O navegador não deixou copiar. Anote a palavra-passe antes de fechar.');
-    }
-  };
-
   return (
-    <AlertDialog
-      onOpenChange={(aberto) => {
-        if (!aberto) setNova(null);
-      }}
-    >
+    <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" disabled={aCorrer}>
           <KeyRound className="h-4 w-4 mr-1.5" aria-hidden="true" />
-          Repor palavra-passe
+          {aCorrer ? 'A enviar…' : 'Repor palavra-passe'}
         </Button>
       </AlertDialogTrigger>
-
       <AlertDialogContent>
-        {nova ? (
-          <>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Palavra-passe reposta</AlertDialogTitle>
-              <AlertDialogDescription>
-                Entregue-a a <strong>{nome}</strong>. Não volta a ser mostrada, e no próximo
-                acesso é pedido que a troque.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-
-            <p className="rounded-lg border bg-muted/40 p-4 text-center font-mono text-lg tracking-wide">
-              {nova}
-            </p>
-
-            <AlertDialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={copiar}>
-                {copiado ? (
-                  <Check className="h-4 w-4 mr-1.5" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-4 w-4 mr-1.5" aria-hidden="true" />
-                )}
-                {copiado ? 'Copiado' : 'Copiar'}
-              </Button>
-              <AlertDialogAction>Já anotei</AlertDialogAction>
-            </AlertDialogFooter>
-          </>
-        ) : (
-          <>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Repor a palavra-passe de {nome}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                A palavra-passe actual deixa de funcionar imediatamente. Vai receber uma
-                provisória para entregar ao próprio, que terá de a mudar ao entrar.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <Button type="button" size="sm" onClick={repor} disabled={aCorrer}>
-                {aCorrer ? 'A repor…' : 'Repor palavra-passe'}
-              </Button>
-            </AlertDialogFooter>
-          </>
-        )}
+        <AlertDialogHeader>
+          <AlertDialogTitle>Repor a palavra-passe de {nome}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {nome} recebe por e-mail uma ligação para definir uma nova palavra-passe. A actual
+            continua a funcionar até ser trocada.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction onClick={repor}>Enviar ligação</AlertDialogAction>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );

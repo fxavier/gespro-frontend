@@ -57,6 +57,8 @@ const kc = vi.hoisted(() => ({
   dispararEmailAccoes: vi.fn(async () => true),
   definirActivo: vi.fn(async () => undefined),
   definirPalavraPasse: vi.fn(async () => undefined),
+  // #800: a reposição envia ao próprio a ligação UPDATE_PASSWORD; `false` = o Keycloak recusou.
+  dispararRecuperacaoPalavraPasse: vi.fn(async (_sub: string) => true),
   eliminarUtilizador: vi.fn(async () => undefined),
 }));
 vi.mock('@/server/auth/keycloak', () => kc);
@@ -191,6 +193,10 @@ beforeEach(() => {
   mocks.permFindMany.mockResolvedValue([PERM_VER, PERM_CRIAR]);
   // Por defeito: há 2 admins activos → guard não dispara
   mocks.userCount.mockResolvedValue(2);
+  // #800: actualizarRole/removerRole lêem os titulares do papel — por omissão nenhum. O travão
+  // tem o seu oráculo em test/integration/gestao-utilizadores-800.test.ts.
+  mocks.userFindMany.mockResolvedValue([]);
+  kc.dispararRecuperacaoPalavraPasse.mockResolvedValue(true);
   mocks.$transaction.mockImplementation(async (fn: (tx: typeof mocks.mockTx) => unknown) => fn(mocks.mockTx));
 });
 
@@ -400,16 +406,49 @@ describe('userAdminService.criarUtilizador — modo palavra-passe (ADR-0030)', (
   });
 });
 
-describe('userAdminService.reporPalavraPasse', () => {
-  it('devolve uma temporária nova e deixa a mudança pendente', async () => {
+describe('userAdminService.reporPalavraPasse (#800: ligação por e-mail, nada volta ao actor)', () => {
+  it('envia ao próprio a ligação de reposição, não devolve palavra-passe nem a escreve', async () => {
     mocks.userFindFirst.mockResolvedValue(DEMO_USER);
 
-    const nova = await userAdminService.reporPalavraPasse(DEMO_USER.id, CTX);
+    const devolvido = await userAdminService.reporPalavraPasse(DEMO_USER.id, CTX);
 
-    expect(nova).toMatch(/^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/);
-    expect(kc.definirPalavraPasse).toHaveBeenCalledWith(DEMO_USER.keycloakSub, nova, {
-      temporaria: true,
+    expect(devolvido).toBeUndefined();
+    expect(kc.dispararRecuperacaoPalavraPasse).toHaveBeenCalledOnce();
+    expect(kc.dispararRecuperacaoPalavraPasse).toHaveBeenCalledWith(DEMO_USER.keycloakSub);
+    // A temporária devolvida era o que deixava um par entrar como o outro.
+    expect(kc.definirPalavraPasse).not.toHaveBeenCalled();
+    expect(kc.dispararEmailAccoes).not.toHaveBeenCalled();
+  });
+
+  it('grava o trilho REPOR_PALAVRA_PASSE com «ligação enviada», sem mudança obrigatória', async () => {
+    mocks.userFindFirst.mockResolvedValue(DEMO_USER);
+
+    await userAdminService.reporPalavraPasse(DEMO_USER.id, CTX);
+
+    expect(mocks.auditLogCreateMany).toHaveBeenCalledOnce();
+    const linhas = (mocks.auditLogCreateMany.mock.calls[0] as any[])[0].data;
+    const linha = Array.isArray(linhas) ? linhas : [linhas];
+    expect(linha).toHaveLength(1);
+    expect(linha[0]).toMatchObject({ entity: 'User', entityId: DEMO_USER.id, action: 'UPDATE' });
+    expect(linha[0].data.operacao).toBe('REPOR_PALAVRA_PASSE');
+    expect(linha[0].data.after).toMatchObject({ ligacaoDeReposicaoEnviada: true });
+    expect(linha[0].data.after).not.toHaveProperty('mudancaObrigatoriaNoAcesso');
+    // A ordem: primeiro o Keycloak aceita o pedido, só depois o trilho.
+    expect(kc.dispararRecuperacaoPalavraPasse.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.auditLogCreateMany.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('o Keycloak recusa o envio → ENVIO_REPOSICAO_FALHOU e nenhum trilho', async () => {
+    mocks.userFindFirst.mockResolvedValue(DEMO_USER);
+    kc.dispararRecuperacaoPalavraPasse.mockResolvedValue(false);
+
+    await expect(userAdminService.reporPalavraPasse(DEMO_USER.id, CTX)).rejects.toMatchObject({
+      name: 'BusinessRuleError',
+      code: 'ENVIO_REPOSICAO_FALHOU',
     });
+    expect(mocks.auditLogCreateMany).not.toHaveBeenCalled();
+    expect(kc.definirPalavraPasse).not.toHaveBeenCalled();
   });
 
   it('não repõe a de um utilizador de outro tenant', async () => {
@@ -417,6 +456,7 @@ describe('userAdminService.reporPalavraPasse', () => {
     await expect(userAdminService.reporPalavraPasse('outro', CTX)).rejects.toBeInstanceOf(
       NotFoundError,
     );
+    expect(kc.dispararRecuperacaoPalavraPasse).not.toHaveBeenCalled();
     expect(kc.definirPalavraPasse).not.toHaveBeenCalled();
   });
 });
@@ -734,6 +774,7 @@ describe('travão ADR-0031 — o que NÃO é criar nem reactivar continua a pass
   it('repor a palavra-passe de quem já existe passa com o endereço por confirmar', async () => {
     comEmail(false);
     mocks.userFindFirst.mockResolvedValue(DEMO_USER);
-    await expect(userAdminService.reporPalavraPasse('user-42', CTX)).resolves.toBeTruthy();
+    await expect(userAdminService.reporPalavraPasse('user-42', CTX)).resolves.toBeUndefined();
+    expect(kc.dispararRecuperacaoPalavraPasse).toHaveBeenCalledWith('kc-sub-42');
   });
 });

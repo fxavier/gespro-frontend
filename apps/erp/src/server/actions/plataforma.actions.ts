@@ -110,8 +110,8 @@ export const criarUtilizador = createSafeAction({
 });
 
 /**
- * Repõe a palavra-passe (ADR-0030 §6). A temporária vem no resultado — é
- * mostrada uma vez ao administrador e não fica em lado nenhum.
+ * Repõe a palavra-passe (ADR-0030 §6, #800): o utilizador recebe por e-mail a
+ * ligação para definir uma nova. Nada volta ao administrador.
  */
 export const reporPalavraPasse = createSafeAction({
   schema: z.object({ id: idEntidade('ID de utilizador inválido') }),
@@ -121,9 +121,10 @@ export const reporPalavraPasse = createSafeAction({
   // sinal, daí a declaração explícita: em Leitura não se repõem palavras-passe.
   // Quem estiver em Leitura e precisar disto começa por subscrever um plano.
   permiteEmLeitura: false,
-  handler: async ({ id }, ctx) => ({
-    palavraPasse: await userAdminService.reporPalavraPasse(id, ctx),
-  }),
+  handler: async ({ id }, ctx) => {
+    await userAdminService.reporPalavraPasse(id, ctx);
+    return { enviado: true as const };
+  },
 });
 
 export const actualizarUtilizador = createSafeAction({
