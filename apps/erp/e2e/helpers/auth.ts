@@ -12,6 +12,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
+import { comBaseDados } from './db';
 
 export interface TestUser {
   email: string;
@@ -55,9 +56,28 @@ export async function preencherLogin(page: Page, user: TestUser): Promise<void> 
   await campoLogin(page, 'button[type=submit]').click();
 }
 
+/** `User.id` por e-mail, uma leitura por e-mail e por processo. */
+const idsPorEmail = new Map<string, Promise<string | undefined>>();
+function idDoUtilizador(email: string): Promise<string | undefined> {
+  let id = idsPorEmail.get(email);
+  if (!id) {
+    id = comBaseDados(async (c) => {
+      const r = await c.query<{ id: string }>(`SELECT id FROM "User" WHERE lower(email) = lower($1)`, [email]);
+      return r.rows[0]?.id;
+    });
+    idsPorEmail.set(email, id);
+  }
+  return id;
+}
+
 /**
  * Login completo: `/auth/login` → direct grant → dashboard. Sem salto de
  * domínio — e o `loginAs` afirma-o, para a regressão não passar despercebida.
+ *
+ * Afirma também DE QUEM é a sessão que ficou (#782): num contexto que já trazia outra sessão, um
+ * `GET /api/auth/session` em voo durante o login repunha os cookies da anterior, e o teste corria
+ * como o utilizador errado sem que nada o dissesse. A sessão de tenant não traz e-mail (o
+ * `authorize` só devolve o id — `src/lib/auth.ts`); compara-se `user.id` com o `User.id` do e-mail.
  */
 export async function loginAs(page: Page, user: TestUser): Promise<void> {
   await page.goto('/auth/login');
@@ -66,6 +86,10 @@ export async function loginAs(page: Page, user: TestUser): Promise<void> {
   // próprio login. Não é rede — é o Turbopack a aquecer.
   await page.waitForURL(/\/(dashboard|$)/, { timeout: 60_000 });
   expect(new URL(page.url()).host).not.toContain('8081');
+  const esperado = await idDoUtilizador(user.email);
+  expect(esperado, `${user.email} não existe na base`).toBeTruthy();
+  const sessao = (await (await page.request.get('/api/auth/session')).json()) as { user?: { id?: string } } | null;
+  expect(sessao?.user?.id, `depois do login, a sessão não é de ${user.email}`).toBe(esperado);
 }
 
 /**
