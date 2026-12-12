@@ -31,7 +31,7 @@
  * e BASE_URL. Sessão por `loginAs` em cada teste (não depende do storageState).
  */
 import { test, expect, type Page } from '@playwright/test';
-import { USERS, loginAs } from './helpers/auth';
+import { USERS, lerSessaoIsolada, loginAs } from './helpers/auth';
 import { comBaseDados } from './helpers/db';
 
 /** Árvore de estado do router com o layout do dashboard e os da rota já presentes no cliente. */
@@ -72,7 +72,8 @@ async function entrarComo(page: Page, user: { email: string; password: string })
     const r = await c.query<{ id: string }>(`SELECT id FROM "User" WHERE lower(email) = lower($1)`, [user.email]);
     return r.rows[0]?.id;
   });
-  const sessao = await (await page.request.get('/api/auth/session')).json();
+  // Isolado: um GET pelo `page.request` corria com o do dashboard e podia apagar a sessão (#853).
+  const sessao = await lerSessaoIsolada(page);
   expect(sessao?.user?.id, `a sessão não é de ${user.email}`).toBe(esperado);
 }
 
