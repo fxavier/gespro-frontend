@@ -29,7 +29,7 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { USERS, preencherLogin } from './helpers/auth';
+import { USERS, lerSessaoIsolada, preencherLogin } from './helpers/auth';
 import { comBaseDados } from './helpers/db';
 import { esperarHidratada, esperarPaginaPronta } from './helpers/pagina-pronta';
 
@@ -128,9 +128,10 @@ test('login como OPERADOR sobre a sessão do ADMIN fica com a sessão do OPERADO
   test.info().annotations.push({ type: 'GETs de sessão retidos no /auth/login', description: String(retidos) });
 
   // ---- De quem é a sessão que ficou ----
-  const sessao = (await (await page.request.get('/api/auth/session')).json()) as {
-    user?: { id?: string; permissions?: string[] };
-  } | null;
+  // Isolado: o `page.request` partilha o jar com a página, e um GET em paralelo com o do dashboard
+  // entrelaça os pedaços reemitidos do cookie e apaga a sessão (#853). Lê sem escrever no jar — e
+  // o jar que se inspecciona a seguir é exactamente o que o browser ficou depois do login.
+  const sessao = await lerSessaoIsolada(page);
   expect(sessao?.user?.id, 'depois do login como OPERADOR, a sessão é de outra pessoa').toBe(operadorId);
   expect(sessao?.user?.permissions ?? [], 'a sessão traz as permissões do ADMIN').not.toContain('admin:ver_auditoria');
 
