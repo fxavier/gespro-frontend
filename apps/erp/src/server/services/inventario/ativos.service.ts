@@ -3,7 +3,7 @@ import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
-import { getObjectStorage, urlRefParaKey, prefixoTenant } from '@/lib/storage/objeto';
+import { getObjectStorage, urlRefParaKey, prefixoTenant, keyDoRecurso } from '@/lib/storage/objeto';
 import { logger } from '@/server/observability/logger';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type {
@@ -334,6 +334,14 @@ async function adicionarDocumento(data: DocumentoAtivoCreate, ctx: Ctx): Promise
       'A referência do documento não pertence a esta empresa',
     );
   }
+  // #833: e tem de ser da pasta deste activo (a que o presign deriva) — senão, ao remover,
+  // apagava o ficheiro de outro registo da empresa.
+  if (keyCandidata && !keyDoRecurso(keyCandidata, { tenantId: ctx.tenantId, recurso: 'ativo', recursoId: data.ativoId })) {
+    throw new BusinessRuleError(
+      'STORAGE_KEY_OUTRO_REGISTO',
+      'A referência do documento não pertence a este activo',
+    );
+  }
 
   const doc = await prisma.documentoAtivo.create({
     data: {
@@ -356,7 +364,7 @@ async function adicionarDocumento(data: DocumentoAtivoCreate, ctx: Ctx): Promise
 async function removerDocumento(documentoId: string, ctx: Ctx): Promise<void> {
   const doc = await prisma.documentoAtivo.findFirst({
     where: { id: documentoId, tenantId: ctx.tenantId },
-    select: { id: true, storageKey: true, url: true },
+    select: { id: true, ativoId: true, storageKey: true, url: true },
   });
   if (!doc) throw new NotFoundError('Documento não encontrado');
 
@@ -367,7 +375,8 @@ async function removerDocumento(documentoId: string, ctx: Ctx): Promise<void> {
 
   // Defesa em profundidade (B1): mesmo que uma key forjada tivesse entrado na
   // BD, nunca apagar um objeto fora do prefixo do tenant.
-  if (key && key.startsWith(prefixoTenant(ctx.tenantId))) {
+  // #833: só a pasta deste activo — um registo antigo com a key de outro registo não a apaga.
+  if (key && keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'ativo', recursoId: doc.ativoId })) {
     try {
       await getObjectStorage().delete(key);
     } catch (err) {

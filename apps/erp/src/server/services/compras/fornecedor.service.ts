@@ -8,7 +8,7 @@ import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
 import { comCodigoUnico } from './codigo-unico';
-import { getObjectStorage, urlRefParaKey, prefixoTenant } from '@/lib/storage/objeto';
+import { getObjectStorage, urlRefParaKey, prefixoTenant, keyDoRecurso } from '@/lib/storage/objeto';
 import { logger } from '@/server/observability/logger';
 import type {
   IFornecedorService,
@@ -293,6 +293,14 @@ export const fornecedorService: IFornecedorService = {
         'A referência de armazenamento do documento não pertence a esta empresa',
       );
     }
+    // #833: e tem de ser da pasta deste fornecedor (a que o presign deriva) — senão, ao remover,
+    // apagava o ficheiro de outro registo da empresa (o BI de um colaborador, por exemplo).
+    if (keyCandidata && !keyDoRecurso(keyCandidata, { tenantId: ctx.tenantId, recurso: 'fornecedor', recursoId: fornecedor.id })) {
+      throw new BusinessRuleError(
+        'STORAGE_KEY_OUTRO_REGISTO',
+        'A referência de armazenamento do documento não pertence a este fornecedor',
+      );
+    }
 
     const doc = await db.documentoFornecedor.create({
       data: { ...input, tenantId: ctx.tenantId },
@@ -311,7 +319,8 @@ export const fornecedorService: IFornecedorService = {
     // apagada — apagaria o objeto de outro tenant. Defesa em profundidade
     // mesmo com a validação de escrita em `adicionarDocumento`.
     const key = doc.storageKey ?? (doc.url ? urlRefParaKey(doc.url) : null);
-    if (key && key.startsWith(prefixoTenant(ctx.tenantId))) {
+    // #833: só a pasta deste fornecedor — um registo antigo com a key de outro registo não a apaga.
+    if (key && keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'fornecedor', recursoId: doc.fornecedorId })) {
       try {
         await getObjectStorage().delete(key);
       } catch (e) {
