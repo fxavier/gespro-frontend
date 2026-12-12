@@ -133,3 +133,24 @@ Não muda o estado deste ADR; precisa o ponto 4.
   acções) e `/resources/*`. A consola de conta, o formulário de login e o endpoint de token do
   Keycloak respondem 404: o produto não os usa, e eram uma porta para tentar palavras-passe sem o
   limite por IP do ERP.
+
+## Adenda — 2026-12-12 (#809): «conta desactivada» só sai a quem sabe a palavra-passe
+
+Não muda o estado deste ADR. O `/auth/login` mostra «Esta conta está desactivada» quando o direct
+grant devolve `Account disabled` (`motivoDaRecusa` em `src/server/auth/direct-grant.ts`). Verificado
+contra o Keycloak 26.7.0 com o `realm-gespro.json` real (contentor descartável, 2026-12-12):
+
+| Conta | Palavra-passe | `error_description` |
+|---|---|---|
+| activa | certa | (token) |
+| activa | errada | `Invalid user credentials` |
+| desactivada | errada | `Invalid user credentials` |
+| desactivada | certa | `Account disabled` |
+| inexistente | qualquer | `Invalid user credentials` |
+| bloqueada pela detecção de força bruta | certa | `Invalid user credentials` |
+
+O Keycloak valida a palavra-passe **antes** de dizer que a conta está desactivada; a distinção só
+aparece a quem já a sabe, e um anónimo não enumera contas desactivadas pelo login. Mantém-se a
+mensagem própria — diz ao dono da conta o que fazer. O E2E `74-conta-desactivada-809` tranca este
+comportamento: uma actualização do Keycloak que o mude parte o CI, e nesse caso o login passa a dar
+a mensagem genérica das credenciais erradas.
