@@ -129,6 +129,8 @@ async function processarTenant(tenantId: string) {
         tipo: true,
         numero: true,
         viaturaId: true,
+        // #840: o aviso identifica a viatura pela matrícula, não pelo id (mesma consulta: #755).
+        viatura: { select: { matricula: true, marca: true, modelo: true } },
       },
     }),
     prismaBase.documentoMotorista.findMany({
@@ -143,6 +145,7 @@ async function processarTenant(tenantId: string) {
         tipo: true,
         numero: true,
         motoristaId: true,
+        motorista: { select: { nomeCompleto: true } },
       },
     }),
   ]);
@@ -159,9 +162,7 @@ async function processarTenant(tenantId: string) {
     if (!viaturasMap.has(vId)) {
       viaturasMap.set(vId, {
         id: vId,
-        marca: '',
-        modelo: '',
-        matricula: vId,
+        ...doc.viatura,
         documentos: [],
       });
     }
@@ -178,7 +179,7 @@ async function processarTenant(tenantId: string) {
     Array.from(viaturasMap.values()),
     docsMotorista.map((d) => ({
       id: d.motoristaId,
-      nomeCompleto: d.motoristaId,
+      nomeCompleto: d.motorista.nomeCompleto,
       documentos: [{
         id: d.id,
         tipo: d.tipo,
