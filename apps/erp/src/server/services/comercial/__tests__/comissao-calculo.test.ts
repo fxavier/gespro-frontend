@@ -9,7 +9,8 @@
  *   - As regras chegam JÁ filtradas (activas, do vendedor ou globais) e ordenadas por prioridade:
  *     a função não filtra por `ativa` nem por vendedor nas regras especiais — isso é do chamador.
  *   - Base: 5 % («Comissão Base Padrão»), ou o `percentualBase` da primeira FIXA DO PRÓPRIO
- *     vendedor; a FIXA de outro vendedor nunca é base.
+ *     vendedor; sem ela, a da primeira FIXA global (`vendedorId` null, #815); a FIXA de outro
+ *     vendedor nunca é base.
  *   - Limites: uma regra fora de [valorMinimo, valorMaximo] (inclusivos) é ignorada. Os limites
  *     são `Decimal` da BD; `0` é um valor (um `Decimal` é sempre verdadeiro), `null` é «sem limite».
  *   - ESCALONADA substitui o percentual só se tiver `valorMinimo` e a venda o atingir.
@@ -513,5 +514,114 @@ describe('ComissaoService.calcularComissao delega em calcularComissaoPura', () =
     expect(itensPassados).toBe(itens);
     expect(meta).toBe(0);
     expect(hoje).toBe('2026-06-15');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #815 — a FIXA global («todos os vendedores») é base quando o vendedor não tem a sua
+// ---------------------------------------------------------------------------
+
+describe('#815 FIXA global', () => {
+  const global7 = regra({ nome: 'Global 7%', percentualBase: 7, vendedorId: null });
+  const propria6 = regra({ nome: 'Própria 6%', percentualBase: 6 });
+  const alheia9 = regra({ nome: 'Alheia 9%', percentualBase: 9, vendedorId: OUTRO_VENDEDOR });
+
+  it('sem FIXA do vendedor, a global vale: 7 % de 1000 → 70', () => {
+    const r = calcular('1000', [global7]);
+    expect(r.percentualFinal.toString()).toBe('7');
+    expect(r.valorComissao.toFixed(2)).toBe('70.00');
+    expect(r.regrasAplicadas).toEqual(['Global 7%']);
+    expect(r.detalhes).toEqual(['Base: 7.00%']);
+  });
+
+  it('a FIXA do vendedor ganha à global, seja qual for a ordem', () => {
+    for (const regras of [[global7, propria6], [propria6, global7]]) {
+      const r = calcular('1000', regras);
+      expect(r.percentualFinal.toString()).toBe('6');
+      expect(r.valorComissao.toFixed(2)).toBe('60.00');
+      expect(r.regrasAplicadas).toEqual(['Própria 6%']);
+    }
+  });
+
+  it('a FIXA de outro vendedor à frente não tapa a global', () => {
+    const r = calcular('1000', [alheia9, global7]);
+    expect(r.percentualFinal.toString()).toBe('7');
+    expect(r.regrasAplicadas).toEqual(['Global 7%']);
+  });
+
+  it('duas globais → vale a primeira (maior prioridade)', () => {
+    const global8 = regra({ nome: 'Global 8%', percentualBase: 8, vendedorId: null });
+    expect(calcular('1000', [global8, global7]).percentualFinal.toString()).toBe('8');
+  });
+
+  it('sem FIXA nenhuma → 5 % padrão', () => {
+    const r = calcular('1000', [alheia9]);
+    expect(r.percentualFinal.toString()).toBe('5');
+    expect(r.valorComissao.toFixed(2)).toBe('50.00');
+    expect(r.regrasAplicadas).toEqual(['Comissão Base Padrão']);
+  });
+
+  it('a global é base e uma ESCALONADA com mínimo substitui-a acima do limiar', () => {
+    const esc = regra({ nome: 'Esc 9%', tipo: 'ESCALONADA', percentualBase: 9, valorMinimo: 5000, vendedorId: null });
+    expect(calcular('4999.99', [global7, esc]).percentualFinal.toString()).toBe('7');
+    const r = calcular('5000', [global7, esc]);
+    expect(r.percentualFinal.toString()).toBe('9');
+    expect(r.valorComissao.toFixed(2)).toBe('450.00');
+    expect(r.regrasAplicadas).toEqual(['Global 7%', 'Esc 9%']);
+  });
+
+  it('[property] com global e sem FIXA própria, a base é sempre a da global', () => {
+    const pctArb = fc.integer({ min: 0, max: 10000 }).map((c) => new Decimal(c).div(100));
+    fc.assert(
+      fc.property(pctArb, fc.integer({ min: 1, max: 100_000_000 }), (pct, cent) => {
+        const valor = new Decimal(cent).div(100);
+        const g = { ...global7, percentualBase: pct };
+        const r = calcularComissaoPura(VENDEDOR, valor, [alheia9, g], undefined, 0, HOJE);
+        expect(r.percentualFinal.equals(pct)).toBe(true);
+        expect(r.valorComissao.equals(valor.mul(pct).div(100))).toBe(true);
+      }),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #815 — a meta mensal conta desde o início do mês civil de Maputo (BD dobrada)
+// ---------------------------------------------------------------------------
+
+describe('#815 meta mensal: início do mês civil de Maputo', () => {
+  const ctx = { tenantId: 'tenant-815', userId: VENDEDOR };
+  const bonus = regra({ nome: 'Bónus', tipo: 'POR_META', percentualBonus: 2, metaPercentual: 100, vendedorId: null });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.mocked(prisma.comissao.aggregate).mockClear();
+    bd.regras = [regraBase, bonus];
+    bd.somaValorBaseMes = null;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function gteDaMeta(relogio: string): Promise<string> {
+    vi.setSystemTime(new Date(relogio));
+    await comissaoService.calcularComissao(VENDEDOR, 'venda-815', '1000', undefined, ctx);
+    expect(prisma.comissao.aggregate).toHaveBeenCalledTimes(1);
+    const arg = vi.mocked(prisma.comissao.aggregate).mock.calls[0][0] as unknown as {
+      where: { createdAt: { gte: Date } };
+    };
+    return arg.where.createdAt.gte.toISOString();
+  }
+
+  it.each([
+    // 00h30 de Maputo de 01/07 (ainda 30/06 em UTC) → Julho de Maputo.
+    ['2026-06-30T22:30:00.000Z', '2026-06-30T22:00:00.000Z'],
+    // 23h59 de Maputo de 31/03 → Março.
+    ['2026-03-31T21:59:00.000Z', '2026-02-28T22:00:00.000Z'],
+    // 00h30 de Maputo de 01/01/2027 → Janeiro de 2027.
+    ['2026-12-31T22:30:00.000Z', '2026-12-31T22:00:00.000Z'],
+    // 12h00 de Maputo a meio do mês.
+    ['2026-06-15T10:00:00.000Z', '2026-05-31T22:00:00.000Z'],
+  ])('relógio %s → meta lida desde %s', async (relogio, inicio) => {
+    expect(await gteDaMeta(relogio)).toBe(inicio);
   });
 });
