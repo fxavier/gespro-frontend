@@ -190,7 +190,8 @@ export const CreateRegraComissaoSchema = z
       .max(100)
       .optional(),
     valorMinimo: z.number().nonnegative().optional(),
-    valorMaximo: z.number().nonnegative().optional(),
+    // #815: «sem tecto» é a ausência; 0 excluía todas as vendas.
+    valorMaximo: z.number().positive('O valor máximo tem de ser maior do que zero').optional(),
     quantidadeMinima: z.number().nonnegative().optional(),
     metaPercentual: z.number().min(0).max(100).optional(),
     dataInicio: inicioDoDia().optional(),
@@ -211,6 +212,11 @@ export const CreateRegraComissaoSchema = z
       path: ['valorMaximo'],
     },
   )
+  // #815: a ESCALONADA aplica-se a partir do valor mínimo; sem ele nunca se aplicava.
+  .refine((data) => data.tipo !== 'ESCALONADA' || data.valorMinimo !== undefined, {
+    message: 'Indique a partir de que valor de venda a regra escalonada se aplica',
+    path: ['valorMinimo'],
+  })
   .refine(
     (data) => {
       if (data.dataInicio && data.dataFim) {
@@ -229,7 +235,7 @@ export const UpdateRegraComissaoSchema = z.object({
   percentualBase: z.number().min(0).max(100).optional(),
   percentualBonus: z.number().min(0).max(100).optional().nullable(),
   valorMinimo: z.number().nonnegative().optional().nullable(),
-  valorMaximo: z.number().nonnegative().optional().nullable(),
+  valorMaximo: z.number().positive('O valor máximo tem de ser maior do que zero').optional().nullable(),
   quantidadeMinima: z.number().nonnegative().optional().nullable(),
   metaPercentual: z.number().min(0).max(100).optional().nullable(),
   dataInicio: inicioDoDia().optional().nullable(),
