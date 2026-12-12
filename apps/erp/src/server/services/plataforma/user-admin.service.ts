@@ -311,12 +311,19 @@ async function exigirPapelDominado(papel: PrismaRoleWithPerms, ctx: Ctx): Promis
  * domina. Conta com as permissões ACTUAIS dos titulares (todas, não só as deste papel).
  */
 async function exigirTitularesDominados(roleId: string, ctx: Ctx): Promise<void> {
-  const titulares = await prismaBase.user.findMany({
-    where: { tenantId: ctx.tenantId, deletedAt: null, roles: { some: { roleId } } },
-    include: USER_INCLUDE,
+  // As permissões de um utilizador são a união das dos seus papéis (`mapUser`): basta ler os
+  // pares papel→permissão de todos os papéis que algum titular tem.
+  const dosTitulares = await prismaBase.rolePermission.findMany({
+    where: {
+      role: {
+        tenantId: ctx.tenantId,
+        users: { some: { user: { tenantId: ctx.tenantId, deletedAt: null, roles: { some: { roleId } } } } },
+      },
+    },
+    select: { permission: { select: { code: true } } },
   });
   await exigirPermissoesDelegaveis(
-    titulares.flatMap((u) => mapUser(u as unknown as PrismaUserWithRoles).permissoes),
+    dosTitulares.map((rp) => rp.permission.code),
     ctx,
     'Não pode alterar um papel de que dependem utilizadores com permissões que não tem',
   );
