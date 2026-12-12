@@ -109,6 +109,7 @@ describe('removerDocumento — delete scoped ao tenant (B2 remoção)', () => {
     h.prisma.documentoFornecedor.findUnique.mockResolvedValue({
       id: 'd1',
       tenantId: 'tenant-a', // metadado envenenado: pertence a A, aponta para B
+      fornecedorId: 'f1', // toda a linha real tem o fornecedor; as keys de teste são da pasta de f1
       storageKey: keyEstrangeira,
       url: keyParaUrlRef(keyEstrangeira),
     });
@@ -123,6 +124,7 @@ describe('removerDocumento — delete scoped ao tenant (B2 remoção)', () => {
     h.prisma.documentoFornecedor.findUnique.mockResolvedValue({
       id: 'd1',
       tenantId: 'tenant-a',
+      fornecedorId: 'f1', // toda a linha real tem o fornecedor; as keys de teste são da pasta de f1
       storageKey: keyPropria,
       url: keyParaUrlRef(keyPropria),
     });
