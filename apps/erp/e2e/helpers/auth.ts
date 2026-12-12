@@ -10,8 +10,8 @@
  * IDs torna os testes imunes a ajustes de copy.
  */
 
-import type { Locator, Page } from '@playwright/test';
-import { expect } from '@playwright/test';
+import type { Locator, Page, Response } from '@playwright/test';
+import { expect, request as pedidosHttp } from '@playwright/test';
 import { comBaseDados } from './db';
 
 export interface TestUser {
@@ -70,6 +70,34 @@ function idDoUtilizador(email: string): Promise<string | undefined> {
   return id;
 }
 
+/** O que `GET /api/auth/session` devolve e os testes leem. */
+export type SessaoE2E = { user?: { id?: string; permissions?: string[] } } | null;
+
+function ehGetDaSessao(r: Response): boolean {
+  if (r.request().method() !== 'GET' || new URL(r.url()).pathname !== '/api/auth/session') return false;
+  // Só os pedidos feitos FORA de `/auth/*` (o provider lá não pede nada desde o #782; isto é cinto
+  // e suspensórios contra um GET atrasado da página anterior ao `goto('/auth/login')`).
+  const referer = r.request().headers()['referer'];
+  return !referer || !new URL(referer).pathname.startsWith('/auth/');
+}
+
+/**
+ * Lê a sessão num contexto de pedidos ISOLADO: leva os cookies do browser, mas o `Set-Cookie` da
+ * resposta fica nesse contexto e nunca volta ao jar da página. Usar em vez de
+ * `page.request.get('/api/auth/session')`, que partilha o jar com a página — ver {@link loginAs}.
+ */
+export async function lerSessaoIsolada(page: Page): Promise<SessaoE2E> {
+  const isolado = await pedidosHttp.newContext({
+    baseURL: new URL(page.url()).origin,
+    storageState: await page.context().storageState(),
+  });
+  try {
+    return (await (await isolado.get('/api/auth/session')).json()) as SessaoE2E;
+  } finally {
+    await isolado.dispose();
+  }
+}
+
 /**
  * Login completo: `/auth/login` → direct grant → dashboard. Sem salto de
  * domínio — e o `loginAs` afirma-o, para a regressão não passar despercebida.
@@ -78,9 +106,21 @@ function idDoUtilizador(email: string): Promise<string | undefined> {
  * `GET /api/auth/session` em voo durante o login repunha os cookies da anterior, e o teste corria
  * como o utilizador errado sem que nada o dissesse. A sessão de tenant não traz e-mail (o
  * `authorize` só devolve o id — `src/lib/auth.ts`); compara-se `user.id` com o `User.id` do e-mail.
+ *
+ * A afirmação lê a resposta do GET que a PRÓPRIA app faz ao chegar ao dashboard (o
+ * `SessionProvider` remonta ao sair de `/auth/*`) — nunca um GET a mais pelo `page.request` (#853).
+ * Cada `GET /api/auth/session` reemite o cookie da sessão, PARTIDO em pedaços
+ * (`authjs.session-token.0`, `.1`, …) e cifrado de novo em cada resposta. Dois GETs em paralelo no
+ * mesmo jar entrelaçam os `Set-Cookie` e deixam pedaços de cifras diferentes; o pedido seguinte
+ * falha a decifração do JWE («JWTSessionError … decryption operation failed») e o Auth.js apaga
+ * todos os pedaços. No `auth.setup.ts` isso gravava um `admin.json` sem sessão, e todos os testes
+ * autenticados caíam no `/auth/login` (CI run 48902643745). Fora daqui, lê com {@link lerSessaoIsolada}.
  */
 export async function loginAs(page: Page, user: TestUser): Promise<void> {
   await page.goto('/auth/login');
+  // Registado ANTES de submeter: a resposta pode chegar antes de o `waitForURL` voltar.
+  const respostaSessao = page.waitForResponse(ehGetDaSessao, { timeout: 90_000 });
+  respostaSessao.catch(() => {}); // se o login falhar antes, o erro que conta é o do `waitForURL`
   await preencherLogin(page, user);
   // 60 s: em dev a primeira compilação do /dashboard demora mais do que o
   // próprio login. Não é rede — é o Turbopack a aquecer.
@@ -88,7 +128,7 @@ export async function loginAs(page: Page, user: TestUser): Promise<void> {
   expect(new URL(page.url()).host).not.toContain('8081');
   const esperado = await idDoUtilizador(user.email);
   expect(esperado, `${user.email} não existe na base`).toBeTruthy();
-  const sessao = (await (await page.request.get('/api/auth/session')).json()) as { user?: { id?: string } } | null;
+  const sessao = (await (await respostaSessao).json()) as SessaoE2E;
   expect(sessao?.user?.id, `depois do login, a sessão não é de ${user.email}`).toBe(esperado);
 }
 
