@@ -14,11 +14,8 @@ import Link from 'next/link';
 import { Truck, User, Activity, AlertTriangle, Wrench, Fuel, MapPin, Plus, Package } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
-import { viaturaService } from '@/server/services/operacoes/viatura.service';
+import { kpisPainelTransporte } from '@/server/services/operacoes/viatura.service';
 import { atividadeService } from '@/server/services/operacoes/atividade.service';
-import { motoristaService } from '@/server/services/operacoes/motorista.service';
-import { entregaService } from '@/server/services/operacoes/entrega.service';
-import { abastecimentoService } from '@/server/services/operacoes/abastecimento.service';
 import {
   gerarAlertasDocumentos,
   gerarAlertasManutencao,
@@ -28,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader, KpiCard, StatusBadge, EmptyState } from '@/components/patterns';
 import { KpiSkeleton } from './_components/table-skeletons';
+import { formatMZN } from '@/lib/format-currency';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // KPIs assíncronos — Suspense independente da tabela
@@ -36,36 +34,21 @@ import { KpiSkeleton } from './_components/table-skeletons';
 async function TransporteKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
 
-  const [viaturasResult, atividadesResult, motoristasResult, entregasResult, abastecimentosResult] = await Promise.all([
+  // #822: contagens e somas na base, nunca sobre páginas cortadas.
+  const [k, atividadesResult] = await Promise.all([
+    runWithTenantContext(ctx, () => kpisPainelTransporte(ctx)),
     runWithTenantContext(ctx, () =>
-      viaturaService.listarViaturas({ take: 100, orderBy: 'createdAt', order: 'desc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      atividadeService.listarAtividades({ take: 100, orderBy: 'createdAt', order: 'desc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      motoristaService.listarMotoristas({ take: 100, orderBy: 'createdAt', order: 'desc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      entregaService.listarEntregas({ take: 200, orderBy: 'dataAgendada', order: 'desc' }, ctx)
-    ),
-    runWithTenantContext(ctx, () =>
-      abastecimentoService.listarAbastecimentos({ take: 200, orderBy: 'data', order: 'desc' }, ctx)
+      atividadeService.listarAtividades({ take: 5, orderBy: 'createdAt', order: 'desc' }, ctx),
     ),
   ]);
-
-  const viaturasDisponiveis = viaturasResult.items.filter((v) => v.estado === 'DISPONIVEL').length;
-  const atividadesEmCurso = atividadesResult.items.filter((a) => a.estado === 'EM_CURSO').length;
-  const totalViaturas = viaturasResult.items.length;
-  const totalAtividades = atividadesResult.items.length;
-
-  const entregasEmTransito = entregasResult.items.filter((e) => e.estado === 'EM_TRANSITO').length;
-  const entregasEntregues = entregasResult.items.filter((e) => e.estado === 'ENTREGUE').length;
-  const entregasNoPrazo = entregasResult.items.filter(
-    (e) => e.estado === 'ENTREGUE' && e.dataEntrega && new Date(e.dataEntrega) <= new Date(e.dataAgendada)
-  ).length;
-  const taxaNoPrazo = entregasEntregues > 0 ? Math.round((entregasNoPrazo / entregasEntregues) * 100) : 0;
-  const custoCombustivel = abastecimentosResult.items.reduce((sum, a) => sum + parseFloat(a.valorTotal), 0);
+  const viaturasDisponiveis = k.viaturasDisponiveis;
+  const atividadesEmCurso = k.atividadesEmCurso;
+  const totalViaturas = k.viaturas;
+  const totalAtividades = k.atividades;
+  const entregasEmTransito = k.entregasEmTransito;
+  const entregasEntregues = k.entregasEntregues;
+  const taxaNoPrazo = entregasEntregues > 0 ? Math.round((k.entregasNoPrazo / entregasEntregues) * 100) : 0;
+  const custoCombustivel = k.custoCombustivel.toNumber();
 
   // Alertas operacionais — requere documentos; buscar viaturas com documentos
   const { viaturasComDocs, motoristasComDocs, manutencoesParaAlerta } = await runWithTenantContext(ctx, () =>
@@ -113,7 +96,7 @@ async function TransporteKpis({ tenantId, userId }: { tenantId: string; userId: 
         />
         <KpiCard
           title="Custo de Combustível"
-          value={`MZN ${custoCombustivel.toLocaleString('pt-MZ', { minimumFractionDigits: 2 })}`}
+          value={formatMZN(custoCombustivel)}
           description="total de abastecimentos"
           icon={<Fuel className="h-5 w-5" />}
         />
@@ -135,7 +118,7 @@ async function TransporteKpis({ tenantId, userId }: { tenantId: string; userId: 
         />
         <KpiCard
           title="Total de Motoristas"
-          value={String(motoristasResult.items.length)}
+          value={String(k.motoristas)}
           icon={<User className="h-5 w-5" />}
         />
       </div>

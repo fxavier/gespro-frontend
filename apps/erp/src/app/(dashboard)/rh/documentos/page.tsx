@@ -18,6 +18,7 @@ import {
 import type { FilterConfig } from '@/components/patterns';
 import { DocumentosTable } from './_components/documentos-table';
 import type { DocRow } from './_components/documentos-table';
+import { formatarData } from '@/lib/format-date';
 
 const FiltroUrlSchema = z.object({
   tipo: z.string().optional(),
@@ -46,7 +47,7 @@ async function DocumentosTableSection({
     colaboradorNome: d.colaborador.nome,
     tipo: d.tipo,
     nome: d.nome,
-    dataUpload: d.dataUpload.toLocaleDateString('pt-PT'),
+    dataUpload: formatarData(d.dataUpload), // #822
   }));
 
   const nextCursor = data.length === filtros.take ? data[data.length - 1]?.id : undefined;

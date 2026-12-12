@@ -10,7 +10,7 @@ import { TRANSICOES_VIATURA } from './viatura.interface';
 import { calcularEstadoDocumento } from './alocacao.service';
 import type { IViaturaService, EstadoViatura, ViaturaDetalhe, ViaturaResumo, DocumentoViaturaRef, ManutencaoViaturaRef, ChecklistRef } from './viatura.interface';
 import type { Ctx, PaginatedResult } from '@/server/services/types';
-import type { TipoManutencaoViatura } from '@prisma/client';
+import { Prisma, type TipoManutencaoViatura } from '@prisma/client';
 import type { CriarViaturaInput, AtualizarViaturaInput, FiltrarViaturasInput, CriarDocumentoViaturaInput, CriarManutencaoViaturaInput, CriarChecklistInput } from '@/lib/validations/transporte';
 
 // ============================================================
@@ -347,20 +347,57 @@ export const viaturaService: IViaturaService = {
 // Usam o cliente cru (`prismaBase`), como as páginas usavam, com `tenantId` explícito.
 // ============================================================
 
-/** `/transporte/manutencao` — base dos KPIs (as 500 intervenções mais recentes). */
-export async function listarManutencoesParaKpis(ctx: Ctx) {
-  const { tenantId } = ctx;
-  return prismaBase.manutencaoViatura.findMany({
-    where: { tenantId },
-    select: {
-      id: true,
-      tipo: true,
-      custo: true,
-      proximaManutencaoData: true,
-    },
-    orderBy: { data: 'desc' },
-    take: 500,
+/**
+ * `/transporte/manutencao` — KPIs agregados na base (#822). Antes somavam-se em JS sobre as 500
+ * mais recentes: acima disso, total, contagens por tipo e custo ficavam errados.
+ */
+export async function kpisManutencoes(ctx: Ctx) {
+  const grupos = await prismaBase.manutencaoViatura.groupBy({
+    by: ['tipo'],
+    where: { tenantId: ctx.tenantId },
+    _count: { _all: true },
+    _sum: { custo: true },
   });
+  const contar = (tipo: TipoManutencaoViatura) => grupos.find((g) => g.tipo === tipo)?._count._all ?? 0;
+  return {
+    total: grupos.reduce((n, g) => n + g._count._all, 0),
+    preventivas: contar('PREVENTIVA'),
+    correctivas: contar('CORRECTIVA'),
+    custoTotal: grupos.reduce((s, g) => s.plus(g._sum.custo ?? 0), new Prisma.Decimal(0)),
+  };
+}
+
+/**
+ * `/transporte` — KPIs do painel agregados na base (#822). Antes vinham de páginas cortadas
+ * (`take: 100/200` + `.filter().length`), o defeito do #104.
+ */
+export async function kpisPainelTransporte(ctx: Ctx) {
+  const { tenantId } = ctx;
+  const [viaturas, viaturasDisponiveis, atividades, atividadesEmCurso, motoristas, entregasEmTransito, entregasEntregues, entregasNoPrazo, combustivel] =
+    await Promise.all([
+      prismaBase.viatura.count({ where: { tenantId } }),
+      prismaBase.viatura.count({ where: { tenantId, estado: 'DISPONIVEL' } }),
+      prismaBase.atividade.count({ where: { tenantId } }),
+      prismaBase.atividade.count({ where: { tenantId, estado: 'EM_CURSO' } }),
+      prismaBase.motorista.count({ where: { tenantId } }),
+      prismaBase.entrega.count({ where: { tenantId, estado: 'EM_TRANSITO' } }),
+      prismaBase.entrega.count({ where: { tenantId, estado: 'ENTREGUE' } }),
+      prismaBase.entrega.count({
+        where: { tenantId, estado: 'ENTREGUE', dataEntrega: { lte: prismaBase.entrega.fields.dataAgendada } },
+      }),
+      prismaBase.abastecimento.aggregate({ where: { tenantId }, _sum: { valorTotal: true } }),
+    ]);
+  return {
+    viaturas,
+    viaturasDisponiveis,
+    atividades,
+    atividadesEmCurso,
+    motoristas,
+    entregasEmTransito,
+    entregasEntregues,
+    entregasNoPrazo,
+    custoCombustivel: combustivel._sum.valorTotal ?? new Prisma.Decimal(0),
+  };
 }
 
 /** `/transporte/manutencao` — tabela (pede `take + 1` para saber se há mais). */

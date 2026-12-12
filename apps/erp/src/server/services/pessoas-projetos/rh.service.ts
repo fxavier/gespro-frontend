@@ -1014,13 +1014,16 @@ type FiltroPaginaCursor = { cursor?: string; take: number };
 export async function listarColaboradoresActivosParaEscolha(ctx: Ctx) {
   const { tenantId } = ctx;
   return prisma.colaborador.findMany({
-    where: { tenantId, status: 'ACTIVO' },
+    where: { tenantId, status: 'ACTIVO', deletedAt: null },
     select: { id: true, nome: true, codigo: true },
     orderBy: { nome: 'asc' },
   });
 }
 
-/** `/rh` — KPIs do painel. */
+/**
+ * `/rh` — KPIs do painel. Colaboradores com `deletedAt: null` explícito e «Inactivos» = `INACTIVO`,
+ * o universo de `ColaboradorService.contar` em `/rh/colaboradores` (#822).
+ */
 export async function kpisPainelRh(ctx: Ctx) {
   const { tenantId } = ctx;
   const hoje = new Date();
@@ -1033,9 +1036,9 @@ export async function kpisPainelRh(ctx: Ctx) {
     avaliacoesPendentes,
     ausenciasHoje,
   ] = await Promise.all([
-    prisma.colaborador.count({ where: { tenantId } }),
-    prisma.colaborador.count({ where: { tenantId, status: 'ACTIVO' } }),
-    prisma.colaborador.count({ where: { tenantId, status: { not: 'ACTIVO' } } }),
+    prisma.colaborador.count({ where: { tenantId, deletedAt: null } }),
+    prisma.colaborador.count({ where: { tenantId, status: 'ACTIVO', deletedAt: null } }),
+    prisma.colaborador.count({ where: { tenantId, status: 'INACTIVO', deletedAt: null } }),
     prisma.solicitacaoFerias.count({
       where: { tenantId, status: 'PENDENTE' },
     }),
@@ -1057,7 +1060,7 @@ export async function kpisPainelRh(ctx: Ctx) {
 export async function listarColaboradoresRecentes(ctx: Ctx) {
   const { tenantId } = ctx;
   return prisma.colaborador.findMany({
-    where: { tenantId, status: 'ACTIVO' },
+    where: { tenantId, status: 'ACTIVO', deletedAt: null },
     select: {
       id: true,
       nome: true,
@@ -1103,7 +1106,7 @@ export async function kpisMaoObra(ctx: Ctx) {
       where: { tenantId, data: { gte: hoje, lt: amanha } },
     }),
     prisma.colaborador.count({
-      where: { tenantId, status: 'ACTIVO' },
+      where: { tenantId, status: 'ACTIVO', deletedAt: null },
     }),
   ]);
   return { presencasHoje, totalColaboradores };

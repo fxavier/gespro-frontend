@@ -10,7 +10,7 @@ import { Plus, Wrench, Calendar, DollarSign, AlertTriangle } from 'lucide-react'
 import { z } from 'zod';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import {
-  listarManutencoesParaKpis,
+  kpisManutencoes,
   listarManutencoesPagina,
 } from '@/server/services/operacoes/viatura.service';
 import { TipoManutencaoViatura } from '@prisma/client';
@@ -21,6 +21,7 @@ import { opcoesDeEnum } from '@/lib/opcoes-enum';
 import { ManutencaoTable } from './_components/manutencao-table';
 import type { ManutencaoComViatura } from './_components/manutencao-table';
 import { TableSkeleton, KpiSkeleton } from '../_components/table-skeletons';
+import { formatMZN } from '@/lib/format-currency';
 
 const FiltroManutencaoUrlSchema = z.object({
   q: z.string().optional(),
@@ -40,15 +41,9 @@ const FILTROS_DEFAULT: FiltroManutencaoUrl = {
 };
 
 async function ManutencaoKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
-  const manutencoes = await listarManutencoesParaKpis({ tenantId, userId });
-
-  const total = manutencoes.length;
-  const preventivas = manutencoes.filter((m) => m.tipo === TipoManutencaoViatura.PREVENTIVA).length;
-  const corretivas = manutencoes.filter((m) => m.tipo === TipoManutencaoViatura.CORRECTIVA).length;
-  const custoTotal = manutencoes.reduce(
-    (sum, m) => sum + (m.custo ? parseFloat(m.custo.toString()) : 0),
-    0
-  );
+  const k = await kpisManutencoes({ tenantId, userId });
+  const { total, preventivas, correctivas: corretivas } = k;
+  const custoTotal = k.custoTotal.toNumber();
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <KpiCard title="Total de Intervenções" value={String(total)} icon={<Wrench className="h-5 w-5" />} />
@@ -56,7 +51,7 @@ async function ManutencaoKpis({ tenantId, userId }: { tenantId: string; userId: 
       <KpiCard title="Correctivas" value={String(corretivas)} icon={<AlertTriangle className="h-5 w-5" />} />
       <KpiCard
         title="Custo Total"
-        value={`MZN ${custoTotal.toLocaleString('pt-MZ', { minimumFractionDigits: 2 })}`}
+        value={formatMZN(custoTotal)}
         icon={<DollarSign className="h-5 w-5" />}
       />
     </div>

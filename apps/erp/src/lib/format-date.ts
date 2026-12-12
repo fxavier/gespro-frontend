@@ -35,6 +35,12 @@ const dataExtensa = new Intl.DateTimeFormat(LOCALE, {
   timeStyle: 'short',
 });
 
+const hora = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: FUSO,
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 const diaMes = new Intl.DateTimeFormat(LOCALE, {
   timeZone: FUSO,
   day: '2-digit',
@@ -59,6 +65,12 @@ export function formatarDataHora(v: Entrada): string {
 export function formatarData(v: Entrada): string {
   const d = asDate(v);
   return d ? data.format(d) : '—';
+}
+
+/** 15:01 */
+export function formatarHora(v: Entrada): string {
+  const d = asDate(v);
+  return d ? hora.format(d) : '—';
 }
 
 /** 24 de julho de 2026 às 15:01 */

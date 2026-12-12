@@ -21,6 +21,7 @@ import {
 import type { FilterConfig } from '@/components/patterns';
 import { AssiduidadeTable } from './_components/assiduidade-table';
 import type { AssiduidadeRow } from './_components/assiduidade-table';
+import { formatarData, formatarHora } from '@/lib/format-date';
 
 const FiltroUrlSchema = z.object({
   colaboradorId: z.string().optional(),
@@ -68,8 +69,9 @@ async function AssiduidadeTableSection({
     )
   );
 
-  const fmt = (d: Date) => d.toLocaleDateString('pt-PT');
-  const fmtTime = (d: Date) => d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+  // #822: fuso fixo (Africa/Maputo) — o servidor corre em UTC.
+  const fmt = (d: Date) => formatarData(d);
+  const fmtTime = (d: Date) => formatarHora(d);
 
   const data: AssiduidadeRow[] = result.items.map((r) => ({
     id: r.id,

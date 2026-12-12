@@ -20,6 +20,7 @@ import {
 import type { FilterConfig } from '@/components/patterns';
 import { MarcosTable } from './_components/marcos-table';
 import type { MarcoRow } from './_components/marcos-table';
+import { formatarData } from '@/lib/format-date';
 
 const FiltroUrlSchema = z.object({
   q: z.string().optional(),
@@ -58,7 +59,7 @@ async function MarcosTableSection({
 
   const rows = await runWithTenantContext(ctx, () => listarMarcosPagina(filtros, ctx));
 
-  const fmt = (d: Date) => d.toLocaleDateString('pt-PT');
+  const fmt = (d: Date) => formatarData(d); // #822: fuso fixo, sem falha de hidratação
 
   const data: MarcoRow[] = rows.map((m) => ({
     id: m.id,
