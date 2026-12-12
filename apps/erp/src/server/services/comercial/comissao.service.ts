@@ -16,7 +16,7 @@ import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
-import { diaCivilMaputo } from '@/lib/periodo-fiscal';
+import { diaCivilMaputo, inicioDoMesCivilMaputo } from '@/lib/periodo-fiscal';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import { calcularComissaoPura, precisaMetaMensal } from './comissao-calculo';
 import { mudarComissoesEmTx } from './comissao-ciclo';
@@ -453,8 +453,8 @@ export class ComissaoService implements IComissaoService {
   // --- Relatórios ---
 
   async dashboard(vendedorId: string | undefined, ctx: Ctx): Promise<DashboardComissoes> {
-    const agora = new Date();
-    const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
+    // #815: o mês é o civil de Maputo — o servidor corre em UTC.
+    const inicioMes = inicioDoMesCivilMaputo();
 
     const [totMes, totPendente, totAprovado, totPago, numVendas] = await Promise.all([
       prisma.comissao.aggregate({
@@ -623,8 +623,8 @@ export class ComissaoService implements IComissaoService {
     tenantId?: string,
     tx: TxClient = prisma,
   ): Promise<number> {
-    const agora = new Date();
-    const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
+    // #815: o mês é o civil de Maputo — o servidor corre em UTC.
+    const inicioMes = inicioDoMesCivilMaputo();
 
     const totalMes = await tx.comissao.aggregate({
       where: {

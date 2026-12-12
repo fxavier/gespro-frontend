@@ -20,6 +20,11 @@ export function diaCivilMaputo(d: Date): string {
   return DIA_CIVIL_MAPUTO.format(d);
 }
 
+/** Instante em que começa (00:00 de Maputo) o mês civil de Maputo que contém `agora` (#815). */
+export function inicioDoMesCivilMaputo(agora: Date = new Date()): Date {
+  return new Date(`${DIA_CIVIL_MAPUTO.format(agora).slice(0, 8)}01T00:00:00.000+02:00`);
+}
+
 /**
  * Exercício corrente — o período em que um contabilista pensa por omissão. O ano
  * é o do dia civil de Maputo: o servidor corre em UTC e, a 31/12 às 22h30 UTC,

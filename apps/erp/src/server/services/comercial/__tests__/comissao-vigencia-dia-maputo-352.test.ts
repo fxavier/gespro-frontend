@@ -2,9 +2,9 @@
  * Issue #352 — o predicado de vigência das regras POR_PERIODO do `comissaoService` REAL compara
  * dias civis de Maputo, não instantes.
  *
- * Ao contrário de `comissao-calculo.test.ts` (que testa uma cópia local da lógica e por isso nunca
- * fica vermelho), este ficheiro chama `comissaoService.calcularComissao` com o relógio fixo e a
- * leitura das regras dobrada — o predicado que decide é o do serviço.
+ * `comissao-calculo.test.ts` testa o núcleo puro (`calcularComissaoPura`) com `hoje` já dado; este
+ * ficheiro chama `comissaoService.calcularComissao` com o relógio fixo e a leitura das regras
+ * dobrada — prova que o dia civil de Maputo que o serviço passa ao núcleo é o certo.
  *
  * Contrato:
  *   - hoje = dia civil de Maputo do relógio; a regra vale se dia(dataInicio) ≤ hoje ≤ dia(dataFim),

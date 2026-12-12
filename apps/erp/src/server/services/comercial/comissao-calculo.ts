@@ -5,7 +5,8 @@
  * ler as regras e a meta mensal. Os testes importam esta função, não uma cópia.
  *
  * Regras (por ordem de `regras`, que o chamador entrega já ordenadas por prioridade):
- *  - Base: 5 %, ou o `percentualBase` da primeira regra FIXA do vendedor.
+ *  - Base: 5 %, ou o `percentualBase` da primeira regra FIXA do vendedor; sem ela, a da primeira
+ *    FIXA global (`vendedorId` null, «todos os vendedores») — #815.
  *  - Regras fora de [valorMinimo, valorMaximo] são ignoradas.
  *  - ESCALONADA: substitui o percentual quando valor ≥ valorMinimo.
  *  - POR_META: soma `percentualBonus` quando a meta mensal ≥ metaPercentual (omissão 100).
@@ -73,8 +74,10 @@ export function calcularComissaoPura(
   const regrasAplicadas: string[] = [];
   const detalhes: string[] = [];
 
-  // Percentual base da primeira regra FIXA do vendedor
-  const regraBase = regras.find((r) => r.tipo === 'FIXA' && r.vendedorId === vendedorId);
+  // Percentual base: a FIXA do vendedor ganha à global; a global vale para todos (#815).
+  const regraBase =
+    regras.find((r) => r.tipo === 'FIXA' && r.vendedorId === vendedorId) ??
+    regras.find((r) => r.tipo === 'FIXA' && r.vendedorId === null);
   if (regraBase) {
     percentualFinal = new Prisma.Decimal(dec(regraBase.percentualBase));
     regrasAplicadas.push(regraBase.nome);

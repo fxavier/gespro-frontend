@@ -42,9 +42,23 @@ const FormSchema = z
     ativa: z.boolean().default(true),
     vendedorId: z.string().optional(),
     percentualBonus: z.union([z.coerce.number().min(0).max(100), z.literal('')]).optional(),
+    valorMinimo: z.union([z.coerce.number().nonnegative('Não pode ser negativo'), z.literal('')]).optional(),
+    valorMaximo: z.union([z.coerce.number().positive('Tem de ser maior do que zero'), z.literal('')]).optional(),
     dataInicio: z.string().optional(),
     dataFim: z.string().optional(),
   })
+  // #815: a ESCALONADA só se aplica a partir do valor mínimo — sem ele nunca se aplicava.
+  .refine((d) => d.tipo !== 'ESCALONADA' || (d.valorMinimo !== undefined && d.valorMinimo !== ''), {
+    message: 'Indique a partir de que valor de venda a regra se aplica',
+    path: ['valorMinimo'],
+  })
+  .refine(
+    (d) =>
+      d.valorMinimo === undefined || d.valorMinimo === '' || d.valorMaximo === undefined || d.valorMaximo === ''
+        ? true
+        : Number(d.valorMinimo) <= Number(d.valorMaximo),
+    { message: 'Valor mínimo deve ser menor ou igual ao valor máximo', path: ['valorMaximo'] },
+  )
   .refine(
     (d) => {
       if (d.dataInicio && d.dataFim) return d.dataInicio <= d.dataFim;
@@ -79,6 +93,8 @@ export function NovaRegraComissaoForm({ vendedoresIniciais }: { vendedoresInicia
       ativa: true,
       vendedorId: '',
       percentualBonus: '',
+      valorMinimo: '',
+      valorMaximo: '',
       dataInicio: '',
       dataFim: '',
     },
@@ -98,6 +114,10 @@ export function NovaRegraComissaoForm({ vendedoresIniciais }: { vendedoresInicia
           values.percentualBonus === '' || values.percentualBonus === undefined
             ? undefined
             : Number(values.percentualBonus),
+        valorMinimo:
+          values.valorMinimo === '' || values.valorMinimo === undefined ? undefined : Number(values.valorMinimo),
+        valorMaximo:
+          values.valorMaximo === '' || values.valorMaximo === undefined ? undefined : Number(values.valorMaximo),
         dataInicio: values.dataInicio || undefined,
         dataFim: values.dataFim || undefined,
       } as never);
@@ -187,6 +207,20 @@ export function NovaRegraComissaoForm({ vendedoresIniciais }: { vendedoresInicia
               {errors.percentualBonus && (
                 <p className="text-sm text-destructive">{errors.percentualBonus.message as string}</p>
               )}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="valorMinimo">
+                Valor mínimo da venda (MT){watch('tipo') === 'ESCALONADA' ? ' *' : ''}
+              </Label>
+              <Input id="valorMinimo" type="number" min="0" step="0.01" {...register('valorMinimo')} placeholder="Opcional" />
+              {errors.valorMinimo && <p className="text-sm text-destructive">{errors.valorMinimo.message as string}</p>}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="valorMaximo">Valor máximo da venda (MT)</Label>
+              <Input id="valorMaximo" type="number" min="0" step="0.01" {...register('valorMaximo')} placeholder="Sem tecto" />
+              {errors.valorMaximo && <p className="text-sm text-destructive">{errors.valorMaximo.message as string}</p>}
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
