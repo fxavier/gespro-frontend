@@ -257,6 +257,13 @@ async function obterContagem(inventarioId: string, contagemId: string, ctx: Ctx)
 async function registarContagem(data: RegistarContagem, ctx: Ctx): Promise<ContagemInventarioDto> {
   const item = await prisma.contagemInventario.findFirst({ where: { id: data.itemId, tenantId: ctx.tenantId } });
   if (!item) throw new NotFoundError('Item de contagem não encontrado');
+  // #659: a localização vem do cliente — uma de outro tenant é 404, nunca gravada.
+  if (data.localizacaoEncontradaId) {
+    const loc = await prisma.localizacao.findFirst({
+      where: { id: data.localizacaoEncontradaId, tenantId: ctx.tenantId }, select: { id: true },
+    });
+    if (!loc) throw new NotFoundError('Localização não encontrada');
+  }
 
   const temDiscrepancia = !data.encontrado ||
     (data.localizacaoEncontradaId != null && data.localizacaoEncontradaId !== item.localizacaoEsperadaId) ||
@@ -340,16 +347,23 @@ async function reconciliar(inventarioId: string, ctx: Ctx): Promise<ResultadoRec
       localizacaoEncontradaId: true, estadoEncontrado: true, ajusteRealizado: true },
   });
 
+  // #659: contagens antigas podem apontar para uma localização de outro tenant — essa não se aplica.
+  const locIds = [...new Set(contagens.map((c) => c.localizacaoEncontradaId).filter((id): id is string => !!id))];
+  const locsDoTenant = new Set(
+    (await prisma.localizacao.findMany({ where: { id: { in: locIds }, tenantId: ctx.tenantId }, select: { id: true } }))
+      .map((l) => l.id),
+  );
+
   let ajustesGerados = 0;
   const movimentosGerados: string[] = [];
 
   for (const c of contagens) {
     if (!c.temDiscrepancia || c.ajusteRealizado) continue;
 
-    if (c.localizacaoEncontradaId) {
+    if (c.localizacaoEncontradaId && locsDoTenant.has(c.localizacaoEncontradaId)) {
       // Ajustar localização do ativo
       await prisma.ativo.update({
-        where: { id: c.ativoId },
+        where: { id: c.ativoId, tenantId: ctx.tenantId },
         data: { localizacaoId: c.localizacaoEncontradaId },
       });
       await prisma.movimentacaoAtivo.create({
@@ -365,7 +379,7 @@ async function reconciliar(inventarioId: string, ctx: Ctx): Promise<ResultadoRec
     }
 
     await prisma.contagemInventario.update({
-      where: { id: c.id },
+      where: { id: c.id, tenantId: ctx.tenantId },
       data: { ajusteRealizado: true, dataAjuste: new Date(), ajustadoPorId: ctx.userId },
     });
     ajustesGerados++;
