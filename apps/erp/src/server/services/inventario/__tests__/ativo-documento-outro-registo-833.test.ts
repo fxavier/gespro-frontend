@@ -20,6 +20,8 @@ import { BusinessRuleError } from '@/lib/errors';
 const h = vi.hoisted(() => ({
   storageDelete: vi.fn(),
   prisma: {
+    // #865: `adicionarDocumento` confirma primeiro que o activo é do tenant (`ativo.findFirst`).
+    ativo: { findFirst: vi.fn() },
     documentoAtivo: { create: vi.fn(), findFirst: vi.fn(), delete: vi.fn() },
   },
 }));
@@ -47,6 +49,8 @@ const keysDeOutroRegisto: Array<[string, string]> = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // O activo `a1` existe no tenant do contexto: este oráculo trata só da pasta da key (#833).
+  h.prisma.ativo.findFirst.mockResolvedValue({ id: 'a1' });
   h.prisma.documentoAtivo.create.mockImplementation(async ({ data }: any) => ({
     id: 'd-novo',
     ativoId: data.ativoId,
