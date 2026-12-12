@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { ipDoCliente } from '@/server/security/ip-cliente';
 import { withApi } from '@/lib/api/with-api';
 import { auth } from '@/lib/auth';
@@ -62,7 +62,7 @@ type Desfecho = 'ok' | 'expirada' | 'invalida' | 'erro' | 'limitada';
  * o ecrã de login depois de confirmar o e-mail seria pedir-lhe as credenciais
  * que ele acabou de usar.
  */
-async function destino(req: NextRequest, desfecho: Desfecho): Promise<string> {
+async function destino(desfecho: Desfecho): Promise<string> {
   let base = '/auth/login';
   try {
     const sessao = await auth();
@@ -71,11 +71,15 @@ async function destino(req: NextRequest, desfecho: Desfecho): Promise<string> {
     // Sessão ilegível não é motivo para falhar uma confirmação — segue para
     // o ecrã de login, que é o destino seguro.
   }
-  return new URL(`${base}?verificacao=${desfecho}`, req.nextUrl.origin).toString();
+  return `${base}?verificacao=${desfecho}`;
 }
 
-async function redireccionar(req: NextRequest, desfecho: Desfecho): Promise<Response> {
-  return NextResponse.redirect(await destino(req, desfecho), 303);
+/**
+ * `Location` relativo (#852): o browser resolve-o contra a origem que usou. `req.nextUrl.origin` não
+ * serve — no standalone é o endereço de bind (`http://[::]:3000`), um host interno atrás do proxy.
+ */
+async function redireccionar(desfecho: Desfecho): Promise<Response> {
+  return new Response(null, { status: 303, headers: { Location: await destino(desfecho) } });
 }
 
 export const GET = withApi(
@@ -84,23 +88,23 @@ export const GET = withApi(
     //    ruído de quem tenta adivinhar e o custo das chamadas ao Keycloak.
     const rl = await verificacaoEmailLimiter.consume(`${ipDoCliente(req.headers)}::verificar-email`);
     if (rl.limited) {
-      return redireccionar(req, 'limitada');
+      return redireccionar('limitada');
     }
 
     const token = req.nextUrl.searchParams.get('t')?.trim();
-    if (!token) return redireccionar(req, 'invalida');
+    if (!token) return redireccionar('invalida');
 
     const validacao = validarTokenVerificacao(token);
     if (!validacao.ok) {
       if (validacao.motivo === 'expirada') {
         logger.info({ evento: 'verificacao.expirada' }, '[verificacao] ligação fora do prazo');
-        return redireccionar(req, 'expirada');
+        return redireccionar('expirada');
       }
       logger.warn(
         { evento: 'verificacao.recusada', motivo: validacao.motivo },
         '[verificacao] ligação recusada',
       );
-      return redireccionar(req, 'invalida');
+      return redireccionar('invalida');
     }
 
     // 2. Escrita idempotente no Keycloak. Uma segunda visita dentro do prazo
@@ -113,7 +117,7 @@ export const GET = withApi(
         { sub: validacao.sub, err: (e as Error)?.message },
         '[verificacao] marcação no Keycloak falhou',
       );
-      return redireccionar(req, 'erro');
+      return redireccionar('erro');
     }
 
     // Sem PII: o `sub` é opaco; o endereço vai na carga assinada e fica lá.
@@ -125,7 +129,7 @@ export const GET = withApi(
     // A sessão em curso só dá por isto na re-resolução seguinte (ADR-0011,
     // 15 min): o estado vive no Keycloak e viaja no access token (ADR-0031
     // §6). O aviso do painel di-lo a quem acabou de confirmar.
-    return redireccionar(req, 'ok');
+    return redireccionar('ok');
   },
   { public: true },
 );

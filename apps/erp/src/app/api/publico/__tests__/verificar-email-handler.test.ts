@@ -4,6 +4,10 @@
  * O que se prova aqui é o contrato observável: 303 sempre, destino conforme a
  * sessão, idempotência da segunda visita e a recusa por prazo a encaminhar
  * para o reenvio em vez de um beco sem saída.
+ *
+ * #852: o `Location` é RELATIVO (só caminho e query). O browser resolve-o contra
+ * a origem que usou; `req.nextUrl.origin` no standalone é o endereço de bind
+ * (`http://[::]:3000`), um host interno atrás do proxy.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -30,8 +34,8 @@ import { assinarTokenVerificacao } from '@/server/auth/ligacao-verificacao';
 const SUB = '22222222-2222-4222-8222-222222222222';
 const EMAIL = 'ana@padaria.mz';
 
-function pedido(query: string): NextRequest {
-  return new NextRequest(`http://localhost:3000/api/publico/verificar-email${query}`);
+function pedido(query: string, origem = 'http://localhost:3000'): NextRequest {
+  return new NextRequest(`${origem}/api/publico/verificar-email${query}`);
 }
 
 function agora(): number {
@@ -56,7 +60,7 @@ describe('sucesso', () => {
     const res = await GET(pedido(`?t=${encodeURIComponent(t)}`));
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('http://localhost:3000/auth/login?verificacao=ok');
+    expect(res.headers.get('location')).toBe('/auth/login?verificacao=ok');
     expect(mocks.marcarEmailVerificado).toHaveBeenCalledWith(SUB);
   });
 
@@ -66,7 +70,7 @@ describe('sucesso', () => {
     const res = await GET(pedido(`?t=${encodeURIComponent(t)}`));
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('http://localhost:3000/dashboard?verificacao=ok');
+    expect(res.headers.get('location')).toBe('/dashboard?verificacao=ok');
   });
 
   it('a segunda visita responde igual à primeira (idempotente, sem consumo)', async () => {
@@ -86,21 +90,22 @@ describe('recusas — nunca um beco sem saída', () => {
     const res = await GET(pedido(`?t=${encodeURIComponent(t)}`));
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toContain('verificacao=expirada');
+    expect(res.headers.get('location')).toBe('/auth/login?verificacao=expirada');
     expect(mocks.marcarEmailVerificado).not.toHaveBeenCalled();
   });
 
   it('sem token: 303 com verificacao=invalida', async () => {
     const res = await GET(pedido(''));
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toContain('verificacao=invalida');
+    expect(res.headers.get('location')).toBe('/auth/login?verificacao=invalida');
     expect(mocks.marcarEmailVerificado).not.toHaveBeenCalled();
   });
 
   it('assinatura adulterada não distingue de inválida e não escreve nada', async () => {
     const t = assinarTokenVerificacao(SUB, EMAIL);
     const res = await GET(pedido(`?t=${encodeURIComponent(t)}x`));
-    expect(res.headers.get('location')).toContain('verificacao=invalida');
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/auth/login?verificacao=invalida');
     expect(mocks.marcarEmailVerificado).not.toHaveBeenCalled();
   });
 
@@ -110,7 +115,7 @@ describe('recusas — nunca um beco sem saída', () => {
     const res = await GET(pedido(`?t=${encodeURIComponent(t)}`));
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toContain('verificacao=limitada');
+    expect(res.headers.get('location')).toBe('/auth/login?verificacao=limitada');
     expect(mocks.marcarEmailVerificado).not.toHaveBeenCalled();
   });
 
@@ -120,6 +125,39 @@ describe('recusas — nunca um beco sem saída', () => {
     const res = await GET(pedido(`?t=${encodeURIComponent(t)}`));
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toContain('verificacao=erro');
+    expect(res.headers.get('location')).toBe('/auth/login?verificacao=erro');
+  });
+});
+
+describe('Location relativo — nunca o endereço de bind (#852)', () => {
+  const BIND = 'http://[::]:3000';
+
+  it('pedido com a origem de bind do standalone: o Location não leva host nenhum', async () => {
+    const t = assinarTokenVerificacao(SUB, EMAIL);
+    const res = await GET(pedido(`?t=${encodeURIComponent(t)}`, BIND));
+
+    expect(res.status).toBe(303);
+    const location = res.headers.get('location')!;
+    expect(location).toBe('/auth/login?verificacao=ok');
+    expect(location.startsWith('/')).toBe(true);
+    expect(location.startsWith('//')).toBe(false);
+    expect(location).not.toContain('[::]');
+    expect(location).not.toContain('://');
+  });
+
+  it('com sessão e origem de bind: /dashboard relativo', async () => {
+    mocks.auth.mockResolvedValue({ user: { id: 'u1', tenantId: 't1', permissions: [] } });
+    const t = assinarTokenVerificacao(SUB, EMAIL);
+    const res = await GET(pedido(`?t=${encodeURIComponent(t)}`, BIND));
+
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/dashboard?verificacao=ok');
+  });
+
+  it('recusa com origem de bind: o desfecho de erro também é relativo', async () => {
+    const res = await GET(pedido('', BIND));
+
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/auth/login?verificacao=invalida');
   });
 });
