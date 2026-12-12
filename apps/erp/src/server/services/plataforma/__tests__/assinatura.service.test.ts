@@ -96,6 +96,7 @@ import {
   verificarAssinaturaWebhook,
 } from '../assinatura.service';
 import { prismaBase } from '@/server/db/client';
+import { Prisma } from '@prisma/client';
 import { TRANSICOES_ASSINATURA, type EstadoAssinatura } from '@/lib/state-machines';
 
 const CTX = { tenantId: 'tenant-1', userId: 'user-1' };
@@ -331,6 +332,18 @@ describe('aplicarTransicao', () => {
   });
 });
 
+/** P2002 com a forma do adapter-pg ≥ 7.10: o nome da constraint em `driverAdapterError.cause.constraint.index`. */
+function p2002(modelName: string, index: string): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: '7.10.1',
+    meta: {
+      modelName,
+      driverAdapterError: { name: 'DriverAdapterError', cause: { kind: 'UniqueConstraintViolation', constraint: { index } } },
+    },
+  });
+}
+
 describe('webhook — idempotência', () => {
   it('reentrega do mesmo evento não reprocessa', async () => {
     mocks.eventoFindUnique.mockResolvedValue({ id: 'e1', tenantId: 'tenant-1' });
@@ -359,9 +372,24 @@ describe('webhook — idempotência', () => {
       tenantId: 'tenant-1',
       estado: 'TRIAL',
     });
-    mocks.$transaction.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }));
+    // #847: um P2002 real traz sempre a constraint violada (forma do adapter-pg ≥ 7.10, ver
+    // `src/server/db/__tests__/unicidade-761.test.ts`); o `{ code: 'P2002' }` nu não existia.
+    mocks.$transaction.mockRejectedValue(p2002('EventoWebhookStripe', 'EventoWebhookStripe_stripeEventId_key'));
     const r = await processarEventoWebhook(evento('invoice.paid', { customer: 'cus_1' }));
     expect(r.duplicado).toBe(true);
+  });
+
+  it('P2002 noutra unicidade (stripeCustomerId de outra Assinatura) propaga — não é duplicado (#847)', async () => {
+    mocks.assinaturaFindFirst.mockResolvedValue({
+      id: 'ass-1',
+      tenantId: 'tenant-1',
+      estado: 'TRIAL',
+    });
+    const e = p2002('Assinatura', 'Assinatura_stripeCustomerId_key');
+    mocks.$transaction.mockRejectedValue(e);
+    await expect(
+      processarEventoWebhook(evento('customer.subscription.updated', { id: 'sub_1', customer: 'cus_2', status: 'active' })),
+    ).rejects.toBe(e);
   });
 
   it('usa prismaBase (nunca o cliente tenant-scoped)', async () => {
