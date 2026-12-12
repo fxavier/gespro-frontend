@@ -20,6 +20,9 @@ export const options = Object.assign(opcoesCarga({ vus: Number(__ENV.VUS || 10) 
   thresholds: {
     'http_req_duration{operation:pos_venda}': ['p(95)<1500'],
     'http_req_failed{operation:pos_venda}': ['rate<0.001'],
+    // #811: a action responde 200 com `ok:false` quando recusa a venda — o `http_req_failed` não
+    // a vê. O check `criarVenda ok` (lib/actions.js) vê, e este tecto faz a corrida falhar.
+    checks: ['rate>0.999'],
   },
 });
 
