@@ -13,7 +13,9 @@
  *      `AuditLog` no tenant, com o actor (`userId` e `keycloakSub`), o alvo (`entity`/`entityId`),
  *      a `action` CREATE/UPDATE/DELETE, `data = { before, after, operacao }` com os retratos
  *      certos, e o `requestId` do pedido.
- *   A2 A palavra-passe (temporária da reposição, inicial da criação) não aparece em NENHUMA coluna
+ *      (#800: a reposição deixou de gerar temporária — envia ao próprio a ligação UPDATE_PASSWORD; o
+ *      «depois» marca `ligacaoDeReposicaoEnviada: true`.)
+ *   A2 A palavra-passe (inicial da criação) não aparece em NENHUMA coluna
  *      de NENHUMA linha de `AuditLog` do tenant — o valor é o que o serviço devolveu e o que o
  *      Keycloak (dobrado) recebeu.
  *   A3 Uma operação recusada (`ULTIMO_ADMIN`; alvo não dominado do #706) não deixa linha nenhuma.
@@ -45,6 +47,7 @@ const kc = vi.hoisted(() => {
     dispararEmailAccoes: vi.fn(async () => true),
     definirActivo: vi.fn(async (_sub: string, _ativo: boolean) => undefined),
     definirPalavraPasse: vi.fn(async (_sub: string, _pp: string, _o?: unknown) => undefined),
+    dispararRecuperacaoPalavraPasse: vi.fn(async (_sub: string) => true),
     procurarPorEmail: vi.fn(async () => null),
     eliminarUtilizador: vi.fn(async (_sub: string) => undefined),
   };
@@ -320,12 +323,13 @@ describe.skipIf(skip)('#737 — trilho de auditoria da identidade — DB efémer
     expect(await db.role.findUnique({ where: { id: papeis.REMOVER } })).toBeNull();
   });
 
-  it('A1+A2 reporPalavraPasse: User/UPDATE/REPOR_PALAVRA_PASSE, e a temporária não está no trilho', async () => {
-    const { r: nova, novas } = await novasLinhas(TENANT, () =>
+  it('A1 reporPalavraPasse (#800): User/UPDATE/REPOR_PALAVRA_PASSE, ligação enviada, nada devolvido', async () => {
+    const { r: devolvido, novas } = await novasLinhas(TENANT, () =>
       como('admin', (s, ctx) => s.reporPalavraPasse(ids.opRepor, ctx), 'req-737-repor'),
     );
-    expect(typeof nova).toBe('string');
-    expect(kc.definirPalavraPasse).toHaveBeenCalledWith(subs.opRepor, nova, { temporaria: true });
+    expect(devolvido).toBeUndefined();
+    expect(kc.dispararRecuperacaoPalavraPasse).toHaveBeenCalledWith(subs.opRepor);
+    expect(kc.definirPalavraPasse).not.toHaveBeenCalled();
     expect(novas).toHaveLength(1);
     const [l] = novas;
     esperaLinha(l, { entity: 'User', entityId: ids.opRepor, action: 'UPDATE', actor: 'admin', requestId: 'req-737-repor' });
@@ -333,9 +337,17 @@ describe.skipIf(skip)('#737 — trilho de auditoria da identidade — DB efémer
     expect(l.data).toEqual({
       operacao: 'REPOR_PALAVRA_PASSE',
       before: r,
-      after: { ...r, mudancaObrigatoriaNoAcesso: true },
+      after: { ...r, ligacaoDeReposicaoEnviada: true },
     });
-    await esperaSemValor(TENANT, nova as string);
+  });
+
+  it('A3 reporPalavraPasse (#800): o Keycloak recusa o envio → ENVIO_REPOSICAO_FALHOU, sem linha', async () => {
+    kc.dispararRecuperacaoPalavraPasse.mockResolvedValueOnce(false);
+    const antes = await contar(TENANT);
+    const erro = await capturarErro(() => como('admin', (s, ctx) => s.reporPalavraPasse(ids.opRepor, ctx)));
+    expect(erro?.name).toBe('BusinessRuleError');
+    expect(erro?.code).toBe('ENVIO_REPOSICAO_FALHOU');
+    expect(await contar(TENANT)).toBe(antes);
   });
 
   it('A1 desactivarUtilizador: User/UPDATE/DESACTIVAR, activo → inactivo', async () => {
@@ -448,6 +460,7 @@ describe.skipIf(skip)('#737 — trilho de auditoria da identidade — DB efémer
       expect(await contar(TENANT), `${nome}: nenhuma linha`).toBe(antes);
     }
     expect(kc.definirPalavraPasse).not.toHaveBeenCalled();
+    expect(kc.dispararRecuperacaoPalavraPasse).not.toHaveBeenCalled();
     expect(kc.definirActivo).not.toHaveBeenCalled();
   });
 
@@ -489,7 +502,7 @@ describe.skipIf(skip)('#737 — trilho de auditoria da identidade — DB efémer
       expect(await estadoUser(ids.opFalha)).toEqual(antes);
     });
 
-    it('reporPalavraPasse: falha e não devolve palavra-passe', async () => {
+    it('reporPalavraPasse: falha (o envio já saiu, #737/#800) e não devolve nada', async () => {
       let devolvida: unknown = 'NADA';
       const erro = await capturarErro(async () => {
         devolvida = await como('adminFalha', (s, ctx) => s.reporPalavraPasse(ids.opFalha, ctx));

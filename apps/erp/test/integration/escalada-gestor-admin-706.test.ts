@@ -15,6 +15,8 @@
  *      `reactivarUtilizador`, `atribuirRoles` (retirar o ADMIN), `actualizarRole` (permissões
  *      ou nome) e `removerRole` (papel não-sistema com permissões que o GESTOR não tem).
  *   G2 O GESTOR continua a gerir quem domina: repõe a palavra-passe do OPERADOR (Keycloak chamado).
+ *      Desde o #800 a reposição envia ao PRÓPRIO a ligação UPDATE_PASSWORD e não devolve nada ao
+ *      actor (`dispararRecuperacaoPalavraPasse`); «sem Keycloak» inclui esse envio.
  *   G3 O ADMIN continua a conseguir tudo isto (há dois ADMIN, para o ULTIMO_ADMIN não morder).
  *   G4 Isolamento: um actor de outro tenant recebe 404 (NotFoundError), sem Keycloak.
  *   G5 Um actor desactivado na base (`ativo = false`) não domina ninguém, mesmo com a sessão
@@ -42,6 +44,7 @@ const kc = vi.hoisted(() => ({
   dispararEmailAccoes: vi.fn(async () => true),
   definirActivo: vi.fn(async (_sub: string, _ativo: boolean) => undefined),
   definirPalavraPasse: vi.fn(async (_sub: string, _pp: string, _o?: unknown) => undefined),
+  dispararRecuperacaoPalavraPasse: vi.fn(async (_sub: string) => true),
   procurarPorEmail: vi.fn(async () => null),
   eliminarUtilizador: vi.fn(async () => undefined),
 }));
@@ -107,6 +110,7 @@ describe.skipIf(skip)('#706 — GESTOR não toma a conta de um ADMIN — DB efé
 
   function esperaKeycloakIntacto(contexto: string) {
     expect(kc.definirPalavraPasse, `${contexto}: Keycloak (palavra-passe)`).not.toHaveBeenCalled();
+    expect(kc.dispararRecuperacaoPalavraPasse, `${contexto}: Keycloak (ligação de reposição)`).not.toHaveBeenCalled();
     expect(kc.definirActivo, `${contexto}: Keycloak (activo)`).not.toHaveBeenCalled();
     expect(kc.garantirUtilizador, `${contexto}: Keycloak (identidade)`).not.toHaveBeenCalled();
   }
@@ -286,13 +290,12 @@ describe.skipIf(skip)('#706 — GESTOR não toma a conta de um ADMIN — DB efé
   // ── G2 o GESTOR gere quem domina ───────────────────────────────────────────
 
   it('G2: GESTOR repõe a palavra-passe do OPERADOR (dominado) → passa e chama o Keycloak', async () => {
-    const nova = await como('gestor', (s, ctx) => s.reporPalavraPasse(ids.operador, ctx));
-    expect(typeof nova).toBe('string');
-    expect(nova.length).toBeGreaterThan(0);
-    expect(kc.definirPalavraPasse).toHaveBeenCalledOnce();
-    expect(kc.definirPalavraPasse).toHaveBeenCalledWith(`kc-esc706-operador-${sufixo}`, nova, {
-      temporaria: true,
-    });
+    // #800: a ligação vai para o operador; ao GESTOR não volta palavra-passe nenhuma.
+    const devolvido = await como('gestor', (s, ctx) => s.reporPalavraPasse(ids.operador, ctx));
+    expect(devolvido).toBeUndefined();
+    expect(kc.dispararRecuperacaoPalavraPasse).toHaveBeenCalledOnce();
+    expect(kc.dispararRecuperacaoPalavraPasse).toHaveBeenCalledWith(`kc-esc706-operador-${sufixo}`);
+    expect(kc.definirPalavraPasse).not.toHaveBeenCalled();
   });
 
   // ── G4 isolamento ──────────────────────────────────────────────────────────
@@ -333,8 +336,10 @@ describe.skipIf(skip)('#706 — GESTOR não toma a conta de um ADMIN — DB efé
   // ── G3 o ADMIN continua a conseguir tudo ───────────────────────────────────
 
   it('G3: ADMIN repõe a palavra-passe de outro ADMIN → passa', async () => {
-    const nova = await como('admin2', (s, ctx) => s.reporPalavraPasse(ids.admin1, ctx));
-    expect(kc.definirPalavraPasse).toHaveBeenCalledWith(`kc-esc706-admin1-${sufixo}`, nova, { temporaria: true });
+    const devolvido = await como('admin2', (s, ctx) => s.reporPalavraPasse(ids.admin1, ctx));
+    expect(devolvido).toBeUndefined(); // #800
+    expect(kc.dispararRecuperacaoPalavraPasse).toHaveBeenCalledWith(`kc-esc706-admin1-${sufixo}`);
+    expect(kc.definirPalavraPasse).not.toHaveBeenCalled();
   });
 
   it('G3: ADMIN muda o nome, desactiva e reactiva outro ADMIN → passa', async () => {
