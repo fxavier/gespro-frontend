@@ -1,0 +1,34 @@
+-- #806 — listarLancamentos, página funda (data DESC) (sem o tecto na chave de ordenação)
+-- Capturada do serviço real (evento `query` do Prisma) e re-executada pelo pg com os mesmos parâmetros;
+-- test/integration/paginacao-funda-806.test.ts, Postgres 17 efémero (Testcontainers).
+-- Volume: 20000 linhas do tenant (chave em grupos de 3); cursor na posição 18000 (90 %); take 20.
+-- Linhas lidas pelo varrimento: 18024; devolvidas: 21; Execution Time: 8.902 ms.
+-- SQL: SELECT "public"."Lancamento"."id", "public"."Lancamento"."tenantId", "public"."Lancamento"."numero", "public"."Lancamento"."data", "public"."Lancamento"."tipo", "public"."Lancamento"."origem"::text, "public"."Lancamento"."diarioId", "public"."Lancamento"."periodoId", "public"."Lancamento"."documentoOrigemId", "public"."Lancamento"."documentoOrigemTipo", "public"."Lancamento"."historico", "public"."Lancamento"."valorTotal", "public"."Lancamento"."status"::text, "public"."Lancamento"."motivoAnulacao", "public"."Lancamento"."lancamentoEstornoId", "public"."Lancamento"."periodoFiscal", "public"."Lancamento"."observacoes", "public"."Lancamento"."criadoPorId", "public"."Lancamento"."createdAt", "public"."Lancamento"."updatedAt" FROM "public"."Lancamento" WHERE ("public"."Lancamento"."tenantId" = $1 AND "public"."Lancamento"."status" <> CAST($2::text AS "public"."StatusLancamento") AND (("public"."Lancamento"."data" = (SELECT "public"."Lancamento"."data" FROM "public"."Lancamento" WHERE ("public"."Lancamento"."id") = ($3)) AND "public"."Lancamento"."id" <= (SELECT "public"."Lancamento"."id" FROM "public"."Lancamento" WHERE ("public"."Lancamento"."id") = ($4))) OR ("public"."Lancamento"."data" < (SELECT "public"."Lancamento"."data" FROM "public"."Lancamento" WHERE ("public"."Lancamento"."id") = ($5))))) ORDER BY "public"."Lancamento"."data" DESC, "public"."Lancamento"."id" DESC LIMIT $6 OFFSET $7
+-- Parâmetros: ["tenant-pag-806-v-1797070001912","ANULADO","3925f4c9890e471ff654c9fc2247bbc5","3925f4c9890e471ff654c9fc2247bbc5","3925f4c9890e471ff654c9fc2247bbc5","21","1"]
+Limit  (cost=26.57..35.48 rows=21 width=428) (actual time=8.282..8.285 rows=21 loops=1)
+  Buffers: shared hit=18170
+  InitPlan 1
+    ->  Index Scan using "Lancamento_pkey" on "Lancamento" "Lancamento_1"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.013..0.013 rows=1 loops=1)
+          Index Cond: (id = '3925f4c9890e471ff654c9fc2247bbc5'::text)
+          Buffers: shared hit=4
+  InitPlan 2
+    ->  Index Only Scan using "Lancamento_pkey" on "Lancamento" "Lancamento_2"  (cost=0.41..8.43 rows=1 width=33) (actual time=0.022..0.023 rows=1 loops=1)
+          Index Cond: (id = '3925f4c9890e471ff654c9fc2247bbc5'::text)
+          Heap Fetches: 1
+          Buffers: shared hit=4
+  InitPlan 3
+    ->  Index Scan using "Lancamento_pkey" on "Lancamento" "Lancamento_3"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.008..0.009 rows=1 loops=1)
+          Index Cond: (id = '3925f4c9890e471ff654c9fc2247bbc5'::text)
+          Buffers: shared hit=4
+  ->  Incremental Sort  (cost=0.85..2828.58 rows=6661 width=428) (actual time=8.281..8.282 rows=22 loops=1)
+        Sort Key: "Lancamento".data DESC, "Lancamento".id DESC
+        Presorted Key: "Lancamento".data
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+        Buffers: shared hit=18170
+        ->  Index Scan Backward using "Lancamento_tenantId_data_idx" on "Lancamento"  (cost=0.29..2597.96 rows=6661 width=428) (actual time=8.242..8.259 rows=24 loops=1)
+              Index Cond: ("tenantId" = 'tenant-pag-806-v-1797070001912'::text)
+              Filter: ((status <> ('ANULADO'::cstring)::"StatusLancamento") AND (((data = (InitPlan 1).col1) AND (id <= (InitPlan 2).col1)) OR (data < (InitPlan 3).col1)))
+              Rows Removed by Filter: 18000
+              Buffers: shared hit=18170
+Planning Time: 0.240 ms
+Execution Time: 8.384 ms

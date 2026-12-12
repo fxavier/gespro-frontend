@@ -1,0 +1,33 @@
+-- #806 — vendaService.listar, página funda (dataVenda ASC) (com o tecto na chave de ordenação)
+-- Capturada do serviço real (evento `query` do Prisma) e re-executada pelo pg com os mesmos parâmetros;
+-- test/integration/paginacao-funda-806.test.ts, Postgres 17 efémero (Testcontainers).
+-- Volume: 20000 linhas do tenant (chave em grupos de 3); cursor na posição 18000 (90 %); take 20.
+-- Linhas lidas pelo varrimento: 25; devolvidas: 21; Execution Time: 0.175 ms.
+-- SQL: SELECT "public"."Venda"."id", "public"."Venda"."tenantId", "public"."Venda"."numero", "public"."Venda"."origem"::text, "public"."Venda"."status"::text, "public"."Venda"."clienteId", "public"."Venda"."vendedorId", "public"."Venda"."sessaoPOSId", "public"."Venda"."sessaoCaixaId", "public"."Venda"."faturaId", "public"."Venda"."dataEntregaPrevista", "public"."Venda"."enderecoEntregaId", "public"."Venda"."subtotal", "public"."Venda"."descontoTotal", "public"."Venda"."ivaTotal", "public"."Venda"."total", "public"."Venda"."currency", "public"."Venda"."observacoes", "public"."Venda"."chaveIdempotencia", "public"."Venda"."dataVenda", "public"."Venda"."createdAt", "public"."Venda"."updatedAt" FROM "public"."Venda" WHERE ("public"."Venda"."dataVenda" >= $1 AND "public"."Venda"."tenantId" = $2 AND (("public"."Venda"."dataVenda" = (SELECT "public"."Venda"."dataVenda" FROM "public"."Venda" WHERE ("public"."Venda"."id") = ($3)) AND "public"."Venda"."id" >= (SELECT "public"."Venda"."id" FROM "public"."Venda" WHERE ("public"."Venda"."id") = ($4))) OR ("public"."Venda"."dataVenda" > (SELECT "public"."Venda"."dataVenda" FROM "public"."Venda" WHERE ("public"."Venda"."id") = ($5))))) ORDER BY "public"."Venda"."dataVenda" ASC, "public"."Venda"."id" ASC LIMIT $6 OFFSET $7
+-- Parâmetros: ["2026-03-02T09:40:00.000Z","tenant-pag-806-v-1797069977107","24f7dbb1854bef3b54714151d06a5f7c","24f7dbb1854bef3b54714151d06a5f7c","24f7dbb1854bef3b54714151d06a5f7c","21","1"]
+Limit  (cost=28.40..57.81 rows=21 width=440) (actual time=0.087..0.090 rows=21 loops=1)
+  Buffers: shared hit=40
+  InitPlan 1
+    ->  Index Scan using "Venda_pkey" on "Venda" "Venda_1"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.009..0.010 rows=1 loops=1)
+          Index Cond: (id = '24f7dbb1854bef3b54714151d06a5f7c'::text)
+          Buffers: shared hit=4
+  InitPlan 2
+    ->  Index Only Scan using "Venda_pkey" on "Venda" "Venda_2"  (cost=0.41..8.43 rows=1 width=33) (actual time=0.012..0.012 rows=1 loops=1)
+          Index Cond: (id = '24f7dbb1854bef3b54714151d06a5f7c'::text)
+          Heap Fetches: 1
+          Buffers: shared hit=4
+  InitPlan 3
+    ->  Index Scan using "Venda_pkey" on "Venda" "Venda_3"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.007..0.008 rows=1 loops=1)
+          Index Cond: (id = '24f7dbb1854bef3b54714151d06a5f7c'::text)
+          Buffers: shared hit=4
+  ->  Incremental Sort  (cost=1.71..1046.51 rows=746 width=440) (actual time=0.087..0.088 rows=22 loops=1)
+        Sort Key: "Venda"."dataVenda", "Venda".id
+        Presorted Key: "Venda"."dataVenda"
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 31kB  Peak Memory: 31kB
+        Buffers: shared hit=40
+        ->  Index Scan using "Venda_tenantId_dataVenda_idx" on "Venda"  (cost=0.29..1013.92 rows=746 width=440) (actual time=0.038..0.065 rows=25 loops=1)
+              Index Cond: (("tenantId" = 'tenant-pag-806-v-1797069977107'::text) AND ("dataVenda" >= '2026-03-02 09:40:00'::timestamp without time zone))
+              Filter: ((("dataVenda" = (InitPlan 1).col1) AND (id >= (InitPlan 2).col1)) OR ("dataVenda" > (InitPlan 3).col1))
+              Buffers: shared hit=40
+Planning Time: 0.213 ms
+Execution Time: 0.170 ms
