@@ -5,6 +5,7 @@ import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { getRequestContext } from '@/server/observability/context';
 import { logger } from '@/server/observability/logger';
 import { paginate } from '@/server/db/paginate';
+import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import type {
   CriarContaPGCInput,
   AtualizarContaPGCInput,
@@ -2190,7 +2191,7 @@ export async function gravarFechoPeriodoEmTx(
     where: { id: fecho.periodoId }, // id da leitura trancada, já filtrada por tenant
     data: { estado: 'FECHADO', fechadoEm, fechadoPorId: ctx.userId },
   });
-  await tx.fechoPeriodo.create({
+  const evidencia = await tx.fechoPeriodo.create({
     data: {
       tenantId: ctx.tenantId,
       ...fecho,
@@ -2198,7 +2199,21 @@ export async function gravarFechoPeriodoEmTx(
       fechadoPorId: ctx.userId,
       requestId: getRequestContext()?.requestId ?? null,
     },
+    select: { id: true },
   });
+  // #838 (ADR-0033 §8.1): o acto no trilho, na mesma tx. A fotografia fica só no `FechoPeriodo`.
+  await registarAuditoriaEmTx(
+    tx,
+    {
+      entidade: 'PeriodoContabil',
+      entidadeId: periodo.id,
+      accao: 'UPDATE',
+      operacao: 'FECHAR',
+      antes: { estado: 'ABERTO' },
+      depois: { estado: 'FECHADO', fechadoEm, fechoPeriodoId: evidencia.id },
+    },
+    ctx,
+  );
   return periodo;
 }
 
@@ -2475,7 +2490,7 @@ export async function reabrirPeriodo(
       data: { estado: 'ABERTO', fechadoEm: null, fechadoPorId: null },
     });
 
-    await tx.reaberturaPeriodo.create({
+    const reabertura = await tx.reaberturaPeriodo.create({
       data: {
         tenantId: ctx.tenantId,
         periodoId: periodo.id,
@@ -2484,7 +2499,21 @@ export async function reabrirPeriodo(
         keycloakSub,
         requestId,
       },
+      select: { id: true },
     });
+    // #838 (ADR-0033 §8.1): o acto no trilho, na mesma tx; o motivo fica na `ReaberturaPeriodo`.
+    await registarAuditoriaEmTx(
+      tx,
+      {
+        entidade: 'PeriodoContabil',
+        entidadeId: periodo.id,
+        accao: 'UPDATE',
+        operacao: 'REABRIR',
+        antes: { estado: 'FECHADO' },
+        depois: { estado: 'ABERTO', reaberturaPeriodoId: reabertura.id },
+      },
+      ctx,
+    );
 
     return periodoAberto;
   });
