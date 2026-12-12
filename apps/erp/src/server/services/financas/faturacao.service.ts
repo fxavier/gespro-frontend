@@ -1197,15 +1197,20 @@ function whereFaturas(filtro: CriteriosFaturas, ctx: Ctx): Prisma.FaturaWhereInp
 }
 
 export interface KpisFaturas {
-  /** Σ `total` de todas as facturas (o mesmo universo de `listarFaturas({})`). */
+  /** Σ `total` das facturas faturadas ({@link ESTADOS_FATURA_FATURADA}). */
   totalFaturado: Prisma.Decimal;
   /** Σ `total` das facturas `PAGA`. */
   totalPago: Prisma.Decimal;
-  /** Σ `total` das facturas `EMITIDA`. */
+  /** Σ do valor em dívida (`total − totalPago`) das facturas em {@link ESTADOS_FATURA_EM_DIVIDA}. */
   totalPendente: Prisma.Decimal;
   /** Número de facturas `VENCIDA`. */
   vencidas: number;
 }
+
+/** Estados em que uma factura conta como faturada (#799): nem rascunho nem cancelada. */
+export const ESTADOS_FATURA_FATURADA: readonly StatusFatura[] = ['EMITIDA', 'PARCIALMENTE_PAGA', 'VENCIDA', 'PAGA'];
+/** Estados em que uma factura tem valor em dívida (#799). */
+export const ESTADOS_FATURA_EM_DIVIDA: readonly StatusFatura[] = ['EMITIDA', 'PARCIALMENTE_PAGA', 'VENCIDA'];
 
 /**
  * KPIs da faturação por agregação na base (#705): um `groupBy` por estado, em vez de
@@ -1215,15 +1220,17 @@ export async function kpisFaturas(ctx: Ctx): Promise<KpisFaturas> {
   const grupos = await prisma.fatura.groupBy({
     by: ['status'],
     where: whereFaturas({}, ctx),
-    _sum: { total: true },
+    _sum: { total: true, totalPago: true },
     _count: { _all: true },
   });
   const zero = new Prisma.Decimal(0);
-  const somaDe = (status: StatusFatura) => grupos.find((g) => g.status === status)?._sum.total ?? zero;
+  const somar = (estados: readonly StatusFatura[], valor: (g: (typeof grupos)[number]) => Prisma.Decimal) =>
+    grupos.filter((g) => estados.includes(g.status)).reduce((acc, g) => acc.plus(valor(g)), zero);
+  const total = (g: (typeof grupos)[number]) => new Prisma.Decimal(g._sum.total ?? zero);
   return {
-    totalFaturado: grupos.reduce((acc, g) => acc.plus(g._sum.total ?? zero), zero),
-    totalPago: new Prisma.Decimal(somaDe('PAGA')),
-    totalPendente: new Prisma.Decimal(somaDe('EMITIDA')),
+    totalFaturado: somar(ESTADOS_FATURA_FATURADA, total),
+    totalPago: somar(['PAGA'], total),
+    totalPendente: somar(ESTADOS_FATURA_EM_DIVIDA, (g) => total(g).minus(g._sum.totalPago ?? zero)),
     vencidas: grupos.find((g) => g.status === 'VENCIDA')?._count._all ?? 0,
   };
 }

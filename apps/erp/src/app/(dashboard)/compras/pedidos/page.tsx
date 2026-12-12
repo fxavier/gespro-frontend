@@ -47,15 +47,11 @@ const FILTROS_DEFAULT: FiltroPedidoUrl = {
 
 async function PedidosKpis({ tenantId, userId }: { tenantId: string; userId: string }) {
   const ctx = { tenantId, userId };
-  const { total, porStatus, valorTotal: valorTotalDecimal } = await runWithTenantContext(ctx, () =>
+  const { total, porStatus, emAndamento: emAndamentoCount, valorTotal: valorTotalDecimal } = await runWithTenantContext(ctx, () =>
     comprasService.kpisPedidos(ctx)
   );
 
   const valorTotal = valorTotalDecimal.toNumber();
-  const emAndamentoCount = (['ENVIADO', 'CONFIRMADO', 'EM_TRANSITO', 'RECEBIDO_PARCIAL'] as const).reduce(
-    (soma, status) => soma + (porStatus[status] ?? 0),
-    0,
-  );
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

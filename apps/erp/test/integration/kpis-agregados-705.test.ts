@@ -4,18 +4,24 @@
  *
  * Escrito pelo VERIFICADOR distinto; quem escreve os serviços não o altera (BLOCKER).
  *
- * Contrato verificado (o que as páginas mostravam com `take: 1000`, agora sem tecto):
- *   F  `kpisFaturas`: totalFaturado = Σ total de TODAS as facturas do tenant (qualquer estado);
- *      totalPago = Σ total das PAGA; totalPendente = Σ total das EMITIDA; vencidas = n.º VENCIDA.
+ * Contrato verificado (o que as páginas mostravam com `take: 1000`, agora sem tecto).
+ * O #799 MUDOU as regras de F, PC e CT (a semântica do #705 era a herdada, e estava errada):
+ *   F  `kpisFaturas` (#799): totalFaturado = Σ total das EMITIDA, PARCIALMENTE_PAGA, VENCIDA e PAGA
+ *      (RASCUNHO e CANCELADA não estão faturadas); totalPago = Σ total das PAGA;
+ *      totalPendente = Σ (total − totalPago) das EMITIDA, PARCIALMENTE_PAGA e VENCIDA (o valor em
+ *      dívida, não o total); vencidas = n.º VENCIDA. Um caso por estado em «um estado de cada vez».
  *   CP `kpisContasPagar`: total; vencidas = o MESMO conjunto que `listar({ vencidas: true })`;
  *      liquidadas = n.º PAGA; valorEmDivida = Σ valorRestante de ABERTA/PARCIALMENTE_PAGA/VENCIDA.
- *   PC `kpisPedidos`: contagem por estado + Σ valorTotal.
+ *   PC `kpisPedidos`: contagem por estado + Σ valorTotal + (#799) emAndamento = n.º em ENVIADO,
+ *      CONFIRMADO, EM_TRANSITO e RECEBIDO_PARCIAL — a constante partilhada ESTADOS_PEDIDO_EM_ANDAMENTO.
  *   CO `contarCotacoesPorStatus`: contagem por estado.
  *   FO `kpisFornecedores`: só não arquivados (deletedAt nulo); ativos, preferenciais, Σ totalCompras.
  *   SE `kpisServicos`: total, ativos, disponíveis, Σ totalVendas.
  *   AG `contarAgendamentosPorStatus`: contagem por estado.
- *   CT `kpisContratos(30)`: aExpirar = ATIVO com dataFim ≤ agora + 30 dias (o predicado de
- *      `contratosAExpirar`), PAUSADO nunca, a 60 dias nunca.
+ *   CT `kpisContratos(30)` (#799): aExpirar = ATIVO com dataFim ANTES do fim do dia civil de Maputo
+ *      de hoje + 30 (dataFim < início do dia de hoje em Maputo + 31 dias) — o predicado de
+ *      `contratosAExpirar`. Os ATIVO já expirados entram de propósito (rótulo «A expirar ou
+ *      expirados»); PAUSADO/ENCERRADO/CANCELADO nunca; o 1.º instante do dia 31 nunca.
  * Em todos: um segundo tenant com dados próprios que nunca entram nos números do primeiro.
  * Dinheiro compara-se como texto com 2 casas (Decimal), nunca como float.
  *
@@ -59,6 +65,8 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
   const sufixo = Date.now();
   const A = { tenantId: `tenant-kpi705-a-${sufixo}`, userId: `user-kpi705-a-${sufixo}` };
   const B = { tenantId: `tenant-kpi705-b-${sufixo}`, userId: `user-kpi705-b-${sufixo}` };
+  /** #799: tenant dos casos «um estado de cada vez» e da fronteira do dia de Maputo. */
+  const C = { tenantId: `tenant-kpi705-c-${sufixo}`, userId: `user-kpi705-c-${sufixo}` };
   const fornecedorDe: Record<string, string> = {};
 
   const em = (ctx: typeof A, fn: () => Promise<any>): Promise<any> => runCtx(ctx, fn);
@@ -84,7 +92,13 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
         baseIva: mt(subC),
         ivaTotal: mt(totalC - subC),
         total: mt(totalC),
-        totalPago: estado === 'PAGA' ? mt(totalC) : '0',
+        // #799: PARCIALMENTE_PAGA e parte das VENCIDA com pagamento parcial — o pendente é o que falta.
+        totalPago:
+          estado === 'PAGA'
+            ? mt(totalC)
+            : estado === 'PARCIALMENTE_PAGA' || (estado === 'VENCIDA' && i % 2 === 0)
+              ? mt(Math.floor(totalC / 3))
+              : '0',
         status: estado,
         dataEmissao: new Date(Date.now() - (i % 400) * DIA),
         dataVencimento: new Date(Date.now() + ((i % 60) - 30) * DIA),
@@ -233,7 +247,7 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
     ({ servicoService: servicos } = (await import('@/server/services/compras/servico.service')) as any);
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
 
-    for (const [ctx, slug] of [[A, `kpi705-a-${sufixo}`], [B, `kpi705-b-${sufixo}`]] as const) {
+    for (const [ctx, slug] of [[A, `kpi705-a-${sufixo}`], [B, `kpi705-b-${sufixo}`], [C, `kpi705-c-${sufixo}`]] as const) {
       await db.tenant.create({ data: { id: ctx.tenantId, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
       await db.user.create({
         data: { id: ctx.userId, tenantId: ctx.tenantId, email: `${ctx.userId}@test.mz`, nome: 'Gestor', keycloakSub: `kc-${ctx.userId}` },
@@ -260,25 +274,36 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
         tenantId,
       );
       const [tudo] = await q(
-        `SELECT COUNT(*)::int AS n, COALESCE(SUM(total), 0)::text AS soma FROM "Fatura" WHERE "tenantId" = $1`,
+        `SELECT COUNT(*)::int AS n,
+                COALESCE(SUM(total) FILTER (WHERE status::text IN ('EMITIDA','PARCIALMENTE_PAGA','VENCIDA','PAGA')), 0)::text AS faturado,
+                COALESCE(SUM(total - "totalPago") FILTER (WHERE status::text IN ('EMITIDA','PARCIALMENTE_PAGA','VENCIDA')), 0)::text AS pendente
+           FROM "Fatura" WHERE "tenantId" = $1`,
         tenantId,
       );
       const por = (s: string) => grupos.find((g) => g.status === s);
       return {
         n: tudo.n as number,
         estados: grupos.length,
-        totalFaturado: txt(tudo.soma),
+        totalFaturado: txt(tudo.faturado),
         totalPago: txt(por('PAGA')?.soma),
-        totalPendente: txt(por('EMITIDA')?.soma),
+        totalPendente: txt(tudo.pendente),
         vencidas: (por('VENCIDA')?.n ?? 0) as number,
       };
     }
 
-    it('o tenant A tem mais de 1000 facturas, em todos os estados', async () => {
+    it('o tenant A tem mais de 1000 facturas, em todos os estados, com pagamentos parciais', async () => {
       const e = await esperadoSql(A.tenantId);
       expect(e.n).toBe(N_FATURAS_A);
       expect(e.n).toBeGreaterThan(1000);
       expect(e.estados).toBe(ESTADOS_FATURA.length);
+      const [p] = await q(
+        `SELECT COUNT(*) FILTER (WHERE status = 'PARCIALMENTE_PAGA' AND "totalPago" > 0)::int AS parciais,
+                COUNT(*) FILTER (WHERE status = 'VENCIDA' AND "totalPago" > 0)::int AS vencidas_com_pago
+           FROM "Fatura" WHERE "tenantId" = $1`,
+        A.tenantId,
+      );
+      expect(p.parciais).toBeGreaterThan(0);
+      expect(p.vencidas_com_pago).toBeGreaterThan(0);
     });
 
     it('tenant A: os quatro KPIs batem com SUM/COUNT em SQL (Decimal, ao cêntimo)', async () => {
@@ -326,12 +351,53 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
 
     it('o KPI usa `total`, não `subtotal` (os dois diferem nos dados)', async () => {
       const [s] = await q(
-        `SELECT SUM(subtotal)::text AS sub, SUM(total)::text AS tot FROM "Fatura" WHERE "tenantId" = $1`,
+        `SELECT SUM(subtotal)::text AS sub, SUM(total)::text AS tot FROM "Fatura"
+          WHERE "tenantId" = $1 AND status::text IN ('EMITIDA','PARCIALMENTE_PAGA','VENCIDA','PAGA')`,
         A.tenantId,
       );
       expect(txt(s.sub)).not.toBe(txt(s.tot));
       const k = await em(A, () => fat.kpisFaturas(A));
       expect(txt(k.totalFaturado)).toBe(txt(s.tot));
+    });
+
+    // #799 — um estado de cada vez: o tenant C tem UMA factura (1 000,00 MT) cujo estado e
+    // totalPago se mudam caso a caso; os números esperados estão escritos à mão.
+    describe('#799 — um estado de cada vez (tenant C, uma factura de 1000,00)', () => {
+      let faturaId: string;
+      beforeAll(async () => {
+        const serie = await db.serieDocumento.findFirst({ where: { tenantId: C.tenantId, tipo: 'FATURA' } });
+        const f = await db.fatura.create({
+          data: {
+            tenantId: C.tenantId, serieDocumentoId: serie.id, numero: `KPI799/C/000001`, clienteId: 'cli-c',
+            subtotal: '862.07', baseIva: '862.07', ivaTotal: '137.93', total: '1000.00', totalPago: '0',
+            status: 'RASCUNHO', dataEmissao: new Date(), dataVencimento: new Date(Date.now() + 30 * DIA),
+            emitidoPorId: C.userId,
+          },
+        });
+        faturaId = f.id;
+      });
+
+      const casos: Array<{ status: (typeof ESTADOS_FATURA)[number]; pago: string; faturado: string; pendente: string; totalPago: string; vencidas: number }> = [
+        { status: 'RASCUNHO', pago: '0', faturado: '0.00', pendente: '0.00', totalPago: '0.00', vencidas: 0 },
+        { status: 'EMITIDA', pago: '0', faturado: '1000.00', pendente: '1000.00', totalPago: '0.00', vencidas: 0 },
+        { status: 'PARCIALMENTE_PAGA', pago: '350.25', faturado: '1000.00', pendente: '649.75', totalPago: '0.00', vencidas: 0 },
+        { status: 'VENCIDA', pago: '0', faturado: '1000.00', pendente: '1000.00', totalPago: '0.00', vencidas: 1 },
+        { status: 'VENCIDA', pago: '400.00', faturado: '1000.00', pendente: '600.00', totalPago: '0.00', vencidas: 1 },
+        { status: 'PAGA', pago: '1000.00', faturado: '1000.00', pendente: '0.00', totalPago: '1000.00', vencidas: 0 },
+        { status: 'CANCELADA', pago: '0', faturado: '0.00', pendente: '0.00', totalPago: '0.00', vencidas: 0 },
+      ];
+      for (const c of casos) {
+        it(`${c.status} (pago ${c.pago}): faturado ${c.faturado}, pendente ${c.pendente}`, async () => {
+          await db.fatura.update({ where: { id: faturaId }, data: { status: c.status, totalPago: c.pago } });
+          const k = await em(C, () => fat.kpisFaturas(C));
+          expect({
+            totalFaturado: txt(k.totalFaturado),
+            totalPendente: txt(k.totalPendente),
+            totalPago: txt(k.totalPago),
+            vencidas: k.vencidas,
+          }).toEqual({ totalFaturado: c.faturado, totalPendente: c.pendente, totalPago: c.totalPago, vencidas: c.vencidas });
+        });
+      }
     });
   });
 
@@ -396,13 +462,67 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
         const k = await em(ctx, () => compras.kpisPedidos(ctx));
         const e = await contagemSql('PedidoCompra', ctx.tenantId, 'valorTotal');
         expect(e.total).toBeGreaterThan(0);
-        expect({ total: k.total, porStatus: k.porStatus, valorTotal: txt(k.valorTotal) }).toEqual({
+        const [and] = await q(
+          `SELECT COUNT(*)::int AS n FROM "PedidoCompra" WHERE "tenantId" = $1
+              AND status::text IN ('ENVIADO','CONFIRMADO','EM_TRANSITO','RECEBIDO_PARCIAL')`,
+          ctx.tenantId,
+        );
+        expect(and.n).toBe(5); // ENVIADO ×2, CONFIRMADO, EM_TRANSITO, RECEBIDO_PARCIAL (A e B)
+        expect({ total: k.total, porStatus: k.porStatus, valorTotal: txt(k.valorTotal), emAndamento: k.emAndamento }).toEqual({
           total: e.total,
           porStatus: e.porStatus,
           valorTotal: txt(e.soma),
+          emAndamento: and.n,
         });
       });
     }
+
+    it('#799: ESTADOS_PEDIDO_EM_ANDAMENTO é a constante partilhada, com os quatro estados', async () => {
+      const mod = (await import('@/server/services/compras/compras.service.interface')) as any;
+      expect([...(mod.ESTADOS_PEDIDO_EM_ANDAMENTO ?? [])].sort()).toEqual(
+        ['CONFIRMADO', 'EM_TRANSITO', 'ENVIADO', 'RECEBIDO_PARCIAL'],
+      );
+    });
+
+    // #799 — um estado de cada vez: o tenant C tem UM pedido cujo estado se muda caso a caso.
+    describe('#799 — emAndamento, um estado de cada vez (tenant C)', () => {
+      let pedidoId: string;
+      beforeAll(async () => {
+        const forn = await db.fornecedor.create({
+          data: {
+            tenantId: C.tenantId, codigo: 'FOR-C-0', nome: 'Fornecedor C', tipo: 'PESSOA_JURIDICA',
+            nuit: '499000001', email: `fc-${sufixo}@test.mz`, status: 'ATIVO', classificacao: 'REGULAR',
+          },
+        });
+        const p = await db.pedidoCompra.create({
+          data: {
+            tenantId: C.tenantId, numero: 'PC799-C-0', data: new Date(), fornecedorId: forn.id, status: 'RASCUNHO',
+            valorSubtotal: '100', valorTotal: '116', condicoesPagamento: '30 dias', prazoEntregaDias: 10,
+            dataEntregaPrevista: new Date(Date.now() + 10 * DIA), enderecoEntrega: 'Maputo',
+          },
+        });
+        pedidoId = p.id;
+      });
+
+      const casos: Array<[string, number]> = [
+        ['RASCUNHO', 0],
+        ['ENVIADO', 1],
+        ['CONFIRMADO', 1],
+        ['EM_TRANSITO', 1],
+        ['RECEBIDO_PARCIAL', 1],
+        ['RECEBIDO_TOTAL', 0],
+        ['FECHADO_EM_FALTA', 0],
+        ['CANCELADO', 0],
+      ];
+      for (const [status, esperado] of casos) {
+        it(`${status} → emAndamento ${esperado}`, async () => {
+          await db.pedidoCompra.update({ where: { id: pedidoId }, data: { status } });
+          const k = await em(C, () => compras.kpisPedidos(C));
+          expect(k.total).toBe(1);
+          expect(k.emAndamento).toBe(esperado);
+        });
+      }
+    });
   });
 
   describe('contarCotacoesPorStatus', () => {
@@ -481,14 +601,15 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
 
   describe('kpisContratos(30)', () => {
     for (const [rotulo, ctx, aExpirar] of [['A', A, 2], ['B', B, 1]] as const) {
-      it(`tenant ${rotulo}: aExpirar só ATIVO até +30 dias (inclui já passados), = contratosAExpirar = SQL`, async () => {
+      it(`tenant ${rotulo}: aExpirar só ATIVO até ao fim do dia +30 de Maputo (inclui já expirados), = contratosAExpirar = SQL`, async () => {
         const k = await em(ctx, () => servicos.kpisContratos(30, ctx));
         const [e] = await q(
           `SELECT COUNT(*)::int AS total,
                   COUNT(*) FILTER (WHERE status = 'ATIVO')::int AS ativos,
                   COUNT(*) FILTER (WHERE status = 'PAUSADO')::int AS pausados,
                   COUNT(*) FILTER (WHERE status = 'ATIVO'
-                    AND "dataFim" <= (now() AT TIME ZONE 'UTC') + interval '30 days')::int AS "aExpirar"
+                    AND "dataFim" < (((date_trunc('day', now() AT TIME ZONE 'Africa/Maputo') + interval '31 days')
+                                      AT TIME ZONE 'Africa/Maputo') AT TIME ZONE 'UTC'))::int AS "aExpirar"
              FROM "ContratoServico" WHERE "tenantId" = $1`,
           ctx.tenantId,
         );
@@ -498,5 +619,45 @@ describe.skipIf(skip)('#705 — KPIs por agregação batem com SQL (DB efémera)
         expect(k).toEqual({ total: e.total, ativos: e.ativos, pausados: e.pausados, aExpirar: e.aExpirar });
       });
     }
+
+    // #799 — fronteira do dia civil de Maputo (UTC+2, sem hora de verão). O início do dia de hoje
+    // em Maputo calcula-se aqui por Intl, independente do serviço.
+    describe('#799 — fronteira do dia civil de Maputo (tenant C)', () => {
+      const HORA = 3_600_000;
+      let inicioHoje: number;
+      const contratosC: Array<{ codigo: string; status: string; fim: () => number; entra: boolean }> = [
+        { codigo: 'CT799-ULTIMO-DIA-23H', status: 'ATIVO', fim: () => inicioHoje + 30 * DIA + 23 * HORA, entra: true },
+        { codigo: 'CT799-ULTIMO-MS', status: 'ATIVO', fim: () => inicioHoje + 31 * DIA - 1, entra: true },
+        { codigo: 'CT799-DIA-SEGUINTE-0H', status: 'ATIVO', fim: () => inicioHoje + 31 * DIA, entra: false },
+        { codigo: 'CT799-EXPIRADO', status: 'ATIVO', fim: () => inicioHoje - 5 * DIA, entra: true },
+        { codigo: 'CT799-PAUSADO', status: 'PAUSADO', fim: () => inicioHoje + 10 * DIA, entra: false },
+        { codigo: 'CT799-PAUSADO-EXPIRADO', status: 'PAUSADO', fim: () => inicioHoje - 5 * DIA, entra: false },
+        { codigo: 'CT799-ENCERRADO', status: 'ENCERRADO', fim: () => inicioHoje + 10 * DIA, entra: false },
+        { codigo: 'CT799-CANCELADO', status: 'CANCELADO', fim: () => inicioHoje + 10 * DIA, entra: false },
+      ];
+
+      beforeAll(async () => {
+        const [a, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo', year: 'numeric', month: '2-digit', day: '2-digit' })
+          .format(new Date())
+          .split('-')
+          .map(Number);
+        inicioHoje = Date.UTC(a, m - 1, d) - 2 * HORA; // 00:00 de Maputo = 22:00 UTC da véspera
+        await db.contratoServico.createMany({
+          data: contratosC.map((c) => ({
+            tenantId: C.tenantId, codigo: c.codigo, clienteId: 'cli', clienteNome: 'Cliente',
+            dataInicio: new Date(inicioHoje - 300 * DIA), dataFim: new Date(c.fim()), valorMensal: '5000', status: c.status,
+          })),
+        });
+      });
+
+      it('23:00 e 23:59:59.999 de Maputo do dia +30 entram; 00:00 do dia +31 não; ATIVO expirado entra; não-ATIVO nunca', async () => {
+        const esperados = contratosC.filter((c) => c.entra).map((c) => c.codigo).sort();
+        const lista = await em(C, () => servicos.contratosAExpirar(30, C));
+        expect(lista.map((c: { codigo: string }) => c.codigo).sort()).toEqual(esperados);
+        const k = await em(C, () => servicos.kpisContratos(30, C));
+        expect(k.aExpirar).toBe(esperados.length);
+        expect(k.aExpirar).toBe(3);
+      });
+    });
   });
 });

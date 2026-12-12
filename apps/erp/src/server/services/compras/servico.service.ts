@@ -25,6 +25,7 @@ import type {
 } from './servico.service.interface';
 import type { ContagemPorStatus } from './compras.service.interface';
 import { TRANSICOES_AGENDAMENTO } from './servico.service.interface';
+import { inicioDoDiaCivilMaputo } from '@/lib/periodo-fiscal';
 import type {
   CreateCategoriaServicoInput,
   CreateServicoInput,
@@ -103,14 +104,15 @@ type CriteriosContrato = Partial<Pick<z.infer<typeof FilterContratoServicoSchema
 
 /**
  * `where` dos contratos. `expirandoEm` (dias) é o predicado de `contratosAExpirar`: contrato
- * ATIVO com `dataFim` até hoje + N dias (inclui os que já passaram a data e continuam ATIVO).
+ * ATIVO com `dataFim` até ao fim do dia civil de Maputo de hoje + N dias — inclui, de propósito,
+ * os que já passaram a data e continuam ATIVO (o ecrã chama-lhes «a expirar ou expirados», #799).
  */
 function whereContratos({ status, expirandoEm }: CriteriosContrato, ctx: Ctx): Prisma.ContratoServicoWhereInput {
   return {
     tenantId: ctx.tenantId,
     ...(status ? { status } : {}),
     ...(typeof expirandoEm === 'number'
-      ? { status: 'ATIVO', dataFim: { lte: new Date(Date.now() + expirandoEm * 86_400_000) } }
+      ? { status: 'ATIVO', dataFim: { lt: new Date(inicioDoDiaCivilMaputo().getTime() + (expirandoEm + 1) * 86_400_000) } }
       : {}),
   };
 }

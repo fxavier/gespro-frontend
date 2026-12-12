@@ -41,7 +41,17 @@ export interface ContagemPorStatus<S extends string> {
 /** #705: KPIs dos pedidos de compra — contagens por estado e Σ `valorTotal`. */
 export interface KpisPedidosCompra extends ContagemPorStatus<StatusPedidoCompra> {
   valorTotal: Prisma.Decimal;
+  /** Pedidos em {@link ESTADOS_PEDIDO_EM_ANDAMENTO} (#799). */
+  emAndamento: number;
 }
+
+/** Pedido enviado ao fornecedor e ainda não recebido por inteiro (#799): o «em andamento» de todos os ecrãs. */
+export const ESTADOS_PEDIDO_EM_ANDAMENTO: readonly StatusPedidoCompra[] = [
+  'ENVIADO',
+  'CONFIRMADO',
+  'EM_TRANSITO',
+  'RECEBIDO_PARCIAL',
+];
 
 // Assegura que o tipo é importado (usado nos contratos transaccionais internos)
 export type { EntradaStockInput, TipoSerieDocumento, TxClient };
