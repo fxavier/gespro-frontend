@@ -28,10 +28,7 @@ async function ComprasKpis({ tenantId, userId }: { tenantId: string; userId: str
 
   // `pendentes` de contarRequisicoesPorStatus = PENDENTE + EM_APROVACAO.
   const requisicoesAbertas = requisicoes.pendentes;
-  const pedidosEmAndamento = (['ENVIADO', 'CONFIRMADO', 'EM_TRANSITO'] as const).reduce(
-    (soma, status) => soma + (pedidos.porStatus[status] ?? 0),
-    0,
-  );
+  const pedidosEmAndamento = pedidos.emAndamento;
   const fornecedoresAtivos = fornecedores.ativos;
 
   return (

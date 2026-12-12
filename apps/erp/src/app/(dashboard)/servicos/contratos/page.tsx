@@ -60,7 +60,7 @@ async function ContratosKpis({ tenantId, userId }: { tenantId: string; userId: s
         icon={<Clock className="h-5 w-5" />}
       />
       <KpiCard
-        title="A expirar (30 dias)"
+        title="A expirar ou expirados (30 dias)"
         value={String(kpis.aExpirar)}
         icon={<AlertCircle className="h-5 w-5" />}
       />

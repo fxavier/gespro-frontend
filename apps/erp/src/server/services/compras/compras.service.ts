@@ -33,6 +33,7 @@ import {
   TRANSICOES_REQUISICAO,
   TRANSICOES_COTACAO,
   TRANSICOES_PEDIDO_COMPRA,
+  ESTADOS_PEDIDO_EM_ANDAMENTO,
 } from './compras.service.interface';
 import type {
   CreateRequisicaoCompraInput,
@@ -1273,7 +1274,8 @@ export const comprasService: IComprasService = {
       total += g._count._all;
       valorTotal = valorTotal.plus(g._sum.valorTotal ?? 0);
     }
-    return { total, porStatus, valorTotal };
+    const emAndamento = ESTADOS_PEDIDO_EM_ANDAMENTO.reduce((soma, s) => soma + (porStatus[s] ?? 0), 0);
+    return { total, porStatus, valorTotal, emAndamento };
   },
 
   // ---- Recebimento de Mercadoria ----
