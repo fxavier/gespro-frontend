@@ -1123,45 +1123,54 @@ export class SessaoPOSService implements ISessaoPOSService {
     await exigirPeriodoAbertoEm(new Date(), ctx);
     await exigirSessaoCaixaAbertaDoUtilizador(input.sessaoCaixaId, ctx);
 
-    // Sessões POS ABERTAS cuja caixa já não está ABERTA são órfãs (nenhuma venda
-    // passaria: SESSAO_CAIXA_FECHADA). Fecham-se aqui para o vendedor poder recomeçar.
-    const abertas = await prisma.sessaoPOS.findMany({
-      where: { tenantId: ctx.tenantId, vendedorId: ctx.userId, status: 'ABERTA' },
-    });
-    const caixasAbertas = await this.caixasAbertas(abertas.map((s) => s.sessaoCaixaId), ctx);
-    const orfas = abertas.filter((s) => !caixasAbertas.has(s.sessaoCaixaId));
-    if (orfas.length > 0) {
-      await prisma.sessaoPOS.updateMany({
-        where: { tenantId: ctx.tenantId, id: { in: orfas.map((s) => s.id) }, status: 'ABERTA' },
-        data: { status: 'FECHADA', fechadoEm: new Date() },
+    // #788: verificar «já há sessão aberta» e criar na mesma tx, serializado por vendedor — um
+    // duplo clique abria duas SessaoPOS ABERTA. Advisory e não `FOR UPDATE` na SessaoCaixa: a
+    // regra é por vendedor e terminal (não há linha única a trancar), e a advisory não entra na
+    // ordem de trancas de linha (`SessaoPOS → SessaoCaixa`).
+    return prisma.$transaction(async (tx) => {
+      const chave = `sessao-pos:${ctx.tenantId}:${ctx.userId}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${chave}::text))`;
+
+      // Sessões POS ABERTAS cuja caixa já não está ABERTA são órfãs (nenhuma venda
+      // passaria: SESSAO_CAIXA_FECHADA). Fecham-se aqui para o vendedor poder recomeçar.
+      const abertas = await tx.sessaoPOS.findMany({
+        where: { tenantId: ctx.tenantId, vendedorId: ctx.userId, status: 'ABERTA' },
       });
-    }
-    // #267: uma SessaoPOS ABERTA por terminal (o do caixa pedido); sem terminal, conta como um posto só.
-    const terminalPedido = (await this.caixasAbertas([input.sessaoCaixaId], ctx)).get(input.sessaoCaixaId) ?? null;
-    const sessaoExistente = abertas.find(
-      (s) => caixasAbertas.has(s.sessaoCaixaId) && caixasAbertas.get(s.sessaoCaixaId) === terminalPedido,
-    );
-
-    if (sessaoExistente) {
-      throw new BusinessRuleError(
-        'SESSAO_JA_ABERTA',
-        `Já existe uma sessão POS aberta (${sessaoExistente.id}) para este vendedor neste terminal`,
+      const caixasAbertas = await this.caixasAbertas(abertas.map((s) => s.sessaoCaixaId), ctx, tx);
+      const orfas = abertas.filter((s) => !caixasAbertas.has(s.sessaoCaixaId));
+      if (orfas.length > 0) {
+        await tx.sessaoPOS.updateMany({
+          where: { tenantId: ctx.tenantId, id: { in: orfas.map((s) => s.id) }, status: 'ABERTA' },
+          data: { status: 'FECHADA', fechadoEm: new Date() },
+        });
+      }
+      // #267: uma SessaoPOS ABERTA por terminal (o do caixa pedido); sem terminal, conta como um posto só.
+      const terminalPedido = (await this.caixasAbertas([input.sessaoCaixaId], ctx, tx)).get(input.sessaoCaixaId) ?? null;
+      const sessaoExistente = abertas.find(
+        (s) => caixasAbertas.has(s.sessaoCaixaId) && caixasAbertas.get(s.sessaoCaixaId) === terminalPedido,
       );
-    }
 
-    const nova = await prisma.sessaoPOS.create({
-      data: {
-        tenantId: ctx.tenantId,
-        vendedorId: ctx.userId,
-        sessaoCaixaId: input.sessaoCaixaId,
-        status: 'ABERTA',
-        abertoEm: new Date(),
-        totalVendas: new Prisma.Decimal(0),
-        numeroPedidos: 0,
-      },
+      if (sessaoExistente) {
+        throw new BusinessRuleError(
+          'SESSAO_JA_ABERTA',
+          `Já existe uma sessão POS aberta (${sessaoExistente.id}) para este vendedor neste terminal`,
+        );
+      }
+
+      const nova = await tx.sessaoPOS.create({
+        data: {
+          tenantId: ctx.tenantId,
+          vendedorId: ctx.userId,
+          sessaoCaixaId: input.sessaoCaixaId,
+          status: 'ABERTA',
+          abertoEm: new Date(),
+          totalVendas: new Prisma.Decimal(0),
+          numeroPedidos: 0,
+        },
+      });
+
+      return mapSessaoPOSRow(nova);
     });
-
-    return mapSessaoPOSRow(nova);
   }
 
   async fechar(input: FecharSessaoPOSInput, ctx: Ctx): Promise<SessaoPOSRow> {
@@ -1244,9 +1253,9 @@ export class SessaoPOSService implements ISessaoPOSService {
   }
 
   /** Sessões de caixa (de entre `ids`) ainda ABERTAS → terminal de cada uma — leitura cross-domínio estreita. */
-  private async caixasAbertas(ids: string[], ctx: Ctx): Promise<Map<string, string | null>> {
+  private async caixasAbertas(ids: string[], ctx: Ctx, db: TxClient = prisma): Promise<Map<string, string | null>> {
     if (ids.length === 0) return new Map();
-    const caixas = await prisma.sessaoCaixa.findMany({
+    const caixas = await db.sessaoCaixa.findMany({
       where: { tenantId: ctx.tenantId, id: { in: ids }, status: 'ABERTA' },
       select: { id: true, terminalId: true },
     });
