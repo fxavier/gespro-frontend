@@ -1,5 +1,6 @@
 import 'server-only';
 import { Prisma, type AcaoAuditoriaPlataforma } from '@prisma/client';
+import { violaUnicidade } from '@/server/db/unicidade';
 import { prisma, prismaBase } from '@/server/db/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { NotFoundError, BusinessRuleError } from '@/lib/errors';
@@ -329,7 +330,8 @@ export const tenantAdminService: ITenantAdminService = {
       );
     } catch (e) {
       // Corrida com outro tenant a gravar o mesmo NUIT entre a verificação e a escrita.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw nuitDuplicado();
+      // #847: só o `Tenant.nuit`; a corrida na criação da `ConfiguracaoFiscal` (tenantId) propaga.
+      if (violaUnicidade(e, 'nuit')) throw nuitDuplicado();
       throw e;
     }
 

@@ -1,6 +1,7 @@
 import 'server-only';
 import type Stripe from 'stripe';
 import type { Prisma } from '@prisma/client';
+import { violaUnicidade } from '@/server/db/unicidade';
 import { prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { logger } from '@/server/observability/logger';
@@ -780,8 +781,10 @@ export async function processarEventoWebhook(evento: Stripe.Event): Promise<Resu
     await despacharNotificacoes(pendentes);
     return resultado;
   } catch (e) {
-    // Corrida entre duas entregas do MESMO evento: a perdedora vê P2002.
-    if ((e as { code?: string })?.code === 'P2002') {
+    // Corrida entre duas entregas do MESMO evento: a perdedora vê P2002 na chave de idempotência.
+    // Outro P2002 (#847: `stripeCustomerId`/`stripeSubscriptionId` de outra Assinatura) propaga — o
+    // webhook responde erro e a Stripe repete, em vez de o evento se perder como «duplicado».
+    if (violaUnicidade(e, 'stripeEventId')) {
       return {
         duplicado: true,
         tipo: evento.type,

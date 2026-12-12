@@ -6,6 +6,7 @@
 import 'server-only';
 
 import { Prisma } from '@prisma/client';
+import { violaUnicidade } from '@/server/db/unicidade';
 import { prisma } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
@@ -410,8 +411,12 @@ async function guardarCircuito<T>(
     });
   } catch (e) {
     // Dois nomes iguais em simultâneo: o segundo cai no @@unique([tenantId, nome]).
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+    if (violaUnicidade(e, 'nome')) {
       throw new BusinessRuleError('WORKFLOW_DUPLICADO', `Workflow "${input.nome}" já existe`);
+    }
+    // #847: o mesmo utilizador duas vezes num nível cai no @@unique([nivelAprovacaoId, usuarioId]).
+    if (violaUnicidade(e, 'usuarioId')) {
+      throw new BusinessRuleError('APROVADOR_DUPLICADO', 'O mesmo aprovador aparece mais de uma vez no mesmo nível');
     }
     throw e;
   }
