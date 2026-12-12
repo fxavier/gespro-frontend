@@ -506,6 +506,7 @@ const APROVADO: Record<string, string> = {
   'vendas:suspenderSessaoPOS': 'pos:operar',
   'vendas:retomarSessaoPOS': 'pos:operar',
   'vendas:procurarVendedores': 'vendas:vendedores:ver',
+  'vendas:procurarCategoriasProduto': 'produtos:ver', // #861: categoria da regra POR_CATEGORIA
   'vendas:procurarProdutos': 'produtos:ver',
   'vendas:procurarProdutosPOS': 'pos:operar',
   'vendas:procurarVendas': 'vendas:ver',
