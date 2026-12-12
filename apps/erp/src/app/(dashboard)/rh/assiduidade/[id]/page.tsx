@@ -10,6 +10,7 @@ import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { AssiduidadeService } from '@/server/services/pessoas-projetos/rh.service';
 import { Button } from '@/components/ui/button';
 import { PageHeader, StatusBadge, DetailShell } from '@/components/patterns';
+import { formatarData, formatarHora } from '@/lib/format-date';
 
 const TIPO_LABEL: Record<string, string> = {
   NORMAL: 'Normal',
@@ -42,10 +43,9 @@ export default async function AssiduidadeDetalhePage({ params }: Props) {
 
   if (!registo) notFound();
 
-  const fmtDate = (d: Date) =>
-    d.toLocaleDateString('pt-MZ', { day: '2-digit', month: 'long', year: 'numeric' });
-  const fmtTime = (d: Date) =>
-    d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+  // #822: fuso fixo (Africa/Maputo) — o servidor corre em UTC.
+  const fmtDate = (d: Date) => formatarData(d);
+  const fmtTime = (d: Date) => formatarHora(d);
 
   const metadata = [
     {

@@ -3,11 +3,13 @@
  * onboarding) para os serviços, com os números fixados sobre um conjunto de dados conhecido.
  *
  * O PR é um MOVIMENTO: os números são os que as consultas de `origin/main` davam, incluindo as
- * divergências já conhecidas, que ficam aqui como estão e se decidem na #822:
- *   - `kpisPainelRh.inactivos` conta tudo o que não é ACTIVO (férias e afastados incluídos);
- *   - `kpisPainelRh` exclui os colaboradores apagados só por via da extensão de tenant;
- *   - `kpisCustos.totalOrdens` («Ordens Activas») conta as CONCLUIDA.
- * Quem resolver a #822 muda estes números de propósito.
+ * divergências já conhecidas, que se decidiram na #822 e aqui ficam com a regra decidida:
+ *   - `kpisPainelRh.inactivos` conta só INACTIVO (férias e afastados de fora), como
+ *     `ColaboradorService.contar` (ponto 1);
+ *   - `kpisPainelRh` exclui os colaboradores apagados com `deletedAt: null` explícito (ponto 2);
+ *   - `kpisCustos.totalOrdens` («Ordens Activas») exclui CONCLUIDA e CANCELADA, como
+ *     `/producao/planeamento` (ponto 3); o custo agregado continua a excluir só as CANCELADA.
+ * Os oráculos próprios da #822 vivem em `kpis-divergentes-822.test.ts`.
  *
  * As leituras correm dentro de `runWithTenantContext`, como nas páginas. Um segundo tenant com
  * dados iguais prova o isolamento: qualquer fuga duplica os números.
@@ -215,9 +217,11 @@ describe.skipIf(skip)('Leituras movidas das páginas para os serviços (#746) �
     }
   }, 120_000);
 
-  it('kpisCustos: tudo menos as canceladas — CONCLUIDA incluída (#822, ponto 3)', async () => {
+  it('kpisCustos: «Total Ordens Activas» exclui CONCLUIDA e CANCELADA, como /producao/planeamento (#822, ponto 3); o custo agregado só exclui as canceladas', async () => {
     const r = await ler(producao.kpisCustos);
-    expect(r.totalOrdens).toBe(9);
+    // 10 ordens − 2 CONCLUIDA − 1 CANCELADA.
+    expect(r.totalOrdens).toBe(7);
+    // Soma de todas menos a CANCELADA (40000): 100,10 + 200,20 + 50 + 25,50 + 4,20 + 0 + 10 + 1000 + 2000.
     expect(r.custosAgregados._sum.custoEstimado?.toFixed(2)).toBe('3390.00');
   });
 
@@ -229,11 +233,11 @@ describe.skipIf(skip)('Leituras movidas das páginas para os serviços (#746) �
     expect(await ler(producao.kpisQualidade)).toEqual({ concluidas: 2, emProducao: 3, totalOrdens: 9 });
   });
 
-  it('kpisPainelRh: «inactivos» = não-ACTIVO (#822, ponto 1); apagados fora pela extensão (#822, ponto 2)', async () => {
+  it('kpisPainelRh: «inactivos» = só INACTIVO, como ColaboradorService.contar (#822, ponto 1) — FERIAS e AFASTADO não contam; apagados fora (#822, ponto 2)', async () => {
     expect(await ler(rh.kpisPainelRh)).toEqual({
       totalColaboradores: 7,
       activos: 4,
-      inactivos: 3,
+      inactivos: 1,
       feriasPendentes: 2,
       avaliacoesPendentes: 1,
       ausenciasHoje: 3,

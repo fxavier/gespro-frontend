@@ -1121,11 +1121,11 @@ export async function obterCentroTrabalho(id: string, ctx: Ctx) {
   return prisma.centroTrabalho.findFirst({ where: { id, tenantId } });
 }
 
-/** `/producao/custos` — KPIs. */
+/** `/producao/custos` — KPIs. «Ordens activas» exclui CONCLUIDA e CANCELADA, como `/producao/planeamento` (#822). */
 export async function kpisCustos(ctx: Ctx) {
   const { tenantId } = ctx;
   const [totalOrdens, custosAgregados] = await Promise.all([
-    prisma.ordemProducao.count({ where: { tenantId, status: { notIn: ['CANCELADA'] } } }),
+    prisma.ordemProducao.count({ where: { tenantId, status: { notIn: ['CONCLUIDA', 'CANCELADA'] } } }),
     prisma.ordemProducao.aggregate({
       where: { tenantId, status: { notIn: ['CANCELADA'] } },
       _sum: { custoEstimado: true },
