@@ -9,13 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import { seedRbac } from '../rbac';
-import {
-  bootstrapPlanoContas,
-  bootstrapDiarios,
-  bootstrapSeriesDocumento,
-  bootstrapContasNaturezaNotaDebito,
-  semearRubricasFluxo,
-} from '../../../src/server/provisioning/tenant-bootstrap';
+import { bootstrapContabilidade } from '../../../src/server/provisioning/tenant-bootstrap';
 import { cuidLike, chave } from './id';
 
 export interface TenantBase {
@@ -123,17 +117,14 @@ export async function seedTenantBase(
     });
   }
 
-  // ── PGC-NIRF completo + diários + séries (bootstrap partilhado, spec 19) ──
-  // Os fluxos reais (emitirFatura → lançamento na conta 411, payroll → diário
-  // SALARIOS…) esperam o plano oficial — sem ele as actions falham.
-  await bootstrapPlanoContas(prisma, tenant.id);
-  await bootstrapDiarios(prisma, tenant.id);
-  await bootstrapSeriesDocumento(prisma, tenant.id);
-  await bootstrapContasNaturezaNotaDebito(prisma, tenant.id);
+  // ── Bootstrap de contabilidade REAL, o mesmo de um tenant novo (#811) ──────
+  // PGC-NIRF, diários, séries, naturezas de ND, Consumidor Final (ADR-0041 §2), rubricas da DFC
+  // e regras de sugestão. Chamar as peças uma a uma deixava os tenants `perf-*` sem o que o
+  // bootstrap ganhou depois — o Consumidor Final faltou e todas as vendas POS do k6 eram recusadas.
   // DFC (ADR-0037 §3): as contas `9.n` abaixo ficam de fora do mapeamento de
   // propósito — não são do plano canónico e a DFC dos tenants perf dirá isso
   // como impedimento, que é o comportamento correcto para contas do tenant.
-  await semearRubricasFluxo(prisma, tenant.id);
+  await bootstrapContabilidade(prisma, tenant.id);
 
   // ── PGC mínimo adicional (contas-folha determinísticas para as partidas) ──
   for (const c of CONTAS_PERF) {
