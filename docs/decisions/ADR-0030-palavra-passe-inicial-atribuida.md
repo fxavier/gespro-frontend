@@ -72,6 +72,13 @@ não há nada para expirar, nada para revogar, e nada que se possa roubar entre 
 uma nova temporária e devolve-a uma vez ao administrador. É o caso real de quem se esquece — e
 reutiliza inteiramente o caminho acima.
 
+> **Emenda (2026-12, #800, decisão do dono do produto).** A reposição **deixou** de devolver
+> a temporária a quem repõe: o utilizador recebe por e-mail a ligação do Keycloak
+> (`UPDATE_PASSWORD`, a mesma da recuperação self-service do #178) e quem repõe não vê
+> palavra-passe nenhuma. Com a temporária na mão, um GESTOR repunha a de outro GESTOR (que
+> domina, #706), entrava como ele e falsificava a autoria no trilho de auditoria. A palavra-passe
+> actual continua válida até o titular a trocar. A criação de utilizadores (§1–§5) não muda.
+
 ## O que isto custa
 
 **O ERP passa a escrever credenciais pela Admin API.** É exactamente o que o ADR-0010 quis

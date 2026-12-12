@@ -114,8 +114,8 @@ export interface IUserAdminService {
    * UMA vez, fora do modelo persistido (ADR-0030 §2).
    */
   criarUtilizador(input: CreateUserInput, ctx: Ctx): Promise<CriacaoUtilizador>;
-  /** Nova palavra-passe temporária, devolvida uma vez (ADR-0030 §6). */
-  reporPalavraPasse(userId: string, ctx: Ctx): Promise<string>;
+  /** Envia ao próprio a ligação de reposição; o actor não vê palavra-passe nenhuma (#800). */
+  reporPalavraPasse(userId: string, ctx: Ctx): Promise<void>;
 
   /**
    * Actualiza nome/estado. Email e palavra-passe são da Identidade (Keycloak)
