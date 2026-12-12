@@ -323,6 +323,10 @@ async function arquivarAtivo(id: string, ctx: Ctx): Promise<void> {
 // ─── Documentos ───────────────────────────────────────────────────────────────
 
 async function adicionarDocumento(data: DocumentoAtivoCreate, ctx: Ctx): Promise<DocumentoAtivoDto> {
+  // #865: o `ativoId` vem do cliente — um activo de outro tenant é 404, como no fornecedor.
+  const ativo = await prisma.ativo.findFirst({ where: { id: data.ativoId, tenantId: ctx.tenantId }, select: { id: true } });
+  if (!ativo) throw new NotFoundError('Activo não encontrado');
+
   // Isolamento multi-tenant (B1): a key/urlRef vem do cliente (derivada no
   // presign server-side, mas reenviada). Nunca persistir uma key que aponte
   // para fora do prefixo do tenant — senão o delete/download apagaria/lería

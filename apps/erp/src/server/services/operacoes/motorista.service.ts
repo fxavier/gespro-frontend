@@ -5,7 +5,8 @@
 import 'server-only';
 import { prisma, prismaBase } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
-import { NotFoundError } from '@/lib/errors';
+import { BusinessRuleError, NotFoundError } from '@/lib/errors';
+import { keyDoRecurso, urlRefParaKey } from '@/lib/storage/objeto';
 import { calcularEstadoDocumentoMotorista } from './alocacao.service';
 import type { Ctx, PaginatedResult } from '@/server/services/types';
 import type {
@@ -246,6 +247,14 @@ export async function adicionarDocumentoMotorista(
 ): Promise<DocumentoMotoristaRef> {
   const motorista = await prisma.motorista.findFirst({ where: { id: input.motoristaId, tenantId: ctx.tenantId }, select: { id: true } });
   if (!motorista) throw new NotFoundError('Motorista não encontrado.');
+  // #865: o anexo é a ref do ficheiro carregado (`gestpro-storage:{key}`); tem de ser da pasta deste registo.
+  const key = input.anexo ? urlRefParaKey(input.anexo) : null;
+  if (key && !keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'motorista', recursoId: motorista.id })) {
+    throw new BusinessRuleError(
+      'STORAGE_KEY_OUTRO_REGISTO',
+      'A referência de armazenamento do documento não pertence a este motorista',
+    );
+  }
 
   const doc = await prisma.documentoMotorista.create({
     data: {
