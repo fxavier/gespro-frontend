@@ -5,6 +5,7 @@ import 'server-only';
 import { prisma, prismaBase } from '@/server/db/client';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
+import { keyDoRecurso, urlRefParaKey } from '@/lib/storage/objeto';
 import { transitar, assertTenant } from './_helpers';
 import { TRANSICOES_VIATURA } from './viatura.interface';
 import { calcularEstadoDocumento } from './alocacao.service';
@@ -247,6 +248,14 @@ async function adicionarDocumentoViatura(
 ): Promise<DocumentoViaturaRef> {
   const viatura = await prisma.viatura.findFirst({ where: { id: input.viaturaId, tenantId: ctx.tenantId }, select: { id: true } });
   if (!viatura) throw new NotFoundError('Viatura não encontrada.');
+  // #865: o anexo é a ref do ficheiro carregado (`gestpro-storage:{key}`); tem de ser da pasta deste registo.
+  const key = input.anexo ? urlRefParaKey(input.anexo) : null;
+  if (key && !keyDoRecurso(key, { tenantId: ctx.tenantId, recurso: 'viatura', recursoId: viatura.id })) {
+    throw new BusinessRuleError(
+      'STORAGE_KEY_OUTRO_REGISTO',
+      'A referência de armazenamento do documento não pertence a esta viatura',
+    );
+  }
 
   const doc = await prisma.documentoViatura.create({
     data: {
