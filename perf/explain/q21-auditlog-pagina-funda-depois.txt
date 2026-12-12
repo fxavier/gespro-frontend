@@ -1,0 +1,34 @@
+-- #806 — auditService.listar, página funda (createdAt DESC) (com o tecto na chave de ordenação)
+-- Capturada do serviço real (evento `query` do Prisma) e re-executada pelo pg com os mesmos parâmetros;
+-- test/integration/paginacao-funda-806.test.ts, Postgres 17 efémero (Testcontainers).
+-- Volume: 20000 linhas do tenant (chave em grupos de 3); cursor na posição 18000 (90 %); take 20.
+-- Linhas lidas pelo varrimento: 25; devolvidas: 21; Execution Time: 0.155 ms.
+-- SQL: SELECT "public"."AuditLog"."id", "public"."AuditLog"."tenantId", "public"."AuditLog"."userId", "public"."AuditLog"."requestId", "public"."AuditLog"."keycloakSub", "public"."AuditLog"."action", "public"."AuditLog"."entity", "public"."AuditLog"."entityId", "public"."AuditLog"."data", "public"."AuditLog"."ip", "public"."AuditLog"."createdAt" FROM "public"."AuditLog" WHERE ("public"."AuditLog"."tenantId" = $1 AND "public"."AuditLog"."createdAt" <= $2 AND (("public"."AuditLog"."createdAt" = (SELECT "public"."AuditLog"."createdAt" FROM "public"."AuditLog" WHERE ("public"."AuditLog"."id") = ($3)) AND "public"."AuditLog"."id" <= (SELECT "public"."AuditLog"."id" FROM "public"."AuditLog" WHERE ("public"."AuditLog"."id") = ($4))) OR ("public"."AuditLog"."createdAt" < (SELECT "public"."AuditLog"."createdAt" FROM "public"."AuditLog" WHERE ("public"."AuditLog"."id") = ($5))))) ORDER BY "public"."AuditLog"."createdAt" DESC, "public"."AuditLog"."id" DESC LIMIT $6 OFFSET $7
+-- Parâmetros: ["tenant-pag-806-v-1797069977107","2026-03-02T08:11:06.000Z","5a55fab9f8204ed9606afd6f96a9aae2","5a55fab9f8204ed9606afd6f96a9aae2","5a55fab9f8204ed9606afd6f96a9aae2","21","1"]
+Limit  (cost=27.49..47.60 rows=21 width=279) (actual time=0.086..0.088 rows=21 loops=1)
+  Buffers: shared hit=39
+  InitPlan 1
+    ->  Index Scan using "AuditLog_pkey" on "AuditLog" "AuditLog_1"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.012..0.012 rows=1 loops=1)
+          Index Cond: (id = '5a55fab9f8204ed9606afd6f96a9aae2'::text)
+          Buffers: shared hit=4
+  InitPlan 2
+    ->  Index Only Scan using "AuditLog_pkey" on "AuditLog" "AuditLog_2"  (cost=0.41..8.43 rows=1 width=33) (actual time=0.011..0.011 rows=1 loops=1)
+          Index Cond: (id = '5a55fab9f8204ed9606afd6f96a9aae2'::text)
+          Heap Fetches: 1
+          Buffers: shared hit=4
+  InitPlan 3
+    ->  Index Scan using "AuditLog_pkey" on "AuditLog" "AuditLog_3"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.007..0.007 rows=1 loops=1)
+          Index Cond: (id = '5a55fab9f8204ed9606afd6f96a9aae2'::text)
+          Buffers: shared hit=4
+  ->  Incremental Sort  (cost=1.25..701.08 rows=731 width=279) (actual time=0.085..0.086 rows=22 loops=1)
+        Sort Key: "AuditLog"."createdAt" DESC, "AuditLog".id DESC
+        Presorted Key: "AuditLog"."createdAt"
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 28kB  Peak Memory: 28kB
+        Buffers: shared hit=39
+        ->  Index Scan Backward using "AuditLog_tenantId_createdAt_idx" on "AuditLog"  (cost=0.29..669.13 rows=731 width=279) (actual time=0.048..0.058 rows=24 loops=1)
+              Index Cond: (("tenantId" = 'tenant-pag-806-v-1797069977107'::text) AND ("createdAt" <= '2026-03-02 08:11:06'::timestamp without time zone))
+              Filter: ((("createdAt" = (InitPlan 1).col1) AND (id <= (InitPlan 2).col1)) OR ("createdAt" < (InitPlan 3).col1))
+              Rows Removed by Filter: 1
+              Buffers: shared hit=39
+Planning Time: 0.150 ms
+Execution Time: 0.167 ms

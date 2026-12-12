@@ -1236,11 +1236,18 @@ export async function kpisFaturas(ctx: Ctx): Promise<KpisFaturas> {
 }
 
 export async function listarFaturas(filtro: FiltroFaturaInput, ctx: Ctx): Promise<PaginacaoFaturacao<FaturaCompleta>> {
+  // #806 (como o #712 no stock): o cursor do Prisma vira `(k = X AND id <= Y) OR k < X`, que o
+  // Postgres não usa como limite do índice — a página funda lia tudo até ao cursor. O tecto na
+  // chave de ordenação é redundante (não muda o resultado) e põe-na a ler ~uma página (q21–q25).
+  const ancora = filtro.cursor
+    ? await prisma.fatura.findFirst({ where: { id: filtro.cursor, tenantId: ctx.tenantId }, select: { dataEmissao: true } })
+    : null;
+  const where = whereFaturas(filtro, ctx);
   return paginate(
     (a) =>
       prisma.fatura.findMany({
         ...a,
-        where: whereFaturas(filtro, ctx),
+        where: ancora ? { AND: [where, { dataEmissao: { lte: ancora.dataEmissao } }] } : where,
         include: INCLUDE_FATURA,
       }),
     { cursor: filtro.cursor, take: filtro.take, orderBy: { dataEmissao: 'desc' } },

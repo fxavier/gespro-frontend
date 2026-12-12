@@ -1042,11 +1042,29 @@ export class VendaService implements IVendaService {
   }
 
   async listar(filtros: FilterVendaInput, ctx: Ctx): Promise<PaginatedVendas> {
+    // #806 (como o #712 no stock): o cursor do Prisma vira `(k = X AND id <= Y) OR k < X`, que o
+    // Postgres não usa como limite do índice — a página funda lia tudo até ao cursor. O tecto na
+    // chave de ordenação é redundante (não muda o resultado) e põe-na a ler ~uma página (q21–q25).
+    const ancora = filtros.cursor
+      ? await prisma.venda.findFirst({
+          where: { id: filtros.cursor, tenantId: ctx.tenantId },
+          select: { dataVenda: true, total: true, createdAt: true },
+        })
+      : null;
+    const limite = <V>(v: V) => (filtros.order === 'desc' ? { lte: v } : { gte: v });
+    const tecto: Prisma.VendaWhereInput = !ancora
+      ? {}
+      : filtros.orderBy === 'total'
+        ? { total: limite(ancora.total) }
+        : filtros.orderBy === 'createdAt'
+          ? { createdAt: limite(ancora.createdAt) }
+          : { dataVenda: limite(ancora.dataVenda) };
     const page = await paginate(
       (args) =>
         prisma.venda.findMany({
           ...args,
           where: {
+            AND: [tecto],
             ...(filtros.q
               ? {
                   OR: [

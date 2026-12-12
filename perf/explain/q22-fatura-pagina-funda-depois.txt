@@ -1,0 +1,34 @@
+-- #806 — listarFaturas, página funda (dataEmissao DESC) (com o tecto na chave de ordenação)
+-- Capturada do serviço real (evento `query` do Prisma) e re-executada pelo pg com os mesmos parâmetros;
+-- test/integration/paginacao-funda-806.test.ts, Postgres 17 efémero (Testcontainers).
+-- Volume: 20000 linhas do tenant (chave em grupos de 3); cursor na posição 18000 (90 %); take 20.
+-- Linhas lidas pelo varrimento: 25; devolvidas: 21; Execution Time: 0.210 ms.
+-- SQL: SELECT "public"."Fatura"."id", "public"."Fatura"."tenantId", "public"."Fatura"."serieDocumentoId", "public"."Fatura"."numero", "public"."Fatura"."clienteId", "public"."Fatura"."nuitCliente", "public"."Fatura"."vendaId", "public"."Fatura"."moeda", "public"."Fatura"."subtotal", "public"."Fatura"."descontoTotal", "public"."Fatura"."baseIva", "public"."Fatura"."ivaTotal", "public"."Fatura"."total", "public"."Fatura"."totalPago", "public"."Fatura"."status"::text, "public"."Fatura"."dataEmissao", "public"."Fatura"."dataVencimento", "public"."Fatura"."dataPagamento", "public"."Fatura"."observacoes", "public"."Fatura"."qrCode", "public"."Fatura"."hashValidacao", "public"."Fatura"."caminhoArquivoPdf", "public"."Fatura"."lancamentoId", "public"."Fatura"."emitidoPorId", "public"."Fatura"."createdAt", "public"."Fatura"."updatedAt" FROM "public"."Fatura" WHERE ("public"."Fatura"."tenantId" = $1 AND "public"."Fatura"."dataEmissao" <= $2 AND "public"."Fatura"."tenantId" = $3 AND (("public"."Fatura"."dataEmissao" = (SELECT "public"."Fatura"."dataEmissao" FROM "public"."Fatura" WHERE ("public"."Fatura"."id") = ($4)) AND "public"."Fatura"."id" <= (SELECT "public"."Fatura"."id" FROM "public"."Fatura" WHERE ("public"."Fatura"."id") = ($5))) OR ("public"."Fatura"."dataEmissao" < (SELECT "public"."Fatura"."dataEmissao" FROM "public"."Fatura" WHERE ("public"."Fatura"."id") = ($6))))) ORDER BY "public"."Fatura"."dataEmissao" DESC, "public"."Fatura"."id" DESC LIMIT $7 OFFSET $8
+-- Parâmetros: ["tenant-pag-806-v-1797069977107","2026-03-02T08:11:06.000Z","tenant-pag-806-v-1797069977107","5a55fab9f8204ed9606afd6f96a9aae2","5a55fab9f8204ed9606afd6f96a9aae2","5a55fab9f8204ed9606afd6f96a9aae2","21","1"]
+Limit  (cost=29.36..68.80 rows=21 width=466) (actual time=0.088..0.090 rows=21 loops=1)
+  Buffers: shared hit=39
+  InitPlan 1
+    ->  Index Scan using "Fatura_pkey" on "Fatura" "Fatura_1"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.009..0.009 rows=1 loops=1)
+          Index Cond: (id = '5a55fab9f8204ed9606afd6f96a9aae2'::text)
+          Buffers: shared hit=4
+  InitPlan 2
+    ->  Index Only Scan using "Fatura_pkey" on "Fatura" "Fatura_2"  (cost=0.41..8.43 rows=1 width=33) (actual time=0.012..0.012 rows=1 loops=1)
+          Index Cond: (id = '5a55fab9f8204ed9606afd6f96a9aae2'::text)
+          Heap Fetches: 1
+          Buffers: shared hit=4
+  InitPlan 3
+    ->  Index Scan using "Fatura_pkey" on "Fatura" "Fatura_3"  (cost=0.41..8.43 rows=1 width=8) (actual time=0.008..0.008 rows=1 loops=1)
+          Index Cond: (id = '5a55fab9f8204ed9606afd6f96a9aae2'::text)
+          Buffers: shared hit=4
+  ->  Incremental Sort  (cost=2.20..1236.07 rows=657 width=466) (actual time=0.087..0.088 rows=22 loops=1)
+        Sort Key: "Fatura"."dataEmissao" DESC, "Fatura".id DESC
+        Presorted Key: "Fatura"."dataEmissao"
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+        Buffers: shared hit=39
+        ->  Index Scan Backward using "Fatura_tenantId_dataEmissao_idx" on "Fatura"  (cost=0.29..1207.24 rows=657 width=466) (actual time=0.053..0.067 rows=24 loops=1)
+              Index Cond: (("tenantId" = 'tenant-pag-806-v-1797069977107'::text) AND ("dataEmissao" <= '2026-03-02 08:11:06'::timestamp without time zone))
+              Filter: ((("dataEmissao" = (InitPlan 1).col1) AND (id <= (InitPlan 2).col1)) OR ("dataEmissao" < (InitPlan 3).col1))
+              Rows Removed by Filter: 1
+              Buffers: shared hit=39
+Planning Time: 0.179 ms
+Execution Time: 0.176 ms
