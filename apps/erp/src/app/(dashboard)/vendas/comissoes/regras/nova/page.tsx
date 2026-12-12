@@ -4,6 +4,7 @@
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { vendedorService } from '@/server/services/comercial/index';
+import { listarCategorias } from '@/server/services/inventario/catalogo.service';
 import { PageHeader } from '@/components/patterns';
 import { NovaRegraComissaoForm } from './_components/nova-regra-comissao-form';
 
@@ -12,8 +13,12 @@ export default async function NovaRegraComissaoPage() {
   const ctx = { tenantId, userId: session.user.id };
 
   // Primeira página do `ComboboxRemoto` de vendedor (#265); o resto vem de `procurarVendedores`.
-  const vendedores = await runWithTenantContext(ctx, () =>
-    vendedorService.listar({ status: 'ATIVO', take: 20, orderBy: 'nome', order: 'asc' }, ctx),
+  const [vendedores, categorias] = await runWithTenantContext(ctx, () =>
+    Promise.all([
+      vendedorService.listar({ status: 'ATIVO', take: 20, orderBy: 'nome', order: 'asc' }, ctx),
+      // #861: primeira página do `ComboboxRemoto` de categoria; o resto vem de `procurarCategoriasProduto`.
+      listarCategorias({ ativo: true, take: 20 }, ctx),
+    ]),
   );
 
   return (
@@ -27,7 +32,10 @@ export default async function NovaRegraComissaoPage() {
           { label: 'Nova Regra' },
         ]}
       />
-      <NovaRegraComissaoForm vendedoresIniciais={vendedores.items.map((v) => ({ value: v.id, label: v.nome }))} />
+      <NovaRegraComissaoForm
+        vendedoresIniciais={vendedores.items.map((v) => ({ value: v.id, label: v.nome }))}
+        categoriasIniciais={categorias.items.map((c) => ({ value: c.id, label: c.nome }))}
+      />
     </div>
   );
 }

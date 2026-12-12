@@ -12,7 +12,7 @@ import {
   trocaService,
   vendedorService,
 } from '@/server/services/comercial/index';
-import { listarProdutos } from '@/server/services/inventario/catalogo.service';
+import { listarCategorias, listarProdutos } from '@/server/services/inventario/catalogo.service';
 import {
   CreateVendaSchema,
   UpdateVendaSchema,
@@ -197,6 +197,17 @@ export const procurarVendedores = createSafeAction({
       ctx,
     );
     return pagina.items.map((v) => ({ id: v.id, nome: v.nome }));
+  },
+});
+
+/** #861 — categoria de uma regra de comissão POR_CATEGORIA (`ComboboxRemoto`). */
+export const procurarCategoriasProduto = createSafeAction({
+  schema: z.object({ q: z.string().max(200).optional() }),
+  permission: 'produtos:ver',
+  permiteEmLeitura: true,
+  handler: async ({ q }, ctx) => {
+    const pagina = await listarCategorias({ search: q, ativo: true, take: 20 }, ctx);
+    return pagina.items.map((c) => ({ id: c.id, nome: c.nome }));
   },
 });
 

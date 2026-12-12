@@ -54,7 +54,7 @@ import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
 import { CLIENTE_CONSUMIDOR_FINAL } from '@/lib/consumidor-final';
 import { exigirClienteParaCredito } from '@/lib/cliente-credito';
 import type { CalculoComissaoResult, IComissaoService } from './comissao.interface';
-import { acertarComissoesDaVendaEmTx, trancarComissoesDaVendaEmTx } from './comissao-ciclo';
+import { acertarComissoesDaVendaEmTx, itensComCategoriaParaComissao, trancarComissoesDaVendaEmTx } from './comissao-ciclo';
 import { exigirSessoesDaVendaPOSEmTx } from './sessao-pos-caixa';
 import {
   TRANSICOES_VENDA,
@@ -396,10 +396,11 @@ export class VendaService implements IVendaService {
           input.vendedorId,
           '',
           total.toString(),
-          itensTotais.map(({ item, subtotal }) => ({
-            categoriaId: item.produtoId, // Wave 3: categoria real via WS A
-            valor: subtotal.toString(),
-          })),
+          await itensComCategoriaParaComissao(
+            prisma,
+            itensTotais.map(({ item, subtotal }) => ({ produtoId: item.produtoId, valor: subtotal.toString() })),
+            ctx,
+          ),
           ctx,
         )
       : null;
