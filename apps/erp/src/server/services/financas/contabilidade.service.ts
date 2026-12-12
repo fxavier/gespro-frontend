@@ -1383,12 +1383,19 @@ export async function obterLancamentoDetalhe(
 }
 
 export async function listarLancamentos(filtro: FiltroLancamentoInput, ctx: Ctx): Promise<PaginacaoContabilidade<LancamentoComPartidas>> {
+  // #806 (como o #712 no stock): o cursor do Prisma vira `(k = X AND id <= Y) OR k < X`, que o
+  // Postgres não usa como limite do índice — a página funda lia tudo até ao cursor. O tecto na
+  // chave de ordenação é redundante (não muda o resultado) e põe-na a ler ~uma página (q21–q25).
+  const ancora = filtro.cursor
+    ? await prisma.lancamento.findFirst({ where: { id: filtro.cursor, tenantId: ctx.tenantId }, select: { data: true } })
+    : null;
   return paginate(
     (a) =>
       prisma.lancamento.findMany({
         ...a,
         where: {
           tenantId: ctx.tenantId,
+          ...(ancora ? { AND: [{ data: { lte: ancora.data } }] } : {}),
           ...(filtro.diarioId ? { diarioId: filtro.diarioId } : {}),
           // D6: os anulados só aparecem quando se pedem pelo filtro de estado.
           status: filtro.status ?? { not: 'ANULADO' },

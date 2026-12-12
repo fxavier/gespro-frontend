@@ -73,11 +73,18 @@ export const auditService: IAuditService = {
         : {}),
     };
 
+    // #806 (como o #712 no stock): o cursor do Prisma vira `(k = X AND id <= Y) OR k < X`, que o
+    // Postgres não usa como limite do índice — a página funda lia tudo até ao cursor. O tecto na
+    // chave de ordenação é redundante (não muda o resultado) e põe-na a ler ~uma página (q21–q25).
+    const ancora = cursor
+      ? await prismaBase.auditLog.findFirst({ where: { id: cursor, tenantId: ctx.tenantId }, select: { createdAt: true } })
+      : null;
+
     return paginate(
       async (args) => {
         const logs = await prismaBase.auditLog.findMany({
           ...args,
-          where,
+          where: ancora ? { AND: [where, { createdAt: { lte: ancora.createdAt } }] } : where,
         });
         return enrichWithUserNome(logs as unknown as PrismaLog[]);
       },
