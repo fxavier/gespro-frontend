@@ -99,14 +99,12 @@ export function gerarAlertasManutencao(
 
     if (proxData > hoje) continue;
 
+    // #840: a manutenção cai com a viatura (FK em cascata, sem soft delete), por isso a viatura está
+    // sempre na lista do mesmo tenant. Sem ela não há o que mostrar — nunca o id interno.
     const viatura = viaturasPorId.get(m.viaturaId);
-    const entidadeNome = viatura
-      ? `${viatura.marca} ${viatura.modelo} (${viatura.matricula})`
-      : m.viaturaId;
-
-    const descricao = viatura
-      ? `Viatura ${viatura.matricula}: manutenção preventiva prevista para ${formatarData(proxData)} está em atraso.`
-      : `Viatura ${m.viaturaId}: manutenção preventiva prevista para ${formatarData(proxData)} está em atraso.`;
+    if (!viatura) continue;
+    const entidadeNome = `${viatura.marca} ${viatura.modelo} (${viatura.matricula})`;
+    const descricao = `Viatura ${viatura.matricula}: manutenção preventiva prevista para ${formatarData(proxData)} está em atraso.`;
 
     alertas.push({
       id: `alerta-manut-${m.id}`,
