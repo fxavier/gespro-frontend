@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client, type ClientBase } from 'pg';
-import { apagarTrilho } from '../../test/helpers/apagar-trilho';
+import { abrirPassagemNaTx, apagarTrilho } from '../../test/helpers/apagar-trilho';
 
 export function urlBaseDados(): string {
   for (const f of [path.join(process.cwd(), '.env'), path.join(process.cwd(), 'apps/erp/.env')]) {
@@ -100,7 +100,10 @@ export async function limparTenant(tenantId: string, url = urlBaseDados()): Prom
         throw new Error(`limparTenant recusa o tenant partilhado «${slug}»`);
       }
 
-      // O trilho é append-only na base (#749): sai primeiro, pela passagem do helper.
+      // O trilho (#749) e a evidência do ciclo contabilístico (#838) são append-only na base: só saem
+      // com a passagem aberta, que vale para este tenant até ao COMMIT/ROLLBACK desta transacção.
+      // O trilho sai primeiro: apagar o `User` antes faria a FK (SET NULL) tentar um UPDATE no trilho.
+      await abrirPassagemNaTx(c, tenantId);
       let apagadas = await apagarTrilho(c, tenantId);
       apagadas +=
         (

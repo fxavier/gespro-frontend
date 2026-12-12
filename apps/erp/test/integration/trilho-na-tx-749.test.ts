@@ -29,8 +29,14 @@ vi.mock('next/cache', () => ({
   unstable_cache: (fn: unknown) => fn,
 }));
 
+/**
+ * Append-only na base (#838): o ciclo genérico abaixo (update livre repetido, delete) é recusado pelo
+ * trigger por desenho. O trilho na tx da sua escrita legítima (create; preencher uma coluna NULL uma vez)
+ * prova-se em `evidencia-fecho-838.test.ts`.
+ */
+const APPEND_ONLY_NA_BASE = new Set(['EncerramentoExercicio']);
 /** Os outros de `AUDIT_MODELS` são os de auditoria explícita: a extensão ignora-os (#708, #737). */
-const MODELOS = [...AUDIT_MODELS].filter((m) => !AUDITORIA_EXPLICITA.has(m)).sort();
+const MODELOS = [...AUDIT_MODELS].filter((m) => !AUDITORIA_EXPLICITA.has(m) && !APPEND_ONLY_NA_BASE.has(m)).sort();
 
 const FALHA = new Error('rollback pedido pelo teste');
 
@@ -88,6 +94,8 @@ describe.skipIf(skip)('Trilho na transacção da escrita (#749) — DB efémera'
   it('T1 a lista de modelos não está vazia e inclui stock, contabilidade e RH', () => {
     expect(MODELOS.length).toBeGreaterThan(25);
     expect(MODELOS).toEqual(expect.arrayContaining(['SaldoStock', 'MovimentoStock', 'Lancamento', 'Colaborador', 'Tenant']));
+    // #838: só sai do ciclo genérico o que a base guarda como append-only, e continua auditado.
+    for (const m of APPEND_ONLY_NA_BASE) expect(AUDIT_MODELS.has(m), m).toBe(true);
   });
 
   describe.each(MODELOS)('T1 %s', (modelo) => {

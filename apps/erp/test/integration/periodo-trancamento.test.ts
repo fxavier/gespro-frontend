@@ -31,6 +31,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Client } from 'pg';
 import { codigo, comLinhaSegura, comLinhaSeguraEmFila, criarArbitro, esperarPorTranca } from './helpers/corrida';
 import { nuitUnico } from './helpers/nuit';
+import { apagarEvidenciaDoCiclo } from '../helpers/apagar-trilho';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -165,7 +166,7 @@ describe.skipIf(skip)('Trancamento de período — DB efémera (Testcontainers)'
 
   afterAll(async () => {
     if (db) {
-      await db.reaberturaPeriodo.deleteMany({ where: { tenantId: TENANT_ID } });
+      await apagarEvidenciaDoCiclo(db, TENANT_ID); // #838: append-only, só pela passagem do expurgo
       await db.partidaLancamento.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.lancamento.deleteMany({ where: { tenantId: TENANT_ID } });
       await db.periodoContabil.deleteMany({ where: { tenantId: TENANT_ID } });

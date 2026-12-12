@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   configuracaoFiscalFindFirst: vi.fn(), // #764
   movimentoStockCount: vi.fn(),         // #764
   regularizacaoInventarioFindFirst: vi.fn(), // #764 (verificador)
+  auditLogCreateMany: vi.fn(), // #838: o acto de fechar/reabrir vai ao trilho na mesma tx
   transaction:      vi.fn(),
   queryRaw:         vi.fn(),
 }));
@@ -53,6 +54,7 @@ vi.mock('@/server/db/client', () => {
     configuracaoFiscal: { findFirst: mocks.configuracaoFiscalFindFirst },
     movimentoStock:     { count: mocks.movimentoStockCount },
     regularizacaoInventario: { findFirst: mocks.regularizacaoInventarioFindFirst },
+    auditLog:           { createMany: mocks.auditLogCreateMany }, // #838
     $queryRaw:          mocks.queryRaw,
   };
   return {
@@ -112,6 +114,7 @@ beforeEach(() => {
       configuracaoFiscal: { findFirst: mocks.configuracaoFiscalFindFirst },
       movimentoStock:     { count: mocks.movimentoStockCount },
       regularizacaoInventario: { findFirst: mocks.regularizacaoInventarioFindFirst },
+      auditLog:           { createMany: mocks.auditLogCreateMany }, // #838
       $queryRaw:          mocks.queryRaw,
     }),
   );
@@ -324,6 +327,7 @@ describe('fecharPeriodo — todos os impedimentos de uma vez', () => {
       expect(r.impedimentos.length).toBeGreaterThanOrEqual(4);
     }
     expect(mocks.fechoPeriodoCreate, '#752: uma recusa não regista fecho').not.toHaveBeenCalled();
+    expect(mocks.auditLogCreateMany, '#838: uma recusa não vai ao trilho').not.toHaveBeenCalled();
   });
 });
 
@@ -360,6 +364,36 @@ describe('fecharPeriodo — sucesso', () => {
     });
     expect(fechadoEm).toBeInstanceOf(Date);
     expect(mocks.periodoUpdate.mock.calls[0][0].data.fechadoEm).toEqual(fechadoEm);
+  });
+
+  it('#838: regista o fecho no trilho (PeriodoContabil/FECHAR) com o id do FechoPeriodo e sem a fotografia', async () => {
+    setupFechoOk({ debitos: '1234.5', creditos: '1234.5' });
+    mocks.userFindFirst.mockResolvedValue({ id: CTX.userId, keycloakSub: 'kc-sub-fecho' });
+    await fecharPeriodo({ id: 'per-1' }, CTX);
+
+    expect(mocks.auditLogCreateMany).toHaveBeenCalledTimes(1);
+    const linhas = mocks.auditLogCreateMany.mock.calls[0][0].data;
+    expect(linhas).toHaveLength(1);
+    const [linha] = linhas;
+    expect(linha).toMatchObject({
+      tenantId: CTX.tenantId,
+      userId: CTX.userId,
+      keycloakSub: 'kc-sub-fecho',
+      // (o requestId não se afirma aqui: o helper do trilho é carregado pelo setup antes do mock do contexto)
+      entity: 'PeriodoContabil',
+      entityId: 'per-1',
+      action: 'UPDATE',
+    });
+    expect(linha.data.operacao).toBe('FECHAR');
+    expect(linha.data.before).toEqual({ estado: 'ABERTO' });
+    expect(linha.data.after).toMatchObject({ estado: 'FECHADO', fechoPeriodoId: 'fecho-1' });
+    const fechadoEm = mocks.fechoPeriodoCreate.mock.calls[0][0].data.fechadoEm as Date;
+    expect(linha.data.after.fechadoEm).toBe(fechadoEm.toISOString());
+    // A fotografia fica só no FechoPeriodo: nem a chave nem as contas dela chegam ao trilho.
+    const texto = JSON.stringify(linha.data);
+    expect(texto).not.toContain('fotografia');
+    expect(texto).not.toContain('conta-d');
+    expect(texto).not.toContain('1234.50');
   });
 });
 
@@ -660,7 +694,7 @@ describe('reabrirPeriodo', () => {
       .mockResolvedValueOnce([{ estado: 'ABERTO' }]);
     mocks.userFindFirst.mockResolvedValue({ keycloakSub: 'kc-sub-abc' });
     mocks.periodoUpdate.mockResolvedValue({ id: 'per-1', codigo: '2026-06', estado: 'ABERTO' });
-    mocks.reaberturaPeriodoCreate.mockResolvedValue({});
+    mocks.reaberturaPeriodoCreate.mockResolvedValue({ id: 'reab-1' });
 
     await reabrirPeriodo({ id: 'per-1', motivo: 'Correcção necessária de erro' }, CTX);
 
@@ -676,5 +710,47 @@ describe('reabrirPeriodo', () => {
         }),
       }),
     );
+  });
+
+  it('#838: regista a reabertura no trilho (PeriodoContabil/REABRIR) com o id da ReaberturaPeriodo', async () => {
+    mocks.queryRaw
+      .mockResolvedValueOnce([{
+        id: 'per-1', codigo: '2026-06', estado: 'FECHADO',
+        exercicioId: 'exc-1', tenantId: CTX.tenantId,
+      }])
+      .mockResolvedValueOnce([{ estado: 'ABERTO' }]);
+    mocks.userFindFirst.mockResolvedValue({ id: CTX.userId, keycloakSub: 'kc-sub-abc' });
+    mocks.periodoUpdate.mockResolvedValue({ id: 'per-1', codigo: '2026-06', estado: 'ABERTO' });
+    mocks.reaberturaPeriodoCreate.mockResolvedValue({ id: 'reab-1' });
+
+    await reabrirPeriodo({ id: 'per-1', motivo: 'Correcção necessária de erro' }, CTX);
+
+    expect(mocks.auditLogCreateMany).toHaveBeenCalledTimes(1);
+    const linhas = mocks.auditLogCreateMany.mock.calls[0][0].data;
+    expect(linhas).toEqual([
+      expect.objectContaining({
+        tenantId: CTX.tenantId,
+        userId: CTX.userId,
+        entity: 'PeriodoContabil',
+        entityId: 'per-1',
+        action: 'UPDATE',
+        data: {
+          before: { estado: 'FECHADO' },
+          after: { estado: 'ABERTO', reaberturaPeriodoId: 'reab-1' },
+          operacao: 'REABRIR',
+        },
+      }),
+    ]);
+  });
+
+  it('#838: uma reabertura recusada não vai ao trilho', async () => {
+    mocks.queryRaw.mockResolvedValueOnce([{
+      id: 'per-1', codigo: '2026-06', estado: 'ABERTO',
+      exercicioId: 'exc-1', tenantId: CTX.tenantId,
+    }]);
+    await expect(
+      reabrirPeriodo({ id: 'per-1', motivo: 'Correcção necessária de erro' }, CTX),
+    ).rejects.toMatchObject({ code: 'PERIODO_NAO_FECHADO' });
+    expect(mocks.auditLogCreateMany).not.toHaveBeenCalled();
   });
 });

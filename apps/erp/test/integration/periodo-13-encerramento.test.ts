@@ -21,6 +21,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { nuitUnico } from './helpers/nuit';
+import { apagarEvidenciaDoCiclo, apagarTrilho } from '../helpers/apagar-trilho';
 
 type AnyDb = any;
 
@@ -118,7 +119,10 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
       await db.periodoReconciliacao.deleteMany({ where });
       await db.contaBancaria.deleteMany({ where });
       await db.sessaoCaixa.deleteMany({ where });
-      await db.fechoPeriodo.deleteMany({ where }); // #752: FK RESTRICT para o período
+      // #752: FK RESTRICT para o período; #838: append-only, só sai pela passagem do expurgo.
+      await apagarEvidenciaDoCiclo(db, tenants);
+      // #838: o fecho vai ao trilho, que referencia o User (SET NULL seria um UPDATE recusado) e o Tenant.
+      await apagarTrilho(db, tenants);
       await db.periodoContabil.deleteMany({ where });
       await db.exercicioContabil.deleteMany({ where });
       await db.contaPGC.deleteMany({ where });

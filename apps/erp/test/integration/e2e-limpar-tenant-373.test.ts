@@ -194,6 +194,46 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
     expect(await helper.residuoDoTenant(alvo.tenantId, url())).toEqual({});
   });
 
+  it('#838: apaga também a evidência append-only do ciclo (fecho, reabertura, encerramento) — e não a do vizinho', async () => {
+    const alvo = await tenantRegistado();
+    const vizinho = await tenantRegistado();
+    /** Uma linha de cada tabela de evidência (o INSERT é livre; só UPDATE/DELETE são guardados). */
+    async function evidencia(tenantId: string) {
+      const p = await db.periodoContabil.findFirstOrThrow({ where: { tenantId }, select: { id: true, exercicioId: true } });
+      const comum = { tenantId, keycloakSub: 'kc-373-838' };
+      await db.fechoPeriodo.create({ data: { ...comum, periodoId: p.id, fotografia: [], fechadoEm: new Date(), fechadoPorId: 'u' } });
+      await db.reaberturaPeriodo.create({ data: { ...comum, periodoId: p.id, motivo: 'Reabertura 838', reabertoPorId: 'u' } });
+      await db.encerramentoExercicio.create({
+        data: {
+          ...comum,
+          exercicioId: p.exercicioId,
+          versao: 1,
+          estimativaImposto: '0',
+          fotografia: [],
+          totalDebito: '0',
+          totalCredito: '0',
+          encerradoPorId: 'u',
+        },
+      });
+    }
+    await evidencia(alvo.tenantId);
+    await evidencia(vizinho.tenantId);
+    const idsAlvo = await idsDe(alvo.tenantId);
+    const idsVizinho = await idsDe(vizinho.tenantId);
+    const antesAlvo = await contagens(alvo.tenantId, idsAlvo.users, idsAlvo.roles);
+    expect([antesAlvo.FechoPeriodo, antesAlvo.ReaberturaPeriodo, antesAlvo.EncerramentoExercicio], 'pré-condição').toEqual([1, 1, 1]);
+    const antesVizinho = await contagens(vizinho.tenantId, idsVizinho.users, idsVizinho.roles);
+
+    const apagadas = await helper.limparTenant(alvo.tenantId, url());
+
+    expect(apagadas).toBe(Object.values(antesAlvo).reduce((a, b) => a + b, 0));
+    expect(await contagens(alvo.tenantId, idsAlvo.users, idsAlvo.roles)).toEqual({});
+    expect(await contagens(vizinho.tenantId, idsVizinho.users, idsVizinho.roles)).toEqual(antesVizinho);
+    // A passagem acabou com a transacção da limpeza: a evidência do vizinho continua guardada.
+    await expect(db.fechoPeriodo.deleteMany({ where: { tenantId: vizinho.tenantId } })).rejects.toThrow(/append-only/);
+    await helper.limparTenant(vizinho.tenantId, url());
+  });
+
   it('tenantIdDoUtilizador encontra o tenant pelo e-mail do admin registado', async () => {
     const t = await tenantRegistado();
     expect(await helper.tenantIdDoUtilizador(t.email, url())).toBe(t.tenantId);
