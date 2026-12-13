@@ -322,11 +322,11 @@ async function registarAbate(
   tx?: TxClient,
 ): Promise<void> {
   const db = tx ?? prisma;
-  const ativo = await db.ativo.findFirst({ where: { id: ativoId, deletedAt: null }, select: { estado: true } });
+  const ativo = await db.ativo.findFirst({ where: { id: ativoId, tenantId: ctx.tenantId, deletedAt: null }, select: { estado: true } });
   if (!ativo) throw new NotFoundError('Ativo não encontrado');
   if (ativo.estado === 'BAIXADO') throw new BusinessRuleError('ATIVO_JA_BAIXADO', 'Ativo já foi baixado');
 
-  await db.ativo.update({ where: { id: ativoId }, data: { estado: 'BAIXADO' as never } });
+  await db.ativo.update({ where: { id: ativoId, tenantId: ctx.tenantId }, data: { estado: 'BAIXADO' as never } });
   await db.movimentacaoAtivo.create({
     data: {
       tenantId: ctx.tenantId, ativoId, tipo: 'BAIXA' as never,

@@ -317,7 +317,7 @@ async function transitarEstado(
 
 async function arquivarAtivo(id: string, ctx: Ctx): Promise<void> {
   await obterAtivo(id, ctx);
-  await prisma.ativo.update({ where: { id }, data: { deletedAt: new Date(), atualizadoPor: ctx.userId } });
+  await prisma.ativo.update({ where: { id, tenantId: ctx.tenantId }, data: { deletedAt: new Date(), atualizadoPor: ctx.userId } });
 }
 
 // ─── Documentos ───────────────────────────────────────────────────────────────
