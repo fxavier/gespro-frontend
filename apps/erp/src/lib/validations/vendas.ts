@@ -237,6 +237,8 @@ export const CreateRegraComissaoSchema = z
 
 export const UpdateRegraComissaoSchema = z.object({
   nome: z.string().min(2).max(100).optional(),
+  // #869: a categoria de uma POR_CATEGORIA corrige-se depois de criada (as antigas podem não ter).
+  categoriaId: idEntidade().optional(),
   percentualBase: z.number().min(0).max(100).optional(),
   percentualBonus: z.number().min(0).max(100).optional().nullable(),
   valorMinimo: z.number().nonnegative().optional().nullable(),
