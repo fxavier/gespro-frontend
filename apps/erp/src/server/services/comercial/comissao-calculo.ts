@@ -10,7 +10,11 @@
  *  - Regras fora de [valorMinimo, valorMaximo] são ignoradas.
  *  - ESCALONADA: substitui o percentual quando valor ≥ valorMinimo.
  *  - POR_META: soma `percentualBonus` quando a meta mensal ≥ metaPercentual (omissão 100).
- *  - POR_CATEGORIA: substitui o percentual e calcula sobre o valor do item da categoria.
+ *  - POR_CATEGORIA (#869): o seu percentual aplica-se à SOMA dos itens da categoria; o resto da
+ *    venda segue a regra geral (base/escalão/período + bónus de meta). O resto é a parte da venda
+ *    que cabe aos itens fora das categorias: `valor × Σ itens fora / Σ itens` — os itens vêm sem IVA
+ *    e o valor da venda com ele. Duas regras da mesma categoria: ganha a última por prioridade.
+ *    Com categoria aplicada, `percentualFinal` é o efectivo (comissão / valor × 100).
  *  - POR_PERIODO: substitui o percentual se `hoje` (dia civil de Maputo) está no intervalo.
  *
  * Sem `server-only`: só depende do Decimal e de `diaCivilMaputo` (client-safe).
@@ -90,6 +94,9 @@ export function calcularComissaoPura(
     detalhes.push(`Padrão: ${percentualFinal.toFixed(2)}%`);
   }
 
+  // #869: as POR_CATEGORIA não mexem no percentual geral; aplicam-se no fim, por categoria.
+  const porCategoria = new Map<string, RegraParaCalculoComissao>();
+
   for (const regra of regras) {
     const valorMinimo = regra.valorMinimo ? new Prisma.Decimal(dec(regra.valorMinimo)) : null;
     const valorMaximo = regra.valorMaximo ? new Prisma.Decimal(dec(regra.valorMaximo)) : null;
@@ -131,16 +138,8 @@ export function calcularComissaoPura(
         break;
 
       case 'POR_CATEGORIA':
-        if (regra.categoriaId && itens) {
-          const itemDaCategoria = itens.find((i) => i.categoriaId === regra.categoriaId);
-          if (itemDaCategoria) {
-            percentualFinal = percentualBase;
-            valorComissao = new Prisma.Decimal(itemDaCategoria.valor)
-              .mul(percentualFinal)
-              .div(100);
-            regrasAplicadas.push(regra.nome);
-            detalhes.push(`${regra.nome}: ${percentualFinal.toFixed(2)}% por categoria`);
-          }
+        if (regra.categoriaId && itens?.some((i) => i.categoriaId === regra.categoriaId)) {
+          porCategoria.set(regra.categoriaId, regra);
         }
         break;
 
@@ -156,6 +155,25 @@ export function calcularComissaoPura(
         }
         break;
     }
+  }
+
+  if (porCategoria.size > 0 && itens) {
+    const somar = (f: (categoriaId: string) => boolean) =>
+      itens.reduce((t, i) => (f(i.categoriaId) ? t.plus(i.valor) : t), new Prisma.Decimal(0));
+    const totalItens = somar(() => true);
+    const baseGeral = totalItens.isZero()
+      ? new Prisma.Decimal(0)
+      : valor.mul(somar((c) => !porCategoria.has(c))).div(totalItens);
+    valorComissao = baseGeral.mul(percentualFinal).div(100);
+    detalhes.push(`Resto da venda: ${percentualFinal.toFixed(2)}% sobre MT ${baseGeral.toFixed(2)}`);
+    for (const [categoriaId, regra] of porCategoria) {
+      const base = somar((c) => c === categoriaId);
+      const pct = new Prisma.Decimal(dec(regra.percentualBase));
+      valorComissao = valorComissao.plus(base.mul(pct).div(100));
+      regrasAplicadas.push(regra.nome);
+      detalhes.push(`${regra.nome}: ${pct.toFixed(2)}% sobre MT ${base.toFixed(2)} da categoria`);
+    }
+    if (!valor.isZero()) percentualFinal = valorComissao.mul(100).div(valor).toDecimalPlaces(6);
   }
 
   return { percentualFinal, valorComissao, regrasAplicadas, detalhes };

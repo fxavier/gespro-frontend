@@ -22,6 +22,7 @@ import { calcularComissaoPura, precisaMetaMensal } from './comissao-calculo';
 import { mudarComissoesEmTx } from './comissao-ciclo';
 import { comissaoLiquidada } from './comissao-folha.interface';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
+import { obterCategoria } from '@/server/services/inventario';
 import type { Ctx, TxClient } from '@/server/services/types';
 import {
   TRANSICOES_COMISSAO,
@@ -114,6 +115,8 @@ export class ComissaoService implements IComissaoService {
   // --- Regras ---
 
   async criarRegra(input: CreateRegraComissaoInput, ctx: Ctx): Promise<RegraComissaoRow> {
+    // #869: a categoria vem do cliente — uma de outro tenant (ou inexistente) é 404.
+    if (input.categoriaId) await obterCategoria(input.categoriaId, ctx);
     const criada = await prisma.regraComissao.create({
       data: {
         tenantId: ctx.tenantId,
@@ -165,11 +168,19 @@ export class ComissaoService implements IComissaoService {
     if (minimo != null && maximo != null && new Prisma.Decimal(minimo).gt(new Prisma.Decimal(maximo))) {
       throw new BusinessRuleError('VALOR_MINIMO_ACIMA_DO_MAXIMO', 'Valor mínimo deve ser menor ou igual ao valor máximo');
     }
+    // #869: a categoria corrige-se aqui; só tem sentido numa POR_CATEGORIA, e tem de ser do tenant.
+    if (input.categoriaId !== undefined) {
+      if (regra.tipo !== 'POR_CATEGORIA') {
+        throw new BusinessRuleError('CATEGORIA_SO_POR_CATEGORIA', 'Só as regras por categoria têm categoria de produtos');
+      }
+      await obterCategoria(input.categoriaId, ctx);
+    }
 
     const atualizada = await prisma.regraComissao.update({
       where: { id },
       data: {
         ...(input.nome !== undefined ? { nome: input.nome } : {}),
+        ...(input.categoriaId !== undefined ? { categoriaId: input.categoriaId } : {}),
         ...(input.percentualBase !== undefined
           ? { percentualBase: new Prisma.Decimal(input.percentualBase) }
           : {}),

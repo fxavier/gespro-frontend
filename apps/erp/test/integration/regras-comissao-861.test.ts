@@ -111,7 +111,8 @@ describe.skipIf(skip)('#861 — regras de comissão POR_CATEGORIA e ESCALONADA (
 
       const daCategoria = await venderUm(w, electronica.produtoId);
       const c1 = await w.original(daCategoria.id);
-      expect(resumo(c1)).toEqual(['20.00', '200.00', '1160.00']);
+      // #869: percentualAplicado é a taxa EFECTIVA (base × % = comissão): 200 × 100 / 1160 = 17,241379.
+      expect(resumo(c1)).toEqual(['17.24', '200.00', '1160.00']);
       expect(c1.regrasAplicadas).toContain('Electrónica a 20%');
 
       const deOutra = await venderUm(w, w.artigoA); // «Mercadoria»
@@ -147,7 +148,8 @@ describe.skipIf(skip)('#861 — regras de comissão POR_CATEGORIA e ESCALONADA (
       expect(await w.foto(v.id)).toEqual(['116.00/PENDENTE']);
       const t = await w.trocar(await w.devolucaoAprovada(v, 1), 1000); // 1 × B a 1000,00 + IVA
       const sub = await w.original(t.vendaSubstituicaoId!);
-      expect(resumo(sub)).toEqual(['20.00', '200.00', '1160.00']);
+      // #869: taxa efectiva sobre o total com IVA — 200 × 100 / 1160 = 17,241379.
+      expect(resumo(sub)).toEqual(['17.24', '200.00', '1160.00']);
       expect(sub.regrasAplicadas).toContain('Electrónica a 20%');
     });
   });

@@ -536,6 +536,11 @@ Administrador e Gestor (criar, editar e desactivar pedem cada uma a sua permiss�
   e opcionalmente **Percentual Bónus (%)**, **Prioridade**, **Ativa**; em **Aplicação (opcional)**, **Vendedor**
   (vazio = todos), **Data de Início** e **Data de Fim** (dias inteiros, hora de Maputo, ambos incluídos) › **Criar
   Regra** → «Regra de comissão criada com sucesso.».
+- **Regra Por Categoria:** exige a **Categoria** de produtos. Numa venda, o seu percentual aplica-se à **soma** dos
+  artigos dessa categoria; o resto da venda continua a render pela regra geral (fixa, escalonada ou por período, mais o
+  bónus de meta). Exemplo: venda de 11 600 MT (10 000 sem IVA), 4 000 em artigos da categoria a 10 % e 6 000 noutros
+  artigos com a regra geral a 5 % → 400 + 6 960 × 5 % = 748 MT. O **%** da comissão mostra o percentual efectivo
+  (748 / 11 600 = 6,45 %).
 - **Consultar comissões:** `/vendas/comissoes` mostra **Total Comissões**, **Pendentes**, **Pagas**, **Valor Total** e a
   lista (**Venda**, **%**, **Valor Base**, **Comissão**, **Estado**, **Data**). Cada venda POS gera uma comissão; sem
   regra própria do vendedor, 5 %.
