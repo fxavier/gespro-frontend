@@ -175,15 +175,19 @@ describe('calcularComissaoPura', () => {
     expect(calcular(10000, [regraBase, semMinimo], { meta: 100 }).percentualFinal.toString()).toBe('7');
   });
 
-  it('regra por categoria calcula sobre o valor do item da categoria', () => {
+  // #869: este caso dizia 10 % / 500 MT — só o item da categoria contava e o resto da venda
+  // ficava sem comissão. Decisão do dono do produto (2026-12-13): o resto segue a regra geral.
+  // T = 6 000, F = 1 000 → resto = 10 000 × 1 000 / 6 000 = 1 666,67 × 5 % = 83,33;
+  // categoria = 5 000 × 10 % = 500 → 583,33; percentual = 583,333…/10 000 × 100 = 5,833333.
+  it('regra por categoria: categoria ao seu percentual, o resto da venda à regra geral (#869)', () => {
     const categ = regra({
       nome: 'Categoria Premium', tipo: 'POR_CATEGORIA', categoriaId: 'cat-premium', percentualBase: 10,
     });
     const r = calcular(10000, [regraBase, categ], {
       itens: [{ categoriaId: 'outra', valor: 1000 }, { categoriaId: 'cat-premium', valor: 5000 }],
     });
-    expect(r.percentualFinal.toString()).toBe('10');
-    expect(r.valorComissao.toString()).toBe('500'); // 10 % de 5 000
+    expect(r.valorComissao.toFixed(2)).toBe('583.33');
+    expect(r.percentualFinal.toString()).toBe('5.833333');
     expect(r.regrasAplicadas).toContain('Categoria Premium');
   });
 
@@ -207,6 +211,173 @@ describe('calcularComissaoPura', () => {
     const esc6 = regra({ nome: 'Esc 6%', tipo: 'ESCALONADA', percentualBase: 6, valorMinimo: 1000 });
     expect(calcular(5000, [regraBase, esc8, esc6]).percentualFinal.toString()).toBe('6');
     expect(calcular(5000, [regraBase, esc6, esc8]).percentualFinal.toString()).toBe('8');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #869 — venda mista: a POR_CATEGORIA aplica-se à SOMA dos itens da categoria; o resto da venda
+// segue a regra geral (P). Os itens vêm sem IVA e o valor da venda com IVA, por isso a base do
+// resto é proporcional: valor × F / T (T = Σ itens, F = Σ itens sem POR_CATEGORIA aplicada).
+// Números escritos à mão a partir do contrato, não da implementação.
+// ---------------------------------------------------------------------------
+
+describe('#869 POR_CATEGORIA em venda mista', () => {
+  const premium10 = regra({
+    nome: 'Premium 10%', tipo: 'POR_CATEGORIA', categoriaId: 'cat-premium', percentualBase: 10,
+  });
+
+  it('vários itens da mesma categoria somam-se', () => {
+    // T = 10 000, F = 5 000 → resto 10 000 × ½ × 5 % = 250; categoria (2 000 + 3 000) × 10 % = 500.
+    const r = calcular('10000', [regraBase, premium10], {
+      itens: [
+        { categoriaId: 'cat-premium', valor: 2000 },
+        { categoriaId: 'outra', valor: 5000 },
+        { categoriaId: 'cat-premium', valor: 3000 },
+      ],
+    });
+    expect(r.valorComissao.toFixed(2)).toBe('750.00');
+    expect(r.percentualFinal.toString()).toBe('7.5');
+    expect(r.regrasAplicadas).toContain('Premium 10%');
+  });
+
+  it('venda mista com IVA: o resto, proporcional ao valor com IVA, vai a P', () => {
+    // valor 11 600 (16 % IVA sobre 10 000); T = 10 000, F = 4 000 → resto 4 640 × 5 % = 232;
+    // categoria 6 000 × 10 % = 600 → 832; percentual 832 / 11 600 × 100 = 7,172413793… → 7,172414.
+    const r = calcular('11600', [regraBase, premium10], {
+      itens: [{ categoriaId: 'outra', valor: 4000 }, { categoriaId: 'cat-premium', valor: 6000 }],
+    });
+    expect(r.valorComissao.toFixed(2)).toBe('832.00');
+    expect(r.percentualFinal.toString()).toBe('7.172414');
+  });
+
+  it('P é a da ESCALONADA quando a venda atinge o escalão', () => {
+    // valor 60 000 ≥ 50 000 → P = 7; T = 60 000, F = 30 000 → 30 000 × 7 % = 2 100; cat 3 000 → 5 100.
+    const r = calcular('60000', [regraBase, regraEscalonada, premium10], {
+      itens: [{ categoriaId: 'outra', valor: 30000 }, { categoriaId: 'cat-premium', valor: 30000 }],
+    });
+    expect(r.valorComissao.toFixed(2)).toBe('5100.00');
+    expect(r.percentualFinal.toString()).toBe('8.5');
+  });
+
+  it('todos os itens na categoria → resto 0', () => {
+    // F = 0 → resto 0; categoria 10 000 × 10 % = 1 000; percentual 1 000 / 11 600 × 100 = 8,620689655… → 8,62069.
+    const r = calcular('11600', [regraBase, premium10], {
+      itens: [{ categoriaId: 'cat-premium', valor: 4000 }, { categoriaId: 'cat-premium', valor: 6000 }],
+    });
+    expect(r.valorComissao.toFixed(2)).toBe('1000.00');
+    expect(r.percentualFinal.toString()).toBe('8.62069');
+  });
+
+  it('duas categorias com duas regras aplicam-se cada uma', () => {
+    const basico3 = regra({
+      nome: 'Básico 3%', tipo: 'POR_CATEGORIA', categoriaId: 'cat-basico', percentualBase: 3,
+    });
+    // T = 20 000, F = 10 000 → resto 10 000 × 5 % = 500; premium 5 000 × 10 % = 500; básico 5 000 × 3 % = 150.
+    const r = calcular('20000', [regraBase, premium10, basico3], {
+      itens: [
+        { categoriaId: 'cat-premium', valor: 5000 },
+        { categoriaId: 'cat-basico', valor: 5000 },
+        { categoriaId: 'outra', valor: 10000 },
+      ],
+    });
+    expect(r.valorComissao.toFixed(2)).toBe('1150.00');
+    expect(r.percentualFinal.toString()).toBe('5.75');
+    expect(r.regrasAplicadas).toEqual(expect.arrayContaining(['Premium 10%', 'Básico 3%']));
+  });
+
+  it('mesma categoria com duas regras → vale a última pela prioridade', () => {
+    const premium4 = regra({
+      nome: 'Premium 4%', tipo: 'POR_CATEGORIA', categoriaId: 'cat-premium', percentualBase: 4,
+    });
+    const itens = [{ categoriaId: 'cat-premium', valor: 4000 }, { categoriaId: 'outra', valor: 6000 }];
+    // resto 6 000 × 5 % = 300 em ambos.
+    const a = calcular('10000', [regraBase, premium10, premium4], { itens });
+    expect(a.valorComissao.toFixed(2)).toBe('460.00'); // 300 + 4 000 × 4 %
+    expect(a.regrasAplicadas).toContain('Premium 4%');
+    expect(a.regrasAplicadas).not.toContain('Premium 10%');
+
+    const b = calcular('10000', [regraBase, premium4, premium10], { itens });
+    expect(b.valorComissao.toFixed(2)).toBe('700.00'); // 300 + 4 000 × 10 %
+    expect(b.regrasAplicadas).toContain('Premium 10%');
+    expect(b.regrasAplicadas).not.toContain('Premium 4%');
+  });
+
+  it('o bónus POR_META entra só no resto (P = base + bónus), não na categoria', () => {
+    // P = 5 + 2 = 7; T = 10 000, F = 5 000 → resto 5 000 × 7 % = 350; categoria 5 000 × 10 % = 500 → 850.
+    const r = calcular('10000', [regraBase, regraMeta, premium10], {
+      meta: 100,
+      itens: [{ categoriaId: 'cat-premium', valor: 5000 }, { categoriaId: 'outra', valor: 5000 }],
+    });
+    expect(r.valorComissao.toFixed(2)).toBe('850.00');
+    expect(r.percentualFinal.toString()).toBe('8.5');
+  });
+
+  it('POR_CATEGORIA fora dos limites do valor da VENDA é ignorada', () => {
+    const premiumAte5k = regra({
+      nome: 'Premium até 5k', tipo: 'POR_CATEGORIA', categoriaId: 'cat-premium', percentualBase: 10,
+      valorMaximo: 5000,
+    });
+    // venda 10 000 > 5 000 → só a regra geral: 10 000 × 5 % = 500.
+    const r = calcular('10000', [regraBase, premiumAte5k], {
+      itens: [{ categoriaId: 'cat-premium', valor: 4000 }, { categoriaId: 'outra', valor: 6000 }],
+    });
+    expect(r.valorComissao.toFixed(2)).toBe('500.00');
+    expect(r.percentualFinal.toString()).toBe('5');
+    expect(r.regrasAplicadas).not.toContain('Premium até 5k');
+  });
+
+  it('T = 0 (itens a zero) não rebenta: resto 0, categoria 0', () => {
+    let r!: ReturnType<typeof calcular>;
+    expect(() => {
+      r = calcular('1000', [regraBase, premium10], { itens: [{ categoriaId: 'cat-premium', valor: 0 }] });
+    }).not.toThrow();
+    expect(r.valorComissao.isZero()).toBe(true);
+    expect(r.percentualFinal.isZero()).toBe(true);
+  });
+
+  it('venda de 0 com POR_CATEGORIA aplicada não rebenta e mantém P', () => {
+    let r!: ReturnType<typeof calcular>;
+    expect(() => {
+      r = calcular('0', [regraBase, premium10], {
+        itens: [{ categoriaId: 'cat-premium', valor: 0 }, { categoriaId: 'outra', valor: 0 }],
+      });
+    }).not.toThrow();
+    expect(r.valorComissao.isZero()).toBe(true);
+    expect(r.percentualFinal.toString()).toBe('5');
+  });
+
+  it('[property] uma categoria aplicada: comissão = valor × F / T × P / 100 + C × pct / 100', () => {
+    const centimos = fc.integer({ min: 1, max: 100_000_000 }).map((c) => new Decimal(c).div(100));
+    const pct = fc.integer({ min: 0, max: 10000 }).map((c) => new Decimal(c).div(100));
+    fc.assert(
+      fc.property(
+        centimos,
+        pct,
+        pct,
+        fc.array(centimos, { minLength: 1, maxLength: 5 }),
+        fc.array(fc.tuple(fc.constantFrom('outra', 'outra-2'), centimos), { maxLength: 5 }),
+        (valor, p, pc, daCategoria, fora) => {
+          const base = { ...regraBase, percentualBase: p };
+          const cat = { ...premium10, percentualBase: pc };
+          const itens = [
+            ...daCategoria.map((v) => ({ categoriaId: 'cat-premium', valor: v.toString() })),
+            ...fora.map(([c, v]) => ({ categoriaId: c, valor: v.toString() })),
+          ];
+          const C = daCategoria.reduce((s, v) => s.plus(v), new Decimal(0));
+          const F = fora.reduce((s, [, v]) => s.plus(v), new Decimal(0));
+          const T = C.plus(F);
+          const esperado = valor.mul(F).div(T).mul(p).div(100).plus(C.mul(pc).div(100));
+
+          const r = calcularComissaoPura(VENDEDOR, valor, [base, cat], itens, 0, HOJE);
+          expect(r.valorComissao).toBeInstanceOf(Decimal);
+          expect(r.valorComissao.minus(esperado).abs().lessThan('1e-8')).toBe(true);
+          expect(r.percentualFinal.toString()).toBe(
+            esperado.mul(100).div(valor).toDecimalPlaces(6).toString(),
+          );
+          expect(r.regrasAplicadas).toContain('Premium 10%');
+        },
+      ),
+    );
   });
 });
 
