@@ -2031,7 +2031,10 @@ export async function listarContasBancarias(ctx: Ctx): Promise<ContaBancaria[]> 
 
 /**
  * Saldo do razão da conta PGC até `ate` (agregação de partidas de lançamentos
- * LANCADO). Natureza DEVEDORA (classe 1): saldo = Σ débitos − Σ créditos.
+ * `FILTRO_LANCAMENTO_MAPA`, LANCADO ∪ ESTORNADO — o filtro do balancete, do razão
+ * e da DRE). Só `LANCADO` excluía o original estornado e contava o estorno: o par
+ * não se anulava e a conta lia o simétrico do valor estornado (#66).
+ * Natureza DEVEDORA (classe 1): saldo = Σ débitos − Σ créditos.
  * `exclusivo: true` usa `< ate` (saldo de abertura); por omissão `<= ate`.
  */
 export async function saldoContabilAte(
@@ -2047,7 +2050,7 @@ export async function saldoContabilAte(
       tenantId: ctx.tenantId,
       contaId,
       lancamento: {
-        status: 'LANCADO',
+        status: FILTRO_LANCAMENTO_MAPA,
         data: opts?.exclusivo ? { lt: ate } : { lte: ate },
         ...SEM_ABERTURA_REAFIRMADA,
       },
