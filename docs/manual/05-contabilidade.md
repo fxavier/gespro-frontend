@@ -473,6 +473,11 @@ e Financeiro. A conta PGC tem de existir: subconta de movimento da classe 1, só
   **Agência**, **Número de Conta**, **Tipo de Conta** — **Corrente**, **Poupança**, **Depósito a prazo** ou **Carteira
   móvel (M-Pesa, e-Mola)** —, **Moeda**), **Ligação Contabilística** (**Conta PGC**) e, se quiser, **Reconciliação** ›
   **Guardar** → «Conta bancária criada.», estado **Activo**. O saldo não se escreve: lê-se do razão da conta PGC.
+- **Moeda:** só **MZN**. Ainda não há câmbio: um recebimento ou pagamento lança na conta o montante em meticais, e uma
+  conta noutra moeda ficaria com um saldo que não é o do banco. Uma conta antiga noutra moeda mantém-se e pode editar-se
+  com a sua moeda, mas não aparece nos pagamentos nem nos meios do POS; se a escolher por outra via, o pedido é recusado
+  («… só se recebe e paga por contas em meticais (MZN) …»). Se a conta for de facto em meticais, mude a **Moeda** para
+  **MZN** e volta a poder usá-la.
 - **Desactivar / reactivar:** clique na conta › **Desactivar…** (ou **Reactivar…**) › **Desactivar conta** (ou
   **Reactivar conta**) → «Conta «‹banco› — ‹número›» desactivada.» (ou «reactivada.»). Inactiva, deixa de ser oferecida
   nos pagamentos (facturas, contas a pagar, salários, notas de crédito), sai da reconciliação e do saldo de abertura da

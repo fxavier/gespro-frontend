@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idEntidade, inicioDoDia, fimDoDia, erroDeTipo, parcial, duasCasas } from '@/lib/validations/common';
-import { METODOS_POS_CONFIGURAVEIS } from '@/lib/meios-pagamento';
+import { METODOS_POS_CONFIGURAVEIS, MOEDA_CONTA_BANCARIA, MENSAGEM_MOEDA_CONTA_BANCARIA } from '@/lib/meios-pagamento';
 import { NATUREZAS_NOTA_DEBITO } from '@/lib/nota-debito';
 
 // ---------------------------------------------------------------------------
@@ -333,7 +333,10 @@ export const CriarContaBancariaSchema = z
     agencia: z.string().min(1).max(20),
     numeroConta: z.string().min(1).max(30),
     tipoConta: TipoContaBancariaEnum,
-    moeda: z.string().length(3).default('MZN'),
+    // #827: sem câmbio, os recebimentos e pagamentos lançam meticais na conta — só há contas em
+    // MZN (a mesma decisão da #824 para os documentos). As antigas noutra moeda ficam, mas o
+    // `resolverContaMeioPagamento` recusa-as.
+    moeda: z.literal(MOEDA_CONTA_BANCARIA, { error: MENSAGEM_MOEDA_CONTA_BANCARIA }).default(MOEDA_CONTA_BANCARIA),
     contaContabilId: idEntidade('ID de conta contabilística inválido'),
   })
   .merge(parcial(ConfigReconciliacaoContaSchema));
