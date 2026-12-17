@@ -2251,7 +2251,7 @@ export async function liquidarNotaDebito(
     const valor = new Prisma.Decimal(String(nd.total)).toFixed(2);
     const descricao = `Recebimento da nota de débito ${nd.numero}`;
 
-    await registarLancamentoContabilistico(
+    const recebimento = await registarLancamentoContabilistico(
       tx,
       {
         data: input.dataPagamento,
@@ -2283,7 +2283,9 @@ export async function liquidarNotaDebito(
       );
     }
 
-    const liquidada = await tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA' } });
+    // #619 — como a NC, a ND guarda o lançamento do recebimento (o detalhe liga-lhe). Uma só linha:
+    // o #325 conta as escritas de LIQUIDADA pela fonte e separa as da ND por `notaDebito` na linha.
+    const liquidada = await tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA', lancamentoLiquidacaoId: recebimento.id } });
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nd, depois: liquidada },
@@ -2305,6 +2307,7 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
     if (!nd) throw new NotFoundError('Nota de débito não encontrada');
     transitarND(nd.status as StatusNotaDebito, 'CANCELADA');
 
+    let lancamentoEstornoId: string | null = null;
     // ND anterior ao lançamento (legada): nada a estornar, e o período nunca pôde ser apurado.
     if (nd.lancamentoId) {
       await exigirPeriodoSemIvaApurado(tx, nd.dataEmissao, ctx.tenantId, {
@@ -2318,19 +2321,27 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
         where: { id: nd.lancamentoId, tenantId: ctx.tenantId },
         select: { status: true },
       });
-      // Já estornado à mão na contabilidade: não se estorna outra vez.
-      if (lancamento?.status !== 'ESTORNADO') {
-        await estornarLancamentoEmTx(
+      if (lancamento?.status === 'ESTORNADO') {
+        // Já estornado à mão na contabilidade: adopta-se esse estorno em vez de estornar outra vez (#619).
+        const existente = await tx.lancamento.findFirst({
+          where: { tenantId: ctx.tenantId, lancamentoEstornoId: nd.lancamentoId },
+          select: { id: true },
+        });
+        lancamentoEstornoId = existente?.id ?? null;
+      } else {
+        const estorno = await estornarLancamentoEmTx(
           tx,
           { lancamentoId: nd.lancamentoId, motivo: `Cancelamento da nota de débito ${nd.numero}: ${motivo}`, data: new Date() },
           ctx,
         );
+        lancamentoEstornoId = estorno.id;
       }
     }
 
     const cancelada = await tx.notaDebito.update({
       where: { id: nd.id },
-      data: { status: 'CANCELADA', motivoCancelamento: motivo },
+      // #619 — como a NC, guarda o estorno; ND legada sem lançamento fica com a coluna a null.
+      data: { status: 'CANCELADA', motivoCancelamento: motivo, ...(lancamentoEstornoId ? { lancamentoEstornoId } : {}) },
     });
     await registarAuditoriaEmTx(
       tx,
