@@ -48,6 +48,7 @@ export const encomendaService = new EncomendaService(
   stockService,
   caixaService,
   faturacaoService,
+  _comissaoService,
 );
 
 export const devolucaoService = new DevolucaoService(
