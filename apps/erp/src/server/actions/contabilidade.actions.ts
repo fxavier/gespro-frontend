@@ -33,6 +33,8 @@ import {
   DefinirContaMeioPagamentoPOSSchema,
   DefinirContaNaturezaNotaDebitoSchema,
   ProcurarContasNaturezaNotaDebitoSchema,
+  DefinirContaVendasCategoriaSchema,
+  ProcurarContasVendasSchema,
   ProcurarContasLancamentoSchema,
   ProcurarContasMaeSchema,
 } from '@/lib/validations/contabilidade';
@@ -40,6 +42,7 @@ import { CalendarioContabilisticoSchema } from '@/lib/validations/plataforma';
 import * as contabilidade from '@/server/services/financas/contabilidade.service';
 import * as meioPagamento from '@/server/services/financas/meio-pagamento.service';
 import * as naturezaNotaDebito from '@/server/services/financas/natureza-nota-debito.service';
+import * as contaVendas from '@/server/services/financas/conta-vendas.service';
 import { classeAdmitidaParaNatureza } from '@/lib/nota-debito';
 import * as encerramento from '@/server/services/financas/encerramento-exercicio.service';
 import * as aplicacaoResultado from '@/server/services/financas/aplicacao-resultado.service';
@@ -249,6 +252,25 @@ export const procurarContasNaturezaNotaDebitoAction = createSafeAction({
     );
     return pagina.items.map((c) => ({ id: c.id, codigo: c.codigo, nome: c.nome }));
   },
+});
+
+// Conta de vendas por família de produtos (#333; omissão 711)
+export const definirContaVendasCategoriaAction = createSafeAction({
+  schema: DefinirContaVendasCategoriaSchema,
+  permission: 'financas:configurar',
+  revalidate: { paths: ['/contabilidade/configuracoes/contas-vendas-familia'] },
+  handler: async (input, ctx) => {
+    await contaVendas.definirContaVendasCategoria(input, ctx);
+    return { categoriaProdutoId: input.categoriaProdutoId, contaId: input.contaId };
+  },
+});
+
+/** Pesquisa do `ComboboxRemoto`: contas de movimento activas do grupo 71. Leitura (ADR-0032). */
+export const procurarContasVendasAction = createSafeAction({
+  schema: ProcurarContasVendasSchema,
+  permission: 'financas:configurar',
+  permiteEmLeitura: true,
+  handler: (input, ctx) => contaVendas.procurarContasVendas(input.q, ctx),
 });
 
 export const criarContaBancaria = createSafeAction({

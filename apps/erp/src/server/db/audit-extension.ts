@@ -17,6 +17,8 @@ export const AUDIT_MODELS = new Set<string>([
   'ContaNaturezaNotaDebito',
   // ADR-0041 §4 — mudar a conta de um meio muda onde as vendas POS seguintes debitam.
   'ContaMeioPagamentoPOS',
+  // #333 — mudar a conta de uma família muda onde a receita das vendas seguintes credita.
+  'ContaVendasCategoria',
   // ADR-0037 E1 (nó `config` do grafo dfc) — a classificação da DFC e as suas
   // versões/validações. As escritas do serviço são singulares de propósito.
   'RubricaFluxoCaixa', 'MapeamentoContaFluxo', 'VersaoMapeamentoFluxo',

@@ -1108,6 +1108,21 @@ model ContaNaturezaNotaDebito {
   @@unique([tenantId, natureza])
 }
 
+/// Conta de vendas (grupo 71) por família de produtos, por tenant (#333, modelo PHC).
+/// Sem linha = a família credita 711 (`PGC_FATURACAO.RECEITA_VENDAS`): a omissão é a
+/// ausência de linha, nada se semeia. Escrita por `definirContaVendasCategoria`, lida por
+/// `resolverReceitasPorConta` na emissão de factura, venda POS e nota de crédito.
+model ContaVendasCategoria {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  categoriaProdutoId String   // FK escalar CategoriaProduto (WS A) — sem @relation
+  contaId            String   // FK escalar ContaPGC (folha activa do grupo 71)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([tenantId, categoriaProdutoId])
+}
+
 /// Conta bancária que a venda POS debita por meio de pagamento (ADR-0041 §4).
 /// Só CARTAO, TRANSFERENCIA, MPESA e EMOLA são configuráveis; sem linha, o meio
 /// debita 121. Escrita por `definirContaMeioPagamentoPOS`, lida por
