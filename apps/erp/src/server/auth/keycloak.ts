@@ -280,6 +280,20 @@ export async function procurarPorEmail(email: string): Promise<UtilizadorKeycloa
   return lista[0] ?? null;
 }
 
+/**
+ * Lê a identidade pelo `sub` (`GET /users/{sub}`): o estado de que o ERP não
+ * guarda cópia — as acções obrigatórias por cumprir dizem se o convite está
+ * pendente (#583). `null` quando o realm não a conhece; lança noutros erros.
+ */
+export async function obterIdentidade(sub: string): Promise<UtilizadorKeycloak | null> {
+  const res = await adminFetch(`/users/${encodeURIComponent(sub)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`[keycloak] leitura de utilizador falhou (HTTP ${res.status})`);
+  }
+  return (await res.json()) as UtilizadorKeycloak;
+}
+
 /** O que `garantirUtilizador` devolve: o `sub` e **quem** o criou. */
 export interface IdentidadeGarantida {
   /** `sub` da identidade no realm. */

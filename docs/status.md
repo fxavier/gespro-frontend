@@ -24,6 +24,14 @@ Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
 O defeito do #61 (com `CSP_ENFORCE=true` o login prerendered saía sem nonce e não hidratava; o `next-themes` também) foi corrigido no #739: o layout raiz lê `headers()` e todas as páginas passam a dinâmicas. O #61 fecha o que faltava: a escolha do mecanismo e o custo ficam no [ADR-0053](decisions/ADR-0053-csp-nonce-sem-paginas-estaticas.md) (Proposto), e o job `build` do CI corre `scripts/verificar-rotas-estaticas-61.mjs` sobre o `prerender-manifest.json` — uma página nova prerendered (`force-static`, `revalidate`, `generateStaticParams`) falha o merge. Única excepção: `/_global-error` do Next. Oráculo: `src/lib/__tests__/rotas-estaticas-csp-61.test.ts`.
 
+## ✉️ Reenviar o convite (#583) — entregue (2026-12-18)
+
+«Reenviar convite» na ficha do utilizador (`userAdminService.reenviarConvite`): volta a disparar o e-mail de acções
+do Keycloak quando o do convite falhou. Só com `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir (lido no Keycloak por
+`obterIdentidade`), mesmas guardas do convite e o mesmo balde do limitador de convites; trilho `REENVIAR_CONVITE`.
+Adenda ao ADR-0013; oráculo `test/integration/reenviar-convite-583.test.ts`.
+
+
 ## 📜 ADR-0031 §2-quater e ADR-0013 §2 — identidade preexistente recusada (#582) — docs (2026-12-18)
 
 A regra da #549 (PR #578, #579) passa a estar nos ADRs: identidade Keycloak que o pedido não criou (`garantirUtilizador` → `criado: false`) é recusada com `EMAIL_JA_REGISTADO` sem lhe tocar, no registo público e no `criarUtilizador`; o `provisionarTenant` recebe o `keycloakSub` de quem o chama. O ADR-0013 deixa de chamar «inofensiva» à identidade órfã e regista que ela bloqueia o e-mail (#581, por fazer). Oráculo: `src/lib/__tests__/docs-identidade-preexistente-582.test.ts`. O estado dos dois ADRs não muda (acto humano, ADR-0023).
@@ -55,7 +63,9 @@ ao site e ao ecrã de facturação (#527/#532). ADR em
 (**Proposto** — marcá-lo `Aceite` é um acto humano); documentação alinhada no #536.
 
 **Seguimento**: #533 (middleware → `src/proxy.ts`, convenção do Next 16), #534 (avisos do formulário de planos,
-Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos).
+Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos),
+#59 (o site desembrulha `{ data }` antes de validar e regista no servidor cada queda para o catálogo de demonstração,
+com o motivo — o desencontro de forma que pôs preços de demonstração no ar vivia em silêncio).
 
 ## 📚 Documentação do sistema e manual de utilizador (2026-09-24)
 

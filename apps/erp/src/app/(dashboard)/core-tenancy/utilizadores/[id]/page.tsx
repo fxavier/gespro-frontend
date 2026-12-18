@@ -9,6 +9,7 @@ import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { userAdminService } from '@/server/services/plataforma/user-admin.service';
 import { Button } from '@/components/ui/button';
 import { ReporPalavraPasse } from '../_components/repor-palavra-passe';
+import { ReenviarConvite } from '../_components/reenviar-convite';
 import { PageHeader, StatusBadge, DetailShell } from '@/components/patterns';
 import { NotFoundError } from '@/lib/errors';
 import { Badge } from '@/components/ui/badge';
@@ -32,6 +33,12 @@ export default async function UtilizadorDetalhePage({ params }: Props) {
     if (e instanceof NotFoundError) notFound();
     throw e;
   }
+
+  // #583: o botão só aparece com o convite por cumprir; `null` (Keycloak sem
+  // resposta) esconde-o — o servidor volta a verificar no reenvio.
+  const convitePendente = utilizador.ativo
+    ? await userAdminService.convitePendente(id, ctx)
+    : false;
 
   const metadata = [
     {
@@ -128,6 +135,9 @@ export default async function UtilizadorDetalhePage({ params }: Props) {
                     Editar
                   </Link>
                 </Button>
+                {convitePendente === true && (
+                  <ReenviarConvite id={id} nome={utilizador.nome} email={utilizador.email} />
+                )}
                 <ReporPalavraPasse id={id} nome={utilizador.nome} />
               </div>
             }

@@ -116,6 +116,10 @@ export interface IUserAdminService {
   criarUtilizador(input: CreateUserInput, ctx: Ctx): Promise<CriacaoUtilizador>;
   /** Envia ao próprio a ligação de reposição; o actor não vê palavra-passe nenhuma (#800). */
   reporPalavraPasse(userId: string, ctx: Ctx): Promise<void>;
+  /** O convite está por cumprir? `null` se o Keycloak não responder — só para apresentação (#583). */
+  convitePendente(userId: string, ctx: Ctx): Promise<boolean | null>;
+  /** Reenvia o e-mail de acções a um convite pendente; conta para o limite de convites (#583). */
+  reenviarConvite(userId: string, ctx: Ctx): Promise<void>;
 
   /**
    * Actualiza nome/estado. Email e palavra-passe são da Identidade (Keycloak)
