@@ -127,7 +127,7 @@ nunca se travam ([ADR-0032](../decisions/ADR-0032-aplicacao-da-leitura.md)).
 
 | Controlo | Implementação |
 |---|---|
-| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (aplicada com `CSP_ENFORCE=true` em produção e na pilha local, #739; relatórios em `/api/csp-report`; excepção para o Turnstile em `/registo`), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
+| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (aplicada com `CSP_ENFORCE=true` em produção e na pilha local, #739; relatórios em `/api/csp-report`; excepção para o Turnstile em `/registo`; **nenhuma página é estática** — o nonce não cabe em HTML prerendered, e o job `build` do CI falha com uma página no `prerender-manifest.json`, [ADR-0053](../decisions/ADR-0053-csp-nonce-sem-paginas-estaticas.md), #61), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
 | Rotas públicas | `PUBLIC_PATHS` em `src/proxy.ts`: `/auth/`, `/api/auth/`, probes, `/api/publico/*`, webhooks, `/api/cron/` (com segredo próprio) |
 | CORS | Allowlist `ALLOWED_ORIGINS`; nunca wildcard |
 | IP do cliente | `ipDoCliente()` (`src/server/security/ip-cliente.ts`, #552): `X-Forwarded-For` lido **pela direita**, descontando `TRUSTED_PROXY_HOPS` (omissão 1); `x-real-ip` só sem XFF. Substituiu seis leituras do primeiro valor (forjável) em login, registo, recuperação, verificação de e-mail e webhook. O site de marketing aplica a mesma regra (e a mesma variável) no limite do formulário de contacto — `identificarCliente()`, `apps/site/src/lib/rate-limit.ts` (#661) |
