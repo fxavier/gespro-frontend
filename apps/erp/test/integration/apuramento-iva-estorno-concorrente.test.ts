@@ -28,10 +28,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { registarLancamentoReal } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
-
-type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -39,7 +38,7 @@ const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION
 const MESES_CORRIDA = [1, 2, 3, 4, 5];
 
 describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição inválida (#354)', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TS = Date.now();
   const TENANT_ID = `tenant-estorno-conc-${TS}`;
   const USER_ID = `user-estorno-conc-${TS}`;
@@ -141,7 +140,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
       { codigo: '4438', nome: 'IVA a recuperar do Estado', classe: 'CLASSE_4', natureza: 'DEVEDORA', tipo: 'ATIVO' },
       { codigo: '71-EST', nome: 'Vendas Estorno', classe: 'CLASSE_7', natureza: 'CREDORA', tipo: 'RENDIMENTO' },
       { codigo: '22-EST', nome: 'Clientes Estorno', classe: 'CLASSE_2', natureza: 'DEVEDORA', tipo: 'ATIVO' },
-    ];
+    ] as const;
     for (const c of definicoes) {
       const conta = await db.contaPGC.create({
         data: {
@@ -205,7 +204,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
         expect(rejeitados, `ronda ${mes}: pedidos recusados`).toHaveLength(1);
         expect(rejeitados[0].reason).toMatchObject({ name: 'BusinessRuleError' });
 
-        const apuramentoDepois = await db.apuramentoIva.findFirst({ where: { id: apuramento.id } });
+        const apuramentoDepois = (await db.apuramentoIva.findFirst({ where: { id: apuramento.id } }))!;
         expect(apuramentoDepois.estado).toBe('ESTORNADO');
       }
     },
@@ -229,7 +228,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
       });
       expect(estornos).toBe(1);
 
-      const apuramentoDepois = await db.apuramentoIva.findFirst({ where: { id: apuramento.id } });
+      const apuramentoDepois = (await db.apuramentoIva.findFirst({ where: { id: apuramento.id } }))!;
       expect(apuramentoDepois.estado).toBe('ESTORNADO');
     },
     60_000,
@@ -252,7 +251,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
         ),
       ).rejects.toMatchObject({ name: 'BusinessRuleError', code: 'TRANSICAO_INVALIDA' });
 
-      const apuramentoDepois = await db.apuramentoIva.findFirst({ where: { id: apuramento.id } });
+      const apuramentoDepois = (await db.apuramentoIva.findFirst({ where: { id: apuramento.id } }))!;
       expect(apuramentoDepois.estado).toBe('ESTORNADO');
       expect(apuramentoDepois.declaradoEm).toBeNull();
     },
@@ -285,8 +284,8 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
    * - ESTORNADO ⇒ lançamento ESTORNADO, exactamente um estorno, e sem declaração.
    */
   async function afirmarCoerente(apuramentoId: string, lancamentoId: string, rotulo: string) {
-    const ap = await db.apuramentoIva.findFirst({ where: { id: apuramentoId } });
-    const lanc = await db.lancamento.findFirst({ where: { id: lancamentoId } });
+    const ap = (await db.apuramentoIva.findFirst({ where: { id: apuramentoId } }))!;
+    const lanc = (await db.lancamento.findFirst({ where: { id: lancamentoId } }))!;
     const estornos = await db.lancamento.count({
       where: { tenantId: TENANT_ID, lancamentoEstornoId: lancamentoId },
     });
@@ -322,7 +321,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
       let trancado!: () => void;
       const trancada = new Promise<void>((r) => (trancado = r));
       const tranca = db.$transaction(
-        async (tx: AnyDb) => {
+        async (tx) => {
           await tx.$queryRaw`SELECT id FROM "ApuramentoIva" WHERE id = ${apuramento.id} FOR UPDATE`;
           trancado();
           await largada;
@@ -361,7 +360,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — corrida e transição in
       expect((rDeclarar as { reason: unknown }).reason).toMatchObject({ name: 'BusinessRuleError' });
 
       await afirmarCoerente(apuramento.id, lancamentoId, 'estorno primeiro');
-      const ap = await db.apuramentoIva.findFirst({ where: { id: apuramento.id } });
+      const ap = (await db.apuramentoIva.findFirst({ where: { id: apuramento.id } }))!;
       expect(ap.estado).toBe('ESTORNADO');
       expect(ap.referenciaEntrega).toBeNull();
     },

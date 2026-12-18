@@ -15,15 +15,14 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { registarLancamentoReal } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
-
-type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
 describe.skipIf(skip)('Estorno do apuramento de IVA — atomicidade (#89)', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TS = Date.now();
   const TENANT_ID = `tenant-estorno-iva-${TS}`;
   const USER_ID = `user-estorno-iva-${TS}`;
@@ -125,7 +124,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — atomicidade (#89)', () =
       { codigo: '4438', nome: 'IVA a recuperar do Estado', classe: 'CLASSE_4', natureza: 'DEVEDORA', tipo: 'ATIVO' },
       { codigo: '71-EST', nome: 'Vendas Estorno', classe: 'CLASSE_7', natureza: 'CREDORA', tipo: 'RENDIMENTO' },
       { codigo: '22-EST', nome: 'Clientes Estorno', classe: 'CLASSE_2', natureza: 'DEVEDORA', tipo: 'ATIVO' },
-    ];
+    ] as const;
     for (const c of definicoes) {
       const conta = await db.contaPGC.create({
         data: {
@@ -182,10 +181,10 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — atomicidade (#89)', () =
         estornarApuramentoIva({ apuramentoId: apuramento.id, motivo: 'Período fechado #89' }, CTX),
       ).rejects.toMatchObject({ name: 'BusinessRuleError', code: 'PERIODO_FECHADO' });
 
-      const apuramentoDepois = await db.apuramentoIva.findFirst({ where: { id: apuramento.id } });
+      const apuramentoDepois = (await db.apuramentoIva.findFirst({ where: { id: apuramento.id } }))!;
       expect(apuramentoDepois.estado).toBe('APURADO');
 
-      const lancamentoDepois = await db.lancamento.findFirst({ where: { id: lancamentoId } });
+      const lancamentoDepois = (await db.lancamento.findFirst({ where: { id: lancamentoId } }))!;
       expect(lancamentoDepois.status).toBe('LANCADO');
 
       const estornos = await db.lancamento.count({
@@ -205,7 +204,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — atomicidade (#89)', () =
       // dentro do próprio período (não depende do dia em que o teste corre).
       const { estornarLancamento } = await import('@/server/services/financas/contabilidade.service');
       await estornarLancamento({ lancamentoId, motivo: 'Estorno prévio #89', data: periodo.dataFim }, CTX);
-      const lancamentoAntes = await db.lancamento.findFirst({ where: { id: lancamentoId } });
+      const lancamentoAntes = (await db.lancamento.findFirst({ where: { id: lancamentoId } }))!;
       expect(lancamentoAntes.status).toBe('ESTORNADO');
 
       const { estornarApuramentoIva } = await import('@/server/services/financas/apuramento-iva.service');
@@ -213,7 +212,7 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — atomicidade (#89)', () =
         estornarApuramentoIva({ apuramentoId: apuramento.id, motivo: 'Lançamento já estornado #89' }, CTX),
       ).rejects.toMatchObject({ name: 'BusinessRuleError', code: 'TRANSICAO_INVALIDA' });
 
-      const apuramentoDepois = await db.apuramentoIva.findFirst({ where: { id: apuramento.id } });
+      const apuramentoDepois = (await db.apuramentoIva.findFirst({ where: { id: apuramento.id } }))!;
       expect(apuramentoDepois.estado).toBe('APURADO');
 
       // Só o estorno prévio do setup: a recusa não grava um segundo (#354).
@@ -233,10 +232,10 @@ describe.skipIf(skip)('Estorno do apuramento de IVA — atomicidade (#89)', () =
       const { estornarApuramentoIva } = await import('@/server/services/financas/apuramento-iva.service');
       await estornarApuramentoIva({ apuramentoId: apuramento.id, motivo: 'Correcção #89' }, CTX);
 
-      const apuramentoDepois = await db.apuramentoIva.findFirst({ where: { id: apuramento.id } });
+      const apuramentoDepois = (await db.apuramentoIva.findFirst({ where: { id: apuramento.id } }))!;
       expect(apuramentoDepois.estado).toBe('ESTORNADO');
 
-      const original = await db.lancamento.findFirst({ where: { id: lancamentoId } });
+      const original = (await db.lancamento.findFirst({ where: { id: lancamentoId } }))!;
       expect(original.status).toBe('ESTORNADO');
 
       const estornos = await db.lancamento.findMany({

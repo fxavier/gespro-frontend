@@ -32,12 +32,13 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
+import type { LinhaFotografiaBalancete } from '@/server/services/financas/contabilidade.interface';
 import { Prisma } from '@prisma/client';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 
 type ResultadoEncerramento =
@@ -78,7 +79,7 @@ type Codigo = (typeof CODIGOS)[number];
 const MESES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let val: typeof import('@/lib/validations/contabilidade');
@@ -103,7 +104,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
     const contas = await db.contaPGC.findMany({
       where: { tenantId, codigo: { in: [...CODIGOS] } },
@@ -121,7 +122,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
   let doc = 0;
   async function lancar(ctx: Ctx, data: string, debito: string, credito: string, valor: string) {
     return runCtx(ctx, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -171,7 +172,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
   async function cenarioPronto() {
     const t = await novoTenant();
     await lancarCenario(t.ctx);
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
     return { ...t, ex };
   }
@@ -226,9 +227,9 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
   async function semEscritas(ctx: Ctx, exercicioId: string) {
     expect(await db.lancamento.count({ where: { tenantId: ctx.tenantId, diario: { tipo: 'ENCERRAMENTO' } } })).toBe(0);
     expect(await db.encerramentoExercicio.count({ where: { tenantId: ctx.tenantId } })).toBe(0);
-    const ex = await db.exercicioContabil.findFirst({ where: { id: exercicioId, tenantId: ctx.tenantId } });
+    const ex = (await db.exercicioContabil.findFirst({ where: { id: exercicioId, tenantId: ctx.tenantId } }))!;
     expect(ex.estado).toBe('ABERTO');
-    const p13 = await db.periodoContabil.findFirst({ where: { tenantId: ctx.tenantId, exercicioId, ordem: 13 } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { tenantId: ctx.tenantId, exercicioId, ordem: 13 } }))!;
     expect(p13.estado).toBe('ABERTO');
   }
 
@@ -264,7 +265,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     if (!r.ok) return;
 
     // EncerramentoExercicio
-    const enc = await db.encerramentoExercicio.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id } });
+    const enc = (await db.encerramentoExercicio.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id } }))!;
     expect(enc).toBeTruthy();
     expect(r.encerramento.id).toBe(enc.id);
     expect(enc.versao).toBe(1);
@@ -275,15 +276,15 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect(f2(enc.totalDebito)).toBe(f2(enc.totalCredito));
 
     // Estados
-    const exDepois = await db.exercicioContabil.findFirst({ where: { id: ex.id, tenantId: ctx.tenantId } });
+    const exDepois = (await db.exercicioContabil.findFirst({ where: { id: ex.id, tenantId: ctx.tenantId } }))!;
     expect(exDepois.estado).toBe('ENCERRADO_PROVISORIO');
-    const p13 = await db.periodoContabil.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id, ordem: 13 } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id, ordem: 13 } }))!;
     expect(p13.estado).toBe('FECHADO');
 
     // Os três lançamentos: diário EN, LANCADO, período 13, data = dataFim do exercício
     const en = await lancamentosEN(ctx);
     expect(en).toHaveLength(3);
-    expect(en.map((l: AnyDb) => l.id).sort()).toEqual(
+    expect(en.map((l) => l.id).sort()).toEqual(
       [enc.lancamentoResultadosId, enc.lancamentoImpostoId, enc.lancamentoLiquidoId].sort(),
     );
     for (const l of en) {
@@ -294,7 +295,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     }
 
     // Lançamento 1 — resultados: saldar 6/7 contra 81/82, transferir para 83
-    const l1 = await netoDoLancamento(ctx, enc.lancamentoResultadosId);
+    const l1 = await netoDoLancamento(ctx, enc.lancamentoResultadosId!);
     expect(f2(l1.get(conta['711']))).toBe('1000.00');
     expect(f2(l1.get(conta['7811']))).toBe('20.00');
     expect(f2(l1.get(conta['622']))).toBe('-300.00');
@@ -304,12 +305,12 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect(f2(l1.get(conta['83']))).toBe('-670.00');
 
     // Lançamento 2 — imposto: D 851 / C 4411
-    const l2 = await netoDoLancamento(ctx, enc.lancamentoImpostoId);
+    const l2 = await netoDoLancamento(ctx, enc.lancamentoImpostoId!);
     expect(f2(l2.get(conta['851']))).toBe('100.00');
     expect(f2(l2.get(conta['4411']))).toBe('-100.00');
 
     // Lançamento 3 — resultado líquido: 83 e 851 saldam contra 88
-    const l3 = await netoDoLancamento(ctx, enc.lancamentoLiquidoId);
+    const l3 = await netoDoLancamento(ctx, enc.lancamentoLiquidoId!);
     expect(f2(l3.get(conta['83']))).toBe('670.00');
     expect(f2(l3.get(conta['851']))).toBe('-100.00');
     expect(f2(l3.get(conta['88']))).toBe('-570.00');
@@ -331,7 +332,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
 
     // Fotografia dos períodos 1..12
     expect(Array.isArray(enc.fotografia)).toBe(true);
-    const f711 = (enc.fotografia as AnyDb[]).find((x) => x.codigo === '711');
+    const f711 = (enc.fotografia as LinhaFotografiaBalancete[]).find((x) => x.codigo === '711')!;
     expect(f711).toBeTruthy();
     expect(f711.contaId).toBe(conta['711']);
     expect(f711.nome).toBe('Mercadorias');
@@ -341,7 +342,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect(f2(f711.saldoDevedor)).toBe('0.00');
     expect(f2(f711.saldoCredor)).toBe('1000.00');
     // A fotografia é do ano antes do encerramento: nenhuma conta de resultados da classe 8.
-    expect((enc.fotografia as AnyDb[]).find((x) => x.codigo === '88')).toBeUndefined();
+    expect((enc.fotografia as LinhaFotografiaBalancete[]).find((x) => x.codigo === '88')).toBeUndefined();
   }, 120_000);
 
   // -------------------------------------------------------------------------
@@ -356,7 +357,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect('impedimentos' in r ? r.impedimentos : []).toEqual([]);
     expect(r.ok).toBe(true);
 
-    const enc = await db.encerramentoExercicio.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id } });
+    const enc = (await db.encerramentoExercicio.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id } }))!;
     expect(f2(enc.estimativaImposto)).toBe('0.00');
     expect(enc.lancamentoImpostoId).toBeNull();
     expect(await lancamentosEN(ctx)).toHaveLength(2);
@@ -376,8 +377,8 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     // Exercício 2025 aberto, criado antes do 2026 para que este o encadeie (`anteriorId`).
     await lancar(t.ctx, '2025-06-15T10:00:00Z', '111', '121', '10');
     await lancarCenario(t.ctx);
-    const ex = await exercicio2026(t.ctx);
-    const ex25 = await db.exercicioContabil.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '2025' } });
+    const ex = (await exercicio2026(t.ctx))!;
+    const ex25 = (await db.exercicioContabil.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '2025' } }))!;
     expect(ex.anteriorId, 'pré-condição: 2026 encadeia em 2025').toBe(ex25.id);
     expect(ex25.estado).toBe('ABERTO');
     await fecharMeses(t.ctx, ex.id, MESES.filter((m) => m !== 7));
@@ -399,7 +400,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
   it('sem movimento nas classes 6 e 7 encerra sem lançamentos EN (#366 — SEM_RESULTADOS_A_APURAR já não existe)', async () => {
     const t = await novoTenant();
     await lancar(t.ctx, '2026-03-15T10:00:00Z', '111', '121', '250');
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
 
     const encerrar = await carregarEncerrar();
@@ -410,19 +411,19 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
 
     // Nenhum lançamento de encerramento; o registo existe com as três referências nulas.
     expect(await lancamentosEN(t.ctx)).toHaveLength(0);
-    const enc = await encerramentoDe(t.ctx, ex.id);
+    const enc = (await encerramentoDe(t.ctx, ex.id))!;
     expect(enc.versao).toBe(1);
     expect(enc.lancamentoResultadosId).toBeNull();
     expect(enc.lancamentoImpostoId).toBeNull();
     expect(enc.lancamentoLiquidoId).toBeNull();
     expect(f2(enc.totalDebito)).toBe('250.00');
     expect(f2(enc.totalCredito)).toBe('250.00');
-    expect((enc.fotografia as AnyDb[]).map((x) => x.codigo).sort()).toEqual(['111', '121']);
+    expect((enc.fotografia as LinhaFotografiaBalancete[]).map((x) => x.codigo).sort()).toEqual(['111', '121']);
 
-    expect((await db.exercicioContabil.findFirst({ where: { id: ex.id, tenantId: t.ctx.tenantId } })).estado).toBe(
+    expect((await db.exercicioContabil.findFirst({ where: { id: ex.id, tenantId: t.ctx.tenantId } }))!.estado).toBe(
       'ENCERRADO_PROVISORIO',
     );
-    const p13 = await db.periodoContabil.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: ex.id, ordem: 13 } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: ex.id, ordem: 13 } }))!;
     expect(p13.estado).toBe('FECHADO');
   }, 120_000);
 
@@ -470,9 +471,9 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     const encerrar = await carregarEncerrar();
 
     await expect(
-      encerrar({ exercicioId: alheio.ex.id, estimativaImposto: '100' }, outro.ctx),
+      encerrar({ exercicioId: alheio.ex!.id, estimativaImposto: '100' }, outro.ctx),
     ).rejects.toMatchObject({ name: 'NotFoundError' });
-    await semEscritas(alheio.ctx, alheio.ex.id);
+    await semEscritas(alheio.ctx, alheio.ex!.id);
     expect(await db.encerramentoExercicio.count({ where: { tenantId: outro.ctx.tenantId } })).toBe(0);
   }, 120_000);
 
@@ -524,7 +525,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     const dreAntes = await dre9();
     expect(f2(dreAntes.lucroLiquido), 'pré-condição: a DRE do ano dá 670').toBe('670.00');
     const balAntes = await bal9();
-    const l711Antes = balAntes.contas.find((l: AnyDb) => l.conta.id === conta['711']);
+    const l711Antes = balAntes.contas.find((l) => l.conta.id === conta['711']);
     expect(f2(l711Antes?.creditos), 'pré-condição: 711 com 1000 de crédito').toBe('1000.00');
 
     const encerrar = await carregarEncerrar();
@@ -547,10 +548,10 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect(f2(dreDepois.resultadoFinanceiro)).toBe(f2(dreAntes.resultadoFinanceiro));
 
     const balDepois = await bal9();
-    const l711 = balDepois.contas.find((l: AnyDb) => l.conta.id === conta['711']);
+    const l711 = balDepois.contas.find((l) => l.conta.id === conta['711']);
     expect(f2(l711?.creditos), '711 mantém 1000 de crédito').toBe('1000.00');
     expect(f2(l711?.debitos), '711 sem o débito do encerramento').toBe('0.00');
-    expect(balDepois.contas.find((l: AnyDb) => l.conta.id === conta['88']), '88 fora do balancete por datas').toBeUndefined();
+    expect(balDepois.contas.find((l) => l.conta.id === conta['88']), '88 fora do balancete por datas').toBeUndefined();
     expect(f2(balDepois.totalDebitos)).toBe(f2(balAntes.totalDebitos));
   }, 120_000);
 
@@ -576,11 +577,11 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
 
   it('com o período 13 já fechado devolve PERIODO_13_FECHADO e não escreve nada', async () => {
     const { ctx, ex } = await cenarioPronto();
-    const p13 = await db.periodoContabil.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id, ordem: 13 } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id, ordem: 13 } }))!;
     // Fecho real (N1): com 1..12 FECHADO o período 13 fecha sem apuramento do IVA.
     const fecho = await contab.fecharPeriodo({ id: p13.id }, ctx);
     expect('impedimentos' in fecho ? fecho.impedimentos : [], 'pré-condição: o período 13 fecha').toEqual([]);
-    expect((await db.periodoContabil.findFirst({ where: { id: p13.id, tenantId: ctx.tenantId } })).estado).toBe('FECHADO');
+    expect((await db.periodoContabil.findFirst({ where: { id: p13.id, tenantId: ctx.tenantId } }))!.estado).toBe('FECHADO');
 
     const encerrar = await carregarEncerrar();
     const r = await encerrar({ exercicioId: ex.id, estimativaImposto: '100' }, ctx);
@@ -589,7 +590,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect('impedimentos' in r ? r.impedimentos : []).toContain('PERIODO_13_FECHADO');
     expect(await db.lancamento.count({ where: { tenantId: ctx.tenantId, diario: { tipo: 'ENCERRAMENTO' } } })).toBe(0);
     expect(await db.encerramentoExercicio.count({ where: { tenantId: ctx.tenantId } })).toBe(0);
-    expect((await db.exercicioContabil.findFirst({ where: { id: ex.id, tenantId: ctx.tenantId } })).estado).toBe('ABERTO');
+    expect((await db.exercicioContabil.findFirst({ where: { id: ex.id, tenantId: ctx.tenantId } }))!.estado).toBe('ABERTO');
   }, 120_000);
 
   it('com movimento prévio em 81, 82 e 83 salda-as a zero e 88 = 520 credor', async () => {
@@ -600,7 +601,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     await lancar(t.ctx, '2026-07-15T10:00:00Z', '81', '111', '40');
     await lancar(t.ctx, '2026-08-15T10:00:00Z', '121', '82', '15');
     await lancar(t.ctx, '2026-09-15T10:00:00Z', '83', '121', '25');
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
 
     const encerrar = await carregarEncerrar();
@@ -614,14 +615,14 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect(await saldoFinal(t.ctx, ex.id, t.conta['88']), '88 = 520 credor').toBe('-520.00');
     expect(await saldoFinal(t.ctx, ex.id, t.conta['4411'])).toBe('-100.00');
 
-    const enc = await encerramentoDe(t.ctx, ex.id);
+    const enc = (await encerramentoDe(t.ctx, ex.id))!;
     // L1: 81 recebe −700 e salda o total −660 (com os 40 prévios); 82 recebe +30 e salda +15; 83 fica −645.
-    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId);
+    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId!);
     expect(f2(l1.get(t.conta['81']))).toBe('-40.00');
     expect(f2(l1.get(t.conta['82']))).toBe('15.00');
     expect(f2(l1.get(t.conta['83']))).toBe('-645.00');
     // L3: 83 (25 − 645 = −620) e 851 (+100) saldam contra 88.
-    const l3 = await netoDoLancamento(t.ctx, enc.lancamentoLiquidoId);
+    const l3 = await netoDoLancamento(t.ctx, enc.lancamentoLiquidoId!);
     expect(f2(l3.get(t.conta['83']))).toBe('620.00');
     expect(f2(l3.get(t.conta['851']))).toBe('-100.00');
     expect(f2(l3.get(t.conta['88']))).toBe('-520.00');
@@ -632,7 +633,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     const t = await novoTenant();
     await lancar(t.ctx, '2026-03-15T10:00:00Z', '111', '711', '200');
     await lancar(t.ctx, '2026-04-15T10:00:00Z', '622', '111', '500');
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
 
     const encerrar = await carregarEncerrar();
@@ -645,31 +646,31 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
       expect(await saldoFinal(t.ctx, ex.id, t.conta[codigo]), `${codigo} salda a zero`).toBe('0.00');
     }
 
-    const enc = await encerramentoDe(t.ctx, ex.id);
+    const enc = (await encerramentoDe(t.ctx, ex.id))!;
     expect(enc.lancamentoImpostoId).toBeNull();
-    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId);
+    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId!);
     expect(f2(l1.get(t.conta['711']))).toBe('200.00');
     expect(f2(l1.get(t.conta['622']))).toBe('-500.00');
     expect(f2(l1.get(t.conta['83']))).toBe('300.00');
 
     const partidasL3 = await db.partidaLancamento.findMany({
-      where: { tenantId: t.ctx.tenantId, lancamentoId: enc.lancamentoLiquidoId },
+      where: { tenantId: t.ctx.tenantId, lancamentoId: enc.lancamentoLiquidoId! },
       select: { contaId: true, tipo: true, valor: true },
     });
-    const p88 = partidasL3.filter((p: AnyDb) => p.contaId === t.conta['88']);
-    const p83 = partidasL3.filter((p: AnyDb) => p.contaId === t.conta['83']);
-    expect(p88.map((p: AnyDb) => [p.tipo, f2(p.valor)])).toEqual([['DEBITO', '300.00']]);
-    expect(p83.map((p: AnyDb) => [p.tipo, f2(p.valor)])).toEqual([['CREDITO', '300.00']]);
+    const p88 = partidasL3.filter((p) => p.contaId === t.conta['88']);
+    const p83 = partidasL3.filter((p) => p.contaId === t.conta['83']);
+    expect(p88.map((p) => [p.tipo, f2(p.valor)])).toEqual([['DEBITO', '300.00']]);
+    expect(p83.map((p) => [p.tipo, f2(p.valor)])).toEqual([['CREDITO', '300.00']]);
   }, 120_000);
 
   it('com 852 movimentada e estimativa 100, o L3 salda 851 e 852 contra 88 = 540 credor', async () => {
     // Cenário base (corrente 670) + Jul D 852 / C 121 30. 88 = 670 − 100 − 30 = 540 credor.
     const t = await novoTenant();
-    const c852 = await db.contaPGC.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '852' } });
+    const c852 = (await db.contaPGC.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '852' } }))!;
     expect(c852?.aceitaLancamento, 'pré-condição: 852 aceita lançamento').toBe(true);
     await lancarCenario(t.ctx);
     await lancar(t.ctx, '2026-07-15T10:00:00Z', '852', '121', '30');
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
 
     const encerrar = await carregarEncerrar();
@@ -682,8 +683,8 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect(await saldoFinal(t.ctx, ex.id, t.conta['83']), '83 salda a zero').toBe('0.00');
     expect(await saldoFinal(t.ctx, ex.id, t.conta['88']), '88 = 540 credor').toBe('-540.00');
 
-    const enc = await encerramentoDe(t.ctx, ex.id);
-    const l3 = await netoDoLancamento(t.ctx, enc.lancamentoLiquidoId);
+    const enc = (await encerramentoDe(t.ctx, ex.id))!;
+    const l3 = await netoDoLancamento(t.ctx, enc.lancamentoLiquidoId!);
     expect(f2(l3.get(t.conta['83']))).toBe('670.00');
     expect(f2(l3.get(t.conta['851']))).toBe('-100.00');
     expect(f2(l3.get(c852.id))).toBe('-30.00');
@@ -695,7 +696,7 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     const t = await novoTenant();
     await lancar(t.ctx, '2026-03-15T10:00:00Z', '111', '711', '1000');
     await lancar(t.ctx, '2026-04-15T10:00:00Z', '711', '111', '200');
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
 
     const encerrar = await carregarEncerrar();
@@ -703,13 +704,13 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     expect('impedimentos' in r ? r.impedimentos : []).toEqual([]);
     expect(r.ok).toBe(true);
 
-    const enc = await encerramentoDe(t.ctx, ex.id);
+    const enc = (await encerramentoDe(t.ctx, ex.id))!;
     const p711 = await db.partidaLancamento.findMany({
-      where: { tenantId: t.ctx.tenantId, lancamentoId: enc.lancamentoResultadosId, contaId: t.conta['711'] },
+      where: { tenantId: t.ctx.tenantId, lancamentoId: enc.lancamentoResultadosId!, contaId: t.conta['711'] },
       select: { tipo: true, valor: true },
     });
-    expect(p711.map((p: AnyDb) => [p.tipo, f2(p.valor)])).toEqual([['DEBITO', '800.00']]);
-    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId);
+    expect(p711.map((p) => [p.tipo, f2(p.valor)])).toEqual([['DEBITO', '800.00']]);
+    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId!);
     expect(f2(l1.get(t.conta['83']))).toBe('-800.00');
     expect(await saldoFinal(t.ctx, ex.id, t.conta['711'])).toBe('0.00');
     expect(await saldoFinal(t.ctx, ex.id, t.conta['88']), '88 = 800 credor').toBe('-800.00');
@@ -721,41 +722,41 @@ describe.skipIf(skip)('Encerramento provisório do exercício (#138, ADR-0035) �
     // Tenant B: Mar D 111 / C 711 5000 · Abr D 622 / C 111 1200 (resultado 3800 — não pode chegar a A).
     await lancar(b.ctx, '2026-03-15T10:00:00Z', '111', '711', '5000');
     await lancar(b.ctx, '2026-04-15T10:00:00Z', '622', '111', '1200');
-    const exB = await exercicio2026(b.ctx);
+    const exB = (await exercicio2026(b.ctx))!;
     await fecharMeses(b.ctx, exB.id, MESES);
 
     const lancamentosB = async () =>
       (await db.lancamento.findMany({ where: { tenantId: b.ctx.tenantId }, select: { id: true, status: true }, orderBy: { id: 'asc' } }))
-        .map((l: AnyDb) => `${l.id}:${l.status}`);
+        .map((l) => `${l.id}:${l.status}`);
     const antesB = await lancamentosB();
     const saldosB = async () =>
       [...(await saldos(b.ctx, exB.id, [...MESES, 13])).entries()].map(([k, v]) => `${k}:${f2(v)}`).sort();
     const saldosAntesB = await saldosB();
 
     const encerrar = await carregarEncerrar();
-    const r = await encerrar({ exercicioId: a.ex.id, estimativaImposto: '100' }, a.ctx);
+    const r = await encerrar({ exercicioId: a.ex!.id, estimativaImposto: '100' }, a.ctx);
     expect(r.ok).toBe(true);
 
     // A: os números do caso base, sem nada de B.
-    expect(await saldoFinal(a.ctx, a.ex.id, a.conta['88']), 'A: 88 = 570 credor').toBe('-570.00');
-    const enc = await encerramentoDe(a.ctx, a.ex.id);
+    expect(await saldoFinal(a.ctx, a.ex!.id, a.conta['88']), 'A: 88 = 570 credor').toBe('-570.00');
+    const enc = (await encerramentoDe(a.ctx, a.ex!.id))!;
     const contasL1 = await db.partidaLancamento.findMany({
-      where: { lancamentoId: enc.lancamentoResultadosId },
+      where: { lancamentoId: enc.lancamentoResultadosId! },
       select: { contaId: true, tenantId: true },
     });
     const donos = await db.contaPGC.findMany({
-      where: { id: { in: contasL1.map((p: AnyDb) => p.contaId) } },
+      where: { id: { in: contasL1.map((p) => p.contaId) } },
       select: { tenantId: true },
     });
-    expect(new Set(donos.map((c: AnyDb) => c.tenantId)), 'L1 de A só tem contas de A').toEqual(new Set([a.ctx.tenantId]));
-    expect(new Set(contasL1.map((p: AnyDb) => p.tenantId))).toEqual(new Set([a.ctx.tenantId]));
+    expect(new Set(donos.map((c) => c.tenantId)), 'L1 de A só tem contas de A').toEqual(new Set([a.ctx.tenantId]));
+    expect(new Set(contasL1.map((p) => p.tenantId))).toEqual(new Set([a.ctx.tenantId]));
 
     // B: intacto.
     expect(await lancamentosB()).toEqual(antesB);
     expect(await saldosB()).toEqual(saldosAntesB);
-    expect((await db.exercicioContabil.findFirst({ where: { id: exB.id, tenantId: b.ctx.tenantId } })).estado).toBe('ABERTO');
+    expect((await db.exercicioContabil.findFirst({ where: { id: exB.id, tenantId: b.ctx.tenantId } }))!.estado).toBe('ABERTO');
     expect(await db.encerramentoExercicio.count({ where: { tenantId: b.ctx.tenantId } })).toBe(0);
-    const p13B = await db.periodoContabil.findFirst({ where: { tenantId: b.ctx.tenantId, exercicioId: exB.id, ordem: 13 } });
+    const p13B = (await db.periodoContabil.findFirst({ where: { tenantId: b.ctx.tenantId, exercicioId: exB.id, ordem: 13 } }))!;
     expect(p13B.estado).toBe('ABERTO');
   }, 120_000);
 

@@ -17,9 +17,13 @@
  * Requer Docker. Com `SKIP_INTEGRATION=true` todos os casos saltam.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { delegateDe, type DbIntegracao } from './helpers/db';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
+
+/** O `antes` do trilho de plataforma de um tenant apagado (Json na base). */
+type AntesTenant = { id: string; linhas: Record<string, number> };
 
 if (process.env.INTEGRATION_DB_URL) {
   process.env.DATABASE_URL = process.env.INTEGRATION_DB_URL;
@@ -64,10 +68,8 @@ const AUTOR = 'operador:726';
 const PEDIDO = 'PED-726-001';
 let seq = 0;
 
-type AnyDb = any;
-
 describe.skipIf(skip)('#726 — eliminação de tenant a pedido do cliente', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let eliminar: typeof import('@/server/services/plataforma/eliminacao-tenant.service').eliminarTenantAPedido;
   let registarTenant: typeof import('@/server/provisioning/registo-publico').registarTenant;
   let modelos: { nome: string; tabela: string }[];
@@ -120,7 +122,7 @@ describe.skipIf(skip)('#726 — eliminação de tenant a pedido do cliente', () 
       { ip: `41.72.6.${seq}`, idempotencyKey: `chave-726-${TS}-${seq}` },
     );
     expect(r.ok, `registo: ${JSON.stringify(r)}`).toBe(true);
-    const admin = await db.user.findFirst({ where: { email }, select: { id: true, tenantId: true } });
+    const admin = (await db.user.findFirst({ where: { email }, select: { id: true, tenantId: true } }))!;
     const tenantId = admin.tenantId as string;
     await db.user.update({ where: { id: admin.id }, data: { primeiroAcessoEm: new Date() } });
     await db.auditLog.create({
@@ -131,16 +133,16 @@ describe.skipIf(skip)('#726 — eliminação de tenant a pedido do cliente', () 
         data: { tenantId, planoAssinatura: 'PROFISSIONAL', trialFim: new Date(Date.now() + 86_400_000) },
       });
     }
-    const t = await db.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } });
+    const t = (await db.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } }))!;
     const us = await db.user.findMany({ where: { tenantId }, select: { id: true, keycloakSub: true, email: true, nome: true } });
-    const roles = (await db.role.findMany({ where: { tenantId }, select: { id: true } })).map((x: AnyDb) => x.id);
+    const roles = (await db.role.findMany({ where: { tenantId }, select: { id: true } })).map((x) => x.id);
     return {
       tenantId,
       slug: t.slug,
-      emails: us.map((u: AnyDb) => u.email),
-      nomes: us.map((u: AnyDb) => u.nome),
-      subs: us.map((u: AnyDb) => u.keycloakSub),
-      users: us.map((u: AnyDb) => u.id),
+      emails: us.map((u) => u.email),
+      nomes: us.map((u) => u.nome),
+      subs: us.map((u) => u.keycloakSub),
+      users: us.map((u) => u.id),
       roles,
     };
   }
@@ -148,7 +150,7 @@ describe.skipIf(skip)('#726 — eliminação de tenant a pedido do cliente', () 
   async function contagens(c: Pick<Cenario, 'tenantId' | 'users' | 'roles'>) {
     const n: Record<string, number> = {};
     for (const m of modelos) {
-      const k = await db[m.nome.charAt(0).toLowerCase() + m.nome.slice(1)].count({ where: { tenantId: c.tenantId } });
+      const k = await delegateDe(db, m.nome).count({ where: { tenantId: c.tenantId } });
       if (k > 0) n[m.tabela] = k;
     }
     const ur = await db.userRole.count({ where: { userId: { in: c.users } } });
@@ -238,7 +240,7 @@ describe.skipIf(skip)('#726 — eliminação de tenant a pedido do cliente', () 
     const [a] = linhas;
     expect(a).toMatchObject({ acao: 'APAGAR', entidade: 'Tenant', codigo: alvo.slug, keycloakSub: AUTOR });
     expect(a.antes).toMatchObject({ id: alvo.tenantId, motivo: 'PEDIDO_DO_CLIENTE', pedido: PEDIDO });
-    expect(a.antes.linhas).toEqual(antesAlvo);
+    expect((a.antes as AntesTenant).linhas).toEqual(antesAlvo);
     const json = JSON.stringify(a);
     for (const e of alvo.emails) expect(json, 'e-mail no trilho').not.toContain(e);
     for (const n of alvo.nomes) expect(json, 'nome no trilho').not.toContain(n);

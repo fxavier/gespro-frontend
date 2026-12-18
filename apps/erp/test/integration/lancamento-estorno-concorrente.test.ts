@@ -22,18 +22,17 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { comLinhaSegura } from './helpers/corrida';
 import { lancarManualConfirmado } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
-
-type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
 const RONDAS = 3;
 
 describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TS = Date.now();
   const TENANT_ID = `tenant-lanc-estorno-conc-${TS}`;
   const USER_ID = `user-lanc-estorno-conc-${TS}`;
@@ -110,7 +109,7 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
     const definicoes = [
       { codigo: '11-EST', nome: 'Caixa Estorno', classe: 'CLASSE_1', natureza: 'DEVEDORA', tipo: 'ATIVO' },
       { codigo: '71-EST', nome: 'Vendas Estorno', classe: 'CLASSE_7', natureza: 'CREDORA', tipo: 'RENDIMENTO' },
-    ];
+    ] as const;
     for (const c of definicoes) {
       const conta = await db.contaPGC.create({
         data: {
@@ -178,7 +177,7 @@ describe.skipIf(skip)('Estorno de lançamento — corrida (#356)', () => {
         expect(rejeitados, `ronda ${ronda}: pedidos recusados`).toHaveLength(1);
         expect(rejeitados[0].reason).toMatchObject({ name: 'BusinessRuleError' });
 
-        const original = await db.lancamento.findFirst({ where: { id: lancamentoId, tenantId: TENANT_ID } });
+        const original = (await db.lancamento.findFirst({ where: { id: lancamentoId, tenantId: TENANT_ID } }))!;
         expect(original.status, `ronda ${ronda}: estado do original`).toBe('ESTORNADO');
         expect(bloqueados, `ronda ${ronda}: estornos bloqueados pelo árbitro`).toBeGreaterThanOrEqual(2);
       }

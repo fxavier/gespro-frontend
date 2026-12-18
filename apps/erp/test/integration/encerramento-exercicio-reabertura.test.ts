@@ -35,12 +35,13 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
+import type { LinhaFotografiaBalancete } from '@/server/services/financas/contabilidade.interface';
 import { Prisma } from '@prisma/client';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 
 type ResultadoEncerramento =
@@ -91,7 +92,7 @@ const MESES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const MOTIVO = 'Ajustamento da revisão de contas: provisão em falta em Dezembro';
 
 describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138, ADR-0035) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let iva: typeof import('@/server/services/financas/apuramento-iva.service');
@@ -118,7 +119,7 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
     const contas = await db.contaPGC.findMany({
       where: { tenantId, codigo: { in: [...CODIGOS] } },
@@ -136,7 +137,7 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
   let doc = 0;
   async function lancar(ctx: Ctx, data: string, debito: string, credito: string, valor: string) {
     return runCtx(ctx, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -222,7 +223,7 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
   async function cenarioEncerrado() {
     const t = await novoTenant();
     await lancarCenario(t.ctx);
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
     const saldosAntes = await saldos(t.ctx, ex.id, [...MESES, 13]);
 
@@ -230,8 +231,8 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     const r = await encerrar({ exercicioId: ex.id, estimativaImposto: '100' }, t.ctx);
     expect('impedimentos' in r ? r.impedimentos : [], 'pré-condição: o exercício encerra').toEqual([]);
     expect(r.ok).toBe(true);
-    expect((await exercicioAgora(t.ctx, ex.id)).estado, 'pré-condição: ENCERRADO_PROVISORIO').toBe('ENCERRADO_PROVISORIO');
-    const enc = await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: ex.id } });
+    expect((await exercicioAgora(t.ctx, ex.id))!.estado, 'pré-condição: ENCERRADO_PROVISORIO').toBe('ENCERRADO_PROVISORIO');
+    const enc = (await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: ex.id } }))!;
     expect(enc, 'pré-condição: EncerramentoExercicio').toBeTruthy();
     const idsEN = [enc.lancamentoResultadosId, enc.lancamentoImpostoId, enc.lancamentoLiquidoId].filter(Boolean) as string[];
     expect(idsEN, 'pré-condição: três lançamentos EN').toHaveLength(3);
@@ -241,12 +242,12 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
 
   /** Estado do encerramento provisório intacto: nada da reabertura ficou escrito. */
   async function continuaEncerrado(ctx: Ctx, exercicioId: string, encId: string, idsEN: string[]) {
-    expect((await exercicioAgora(ctx, exercicioId)).estado).toBe('ENCERRADO_PROVISORIO');
-    expect((await periodo(ctx, exercicioId, 13)).estado).toBe('FECHADO');
-    const enc = await db.encerramentoExercicio.findFirst({ where: { id: encId, tenantId: ctx.tenantId } });
+    expect((await exercicioAgora(ctx, exercicioId))!.estado).toBe('ENCERRADO_PROVISORIO');
+    expect((await periodo(ctx, exercicioId, 13))!.estado).toBe('FECHADO');
+    const enc = (await db.encerramentoExercicio.findFirst({ where: { id: encId, tenantId: ctx.tenantId } }))!;
     expect(enc.anuladoEm).toBeNull();
     const en = await db.lancamento.findMany({ where: { tenantId: ctx.tenantId, id: { in: idsEN } }, select: { status: true } });
-    expect(en.map((l: AnyDb) => l.status)).toEqual(['LANCADO', 'LANCADO', 'LANCADO']);
+    expect(en.map((l) => l.status)).toEqual(['LANCADO', 'LANCADO', 'LANCADO']);
     expect(await db.lancamento.count({ where: { tenantId: ctx.tenantId, lancamentoEstornoId: { in: idsEN } } })).toBe(0);
     expect(await db.reaberturaExercicio.count({ where: { tenantId: ctx.tenantId } })).toBe(0);
   }
@@ -266,12 +267,12 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
   it('reabrir estorna os três lançamentos EN no período 13, anula o encerramento e devolve o ano ao estado anterior', async () => {
     const { ctx, conta, ex, enc, idsEN, saldosAntes, keycloakSub } = await cenarioEncerrado();
     const reabrir = await carregarReabrir();
-    const p13 = await periodo(ctx, ex.id, 13);
+    const p13 = (await periodo(ctx, ex.id, 13))!;
 
     const r = await reabrir({ exercicioId: ex.id, motivo: MOTIVO }, ctx);
 
     // ReaberturaExercicio
-    const reab = await db.reaberturaExercicio.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id } });
+    const reab = (await db.reaberturaExercicio.findFirst({ where: { tenantId: ctx.tenantId, exercicioId: ex.id } }))!;
     expect(reab).toBeTruthy();
     expect(r.id).toBe(reab.id);
     expect(reab.motivo).toBe(MOTIVO);
@@ -282,15 +283,15 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     expect(await db.reaberturaExercicio.count({ where: { tenantId: ctx.tenantId } })).toBe(1);
 
     // Encerramento anulado
-    const encDepois = await db.encerramentoExercicio.findFirst({ where: { id: enc.id, tenantId: ctx.tenantId } });
+    const encDepois = (await db.encerramentoExercicio.findFirst({ where: { id: enc.id, tenantId: ctx.tenantId } }))!;
     expect(encDepois.anuladoEm).toBeInstanceOf(Date);
 
     // Os originais ESTORNADO, cada um com um estorno LANCADO no período 13
     const originais = await db.lancamento.findMany({ where: { tenantId: ctx.tenantId, id: { in: idsEN } } });
-    expect(originais.map((l: AnyDb) => l.status)).toEqual(['ESTORNADO', 'ESTORNADO', 'ESTORNADO']);
+    expect(originais.map((l) => l.status)).toEqual(['ESTORNADO', 'ESTORNADO', 'ESTORNADO']);
     const estornos = await db.lancamento.findMany({ where: { tenantId: ctx.tenantId, lancamentoEstornoId: { in: idsEN } } });
     expect(estornos, 'um estorno por lançamento EN').toHaveLength(3);
-    expect(new Set(estornos.map((l: AnyDb) => l.lancamentoEstornoId))).toEqual(new Set(idsEN));
+    expect(new Set(estornos.map((l) => l.lancamentoEstornoId))).toEqual(new Set(idsEN));
     for (const e of estornos) {
       expect(e.status).toBe('LANCADO');
       expect(e.tipo).toBe('ESTORNO');
@@ -310,14 +311,14 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     }
 
     // Estados
-    expect((await exercicioAgora(ctx, ex.id)).estado).toBe('ABERTO');
-    expect((await periodo(ctx, ex.id, 13)).estado).toBe('ABERTO');
+    expect((await exercicioAgora(ctx, ex.id))!.estado).toBe('ABERTO');
+    expect((await periodo(ctx, ex.id, 13))!.estado).toBe('ABERTO');
     const mensais = await db.periodoContabil.findMany({
       where: { tenantId: ctx.tenantId, exercicioId: ex.id, ordem: { lte: 12 } },
       select: { estado: true },
     });
     expect(mensais).toHaveLength(12);
-    expect(mensais.every((p: AnyDb) => p.estado === 'FECHADO'), 'os doze mensais continuam FECHADO').toBe(true);
+    expect(mensais.every((p) => p.estado === 'FECHADO'), 'os doze mensais continuam FECHADO').toBe(true);
   }, 120_000);
 
   // -------------------------------------------------------------------------
@@ -330,11 +331,11 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     await reabrir({ exercicioId: ex.id, motivo: MOTIVO }, ctx);
 
     // Reabrir Dezembro pelo serviço, lançar o ajustamento, apurar o IVA e fechar outra vez.
-    const p12 = await periodo(ctx, ex.id, 12);
+    const p12 = (await periodo(ctx, ex.id, 12))!;
     await contab.reabrirPeriodo({ id: p12.id, motivo: 'Ajustamento de revisão em Dezembro' }, ctx);
-    expect((await periodo(ctx, ex.id, 12)).estado, 'pré-condição: Dezembro reaberto').toBe('ABERTO');
+    expect((await periodo(ctx, ex.id, 12))!.estado, 'pré-condição: Dezembro reaberto').toBe('ABERTO');
     const ajuste = await lancar(ctx, '2026-12-10T10:00:00Z', '111', '711', '50');
-    expect((ajuste as AnyDb).periodoId, 'pré-condição: o ajustamento cai em Dezembro').toBe(p12.id);
+    expect(ajuste.periodoId, 'pré-condição: o ajustamento cai em Dezembro').toBe(p12.id);
     await iva.apurarIva({ periodoId: p12.id }, ctx);
     const fecho = await contab.fecharPeriodo({ id: p12.id }, ctx);
     expect('impedimentos' in fecho ? fecho.impedimentos : [], 'pré-condição: Dezembro fecha').toEqual([]);
@@ -345,13 +346,13 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     if (!r.ok) return;
     expect(r.encerramento.versao).toBe(2);
 
-    expect((await exercicioAgora(ctx, ex.id)).estado).toBe('ENCERRADO_PROVISORIO');
+    expect((await exercicioAgora(ctx, ex.id))!.estado).toBe('ENCERRADO_PROVISORIO');
     const todos = await db.encerramentoExercicio.findMany({ where: { tenantId: ctx.tenantId, exercicioId: ex.id } });
     expect(todos).toHaveLength(2);
-    const emVigor = todos.filter((e: AnyDb) => e.anuladoEm === null);
+    const emVigor = todos.filter((e) => e.anuladoEm === null);
     expect(emVigor, 'exactamente um encerramento não anulado').toHaveLength(1);
     expect(emVigor[0].versao).toBe(2);
-    expect(todos.find((e: AnyDb) => e.id === enc.id).anuladoEm).toBeInstanceOf(Date);
+    expect(todos.find((e) => e.id === enc.id)!.anuladoEm).toBeInstanceOf(Date);
 
     // Corrente 1050 − 300 + 20 − 50 = 720; − 100 de imposto = 620 credor.
     const s = await saldos(ctx, ex.id, [...MESES, 13]);
@@ -360,7 +361,7 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     for (const codigo of ['711', '622', '6911', '7811', '81', '82', '83', '851'] as const) {
       expect(f2(s.get(conta[codigo])), `${codigo} salda a zero`).toBe('0.00');
     }
-    const f711 = (emVigor[0].fotografia as AnyDb[]).find((x) => x.codigo === '711');
+    const f711 = (emVigor[0].fotografia as LinhaFotografiaBalancete[]).find((x) => x.codigo === '711');
     expect(f2(f711?.saldoCredor), 'a fotografia nova inclui o ajustamento').toBe('1050.00');
   }, 120_000);
 
@@ -388,14 +389,14 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
   it('reabrir um exercício ABERTO lança TRANSICAO_INVALIDA e não regista reabertura', async () => {
     const t = await novoTenant();
     await lancarCenario(t.ctx);
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     const reabrir = await carregarReabrir();
 
     await expect(reabrir({ exercicioId: ex.id, motivo: MOTIVO }, t.ctx)).rejects.toMatchObject({
       name: 'BusinessRuleError',
       code: 'TRANSICAO_INVALIDA',
     });
-    expect((await exercicioAgora(t.ctx, ex.id)).estado).toBe('ABERTO');
+    expect((await exercicioAgora(t.ctx, ex.id))!.estado).toBe('ABERTO');
     expect(await db.reaberturaExercicio.count({ where: { tenantId: t.ctx.tenantId } })).toBe(0);
   }, 120_000);
 
@@ -411,29 +412,29 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     const antes = Date.now();
     await definitivo({ exercicioId: ex.id }, ctx);
 
-    const exDepois = await exercicioAgora(ctx, ex.id);
+    const exDepois = (await exercicioAgora(ctx, ex.id))!;
     expect(exDepois.estado).toBe('ENCERRADO');
     expect(exDepois.encerradoDefinitivoPorId).toBe(ctx.userId);
     expect(exDepois.encerradoDefinitivoEm).toBeInstanceOf(Date);
-    expect(exDepois.encerradoDefinitivoEm.getTime()).toBeGreaterThanOrEqual(antes - 5_000);
+    expect(exDepois.encerradoDefinitivoEm!.getTime()).toBeGreaterThanOrEqual(antes - 5_000);
 
     await expect(reabrir({ exercicioId: ex.id, motivo: MOTIVO }, ctx)).rejects.toMatchObject({
       name: 'BusinessRuleError',
       code: 'TRANSICAO_INVALIDA',
     });
     for (const ordem of [12, 13]) {
-      const p = await periodo(ctx, ex.id, ordem);
+      const p = (await periodo(ctx, ex.id, ordem))!;
       await expect(contab.reabrirPeriodo({ id: p.id, motivo: MOTIVO }, ctx), `período ${ordem}`).rejects.toMatchObject({
         name: 'BusinessRuleError',
         code: 'EXERCICIO_ENCERRADO',
       });
-      expect((await periodo(ctx, ex.id, ordem)).estado).toBe('FECHADO');
+      expect((await periodo(ctx, ex.id, ordem))!.estado).toBe('FECHADO');
     }
 
     // O encerramento continua em vigor e intacto.
-    expect((await db.encerramentoExercicio.findFirst({ where: { id: enc.id, tenantId: ctx.tenantId } })).anuladoEm).toBeNull();
+    expect((await db.encerramentoExercicio.findFirst({ where: { id: enc.id, tenantId: ctx.tenantId } }))!.anuladoEm).toBeNull();
     const en = await db.lancamento.findMany({ where: { tenantId: ctx.tenantId, id: { in: idsEN } }, select: { status: true } });
-    expect(en.map((l: AnyDb) => l.status)).toEqual(['LANCADO', 'LANCADO', 'LANCADO']);
+    expect(en.map((l) => l.status)).toEqual(['LANCADO', 'LANCADO', 'LANCADO']);
     expect(await db.reaberturaExercicio.count({ where: { tenantId: ctx.tenantId } })).toBe(0);
   }, 120_000);
 
@@ -444,14 +445,14 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
   it('o definitivo de um exercício ABERTO lança TRANSICAO_INVALIDA e não carimba nada', async () => {
     const t = await novoTenant();
     await lancarCenario(t.ctx);
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     const definitivo = await carregarDefinitivo();
 
     await expect(definitivo({ exercicioId: ex.id }, t.ctx)).rejects.toMatchObject({
       name: 'BusinessRuleError',
       code: 'TRANSICAO_INVALIDA',
     });
-    const exDepois = await exercicioAgora(t.ctx, ex.id);
+    const exDepois = (await exercicioAgora(t.ctx, ex.id))!;
     expect(exDepois.estado).toBe('ABERTO');
     expect(exDepois.encerradoDefinitivoEm).toBeNull();
     expect(exDepois.encerradoDefinitivoPorId).toBeNull();
@@ -463,14 +464,14 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
 
   it('reabrirPeriodo de Dezembro num exercício ENCERRADO_PROVISORIO lança EXERCICIO_ENCERRADO_PROVISORIO', async () => {
     const { ctx, ex, enc, idsEN } = await cenarioEncerrado();
-    const p12 = await periodo(ctx, ex.id, 12);
+    const p12 = (await periodo(ctx, ex.id, 12))!;
     const reaberturasAntes = await db.reaberturaPeriodo.count({ where: { tenantId: ctx.tenantId } });
 
     await expect(contab.reabrirPeriodo({ id: p12.id, motivo: MOTIVO }, ctx)).rejects.toMatchObject({
       name: 'BusinessRuleError',
       code: 'EXERCICIO_ENCERRADO_PROVISORIO',
     });
-    expect((await periodo(ctx, ex.id, 12)).estado, 'Dezembro continua FECHADO').toBe('FECHADO');
+    expect((await periodo(ctx, ex.id, 12))!.estado, 'Dezembro continua FECHADO').toBe('FECHADO');
     expect(await db.reaberturaPeriodo.count({ where: { tenantId: ctx.tenantId } })).toBe(reaberturasAntes);
     await continuaEncerrado(ctx, ex.id, enc.id, idsEN);
   }, 120_000);
@@ -485,13 +486,13 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     const reabrir = await carregarReabrir();
     const definitivo = await carregarDefinitivo();
 
-    await expect(reabrir({ exercicioId: alheio.ex.id, motivo: MOTIVO }, outro.ctx)).rejects.toMatchObject({
+    await expect(reabrir({ exercicioId: alheio.ex!.id, motivo: MOTIVO }, outro.ctx)).rejects.toMatchObject({
       name: 'NotFoundError',
     });
-    await expect(definitivo({ exercicioId: alheio.ex.id }, outro.ctx)).rejects.toMatchObject({ name: 'NotFoundError' });
+    await expect(definitivo({ exercicioId: alheio.ex!.id }, outro.ctx)).rejects.toMatchObject({ name: 'NotFoundError' });
 
-    await continuaEncerrado(alheio.ctx, alheio.ex.id, alheio.enc.id, alheio.idsEN);
-    const exAlheio = await exercicioAgora(alheio.ctx, alheio.ex.id);
+    await continuaEncerrado(alheio.ctx, alheio.ex!.id, alheio.enc!.id, alheio.idsEN);
+    const exAlheio = (await exercicioAgora(alheio.ctx, alheio.ex!.id))!;
     expect(exAlheio.encerradoDefinitivoEm).toBeNull();
     expect(exAlheio.encerradoDefinitivoPorId).toBeNull();
     expect(await db.reaberturaExercicio.count({ where: { tenantId: outro.ctx.tenantId } })).toBe(0);
@@ -516,11 +517,11 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     expect(recusas, 'a outra rejeita').toHaveLength(1);
     expect(recusas[0].reason).toMatchObject({ name: 'BusinessRuleError' });
 
-    const exDepois = await exercicioAgora(ctx, ex.id);
+    const exDepois = (await exercicioAgora(ctx, ex.id))!;
     const reaberturas = await db.reaberturaExercicio.count({ where: { tenantId: ctx.tenantId } });
     const estornos = await db.lancamento.count({ where: { tenantId: ctx.tenantId, lancamentoEstornoId: { in: idsEN } } });
-    const encDepois = await db.encerramentoExercicio.findFirst({ where: { id: enc.id, tenantId: ctx.tenantId } });
-    const p13 = await periodo(ctx, ex.id, 13);
+    const encDepois = (await db.encerramentoExercicio.findFirst({ where: { id: enc.id, tenantId: ctx.tenantId } }))!;
+    const p13 = (await periodo(ctx, ex.id, 13))!;
 
     if (rReab.status === 'fulfilled') {
       expect(exDepois.estado).toBe('ABERTO');
@@ -562,7 +563,7 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
       ).rejects.toMatchObject({ name: 'BusinessRuleError', code: 'LANCAMENTO_DE_ENCERRAMENTO' });
     }
 
-    expect((await db.lancamento.findFirst({ where: { id: lancamentoId, tenantId: ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await db.lancamento.findFirst({ where: { id: lancamentoId, tenantId: ctx.tenantId } }))!.status).toBe('LANCADO');
     expect(await db.lancamento.count({ where: { tenantId: ctx.tenantId, lancamentoEstornoId: lancamentoId } })).toBe(0);
     expect(await db.lancamento.count({ where: { tenantId: ctx.tenantId } }), 'nenhum lançamento novo').toBe(lancamentosAntes);
     expect(
@@ -573,7 +574,7 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
 
   it('o estorno genérico de um lançamento EN num exercício ENCERRADO_PROVISORIO lança LANCAMENTO_DE_ENCERRAMENTO', async () => {
     const { ctx, ex, enc, idsEN } = await cenarioEncerrado();
-    await estornoGenericoRecusado(ctx, enc.lancamentoResultadosId);
+    await estornoGenericoRecusado(ctx, enc.lancamentoResultadosId!);
     await continuaEncerrado(ctx, ex.id, enc.id, idsEN);
   }, 120_000);
 
@@ -581,13 +582,13 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     const { ctx, ex, enc, idsEN } = await cenarioEncerrado();
     const definitivo = await carregarDefinitivo();
     await definitivo({ exercicioId: ex.id }, ctx);
-    expect((await exercicioAgora(ctx, ex.id)).estado, 'pré-condição: ENCERRADO').toBe('ENCERRADO');
+    expect((await exercicioAgora(ctx, ex.id))!.estado, 'pré-condição: ENCERRADO').toBe('ENCERRADO');
 
-    await estornoGenericoRecusado(ctx, enc.lancamentoResultadosId);
+    await estornoGenericoRecusado(ctx, enc.lancamentoResultadosId!);
 
-    expect((await exercicioAgora(ctx, ex.id)).estado).toBe('ENCERRADO');
+    expect((await exercicioAgora(ctx, ex.id))!.estado).toBe('ENCERRADO');
     const en = await db.lancamento.findMany({ where: { tenantId: ctx.tenantId, id: { in: idsEN } }, select: { status: true } });
-    expect(en.map((l: AnyDb) => l.status)).toEqual(['LANCADO', 'LANCADO', 'LANCADO']);
+    expect(en.map((l) => l.status)).toEqual(['LANCADO', 'LANCADO', 'LANCADO']);
     expect(await db.reaberturaExercicio.count({ where: { tenantId: ctx.tenantId } })).toBe(0);
   }, 120_000);
 
@@ -601,9 +602,9 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
     expect(originais).toHaveLength(3);
     expect(estornos).toHaveLength(3);
 
-    const codigosOriginais = new Set(originais.map((l: AnyDb) => l.periodoFiscal));
+    const codigosOriginais = new Set(originais.map((l) => l.periodoFiscal));
     expect(codigosOriginais.size, 'pré-condição: os originais partilham a série do período 13').toBe(1);
-    const maiorOriginal = Math.max(...originais.map((l: AnyDb) => Number(l.numero)));
+    const maiorOriginal = Math.max(...originais.map((l) => Number(l.numero)));
     const diarioEN = originais[0].diarioId;
 
     for (const e of estornos) {
@@ -612,7 +613,7 @@ describe.skipIf(skip)('Reabertura e encerramento definitivo do exercício (#138,
       expect(e.periodoFiscal, 'mesma série (período 13) dos originais').toBe([...codigosOriginais][0]);
       expect(Number(e.numero), `estorno ${e.numero} numerado depois dos originais`).toBeGreaterThan(maiorOriginal);
     }
-    const numeros = [...originais, ...estornos].map((l: AnyDb) => Number(l.numero)).sort((a, b) => a - b);
+    const numeros = [...originais, ...estornos].map((l) => Number(l.numero)).sort((a, b) => a - b);
     expect(new Set(numeros).size, 'sem números repetidos na série').toBe(6);
   }, 120_000);
 });
