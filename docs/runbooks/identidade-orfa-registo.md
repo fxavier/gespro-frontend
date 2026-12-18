@@ -33,6 +33,15 @@ palavra-passe) reclama a órfã e conclui o registo, sem segunda identidade.
 Só vale este runbook quando a retoma já não é possível: a pessoa fechou a página, perdeu a chave, ou
 escreveu outra palavra-passe.
 
+**Dois pedidos da mesma chave ao mesmo tempo (#914).** Se um pedido lento e a sua retoma correrem em
+simultâneo e a retoma for recusada (NUIT já registado, por exemplo), a retoma só apaga a identidade
+depois de trancar a linha da `ChaveIdempotencia` e confirmar que nenhum `User` a referencia; o pedido
+lento só compromete se a chave ainda lhe guardar o `sub`. Um dos dois perde: ou a identidade fica
+(há `User`), ou o lento sai `REGISTO_RETOMADO` (409, evento de log `registo.retomado_por_outro_pedido`)
+sem tenant. Nunca fica um tenant com `User` a apontar para uma identidade apagada — se encontrar um,
+é defeito, não um caso deste runbook. Depois de um `REGISTO_RETOMADO`, a pessoa regista-se de novo
+normalmente (a identidade já foi apagada, o e-mail está livre).
+
 ## Identificar a órfã
 
 1. **Chaves que criaram identidade e não concluíram** — candidatas directas:
