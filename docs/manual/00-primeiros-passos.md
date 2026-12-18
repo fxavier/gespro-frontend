@@ -62,7 +62,7 @@ Transporte, Projectos e Suporte apoiam a operação; Plataforma & Administraçã
 | Permissão | Autorização para uma acção concreta (por exemplo, emitir uma factura). O que cada pessoa pode fazer é a soma das permissões dos seus papéis. |
 | Período de Teste | Os primeiros **14 dias**, gratuitos e sem cartão. Os documentos emitidos são fiscais como quaisquer outros. |
 | Endereço de e-mail por confirmar | Quem criou a conta e ainda não abriu a ligação de confirmação: configura tudo, mas **não emite documentos fiscais nem cria utilizadores**. |
-| Palavra-passe provisória | Gerada quando um administrador cria ou repõe um acesso. Mostrada uma única vez ao administrador; tem de ser trocada no primeiro acesso. |
+| Palavra-passe provisória | Gerada quando um administrador cria um utilizador com **Definir palavra-passe agora**. Mostrada uma única vez ao administrador; tem de ser trocada no primeiro acesso. (Repor a palavra-passe não gera provisória: envia uma ligação por e-mail.) |
 | Modo de Leitura | Estado da empresa depois de o teste ou a subscrição terminar: durante 30 dias consulta e exporta, mas não grava. Ver [Plataforma e Administração](11-plataforma-e-administracao.md). |
 
 ### Perfis de sistema
@@ -144,7 +144,7 @@ Enquanto o endereço estiver por confirmar estão travados: **emitir documentos 
 
 ### Como entrar pela primeira vez com uma palavra-passe provisória
 
-**Antes de começar:** o administrador criou o seu utilizador com **Definir palavra-passe agora** (ou repôs a sua palavra-passe) e entregou-lhe a provisória.
+**Antes de começar:** o administrador criou o seu utilizador com **Definir palavra-passe agora** e entregou-lhe a provisória.
 
 1. Em `/auth/login`, entre com o e-mail e a palavra-passe provisória. Abre automaticamente **Defina a sua palavra-passe**, com o e-mail preenchido.
 2. Em **Palavra-passe provisória**, escreva de novo a que recebeu.
@@ -163,7 +163,7 @@ Enquanto o endereço estiver por confirmar estão travados: **emitir documentos 
 
 **Resultado:** o ecrã responde sempre «Se o endereço tiver uma conta activa na GestPro, vai receber dentro de minutos um e-mail com a ligação para definir uma palavra-passe nova. Verifique também a pasta de spam.» — exista ou não conta, para que ninguém descubra por aqui que e-mails estão registados. Até usar a ligação, a palavra-passe antiga continua válida. **Voltar a iniciar sessão** regressa ao ecrã de entrada sem pedir nada.
 
-Há um limite de pedidos por hora para o mesmo endereço. Se o e-mail não chegar (veja o spam), peça ao **administrador da sua empresa** que abra a sua ficha em **Plataforma & Analytics › Core Tenancy › Gerir Utilizadores** e clique em **Repor palavra-passe** (capítulo 11); entre com a provisória e troque-a como em [Como entrar pela primeira vez com uma palavra-passe provisória](#como-entrar-pela-primeira-vez-com-uma-palavra-passe-provisória). O ecrã **Contacto e Suporte** (`/contactos`) indica o mesmo caminho para obter um convite ou alterar permissões.
+Há um limite de pedidos por hora para o mesmo endereço. Se o e-mail não chegar (veja o spam), peça ao **administrador da sua empresa** que abra a sua ficha em **Plataforma & Analytics › Core Tenancy › Gerir Utilizadores** e clique em **Repor palavra-passe** ([capítulo 11](11-plataforma-e-administracao.md#como-repor-a-palavra-passe-de-um-utilizador)): recebe outra mensagem com a ligação, no mesmo endereço — o administrador não vê nem escolhe a sua palavra-passe. Se nenhuma mensagem chega, o problema está na entrega do e-mail (filtros ou spam do seu endereço), e é aí que o administrador tem de procurar. O ecrã **Contacto e Suporte** (`/contactos`) indica o mesmo caminho para obter um convite ou alterar permissões.
 
 <!-- captura: 00-primeiros-passos/contactos.png | /contactos -->
 ![Contacto e Suporte](img/00-primeiros-passos/contactos.png)
