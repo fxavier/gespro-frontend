@@ -46,7 +46,6 @@ escritor foram fechadas pelas ondas de 2026-10-08 a 2026-10-11 (PR #450 a #521) 
 | Destino OTLP por escolher — sem ele, logs/métricas/traces de produção não saem do processo | `OTEL_EXPORTER_OTLP_*` em `preserve()` | ADR-0050 D4 |
 | Webhook Stripe: contador de *dunning* fora da trava e *patch* desactualizado na retentativa (seguimento do #561) | `assinatura.service.ts` | #660 |
 | Site de marketing ainda usa o **primeiro** `x-forwarded-for` no limitador (o ERP lê pela direita desde o #552) | `apps/site/src/lib/rate-limit.ts` | #661 |
-| `docker compose --profile full` usa `minio/minio`/`minio/mc`, que saíram do Docker Hub (o CI já usa `pgsty/minio` por digest) | `docker-compose.yml` | #662 |
 | Regularização das vendas de encomenda sem factura: script entregue, `--aplicar` por correr nos tenants | `apps/erp/scripts/regularizar-vendas-encomenda.ts` | #612 |
 | DFC mostra «Mapeamento por validar» até ao parecer contabilístico [HUMANO] | `/contabilidade/dfc` | #153 |
 | Conta de vendas por artigo/família (modelo PHC) | faturação | [#333](https://github.com/fxavier/gespro-frontend/issues/333) |

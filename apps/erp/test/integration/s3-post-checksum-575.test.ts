@@ -84,6 +84,7 @@ describe.skipIf(skip)('#575 — POST com checksum num bucket com Object Lock (Mi
   beforeAll(async () => {
     minio = await new GenericContainer(IMAGEM_MINIO)
       .withCommand(['server', '/data'])
+      .withTmpFs({ '/data': 'rw' })
       .withEnvironment({ MINIO_ROOT_USER: UTILIZADOR, MINIO_ROOT_PASSWORD: SENHA })
       .withExposedPorts(9000)
       .withWaitStrategy(Wait.forHttp('/minio/health/live', 9000))
