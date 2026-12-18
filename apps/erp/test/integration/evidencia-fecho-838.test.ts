@@ -17,11 +17,12 @@
  */
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
+import type { ClienteEstendido } from '@/server/db/client';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 
 const PASSAGEM = `SELECT set_config('gespro.apagar_trilho_do_tenant', $1, true)`;
@@ -30,9 +31,12 @@ const JA_PREENCHIDA = /já está preenchida/;
 const JAN = '2026-01-15T10:00:00Z';
 const MOTIVO = 'Correcção pedida pela revisão de contas';
 
+/** O `data` (Json) de uma linha do `AuditLog` de fecho/arquivo. */
+type DadosTrilho = { operacao: string; before: Record<string, unknown>; after: Record<string, unknown> };
+
 describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-only na base', () => {
-  let db: AnyDb;
-  let prismaEstendido: AnyDb;
+  let db: DbIntegracao;
+  let prismaEstendido: ClienteEstendido;
   let c: Client;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
@@ -59,7 +63,7 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
     if (!db) return;
     for (const id of tenants) {
       const resta = await db.tenant.findUnique({ where: { id } });
-      if (resta) await db.$transaction((tx: AnyDb) => apagarTenantEmTx(tx, id), { timeout: 60_000 });
+      if (resta) await db.$transaction((tx) => apagarTenantEmTx(tx, id), { timeout: 60_000 });
     }
     await c?.end();
   });
@@ -74,13 +78,13 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
     await db.user.create({
       data: { id: ctx.userId, tenantId: ctx.tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, ctx.tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, ctx.tenantId), { timeout: 60_000 });
     return ctx;
   }
 
   const lancar = (ctx: Ctx, data: string, debito: string, credito: string, valor: string) =>
     runCtx(ctx, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -194,9 +198,9 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
       userId: ctx.userId,
       keycloakSub: `kc-${ctx.tenantId.replace('tenant-', '')}`,
     });
-    expect(l.data.operacao).toBe('FECHAR');
-    expect(l.data.before).toEqual({ estado: 'ABERTO' });
-    expect(l.data.after).toEqual({
+    expect((l.data as DadosTrilho).operacao).toBe('FECHAR');
+    expect((l.data as DadosTrilho).before).toEqual({ estado: 'ABERTO' });
+    expect((l.data as DadosTrilho).after).toEqual({
       estado: 'FECHADO',
       fechadoEm: fecho.fechadoEm.toISOString(),
       fechoPeriodoId: fecho.id,
@@ -218,7 +222,7 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
     const [reabertura, ...outras] = await db.reaberturaPeriodo.findMany({ where: { tenantId: ctx.tenantId, periodoId } });
     expect(outras).toEqual([]);
     let linhas = await trilhoDoPeriodo(ctx, periodoId);
-    expect(linhas.map((l: AnyDb) => l.data.operacao)).toEqual(['FECHAR', 'REABRIR']);
+    expect(linhas.map((l) => (l.data as DadosTrilho).operacao)).toEqual(['FECHAR', 'REABRIR']);
     const r = linhas[1];
     expect(r).toMatchObject({ entity: 'PeriodoContabil', entityId: periodoId, action: 'UPDATE', userId: ctx.userId });
     expect(r.data).toEqual({
@@ -229,10 +233,10 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
 
     await fecharOk(ctx, periodoId);
     linhas = await trilhoDoPeriodo(ctx, periodoId);
-    expect(linhas.map((l: AnyDb) => l.data.operacao)).toEqual(['FECHAR', 'REABRIR', 'FECHAR']);
+    expect(linhas.map((l) => (l.data as DadosTrilho).operacao)).toEqual(['FECHAR', 'REABRIR', 'FECHAR']);
     const fechos = await db.fechoPeriodo.findMany({ where: { tenantId: ctx.tenantId, periodoId }, orderBy: { fechadoEm: 'asc' } });
-    expect(linhas.filter((l: AnyDb) => l.data.operacao === 'FECHAR').map((l: AnyDb) => l.data.after.fechoPeriodoId)).toEqual(
-      fechos.map((f: AnyDb) => f.id),
+    expect(linhas.filter((l) => (l.data as DadosTrilho).operacao === 'FECHAR').map((l) => (l.data as DadosTrilho).after.fechoPeriodoId)).toEqual(
+      fechos.map((f) => f.id),
     );
   }, 120_000);
 
@@ -274,7 +278,7 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
     });
     expect((await db.periodoContabil.findUniqueOrThrow({ where: { id: periodoId } })).estado).toBe('FECHADO');
     expect(await db.reaberturaPeriodo.count({ where: { tenantId: ctx.tenantId } })).toBe(0);
-    expect((await trilhoDoPeriodo(ctx, periodoId)).map((l: AnyDb) => l.data.operacao)).toEqual(['FECHAR']);
+    expect((await trilhoDoPeriodo(ctx, periodoId)).map((l) => (l.data as DadosTrilho).operacao)).toEqual(['FECHAR']);
   }, 120_000);
 
   // ── T3 FechoPeriodo e ReaberturaPeriodo ───────────────────────────────────
@@ -405,7 +409,7 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
 
     await expect(
       runCtx(ctx, () =>
-        prismaEstendido.$transaction(async (tx: AnyDb) => {
+        prismaEstendido.$transaction(async (tx) => {
           await tx.encerramentoExercicio.update({ where: { id: e.id }, data: { arquivadoEm: ARQUIVADO } });
           throw FALHA;
         }),
@@ -415,14 +419,14 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
     expect((await db.encerramentoExercicio.findUniqueOrThrow({ where: { id: e.id } })).arquivadoEm).toBeNull();
 
     await runCtx(ctx, () =>
-      prismaEstendido.$transaction((tx: AnyDb) =>
+      prismaEstendido.$transaction((tx) =>
         tx.encerramentoExercicio.update({ where: { id: e.id }, data: { arquivadoEm: ARQUIVADO } }),
       ),
     );
     const t = await trilhoDe();
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ action: 'UPDATE', userId: ctx.userId });
-    expect([t[0].data.before.arquivadoEm, t[0].data.after.arquivadoEm]).toEqual([null, ARQUIVADO.toISOString()]);
+    expect([(t[0].data as DadosTrilho).before.arquivadoEm, (t[0].data as DadosTrilho).after.arquivadoEm]).toEqual([null, ARQUIVADO.toISOString()]);
 
     // A recusa da base também não deixa trilho.
     await expect(
@@ -464,7 +468,7 @@ describe.skipIf(skip)('#838 — fecho de período no trilho e evidência append-
       }
     }
 
-    const apagadas = await db.$transaction((tx: AnyDb) => apagarTenantEmTx(tx, A.ctx.tenantId), { timeout: 60_000 });
+    const apagadas = await db.$transaction((tx) => apagarTenantEmTx(tx, A.ctx.tenantId), { timeout: 60_000 });
     expect(apagadas).toMatchObject({ FechoPeriodo: 1, ReaberturaPeriodo: 1, EncerramentoExercicio: 1, Tenant: 1 });
     expect(apagadas.AuditLog, 'o trilho do fecho e da reabertura também sai').toBeGreaterThanOrEqual(2);
     expect(await evidencia(A.ctx.tenantId)).toEqual({ fechos: [], reaberturas: [], encerramentos: [] });

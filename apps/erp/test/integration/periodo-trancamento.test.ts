@@ -28,15 +28,14 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import type { DbIntegracao, TxIntegracao } from './helpers/db';
+import type { ClienteEstendido } from '@/server/db/client';
 import { Client } from 'pg';
 import { codigo, comLinhaSegura, comLinhaSeguraEmFila, criarArbitro, esperarPorTranca } from './helpers/corrida';
 import { nuitUnico } from './helpers/nuit';
 import { apagarEvidenciaDoCiclo } from '../helpers/apagar-trilho';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyDb = any;
 
 /** Abre uma ligação pg.Client fresca à DB de integração. */
 async function abrirCliente(): Promise<Client> {
@@ -73,7 +72,7 @@ async function esperarBloqueioSobre(monitorConn: Client, periodoId: string): Pro
 }
 
 describe.skipIf(skip)('Trancamento de período — DB efémera (Testcontainers)', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TENANT_ID = `tenant-trancamento-${Date.now()}`;
   let exercicioId: string;
   let periodoId: string;
@@ -439,9 +438,9 @@ type LinhaFoto = Record<
 >;
 
 describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e correlação)', () => {
-  let db: AnyDb;
-  let prismaEstendido: AnyDb;
-  let arbitro: AnyDb;
+  let db: DbIntegracao;
+  let prismaEstendido: ClienteEstendido;
+  let arbitro: ReturnType<typeof criarArbitro>;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let comPedido: (typeof import('@/server/observability/context'))['runWithRequestContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
@@ -471,7 +470,7 @@ describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e corre
   afterAll(async () => {
     if (!db) return;
     for (const id of tenants) {
-      await db.$transaction((tx: AnyDb) => apagarTenantEmTx(tx, id), { timeout: 60_000 });
+      await db.$transaction((tx) => apagarTenantEmTx(tx, id), { timeout: 60_000 });
     }
     await arbitro.$disconnect();
     await db.$disconnect();
@@ -485,11 +484,11 @@ describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e corre
     await db.user.create({
       data: { id: ctx.userId, tenantId: ctx.tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, ctx.tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, ctx.tenantId), { timeout: 60_000 });
     return { ctx, keycloakSub: `kc-${slug}` };
   }
 
-  const lancarEmTx = (tx: AnyDb, ctx: Ctx, data: string, debito: string, credito: string, valor: string) =>
+  const lancarEmTx = (tx: TxIntegracao, ctx: Ctx, data: string, debito: string, credito: string, valor: string) =>
     contab.registarLancamentoContabilistico(
       tx,
       {
@@ -507,7 +506,7 @@ describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e corre
       ctx,
     );
   const lancar = (ctx: Ctx, data: string, debito: string, credito: string, valor: string) =>
-    runCtx(ctx, () => db.$transaction((tx: AnyDb) => lancarEmTx(tx, ctx, data, debito, credito, valor)));
+    runCtx(ctx, () => db.$transaction((tx) => lancarEmTx(tx, ctx, data, debito, credito, valor)));
 
   const contaDe = (ctx: Ctx, codigo: string) =>
     db.contaPGC.findFirstOrThrow({ where: { tenantId: ctx.tenantId, codigo } });
@@ -639,7 +638,7 @@ describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e corre
     // Com rascunhos o fecho recusa; a leitura partilhada prova-se por si, com o rascunho presente.
     const { ctx, periodoId } = await janeiroPronto([['111', '711', '10.00']]);
     await rascunho(ctx, JAN, 777);
-    const b = await db.$transaction((tx: AnyDb) => contab.balancetePorContaEmTx(tx, [periodoId], ctx));
+    const b = await db.$transaction((tx) => contab.balancetePorContaEmTx(tx, [periodoId], ctx));
     expect(b.fotografia).toEqual(
       await esperada(ctx, [
         ['111', '10.00', '0.00', '10.00', '0.00'],
@@ -775,7 +774,7 @@ describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e corre
     let bloqueados = 0;
     await runCtx(ctx, () =>
       db.$transaction(
-        async (tx: AnyDb) => {
+        async (tx) => {
           await lancarEmTx(tx, ctx, JAN, '622', '111', '40.00');
           fecho = fechar(ctx, periodoId).finally(() => {
             terminou = true;
@@ -935,7 +934,7 @@ describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e corre
     const visto = (ctx: Ctx) =>
       runCtx(ctx, () => prismaEstendido.fechoPeriodo.findMany({ where: { periodoId: a.periodoId } }));
     expect(await visto(b.ctx)).toEqual([]);
-    const deA = (await visto(a.ctx)) as AnyDb[];
+    const deA = await visto(a.ctx);
     expect(deA).toHaveLength(1);
     expect(deA[0].fotografia).toEqual(
       await esperada(a.ctx, [
@@ -954,14 +953,14 @@ describe.skipIf(skip)('#752 — registo do fecho de período (fotografia e corre
 
     // Janeiro sem lançamentos e sem apuramento: só o registo do fecho segura o período.
     await expect(
-      db.$transaction(async (tx: AnyDb) => {
+      db.$transaction(async (tx) => {
         await tx.linhaApuramentoIva.deleteMany({ where: { tenantId: alvo.ctx.tenantId } });
         await tx.apuramentoIva.deleteMany({ where: { tenantId: alvo.ctx.tenantId } });
         await tx.periodoContabil.delete({ where: { id: alvo.periodoId } });
       }),
     ).rejects.toThrow(/FechoPeriodo_periodoId_fkey/);
 
-    const apagadas = await db.$transaction((tx: AnyDb) => apagarTenantEmTx(tx, alvo.ctx.tenantId), { timeout: 60_000 });
+    const apagadas = await db.$transaction((tx) => apagarTenantEmTx(tx, alvo.ctx.tenantId), { timeout: 60_000 });
     expect(apagadas).toMatchObject({ FechoPeriodo: 1, PeriodoContabil: 13, Tenant: 1 });
     expect(await fechos(alvo.ctx)).toEqual([]);
     expect(await fechos(vizinho.ctx)).toHaveLength(1);

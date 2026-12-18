@@ -16,6 +16,7 @@
  * Requer Docker. Com `SKIP_INTEGRATION=true` todos os casos saltam.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { delegateDe, type DbIntegracao } from './helpers/db';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
@@ -66,10 +67,9 @@ const SENHA = 'Ciclo-373-Segura!';
 let seq = 0;
 
 type Helper = typeof import('../../e2e/helpers/db');
-type AnyDb = any;
 
 describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres real', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let registarTenant: typeof import('@/server/provisioning/registo-publico').registarTenant;
@@ -114,7 +114,7 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
     );
     expect(r.ok, `registo: ${JSON.stringify(r)}`).toBe(true);
 
-    const user = await db.user.findFirst({ where: { email }, select: { id: true, tenantId: true } });
+    const user = (await db.user.findFirst({ where: { email }, select: { id: true, tenantId: true } }))!;
     expect(user, 'o registo cria o utilizador').toBeTruthy();
     const ctx = { tenantId: user.tenantId as string, userId: user.id as string };
 
@@ -124,7 +124,7 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
       ['622', '111', '300'],
     ] as const) {
       await runCtx(ctx, () =>
-        db.$transaction((tx: AnyDb) =>
+        db.$transaction((tx) =>
           contab.registarLancamentoContabilistico(
             tx,
             {
@@ -151,7 +151,7 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
   async function contagens(tenantId: string, users: string[], roles: string[]) {
     const n: Record<string, number> = {};
     for (const m of modelosComTenant) {
-      const c = await db[m.charAt(0).toLowerCase() + m.slice(1)].count({ where: { tenantId } });
+      const c = await delegateDe(db, m).count({ where: { tenantId } });
       if (c > 0) n[m] = c;
     }
     const ur = await db.userRole.count({ where: { userId: { in: users } } });
@@ -164,8 +164,8 @@ describe.skipIf(skip)('#373 — limparTenant (helper dos E2E) contra Postgres re
   }
 
   async function idsDe(tenantId: string) {
-    const users = (await db.user.findMany({ where: { tenantId }, select: { id: true } })).map((u: AnyDb) => u.id);
-    const roles = (await db.role.findMany({ where: { tenantId }, select: { id: true } })).map((r: AnyDb) => r.id);
+    const users = (await db.user.findMany({ where: { tenantId }, select: { id: true } })).map((u) => u.id);
+    const roles = (await db.role.findMany({ where: { tenantId }, select: { id: true } })).map((r) => r.id);
     return { users, roles };
   }
 
