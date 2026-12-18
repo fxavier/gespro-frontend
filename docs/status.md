@@ -20,6 +20,10 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## 🧾 Regularização das vendas POS anteriores ao ADR-0041 (#335, #753) — script entregue (2026-12-18)
+
+`apps/erp/scripts/regularizar-vendas-pos.ts` (dry-run por omissão, `--aplicar` para escrever): cada venda POS `CONCLUIDA`/`FATURADA` sem `faturaId` ganha Factura-Recibo (ou Factura, se a crédito; sem cliente, ao Consumidor Final) e o lançamento D meio / C 711 / C 44331, com a data da venda, pela emissão do POS (`emitirDocumentoEmTx`). Período fechado / IVA apurado / data anterior ao último documento da série (#731) / documento, devolução ou lançamento já existentes ficam no relatório sem escrita (saída 2). Decisão em adenda ao ADR-0041 §9. **Por fazer**: correr `--aplicar` nos tenants (no `demo` local o dry-run lista 57 vendas, todas bloqueadas pelo #731 — a série FR já tem documentos de Outubro; são as excepções registadas). Continua por fazer também o `--aplicar` do #612 (abaixo).
+
 ## 🧾 Regularização das recepções parciais sem dívida (#618) — script entregue (2026-12-18)
 
 `apps/erp/scripts/regularizar-recepcoes-sem-divida.ts` (dry-run por omissão, `--aplicar` para escrever): cada recepção com aceite > 0 sem `ContaPagar` (recepções parciais anteriores ao #567) ganha a sua CP e o lançamento D 211 / D 44311 / C 421, na data da recepção, pelo mesmo núcleo do `registarRecebimento` (`reconhecerDividaDaRecepcaoEmTx`). Período fechado / IVA apurado / CP sem recepção no pedido ficam no relatório sem escrita. **Por fazer**: correr `--aplicar` nos tenants (na base local o dry-run não encontra nenhuma; não há produção).
