@@ -59,8 +59,9 @@ tarde. Só está feito quando a aplicação o confirma. O erro fica no log como 
 
 ### O que a aplicação não faz
 
-- **Dados da ficha de um ex-colaborador**: arquivar esconde, não apaga. Não há anonimização de colaboradores
-  **[HUMANO: decisão em aberto na #750]**.
+- **Dados da ficha de um ex-colaborador**: arquivar esconde, não apaga. Decidido (ADR-0054 §1): anonimização
+  **manual pelo ADMIN**, que só se constrói depois de um parecer fixar o prazo e o que tem de ficar
+  **[HUMANO: parecer, #834]**. Até lá, um pedido do titular responde-se com o que a lei obriga a conservar.
 - **Tenant em Leitura ou fechado, ou módulo RH sem escrita**: a eliminação é recusada, como qualquer escrita.
   **[HUMANO]** repor o acesso para a fazer.
 
@@ -68,11 +69,12 @@ tarde. Só está feito quando a aplicação o confirma. O erro fica no log como 
 
 | Onde | O quê | Até quando |
 |---|---|---|
-| Bucket de documentos (produção) | A versão do ficheiro. Num bucket com versões, apagar cria um marcador: o ficheiro deixa de ser servido e o conteúdo fica | Object Lock GOVERNANCE, 10 anos desde o carregamento, e a regra de ciclo de vida (11 anos como versão não corrente). Antes disso, só pela §4 |
+| Bucket dos documentos pessoais (produção, `gespro-pessoal-prod`) | Documentos de colaborador e de motorista, desde o #834. Apagar cria um marcador e a versão fica | **30 dias** como versão não corrente (sem Object Lock, sem réplica — ADR-0054 §2). Depois sai sozinha; a §4 só é precisa para a destruir antes |
+| Bucket de documentos (produção) | Os outros documentos, e documentos pessoais carregados por engano num recurso fiscal. A versão do ficheiro. Num bucket com versões, apagar cria um marcador: o ficheiro deixa de ser servido e o conteúdo fica | Object Lock GOVERNANCE, 10 anos desde o carregamento, e a regra de ciclo de vida (11 anos como versão não corrente). Antes disso, só pela §4 |
 | Bucket réplica | A mesma versão. O marcador replica; a purga de uma versão **não** | Igual |
 | Cópias de segurança e WAL | A base inteira, tal como estava antes da eliminação | Até saírem da janela de recuperação. Em produção, a do plano do Railway **[HUMANO: confirmar, ADR-0050 D3]**. O arquivo de WAL local não tem retenção: cresce até alguém o podar |
 | `AuditLog` | Da eliminação: quem, quando, o id e contagens. Nada do candidato | Append-only (ADR-0015, adenda). Sem expurgo por prazo |
-| `AuditLog` de `Colaborador` | Criar ou editar uma ficha copia o estado da ficha; a admissão de um candidato grava só o id, mas a primeira edição depois dela já copia tudo. São redigidos BI, NUIT, NISS, NIB, titular da conta, salário e subsídios. **Ficam em claro** nome, e-mail, telefones, morada, data de nascimento, contacto de emergência e observações | Idem |
+| `AuditLog` de `Colaborador` | Criar ou editar uma ficha copia o estado da ficha. Desde o #834 (ADR-0054 §1) são redigidos também nome, data de nascimento, naturalidade, e-mail, telefones, morada, contacto de emergência, fotografia e observações; ficam o id e o código. **Os registos anteriores ao #834 têm esses dados em claro** | Idem |
 | Logs da aplicação | Ids. Os erros de remoção não escrevem a chave, que traz o nome do ficheiro | Retenção do destino dos logs **[HUMANO]** |
 | Fora do sistema | E-mails, exportações e ficheiros descarregados | **[HUMANO]** O cliente trata |
 
@@ -85,11 +87,14 @@ Na resposta ao titular, não escrever «apagado em todo o lado» enquanto houver
 Só quando a decisão exigir destruir o conteúdo antes do fim da retenção. **É irreversível.**
 
 1. **[HUMANO]** Autorização escrita da segunda pessoa, com o id do pedido.
-2. **[HUMANO]** Assumir a **role de emergência**: `s3:ListBucketVersions`, `s3:GetObjectRetention`,
-   `s3:DeleteObjectVersion` e `s3:BypassGovernanceRetention`, nos dois buckets. **O IaC não a cria** e a credencial da
-   app tem um Deny explícito. Deve ser temporária, com MFA, e restrita ao prefixo do tenant.
-3. **[HUMANO]** Antes de apagar, confirmar que há um trilho do CloudTrail com **eventos de dados** do S3 nos dois
-   buckets. O CloudTrail não regista apagamentos de objectos por omissão, e o IaC do repositório não declara esse trilho.
+2. **[HUMANO]** Assumir a **role de emergência** `gespro-purga-dados-pessoais-prod`
+   (`terraform -chdir=infra/storage-prod output purga_role_arn`), com MFA; a sessão dura no máximo 1 hora. Só tem
+   `s3:ListBucketVersions`, `s3:GetObjectRetention`, `s3:DeleteObjectVersion` e `s3:BypassGovernanceRetention`, nos
+   três buckets e só sob `tenant/` (ADR-0054 §3). A credencial da app tem um Deny explícito. Quem a pode assumir
+   recebe `sts:AssumeRole` sobre o ARN fora do IaC **[HUMANO: nomear]**.
+3. Antes de apagar, confirmar que o trilho `gespro-trilho-s3-prod` está a registar
+   (`aws cloudtrail get-trail-status --name gespro-trilho-s3-prod` → `IsLogging: true`). Regista só escritas de
+   objectos nos três buckets; o CloudTrail não as regista por omissão.
 4. Obter a chave. Documento de colaborador, numa sessão só de leitura da base:
 
    ```sql
@@ -104,7 +109,7 @@ Só quando a decisão exigir destruir o conteúdo antes do fim da retenção. **
 5. Listar as versões. O prefixo do colaborador mostra também carregamentos que nunca chegaram a ser registados:
 
    ```bash
-   B=gespro-uploads-prod          # depois repetir com gespro-uploads-prod-replica e a região dela
+   B=gespro-uploads-prod          # depois gespro-uploads-prod-replica (região dela) e gespro-pessoal-prod
    R=<região do bucket>
    aws s3api list-object-versions --region "$R" --bucket "$B" --prefix "tenant/<tenant>/colaborador/<colaborador>/" \
      --query '{Versoes:Versions[].[Key,VersionId,IsLatest],Marcadores:DeleteMarkers[].[Key,VersionId]}'
@@ -122,7 +127,7 @@ Só quando a decisão exigir destruir o conteúdo antes do fim da retenção. **
    Sem `--bypass-governance-retention` o S3 recusa. Se recusar com ele, a role não tem a permissão ou a versão está em
    modo COMPLIANCE, que ninguém consegue encurtar.
 
-7. Repetir os passos 5 e 6 no bucket **réplica**.
+7. Repetir os passos 5 e 6 no bucket **réplica** e no **`gespro-pessoal-prod`** (documentos de colaborador e motorista).
 8. **[HUMANO]** Largar a role.
 
 ## 5. Depois de um restauro da base
@@ -138,6 +143,6 @@ restaurado. O ficheiro já apagado não volta, e repetir não dá erro. Ver [res
 | A eliminação na aplicação | `/core-tenancy/auditoria`: entidade `Candidato`, operação `ANONIMIZAR`, ou `DocumentoColaborador`, operação `REMOVER_DOCUMENTO`, com autor e data |
 | O candidato já não tem dados | `SELECT nome, email, bi, nuit, "cvUrl", "anonimizadoEm" FROM "Candidato" WHERE id = '<id>'` |
 | O ficheiro deixou de ser servido | `aws s3api head-object` sobre a chave devolve 404 |
-| A versão foi destruída | `list-object-versions` com a chave como prefixo vem vazio, **nos dois buckets**, e há os eventos `DeleteObject` no CloudTrail |
+| A versão foi destruída | `list-object-versions` com a chave como prefixo vem vazio, **nos três buckets**, e há os eventos `DeleteObject` no CloudTrail |
 
 Juntar as saídas ao registo do pedido. **[HUMANO]** Responder ao titular com o que foi apagado, o que ficou retido e a razão.
