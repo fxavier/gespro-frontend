@@ -10,11 +10,12 @@
  *   - o botão abre um AlertDialog cuja confirmação é «Marcar como vencida»; depois de
  *     confirmar, o estado mostra «Vencida».
  *
- * Os dois casos emitem a sua factura pela UI (/faturacao/nova permite datas passadas):
- *   - vencida: emissão há 2 dias, vencimento ontem;
+ * Os dois casos emitem a sua factura pela UI, com emissão e vencimento HOJE:
+ *   - vencida: depois da emissão, o vencimento recua um dia na base (ontem);
  *   - por vencer: emissão e vencimento HOJE — o caso-limite, o botão não pode aparecer.
- * Se «há 2 dias» cair no ano anterior (1–2 de Janeiro), o primeiro caso salta: a
- * emissão precisaria da série e do exercício do ano anterior.
+ * #731: a emissão já não pode recuar a antes do último documento da série — e no `demo` há
+ * sempre facturas de hoje (seed e outras corridas). Por isso o caso vencido não emite «há 2
+ * dias»: recua só o vencimento, que não entra no hash encadeado (#336) nem na ordem da série.
  *
  * DEIXA DOCUMENTOS no tenant `demo` a cada corrida (duas facturas de 1160,00, uma delas
  * Vencida). Mesmo método e pressupostos do `21-nc-proforma-cotacao`.
@@ -29,6 +30,7 @@ import {
   submeterECapturar,
 } from './helpers/faturacao-ui';
 import { esperarPaginaPronta } from './helpers/pagina-pronta';
+import { comBaseDados } from './helpers/db';
 
 /** Emite pela UI uma factura 1 × 1000 a 16% com as datas dadas (aaaa-mm-dd de Maputo). */
 async function emitirFaturaComDatas(
@@ -62,13 +64,12 @@ async function abrirDetalhe(page: Page, fatura: { id: string; numero: string }) 
 test.describe('/faturacao/[id] — marcar como vencida', () => {
   test('factura EMITIDA com vencimento ontem: botão → AlertDialog → «Vencida»', async ({ page }) => {
     test.setTimeout(240_000);
-    const emissao = diaMaputo(-2);
-    test.skip(
-      emissao.slice(0, 4) !== diaMaputo(0).slice(0, 4),
-      'a emissão há 2 dias cairia no ano anterior (série/exercício de outro ano)',
+    const hoje = diaMaputo(0);
+    const fatura = await emitirFaturaComDatas(page, hoje, hoje);
+    // #731: vencimento ontem sem recuar a emissão (ver cabeçalho).
+    await comBaseDados((c) =>
+      c.query(`UPDATE "Fatura" SET "dataVencimento" = "dataVencimento" - interval '1 day' WHERE id = $1`, [fatura.id]),
     );
-
-    const fatura = await emitirFaturaComDatas(page, emissao, diaMaputo(-1));
     await abrirDetalhe(page, fatura);
     await esperarEstado(page, 'Emitida');
 
