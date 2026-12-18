@@ -94,7 +94,7 @@ docker compose --profile full up -d --build   # segredos por .env na raiz (ver .
 | `db` + `db-init` | `postgres:17-alpine` | :5432 | Bases `gespro` e `keycloak`; `archive_mode=on` (WAL arquivado) |
 | `keycloak` | `quay.io/keycloak/keycloak:26.7.0` | http://localhost:8081 | Realm `gespro` de `infra/keycloak/` |
 | `valkey` | `valkey/valkey:8-alpine` | — | Rate-limit partilhado |
-| `minio` + `minio-init` | `minio/minio`, `minio/mc` | consola :9001 | Documentos (API S3) |
+| `minio` + `minio-init` | `cgr.dev/chainguard/minio` (os dois, fixada por digest, #662) | consola :9001 | Documentos (API S3) |
 | `otel-lgtm` | `grafana/otel-lgtm:0.31.0` | Grafana :3002, OTLP 4317/4318 | Logs, métricas, traces, alertas |
 | `mailpit` | `axllent/mailpit:v1.30.7` | http://localhost:8025 | SMTP de teste |
 | `cron` | `alpine:3.22` | — | Chama `/api/cron/*` com `CRON_SECRET` (`infra/local/cron/crontab`) |
@@ -241,7 +241,7 @@ Providers: `aws ~> 5.80` nos módulos; os stacks commitam `.terraform.lock.hcl` 
 | `gates` | `pnpm gates` — os cinco gates de arquitectura ([Desenvolvimento](07-desenvolvimento.md#verificação)) |
 | `sca` | `pnpm audit --prod --audit-level=high` (#761; correcções por override limitado à major em `pnpm-workspace.yaml`, excepções só por GHSA em `auditConfig.ignoreGhsas`) |
 | `test` | Migrações + seed + Vitest com cobertura |
-| `integration` | Testcontainers contra Postgres real (status check obrigatório; MinIO por `pgsty/minio` fixado por digest, #614) |
+| `integration` | Testcontainers contra Postgres real (status check obrigatório; MinIO por `cgr.dev/chainguard/minio` fixado por digest — a mesma referência do compose, #614/#662) |
 | `e2e` | Playwright contra o **standalone do `next build`** (`apps/erp/scripts/ci-standalone.sh`), com Postgres + Keycloak do `docker compose` (#763). Três corridas: smoke `e2e/*.smoke.ts` (retries 0: cabeçalhos do proxy em produção, `/novo` por navegação client-side, POS e emissão de factura), a suite inteira, e o `07-sessao` com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`. Instáveis (passaram só à 2.ª tentativa) no resumo do job, sem bloquear |
 | `a11y` | Playwright + axe do ERP, contra o mesmo standalone (#763); o do site corre no job `site` |
 | `site` | Build e testes de `apps/site` |
