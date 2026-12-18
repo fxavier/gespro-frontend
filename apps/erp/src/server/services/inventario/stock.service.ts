@@ -105,8 +105,8 @@ export async function obterLocalizacao(id: string, ctx: Ctx): Promise<Localizaca
  */
 export async function criarLocalizacao(data: LocalizacaoCreate, ctx: Ctx): Promise<LocalizacaoDto> {
   const ocupaLugar = data.tipo === 'ARMAZEM' && (data.ativa ?? true);
-  return prisma.$transaction(async (_tx) => {
-    const tx = _tx as unknown as TxClient;
+  // Client cru: o `tenantId` vai explícito na escrita (Localizacao não é auditada pela extensão).
+  return prismaBase.$transaction(async (tx) => {
     if (ocupaLugar) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'armazens');
     const l = await tx.localizacao.create({
       data: { ...data, tenantId: ctx.tenantId, tipo: data.tipo as never },
@@ -120,8 +120,7 @@ export async function actualizarLocalizacao(id: string, data: LocalizacaoUpdate,
   const actual = await obterLocalizacao(id, ctx);
   const eraArmazemActivo = actual.tipo === 'ARMAZEM' && actual.ativa;
   const seraArmazemActivo = (data.tipo ?? actual.tipo) === 'ARMAZEM' && (data.ativa ?? actual.ativa);
-  return prisma.$transaction(async (_tx) => {
-    const tx = _tx as unknown as TxClient;
+  return prismaBase.$transaction(async (tx) => {
     if (seraArmazemActivo && !eraArmazemActivo) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'armazens');
     // update por id: o `obterLocalizacao` acima já validou o tenant (regra CLAUDE.md).
     const l = await tx.localizacao.update({ where: { id }, data: { ...data, ...(data.tipo ? { tipo: data.tipo as never } : {}) }, select: LOC_SELECT });
