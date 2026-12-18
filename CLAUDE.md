@@ -289,7 +289,8 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   (`emitirDocumentoEmTx`, Factura-Recibo ou Factura, #563). A **nota de débito** credita a conta da sua **natureza**
   (ADR-0039 §1): `contaCreditoId` escolhida no acto ?? omissão do tenant (`ContaNaturezaNotaDebito`, ecrã
   `/contabilidade/configuracoes/naturezas-nota-debito`: 711 acerto de preço, 781 juros, 769 penalização; despesas
-  repercutidas — classe 6 — e outro não têm omissão → `CONTA_CREDITO_OBRIGATORIA`). A validação da conta é
+  repercutidas — classe 6 — e outro não têm omissão → `CONTA_CREDITO_OBRIGATORIA`). Liquida-se sempre pelo **total** (sem parcial, #886)
+  e escreve no histórico do cliente na emissão (`AJUSTE`) e na liquidação (`PAGAMENTO`), como a factura. A validação da conta é
   `validarContaParaNatureza`, partilhada com o ecrã — não a dupliques. A **venda POS** (ADR-0041) emite, na mesma tx, Factura-Recibo
   (paga, série `FATURA_RECIBO`, nasce `PAGA`) ou Factura (parte a `CREDITO`: `EMITIDA`/`PARCIALMENTE_PAGA`, a venda nasce `FATURADA`) e
   lança D meio de pagamento (111 dinheiro · 411 crédito · conta do meio em `/contabilidade/configuracoes/meios-pagamento-pos`,
@@ -312,7 +313,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - **Venda POS — armadilhas (ADR-0041)**:
   - Σ pagamentos = total ao cêntimo, verificado no início de `vendaService.criar` (`PAGAMENTOS_NAO_BATEM_TOTAL`);
     o total vem de `calcularTotaisVendaPOS` (`lib/vendas-totais.ts`), o **mesmo** que o terminal usa — não recalcules
-    noutro sítio, senão o terminal manda um total que o servidor recusa.
+    noutro sítio, senão o terminal manda um total que o servidor recusa. A linha passa ao documento com o
+    desconto em **valor** por `descontoEmValor` (mesmo módulo), nunca `q·p − subtotal` arredondado à mão: em meio
+    cêntimo (1,5 × 10,01 = 15,015 → 15,02) o resíduo −0,005 arredondava a −0,01 e o núcleo recusava com
+    `TOTAIS_NAO_BATEM` (#897).
   - O **Consumidor Final** (`CLIENTE_CONSUMIDOR_FINAL`, `CF-000000`) é cliente técnico de cada tenant (bootstrap +
     migração): venda sem cliente factura contra ele; `cliente.service` recusa editá-lo/desactivá-lo
     (`CLIENTE_TECNICO_PROTEGIDO`) e o crédito recusa-o (`CLIENTE_OBRIGATORIO_CREDITO`).

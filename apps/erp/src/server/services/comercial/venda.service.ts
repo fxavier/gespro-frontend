@@ -50,7 +50,7 @@ import {
 } from '@/server/services/financas';
 import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
 import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
-import { calcularTotaisVendaPOS } from '@/lib/vendas-totais';
+import { calcularTotaisVendaPOS, descontoEmValor } from '@/lib/vendas-totais';
 import { CLIENTE_CONSUMIDOR_FINAL } from '@/lib/consumidor-final';
 import { exigirClienteParaCredito } from '@/lib/cliente-credito';
 import type { CalculoComissaoResult, IComissaoService } from './comissao.interface';
@@ -260,14 +260,13 @@ export function linhaDocumentoFiscal(
   /** Texto legal da linha a 0% (#329) — `motivoIsencaoAutomaticoEmTx`; ignorado nas tributadas. */
   motivoIsencao: string,
 ) {
-  const bruto = new Prisma.Decimal(String(l.quantidade)).mul(new Prisma.Decimal(String(l.precoUnitario)));
   return {
     produtoId: l.produtoId,
     descricao: l.nomeProduto,
     quantidade: l.quantidade,
     precoUnitario: l.precoUnitario,
-    // Na factura o desconto é um valor, não uma percentagem.
-    desconto: bruto.minus(l.subtotal).toDecimalPlaces(2).toNumber(),
+    // Na factura o desconto é um valor, não uma percentagem (#897: derivado pela regra única).
+    desconto: descontoEmValor(l.quantidade, l.precoUnitario, l.subtotal).toNumber(),
     taxaIva: l.taxaIva,
     subtotal: l.subtotal.toFixed(2),
     ivaItem: l.ivaItem.toFixed(2),
