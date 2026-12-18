@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => {
   const roleDelete = vi.fn();
   const auditLogCreateMany = vi.fn(async () => ({ count: 1 }));
   const mockTx = {
+    // #961: a tranca `FOR NO KEY UPDATE` do `actualizarUtilizador` — o duplo só a aceita.
+    $queryRaw: vi.fn(async () => []),
     user: {
       create: vi.fn(),
       count: vi.fn(async () => 1),
