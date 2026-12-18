@@ -45,7 +45,7 @@ substituto é um ficheiro de projecto, `.railway/railway.ts`, avaliado pela CLI
 `partial`), e o que ele omitir é apagado no `apply`.
 
 `infra/railway/servicos.ts` é um **módulo** desse ficheiro: exporta `servicosDeApoio()` (Keycloak,
-base, borda, Valkey + as variáveis que o ERP tem de receber, `envErp`) e `agendador()` (os seis
+base, borda, Valkey + as variáveis que o ERP tem de receber, `envErp`) e `agendador()` (os sete
 crons, que precisam do serviço do ERP para lhe ler o domínio privado). O
 [`.railway/railway.ts`](../../.railway/railway.ts) da raiz junta-os ao ERP e à sua base (`erp-db`).
 
@@ -88,7 +88,7 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
    Os valores não podem ter quebras de linha. Qualquer outro carácter é seguro (o `arranque.sh` do
    Keycloak escapa-os).
 3. **`railway config plan`** na raiz — rever: cria `keycloak-db`, `keycloak`, `keycloak-borda`,
-   `valkey`, seis `cron-*` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
+   `valkey`, sete `cron-*` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
    plano, que o Railway aceita o `dockerfilePath` do `keycloak` relativo à *Root Directory* `infra`
    (`railway/keycloak/Dockerfile`); se não, passar a `infra/railway/keycloak/Dockerfile`.
 4. **`railway config apply`.**
@@ -370,7 +370,7 @@ canal — escolha e conta são **[HUMANO]**):
    alerta a ≤ 6 min do início do 503 (critério da #576: ≤ 10 min).
 2. **HTTP** `https://auth.<domínio>/realms/gespro/.well-known/openid-configuration`, idem — é o
    SLO de login do ADR-0012 (Consequências).
-3. **Seis heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h (o
+3. **Sete heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h (o
    `cron-despachar-notificacoes` corre a cada 15 min: período 15 min, tolerância 30 min); a URL de cada um vai
    para o `CRON_HEARTBEAT_URL` desse cron. O `chamar.sh` só bate depois de um 2xx — portanto falta
    de batimento = a corrida falhou **ou** não correu.
@@ -383,7 +383,7 @@ Montar — **[HUMANO]**:
    `Crashed`) e alertas.
 3. **Monitores** (Observability) em `erp`, `keycloak`, `erp-db`, `keycloak-db`: RAM > 85 %,
    disco das bases > 80 %, CPU > 90 % sustentado.
-4. Monitor externo: os 2 HTTP + 5 heartbeats acima, ligados ao mesmo canal.
+4. Monitor externo: os 2 HTTP + 7 heartbeats acima, ligados ao mesmo canal.
 
 ### Alerta sintético (critério da #576) — [HUMANO]
 

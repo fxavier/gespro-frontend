@@ -38,6 +38,7 @@ export const ROTAS_CRON = [
   { rota: "/api/cron/expirar-registos-nao-verificados", horario: "10 3 * * *" },
   { rota: "/api/cron/reconciliar-identidades", horario: "15 3 * * *" },
   { rota: "/api/cron/transporte-alertas", horario: "30 3 * * *" },
+  { rota: "/api/cron/verificar-integridade-fiscal", horario: "45 3 * * *" },
   { rota: "/api/cron/despachar-notificacoes", horario: "*/15 * * * *" },
 ] as const;
 
