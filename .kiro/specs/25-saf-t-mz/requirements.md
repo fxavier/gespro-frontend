@@ -97,7 +97,7 @@ Duas fragilidades do hash actual, que o WS-2 corrige:
   Os regimes PT e AO exigem assinatura assimétrica com a chave privada do produtor.
 - `orderBy: { numero: 'desc' }` ordena **texto**. Funciona com `{numero:06}`, mas parte com outro
   `formatoNumero` ou acima de 999 999 documentos. O encadeamento tem de seguir o inteiro sequencial,
-  não a string formatada.
+  não a string formatada. **Corrigido em #721** (2026-12-18) na emissão, no selo de NC/ND e no verificador do #571.
 
 ---
 

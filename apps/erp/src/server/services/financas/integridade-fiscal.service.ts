@@ -93,8 +93,8 @@ export async function selarDocumentoEmTx(
            (SELECT d."hashValidacao" FROM ${SQL_TABELA[tabela]} d
              WHERE d."tenantId" = ${ctx.tenantId}
                AND d."serieDocumentoId" = ${doc.serieDocumentoId}
-               AND d.numero < ${doc.numero}
-             ORDER BY d.numero DESC
+               AND (length(d.numero), d.numero) < (length(${doc.numero}), ${doc.numero})
+             ORDER BY length(d.numero) DESC, d.numero DESC
              LIMIT 1) AS anterior
       FROM "Tenant" t
       JOIN "SerieDocumento" s ON s.id = ${doc.serieDocumentoId} AND s."tenantId" = t.id
@@ -213,6 +213,16 @@ function verificarSerie(
   }
 }
 
+/**
+ * #721 (spec 25 R4.3) — ordem do número INTEIRO dentro da série. O formato é fixo por série (S4) e
+ * só o número varia, logo «mais curto primeiro, depois lexicográfico» é a ordem dos inteiros; a
+ * ordem textual pura punha `…/1000000` antes de `…/999999`. A emissão e o `selarDocumentoEmTx`
+ * usam a mesma regra em SQL (`length(numero), numero`).
+ */
+export function compararNumeroNaSerie(a: string, b: string): number {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
 function porSerie(docs: DocumentoLido[]): Map<string, DocumentoLido[]> {
   const m = new Map<string, DocumentoLido[]>();
   for (const d of docs) {
@@ -220,6 +230,7 @@ function porSerie(docs: DocumentoLido[]): Map<string, DocumentoLido[]> {
     lista.push(d);
     m.set(d.serieDocumentoId, lista);
   }
+  for (const lista of m.values()) lista.sort((x, y) => compararNumeroNaSerie(x.numero, y.numero));
   return m;
 }
 

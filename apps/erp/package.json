@@ -84,6 +84,7 @@
     "date-fns": "4.1.0",
     "embla-carousel-react": "8.5.1",
     "exceljs": "^4.4.0",
+    "fflate": "0.8.3",
     "input-otp": "1.4.1",
     "ioredis": "^5.6.1",
     "jose": "^6.0.12",
