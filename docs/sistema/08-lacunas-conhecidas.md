@@ -106,6 +106,7 @@ Fecho pelo commit/PR que corrige; a linha da edição anterior foi retirada.
 | #192 | Runbook do agendador desalinhado | PR #499 |
 | #193 | Download exigia permissão de escrita; `colaborador` sem download | PR #511 |
 | #197 | Preflight de `/api/publico/planos` | PR #494 |
+| #59 | Site caía em silêncio no catálogo de demonstração de planos | PR #532 (envelope, funcionalidades) + PR do #59 (queda registada) |
 | #199, #200 | Mapa de declaração do IVA; data e cache do recibo | PR #513, #507 |
 | #241 | Série de NC escolhida à mão na devolução/troca | PR #484 |
 | #267 | Vários terminais POS com caixa própria | PR #462 |
