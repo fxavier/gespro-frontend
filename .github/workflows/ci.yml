@@ -830,6 +830,13 @@ jobs:
         image: valkey/valkey:8-alpine
         ports:
           - 6379:6379
+      # #692/#693: colector real — traces (Tempo) e logs (Loki) da imagem provam-se contra ele.
+      otel-lgtm:
+        image: grafana/otel-lgtm:0.31.0
+        ports:
+          - 4318:4318
+          - 3100:3100
+          - 3200:3200
     env:
       IMAGEM: gespro-erp:ci
       # --network host: o contentor chega ao Postgres de serviço por localhost.
@@ -941,6 +948,48 @@ jobs:
           done
           test "$ok" = "1" || { docker logs erp-valkey 2>&1 | tail -n 40; echo "::error::valkey_available não chegou a 1 em 60 s (#714)"; exit 1; }
           docker rm -f erp-valkey
+
+      # #692: a imagem standalone liga o NodeSDK e os spans chegam ao Tempo.
+      # #693: as linhas do logger estruturado chegam ao Loki por OTLP, com o trace_id do pedido.
+      - name: OpenTelemetry na imagem — trace no Tempo e log no Loki (#692, #693)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-otel --network host \
+            -e NODE_ENV=production -e PORT=3004 -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
+            -e OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 -e OTEL_SERVICE_NAME=gespro-erp-ci \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3004 \
+            "$IMAGEM"
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3004/api/ready || true)"
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          test "$code" = "200" || { docker logs erp-otel 2>&1 | tail -n 40; echo "::error::/api/ready deu $code"; exit 1; }
+          docker logs erp-otel 2>&1 | grep -F "[instrumentation] OpenTelemetry activo" > /dev/null \
+            || { docker logs erp-otel 2>&1 | tail -n 40; echo "::error::o NodeSDK não arrancou na imagem (#692)"; exit 1; }
+          traces=0; logs=0
+          for _ in $(seq 1 45); do
+            curl -s -o /dev/null http://localhost:3004/api/ready || true
+            agora="$(date +%s)"
+            if [ "$traces" = "0" ] && curl -s -G http://localhost:3200/api/search \
+                --data-urlencode 'q={resource.service.name="gespro-erp-ci" && span.http.route="/api/ready"}' \
+                --data-urlencode "start=$((agora-900))" --data-urlencode "end=$agora" \
+                | grep -F '"traceID"' > /dev/null; then traces=1; fi
+            if [ "$logs" = "0" ] && curl -s -G http://localhost:3100/loki/api/v1/query_range \
+                --data-urlencode 'query={service_name="gespro-erp-ci"} | url="/api/ready" | trace_id!=""' \
+                --data-urlencode 'limit=1' \
+                | grep -F 'request end' > /dev/null; then logs=1; fi
+            if [ "$traces" = "1" ] && [ "$logs" = "1" ]; then break; fi
+            sleep 2
+          done
+          echo "Tempo: $traces · Loki: $logs"
+          docker rm -f erp-otel
+          test "$traces" = "1" || { echo "::error::nenhum span de /api/ready chegou ao Tempo (#692)"; exit 1; }
+          test "$logs" = "1" || { echo "::error::nenhuma linha do logger chegou ao Loki (#693)"; exit 1; }
 
       - name: Ambiente incompleto falha e nomeia a variável (#735)
         run: |

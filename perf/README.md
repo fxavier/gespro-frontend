@@ -46,6 +46,16 @@ perf/
    IDs para os cenários. Os tenants de carga chamam-se `perf-001`…`perf-NNN`
    (`admin@perf-001.mz` / `perf1234`).
 
+   **Manifesto desactualizado (#694):** a senha do manifesto é lida de
+   `infra/keycloak/perf-users.json` no momento do seed. Um manifesto mais velho
+   que a #240 traz `sem-palavra-passe-local (ADR-0013)` e o login de carga cai
+   em `CredentialsSignin`; hoje os cenários recusam-no logo ao carregar, com a
+   mensagem do remédio. Com a base já semeada, não é preciso repetir o volume:
+
+   ```bash
+   VOLUME_SO_MANIFESTO=1 pnpm db:seed:volume   # só a parte de referência + manifesto (segundos)
+   ```
+
    **Autenticação:** o k6 entra pelo login real (Direct Access Grant contra o
    Keycloak, ADR-0029), uma vez por corrida no `setup()`. Só os admins de
    `infra/keycloak/perf-users.json` existem no realm — o `perf.yml` importa-os;
@@ -94,7 +104,25 @@ colisão de meses entre campanhas na mesma BD).
 | Balancete + razão (250k partidas) | `balancete-razao.js` | < 3 000 ms |
 | Emissão de factura + PDF | `fatura-pdf.js` | < 1 200 ms / PDF < 3 000 ms |
 | Processamento salarial (80 colab.) | `payroll.js` | lote — limiar generoso, a rever |
-| Exportação XLSX | `export-xlsx.js` | < 3 000 ms · **tecto real: 5 000 linhas** (achado) |
+| Exportação XLSX | `export-xlsx.js` | < 3 000 ms · **tecto real: 5 000 linhas** (achado) · ritmo fixo abaixo do limitador |
+
+**Exportação e limitador (#694).** As exportações passam pelo `exportLimiter`
+(10 pedidos/min por utilizador e por rota; as duas exportações do cenário
+partilham a chave `/api/export/[modulo]`). Em ciclo fechado com 5 VUs, ~98 %
+dos pedidos levavam 429 e o cenário media o limitador. No perfil `baseline` o
+cenário corre agora a ritmo fixo (`constant-arrival-rate`):
+`EXPORT_ITER_MIN` iterações/min × 2 pedidos — omissão 3 (6 pedidos/min), e o
+cenário recusa arrancar acima de 5 (10/min). Mede a **latência** de uma
+exportação, não a vazão; o limitador não se afrouxa para a carga. A
+verificação `sem 429 do limitador` torna o desvio visível se o tecto mudar.
+
+**Movimentos de stock (#694).** A verificação «página funda rendeu linhas»
+(`tipo=SAIDA&cursor=…`) dava 0 % na medição do nó 1.14 da spec 26; em `main`,
+depois da #712, rende 50 linhas `SAIDA` com cursores de qualquer tipo e a
+qualquer profundidade. Ainda por rever: com 15 VUs contra **um** processo Node
+o p95 fica em 3,4–5,3 s (limiar 800 ms) — é saturação da instância única, não
+da consulta (a página funda isolada responde em ~0,4 s). Rever perfil ou
+limiar na re-medição com o proxy de 2 instâncias (fase B).
 
 ### POS com balancete PDF em paralelo (#713, critério b)
 

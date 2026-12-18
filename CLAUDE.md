@@ -103,7 +103,9 @@ cabeçalhos/HSTS do proxy, CSP sem `'unsafe-eval'`), a suite inteira com `AUTH_S
 e, com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`, só o `07-sessao`. Caso novo só-de-produção entra num
 `*.smoke.ts`: clica só depois de hidratado (antes disso o `<a>` faz navegação completa, que nunca é interceptada).
 **Nunca `networkidle`** (o ESLint recusa-o em `e2e/`): em `next start` o router faz prefetch de segmentos — também
-de pais sem `page.tsx` (#695) — e esse 404 fica pendurado no browser (#594). Usa `esperarPaginaPronta(page)`
+de pais sem `page.tsx` — e esse 404 fica pendurado no browser (#594). As migalhas já não ligam a pais sem página
+(#695: `lib/migalhas.ts` consulta `lib/rotas-com-pagina.ts`, **gerado** — página nova ou apagada ⇒
+`node scripts/gerar-rotas-com-pagina.mjs` em `apps/erp`, senão o `migalhas-695.test.ts` falha). Usa `esperarPaginaPronta(page)`
 (`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI é **temporário**: o passo
 `scripts/e2e-flaky.mjs` lista os que só passaram à segunda no resumo do job e como `::warning::`, sem bloquear —
 um teste nessa lista é instável, não verde; corrige-o antes do follow-up do #763 que põe retries a 0.
@@ -264,7 +266,7 @@ do browser não conseguem ler de custom properties — alterar os dois em conjun
 - `src/server/db/tenant-extension.ts` — isolamento multi-tenant via `AsyncLocalStorage`. `TENANT_MODELS`/`SOFT_DELETE_MODELS` são **derivados do `Prisma.dmmf`** (qualquer modelo com `tenantId`/`deletedAt`) — adicionar um módulo novo **não** toca neste ficheiro. `runWithTenantContext({tenantId,userId}, fn)` estabelece o contexto.
 - `src/server/services/<modulo>/*.service.ts` — lógica de domínio pura, `import 'server-only'`, recebe `Ctx {tenantId,userId}`. Regras lançam `BusinessRuleError` (código estável). Máquinas de estado: mapa `TRANSICOES_*` + `transitar()`.
 - `src/server/safe-action.ts` (`createSafeAction`) e `src/lib/api/with-api.ts` (`withApi`) — pipelines de sessão→permissão→Zod→contexto de tenant→handler→`ActionResult<T>`/envelope.
-- `src/server/actions/<modulo>.actions.ts` — `'use server'`, uma action por mutação de UI, cada uma com `permission` (do catálogo em `prisma/seed/rbac.ts`) e `revalidate`.
+- `src/server/actions/<modulo>.actions.ts` — `'use server'`, uma action por mutação de UI, cada uma com `permission` (do catálogo em `prisma/seed/rbac.ts`) e `revalidate`. Em `revalidate.paths` só caminhos concretos, nunca `/x/[id]` — o `revalidatePath` sem `type` não casaria o padrão; o `createSafeAction` recusa-o ao construir a action (#68). Detalhe = listagem + tag.
 
 ### Fluxo de dados
 - **Leitura de página**: Server Component chama o serviço directamente dentro de `runWithTenantContext` (tenantId da sessão via `auth()`). Nunca faz fetch à própria API nem lê `src/data`.
