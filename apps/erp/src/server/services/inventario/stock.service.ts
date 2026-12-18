@@ -116,11 +116,26 @@ export async function criarLocalizacao(data: LocalizacaoCreate, ctx: Ctx): Promi
   });
 }
 
+/**
+ * «Passa a ocupar lugar» decide-se com a linha TRANCADA e relida dentro da tx (#957): com a
+ * leitura de fora, duas reactivações do mesmo armazém liam as duas «inactivo» e a segunda
+ * contava o lugar que a primeira acabara de ocupar — recusava `LIMITE_PLANO_ARMAZENS` em vez de
+ * ser idempotente. Ordem de trancas: `Localizacao` → advisory do limite. `FOR NO KEY UPDATE`,
+ * não `FOR UPDATE`: o `criarLocalizacao` segura a advisory e o INSERT com `localizacaoPaiId` toma
+ * `FOR KEY SHARE` na mãe — com `FOR UPDATE` aqui, reactivar a mãe enquanto se cria uma filha
+ * era um deadlock; `NO KEY UPDATE` não colide com `KEY SHARE` e é a tranca que o UPDATE já toma.
+ */
 export async function actualizarLocalizacao(id: string, data: LocalizacaoUpdate, ctx: Ctx): Promise<LocalizacaoDto> {
-  const actual = await obterLocalizacao(id, ctx);
-  const eraArmazemActivo = actual.tipo === 'ARMAZEM' && actual.ativa;
-  const seraArmazemActivo = (data.tipo ?? actual.tipo) === 'ARMAZEM' && (data.ativa ?? actual.ativa);
+  await obterLocalizacao(id, ctx);
   return prismaBase.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Localizacao" WHERE id = ${id} AND "tenantId" = ${ctx.tenantId} FOR NO KEY UPDATE`;
+    const actual = await tx.localizacao.findFirst({
+      where: { id, tenantId: ctx.tenantId, deletedAt: null },
+      select: { tipo: true, ativa: true },
+    });
+    if (!actual) throw new NotFoundError('Localização não encontrada');
+    const eraArmazemActivo = actual.tipo === 'ARMAZEM' && actual.ativa;
+    const seraArmazemActivo = (data.tipo ?? actual.tipo) === 'ARMAZEM' && (data.ativa ?? actual.ativa);
     if (seraArmazemActivo && !eraArmazemActivo) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'armazens');
     // update por id: o `obterLocalizacao` acima já validou o tenant (regra CLAUDE.md).
     const l = await tx.localizacao.update({ where: { id }, data: { ...data, ...(data.tipo ? { tipo: data.tipo as never } : {}) }, select: LOC_SELECT });
