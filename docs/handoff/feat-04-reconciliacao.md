@@ -7,7 +7,7 @@
 - `@@unique([tenantId, reconciliacaoId, extratoReferencia])` (idempotência de importação).
 
 **Serviço** (`contabilidade.service.ts` + `reconciliacao.helpers.ts`):
-- `saldoContabilAte` (agregação de partidas LANCADO; `exclusivo` para saldo de abertura).
+- `saldoContabilAte` (agregação de partidas com `FILTRO_LANCAMENTO_MAPA` desde o #66; `exclusivo` para saldo de abertura).
 - `iniciarReconciliacao` reescrita: saldos contabilísticos reais, bloqueio de 2ª `EM_ANDAMENTO`
   (`RECONCILIACAO_EM_ABERTO`), geração de itens do razão na mesma `$transaction`.
 - `gerarItensRazao` (idempotente por `lancamentoId`), `importarExtrato` (dedupe em código +
