@@ -324,7 +324,7 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 
 ### Camadas transversais (envelopam, não alteram contratos)
 - **Observabilidade** (`src/server/observability/*`, `src/instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
-- **Segurança** (`src/proxy.ts`, `src/lib/security/headers.ts`, `src/lib/api/cors.ts`) — CSP com nonce por pedido (report-only por omissão; `CSP_ENFORCE=true` em prod só após smoke), HSTS/X-Frame/nosniff/Referrer/Permissions; CORS por allowlist (`ALLOWED_ORIGINS`), **nunca wildcard**; rate-limit em reset/convite/exports. `src/proxy.ts` (convenção `proxy` do Next 16, runtime Node — um só ficheiro, em `src/`, que o `next dev` e o `next build` encontram; o `config` não declara `runtime`) é o **único** dono dos headers de segurança e dos paths públicos.
+- **Segurança** (`src/proxy.ts`, `src/lib/security/headers.ts`, `src/lib/api/cors.ts`) — CSP com nonce por pedido (report-only por omissão; `CSP_ENFORCE=true` em prod desde o #739). O nonce não cabe em HTML prerendered: **nenhuma página do ERP é estática** (o layout raiz lê `headers()`; nada de `force-static`/`revalidate`/`generateStaticParams`) — o job `build` do CI falha com uma página no `prerender-manifest.json` (ADR-0053, #61), HSTS/X-Frame/nosniff/Referrer/Permissions; CORS por allowlist (`ALLOWED_ORIGINS`), **nunca wildcard**; rate-limit em reset/convite/exports. `src/proxy.ts` (convenção `proxy` do Next 16, runtime Node — um só ficheiro, em `src/`, que o `next dev` e o `next build` encontram; o `config` não declara `runtime`) é o **único** dono dos headers de segurança e dos paths públicos.
 - **Documentos/exportação** (`src/lib/documents/*`, `src/lib/reporting/*`) — PDF fiscal via `@react-pdf/renderer` (**só runtime Node**, nunca no cliente) que **reflecte** o documento emitido (append-only, nunca recalcula); export CSV/XLSX com `Decimal`→string lossless. Servidos por Route Handlers (`withApi`), nunca Server Actions.
   O layout do `@react-pdf` é **CPU síncrona** (~3,7 ms por linha de tabela): em processo, um balancete de 3000 linhas
   parava a instância 11 s. Relatórios (balancete, balanço, DRE, DFC) renderizam por `renderPdfIsolado`
@@ -625,7 +625,10 @@ Quem recebe `criado: false` **recusa** com `EMAIL_JA_REGISTADO` antes de escreve
 `definirPalavraPasse`, e-mail de acções ou `User` a apontar para esse `sub`. «Não há `User` local com o e-mail» **não**
 é prova de posse — foi assim que o registo público escrevia a palavra-passe de um anónimo na conta do administrador.
 O `provisionarTenant` recebe o `keycloakSub` de quem o chama, e a compensação que apaga uma identidade criada a
-meio verifica antes que nenhum `User` a referencia. Consequência aceite: uma órfã bloqueia o e-mail (#581).
+meio verifica antes que nenhum `User` a referencia. Excepção única (#581): o registo público grava em
+`ChaveIdempotencia.keycloakSubCriado` o `sub` que criou, logo a seguir ao 201; a retoma da mesma chave com o mesmo corpo
+(fingerprint com a palavra-passe) reclama a órfã se o Keycloak devolver esse `sub` — e não re-verifica o captcha, que
+é de uso único. Fora disso a órfã bloqueia o e-mail: `docs/runbooks/identidade-orfa-registo.md`.
 
 **Notificações fora do `notificacao.service.criar()`** — quem escreve notificações dentro de uma
 `$transaction` não pode fazer I/O externo lá dentro: persiste com `createManyAndReturn`, guarda os

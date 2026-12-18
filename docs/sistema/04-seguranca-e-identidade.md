@@ -35,7 +35,11 @@ Princípio: **o Keycloak responde «quem és»; o Postgres responde «o que pode
   Produção importa uma variante **sem** os utilizadores de demonstração (ADR-0050 §3, #572).
 - **Uma Identidade pertence a exactamente um tenant**; o e-mail é único em todo o sistema. Uma identidade
   preexistente no realm **nunca se reaproveita**: `garantirUtilizador` devolve `criado: false` e quem o
-  recebe recusa com `EMAIL_JA_REGISTADO` antes de escrever o que quer que seja (#549).
+  recebe recusa com `EMAIL_JA_REGISTADO` antes de escrever o que quer que seja (#549). Excepção única
+  (#581): no registo público, a retoma de uma `Idempotency-Key` com o **mesmo corpo** (fingerprint com a
+  palavra-passe) reclama a identidade que a tentativa anterior criou, se o `sub` devolvido for o gravado
+  em `ChaveIdempotencia.keycloakSubCriado`. Órfã sem retoma possível: runbook
+  [`identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
 - Primeiro acesso: registo self-service com entrada imediata e e-mail por confirmar
   ([ADR-0031](../decisions/ADR-0031-entrada-imediata-registo-publico.md)); convite por e-mail; ou
   palavra-passe atribuída com troca obrigatória ([ADR-0030](../decisions/ADR-0030-palavra-passe-inicial-atribuida.md)).
@@ -130,7 +134,7 @@ nunca se travam ([ADR-0032](../decisions/ADR-0032-aplicacao-da-leitura.md)).
 
 | Controlo | Implementação |
 |---|---|
-| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (aplicada com `CSP_ENFORCE=true` em produção e na pilha local, #739; relatórios em `/api/csp-report`; excepção para o Turnstile em `/registo`), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
+| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (aplicada com `CSP_ENFORCE=true` em produção e na pilha local, #739; relatórios em `/api/csp-report`; excepção para o Turnstile em `/registo`; **nenhuma página é estática** — o nonce não cabe em HTML prerendered, e o job `build` do CI falha com uma página no `prerender-manifest.json`, [ADR-0053](../decisions/ADR-0053-csp-nonce-sem-paginas-estaticas.md), #61), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
 | Rotas públicas | `PUBLIC_PATHS` em `src/proxy.ts`: `/auth/`, `/api/auth/`, probes, `/api/publico/*`, webhooks, `/api/cron/` (com segredo próprio) |
 | CORS | Allowlist `ALLOWED_ORIGINS`; nunca wildcard |
 | IP do cliente | `ipDoCliente()` (`src/server/security/ip-cliente.ts`, #552): `X-Forwarded-For` lido **pela direita**, descontando `TRUSTED_PROXY_HOPS` (omissão 1); `x-real-ip` só sem XFF. Substituiu seis leituras do primeiro valor (forjável) em login, registo, recuperação, verificação de e-mail e webhook. O site de marketing aplica a mesma regra (e a mesma variável) no limite do formulário de contacto — `identificarCliente()`, `apps/site/src/lib/rate-limit.ts` (#661) |
