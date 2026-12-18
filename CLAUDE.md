@@ -328,7 +328,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   documento novo sob o worker só pode ter componentes-função sem hooks e, como prop-função, o `render` de numeração
   de páginas que devolve texto. O worker é lançado por `process.getBuiltinModule` (um `new Worker` importado faz o
   Turbopack tentar empacotar o projecto inteiro e o `next build` falha) e entra no standalone por
-  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se. Paginação por N
+  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se.
+  Medido com `perf/k6/scenarios/pos-venda-com-pdf.js` (`perf/README.md`): um PDF de 3000 linhas ao lado do POS
+  não mexe no p95 (−6 %/+8 %); PDF atrás de PDF dobra-o, por contenção do anfitrião e não do event loop (um
+  processo à parte faz o mesmo) — com 1 vCPU por réplica o worker deixa de ter núcleo próprio. Paginação por N
   linhas fixas só bate com «Página x de N» se nenhuma célula partir linha (`maxLines: 1, textOverflow: 'ellipsis'`).
   A sessão (`auth()`) **não** traz nome nem email do utilizador: para «emitido por», lê o `User` pelo `ctx.userId`.
 - **Notificações** (`src/server/services/plataforma/notificacao.service.ts`, `src/server/email/*`) — padrão "persistir-depois-enviar": grava `Notificacao` (estado `PENDENTE`) dentro da tx, envia email como efeito colateral **fora** da tx; porta `EmailProvider` (smtp/noop).

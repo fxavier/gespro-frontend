@@ -96,6 +96,45 @@ colisão de meses entre campanhas na mesma BD).
 | Processamento salarial (80 colab.) | `payroll.js` | lote — limiar generoso, a rever |
 | Exportação XLSX | `export-xlsx.js` | < 3 000 ms · **tecto real: 5 000 linhas** (achado) |
 
+### POS com balancete PDF em paralelo (#713, critério b)
+
+`pos-venda-com-pdf.js` corre o mesmo POS do `pos-venda.js` (10 VUs, 120 s) em três modos:
+`PDF=0` (só POS), `PDF=um` (um balancete PDF de 3000 linhas pedido aos 30 s — a letra do
+critério) e `PDF=1` (esforço: um PDF atrás do outro durante a corrida toda). O tenant
+precisa antes das contas de `perf/sql/balancete-3000-linhas.sql` (com `zeradas=1` o
+balancete passa a ter exactamente 3000 linhas, o tecto do PDF); o mesmo ficheiro com
+`-v retirar=1` apaga-as. Standalone na 3113, k6 no contentor, corridas alternadas:
+
+```bash
+docker exec -i gespro-db psql -U "$U" -d "$D" -v slug=perf-001 < perf/sql/balancete-3000-linhas.sql
+docker run --rm --add-host=host.docker.internal:host-gateway -v "$PWD/perf:/perf" \
+  -e BASE_URL=http://host.docker.internal:3113 -e PDF=um grafana/k6:0.57.0 \
+  run /perf/k6/scenarios/pos-venda-com-pdf.js
+```
+
+Medição de 2026-12-18 (Mac 16 núcleos partilhado com outros agentes, load 5–23; PDF de
+3000 linhas leva ~13 s no worker):
+
+| Par (load ≈ 5) | POS p95 sem PDF | POS p95 com `PDF=um` | Δ |
+|---|---|---|---|
+| 1 | 286 ms | 270 ms | −6 % |
+| 5 | 238 ms | 256 ms | +8 % |
+
+Os pares 2–4 caíram com picos de carga do anfitrião (load 11→23; o próprio PDF levou 100 s
+e a linha de base sem PDF chegou a 3,5 s) e não contam. Critério (b) cumprido.
+
+No modo de esforço (`PDF=1`, 3 pares com load ≈ 5) o POS p95 passa de ~190 ms para ~420 ms
+(+120 %). **Não é o event loop**: o fio principal bloqueia < 200 ms em todo o PDF (consulta
+~220 ms em troços ≤ 23 ms, expansão em troços por página, cópia para o worker ~40 ms). É
+contenção do anfitrião: o mesmo layout num **processo à parte** degrada o POS igual ou pior
+(p95 628 ms; com `nice 19`, 502 ms), enquanto um núcleo em ciclo vazio quase não mexe (269 ms
+contra 290 ms). O layout do react-pdf aloca muito e tem ~60 % de tempo de sistema
+(`time`: real 31 s, user 36 s, sys 20 s), e no Mac isso tira tempo à VM do Docker onde estão
+o Postgres e o k6. Em produção, com a base noutra máquina, conta-se com ≥ 2 vCPU por réplica:
+com 1 vCPU o worker já não tem núcleo próprio. O semáforo (`PDF_RENDER_CONCORRENCIA=1`) é
+o que impede dois PDF em simultâneo por processo; o esforço contínuo pede vários
+utilizadores a exportar sem parar (o limitador deixa 10/min a cada um).
+
 O 7.º cenário (autenticação) **só existe na fase 2**, contra Keycloak real —
 medi-lo contra o `Credentials` actual produziria um número inválido no dia em
 que a identidade fundir (ADR-0018, «duas linhas de base»).
