@@ -103,7 +103,9 @@ cabeçalhos/HSTS do proxy, CSP sem `'unsafe-eval'`), a suite inteira com `AUTH_S
 e, com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`, só o `07-sessao`. Caso novo só-de-produção entra num
 `*.smoke.ts`: clica só depois de hidratado (antes disso o `<a>` faz navegação completa, que nunca é interceptada).
 **Nunca `networkidle`** (o ESLint recusa-o em `e2e/`): em `next start` o router faz prefetch de segmentos — também
-de pais sem `page.tsx` (#695) — e esse 404 fica pendurado no browser (#594). Usa `esperarPaginaPronta(page)`
+de pais sem `page.tsx` — e esse 404 fica pendurado no browser (#594). As migalhas já não ligam a pais sem página
+(#695: `lib/migalhas.ts` consulta `lib/rotas-com-pagina.ts`, **gerado** — página nova ou apagada ⇒
+`node scripts/gerar-rotas-com-pagina.mjs` em `apps/erp`, senão o `migalhas-695.test.ts` falha). Usa `esperarPaginaPronta(page)`
 (`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI é **temporário**: o passo
 `scripts/e2e-flaky.mjs` lista os que só passaram à segunda no resumo do job e como `::warning::`, sem bloquear —
 um teste nessa lista é instável, não verde; corrige-o antes do follow-up do #763 que põe retries a 0.
