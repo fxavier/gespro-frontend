@@ -1,8 +1,8 @@
 /**
  * Oráculo da numeração dos ADRs (ADR-0023): cada número em `docs/decisions/` pertence a um só
  * ficheiro. A única excepção é a colisão histórica do 0005 (`-a/-b/-c`), que o ADR-0023 proíbe
- * renumerar. Dois PRs em paralelo deram o 0054 a decisões distintas (#923 e #930) sem que nada
- * acusasse — este teste acusa.
+ * renumerar. Três PRs em paralelo deram o 0054 a decisões distintas (#923, #930 e #931) sem que
+ * nada acusasse — este teste acusa.
  */
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';

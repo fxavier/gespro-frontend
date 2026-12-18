@@ -10,7 +10,7 @@ o histórico).
 - **Ficheiro**: `ADR-<NNNN>-<slug>.md` (quatro dígitos, zero-padded). Os ADRs 0001–0004 usam o
   prefixo curto `<NNNN>-<slug>.md` por razões históricas; do 0006 em diante a convenção é
   `ADR-<NNNN>-<slug>.md`.
-- **Numeração**: sequencial e **única**. O próximo número livre é **0056**.
+- **Numeração**: sequencial e **única**. O próximo número livre é **0057**.
 - **Estado**: `Proposto` → `Aceite` → (`Substituído por ADR-XXXX` | `Descontinuado`).
 - **Citação**: use sempre o identificador canónico da coluna «ADR» deste índice. Para os três
   documentos que colidem no número 0005, o identificador canónico é `ADR-0005-a`, `-b` ou `-c`
@@ -59,7 +59,7 @@ o histórico).
 | [0016](./ADR-0016-anti-abuso-registo.md) | Protecção anti-abuso do registo público | Proposto | 0014 |
 | [0021](./ADR-0021-fiscalidade-subscricao-saas.md) | Fiscalidade moçambicana da subscrição SaaS | **Proposto — requer parecer externo** | 0009 |
 | [0053](./ADR-0053-csp-nonce-sem-paginas-estaticas.md) | **CSP com nonce por pedido: nenhuma página HTML do ERP é estática** | Proposto | 0016, 0018, 0050 |
-| [0054](./ADR-0054-retencao-dados-pessoais.md) | **Dados pessoais: ex-colaboradores, bucket próprio e purga em produção** | Proposto — prazo do §1 requer parecer | 0015, 0017, 0020, 0050 |
+| [0056](./ADR-0056-retencao-dados-pessoais.md) | **Dados pessoais: ex-colaboradores, bucket próprio e purga em produção** | Proposto — prazo do §1 requer parecer | 0015, 0017, 0020, 0050 |
 | [0027](./ADR-0027-modelo-comercial-planos-limites.md) | Modelo comercial: planos, limites e ciclo de vida do acesso | Proposto¹⁰ | 0009, 0011, 0017, 0021 |
 | [0032](./ADR-0032-aplicacao-da-leitura.md) | **Como a Leitura é aplicada** | Proposto | 0027 (§6, §7), 0011 (§3), 0022 (§6), 0026 (§2) |
 | [0028](./ADR-0028-ecra-de-entrada-templates-do-tema.md) | O ecrã de entrada: templates próprios no tema do Keycloak | Proposto⁵ | substitui 0012 §8 (tecto) |
@@ -251,6 +251,8 @@ O [ADR-0023](./ADR-0023-governacao-documentacao.md) formaliza esta decisão e ac
 automático que impede a repetição — a colisão aconteceu porque a numeração dependia de as pessoas
 consultarem este índice, e agora não depende.
 
-O **0055** foi, durante algumas horas, um segundo 0054 (PR #930, em paralelo com o #923) e foi
-renumerado enquanto ambos eram `Proposto` e recentes; desde então
+Em 2026-12-18 três PRs em paralelo deram o 0054 a decisões distintas; o 0054 ficou com o primeiro
+(#923, integridade fiscal). O **0055** foi, durante algumas horas, um segundo 0054 (PR #930, #56) e o
+**0056** um terceiro (PR #931, #834); foram renumerados enquanto todos eram `Proposto` e recentes — não
+é o caso do 0005. Desde então
 `apps/erp/src/lib/__tests__/docs-adr-numeracao-unica.test.ts` recusa dois ficheiros com o mesmo número.

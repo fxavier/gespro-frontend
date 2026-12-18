@@ -205,7 +205,7 @@ As restantes (nó do ERP; aqui só para a lista do #572 ficar num sítio):
 | `AUTH_SESSION_MAX_AGE`, `KEYCLOAK_SSO_MAX_SECONDS` | `900`, `43200` |
 | `STORAGE_DRIVER` | `s3` |
 | `S3_BUCKET`, `S3_REGION` | outputs do Terraform de storage (bucket S3 na UE com Object Lock) |
-| `S3_PESSOAL_BUCKET` | output `s3_pessoal_bucket_name` (documentos pessoais, sem Object Lock — ADR-0054; o arranque em produção exige-a) |
+| `S3_PESSOAL_BUCKET` | output `s3_pessoal_bucket_name` (documentos pessoais, sem Object Lock — ADR-0056; o arranque em produção exige-a) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | utilizador IAM do Terraform de storage, só com acesso a esse bucket; selados. Sem `S3_ENDPOINT` nem `S3_FORCE_PATH_STYLE` (é S3 real) |
 | `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | destino OTLP, quando houver (ADR-0019); sem endpoint o SDK não arranca |
 | `APP_VERSION` | o SHA do commit (`RAILWAY_GIT_COMMIT_SHA`) |

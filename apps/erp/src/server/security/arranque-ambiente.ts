@@ -29,7 +29,7 @@ const OBRIGATORIAS = [
 ] as const;
 
 /**
- * Variável com valor fixo → as que esse valor passa a exigir. `S3_PESSOAL_BUCKET` (#834, ADR-0054
+ * Variável com valor fixo → as que esse valor passa a exigir. `S3_PESSOAL_BUCKET` (#834, ADR-0056
  * §2): sem ela os documentos pessoais caíam no bucket com Object Lock de dez anos, em silêncio.
  */
 const ESCOLHAS: ReadonlyArray<{ nome: string; valor: string; exige: readonly string[] }> = [

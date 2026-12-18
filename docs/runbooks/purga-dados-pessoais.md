@@ -59,7 +59,7 @@ tarde. Só está feito quando a aplicação o confirma. O erro fica no log como 
 
 ### O que a aplicação não faz
 
-- **Dados da ficha de um ex-colaborador**: arquivar esconde, não apaga. Decidido (ADR-0054 §1): anonimização
+- **Dados da ficha de um ex-colaborador**: arquivar esconde, não apaga. Decidido (ADR-0056 §1): anonimização
   **manual pelo ADMIN**, que só se constrói depois de um parecer fixar o prazo e o que tem de ficar
   **[HUMANO: parecer, #834]**. Até lá, um pedido do titular responde-se com o que a lei obriga a conservar.
 - **Tenant em Leitura ou fechado, ou módulo RH sem escrita**: a eliminação é recusada, como qualquer escrita.
@@ -69,12 +69,12 @@ tarde. Só está feito quando a aplicação o confirma. O erro fica no log como 
 
 | Onde | O quê | Até quando |
 |---|---|---|
-| Bucket dos documentos pessoais (produção, `gespro-pessoal-prod`) | Documentos de colaborador e de motorista, desde o #834. Apagar cria um marcador e a versão fica | **30 dias** como versão não corrente (sem Object Lock, sem réplica — ADR-0054 §2). Depois sai sozinha; a §4 só é precisa para a destruir antes |
+| Bucket dos documentos pessoais (produção, `gespro-pessoal-prod`) | Documentos de colaborador e de motorista, desde o #834. Apagar cria um marcador e a versão fica | **30 dias** como versão não corrente (sem Object Lock, sem réplica — ADR-0056 §2). Depois sai sozinha; a §4 só é precisa para a destruir antes |
 | Bucket de documentos (produção) | Os outros documentos, e documentos pessoais carregados por engano num recurso fiscal. A versão do ficheiro. Num bucket com versões, apagar cria um marcador: o ficheiro deixa de ser servido e o conteúdo fica | Object Lock GOVERNANCE, 10 anos desde o carregamento, e a regra de ciclo de vida (11 anos como versão não corrente). Antes disso, só pela §4 |
 | Bucket réplica | A mesma versão. O marcador replica; a purga de uma versão **não** | Igual |
 | Cópias de segurança e WAL | A base inteira, tal como estava antes da eliminação | Até saírem da janela de recuperação. Em produção, a do plano do Railway **[HUMANO: confirmar, ADR-0050 D3]**. O arquivo de WAL local não tem retenção: cresce até alguém o podar |
 | `AuditLog` | Da eliminação: quem, quando, o id e contagens. Nada do candidato | Append-only (ADR-0015, adenda). Sem expurgo por prazo |
-| `AuditLog` de `Colaborador` | Criar ou editar uma ficha copia o estado da ficha. Desde o #834 (ADR-0054 §1) são redigidos também nome, data de nascimento, naturalidade, e-mail, telefones, morada, contacto de emergência, fotografia e observações; ficam o id e o código. **Os registos anteriores ao #834 têm esses dados em claro** | Idem |
+| `AuditLog` de `Colaborador` | Criar ou editar uma ficha copia o estado da ficha. Desde o #834 (ADR-0056 §1) são redigidos também nome, data de nascimento, naturalidade, e-mail, telefones, morada, contacto de emergência, fotografia e observações; ficam o id e o código. **Os registos anteriores ao #834 têm esses dados em claro** | Idem |
 | Logs da aplicação | Ids. Os erros de remoção não escrevem a chave, que traz o nome do ficheiro | Retenção do destino dos logs **[HUMANO]** |
 | Fora do sistema | E-mails, exportações e ficheiros descarregados | **[HUMANO]** O cliente trata |
 
@@ -90,7 +90,7 @@ Só quando a decisão exigir destruir o conteúdo antes do fim da retenção. **
 2. **[HUMANO]** Assumir a **role de emergência** `gespro-purga-dados-pessoais-prod`
    (`terraform -chdir=infra/storage-prod output purga_role_arn`), com MFA; a sessão dura no máximo 1 hora. Só tem
    `s3:ListBucketVersions`, `s3:GetObjectRetention`, `s3:DeleteObjectVersion` e `s3:BypassGovernanceRetention`, nos
-   três buckets e só sob `tenant/` (ADR-0054 §3). A credencial da app tem um Deny explícito. Quem a pode assumir
+   três buckets e só sob `tenant/` (ADR-0056 §3). A credencial da app tem um Deny explícito. Quem a pode assumir
    recebe `sts:AssumeRole` sobre o ARN fora do IaC **[HUMANO: nomear]**.
 3. Antes de apagar, confirmar que o trilho `gespro-trilho-s3-prod` está a registar
    (`aws cloudtrail get-trail-status --name gespro-trilho-s3-prod` → `IsLogging: true`). Regista só escritas de

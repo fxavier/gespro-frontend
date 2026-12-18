@@ -454,7 +454,7 @@ describe.skipIf(skip)('Trilho na transacção da escrita (#749) — DB efémera'
     });
 
     it('soft delete: um Colaborador arquivado não aparece no findFirst, e o update por id passa e deixa trilho', async () => {
-      // #834 / ADR-0054: `nome` do Colaborador é redigido no trilho; usa-se `localizacao` (não pessoal).
+      // #834 / ADR-0056: `nome` do Colaborador é redigido no trilho; usa-se `localizacao` (não pessoal).
       const dados = { ...(await dadosMinimos(db, 'Colaborador', TENANT)), deletedAt: new Date(), localizacao: 'arquivado' };
       const { id } = await db.colaborador.create({ data: dados });
       expect(await noTenant(() => prisma.colaborador.findFirst({ where: { id } }))).toBeNull();

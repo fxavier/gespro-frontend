@@ -34,7 +34,7 @@ terraform -chdir=infra/storage-prod output variaveis_railway      # nomes e valo
 terraform -chdir=infra/storage-prod output -raw app_secret_access_key   # directo para a variável selada
 ```
 
-No serviço `erp` do Railway: `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_PESSOAL_BUCKET` (ADR-0054), `S3_REGION`, `AWS_ACCESS_KEY_ID` e
+No serviço `erp` do Railway: `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_PESSOAL_BUCKET` (ADR-0056), `S3_REGION`, `AWS_ACCESS_KEY_ID` e
 `AWS_SECRET_ACCESS_KEY` (seladas). A chave nunca entra no repositório nem num log. Rodar a chave:
 `terraform -chdir=infra/storage-prod apply -replace=aws_iam_access_key.app` e actualizar o Railway logo a
 seguir (a chave antiga morre no fim do apply).
