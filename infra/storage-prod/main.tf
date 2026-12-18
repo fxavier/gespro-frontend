@@ -166,7 +166,7 @@ resource "aws_iam_access_key" "app" {
 }
 
 # ==============================================================================
-# Dados pessoais (#834, ADR-0054)
+# Dados pessoais (#834, ADR-0056)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -239,7 +239,7 @@ resource "aws_iam_user_policy" "app_pessoal" {
 # Assumida por uma pessoa da conta, com MFA, durante no máximo uma hora, para
 # destruir uma versão retida. Quem a pode assumir decide-se fora deste IaC: é
 # preciso dar `sts:AssumeRole` sobre este ARN a essa pessoa (IAM Identity Center
-# ou utilizador IAM) — [HUMANO], ADR-0054 §3. A credencial da app continua com o
+# ou utilizador IAM) — [HUMANO], ADR-0056 §3. A credencial da app continua com o
 # Deny explícito: esta role é a única porta.
 # ------------------------------------------------------------------------------
 data "aws_caller_identity" "atual" {}

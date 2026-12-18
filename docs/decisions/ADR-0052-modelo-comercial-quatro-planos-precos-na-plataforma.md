@@ -173,7 +173,7 @@ grava o valor **como o Stripe o cobra** e diz junto do campo se inclui IVA, conf
 
 ## Adenda — 2026-12-18 (#56): taxa regulatória de 1 % da receita bruta
 
-Não muda nenhuma decisão deste ADR. O [ADR-0054](./ADR-0054-obrigacoes-regulatorias-fornecedor.md) §4
+Não muda nenhuma decisão deste ADR. O [ADR-0055](./ADR-0055-obrigacoes-regulatorias-fornecedor.md) §4
 acrescenta ao modelo uma linha de custo: o Decreto n.º 59/2023 (alterado pelo 44/2025) cobra aos
 provedores intermediários uma **taxa anual de 1 % da receita operacional bruta**, com isenção para
 startups (capital social ≤ 50.000 MT e facturação anual ≤ 2.500.000 MT). É custo da GestPro, **não**
