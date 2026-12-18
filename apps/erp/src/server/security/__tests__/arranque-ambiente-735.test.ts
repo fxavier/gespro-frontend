@@ -27,6 +27,8 @@ const completo: Env = {
   STORAGE_DRIVER: 's3',
   S3_BUCKET: 'gespro-docs',
   S3_REGION: 'eu-west-1',
+  // #834: bucket separado para documentos pessoais (colaborador, motorista).
+  S3_PESSOAL_BUCKET: 'gespro-pessoal',
 };
 
 const sem = (...nomes: string[]): Env => {
@@ -59,6 +61,7 @@ const VARIAVEIS = [
   'STORAGE_DRIVER',
   'S3_BUCKET',
   'S3_REGION',
+  'S3_PESSOAL_BUCKET', // #834
 ] as const;
 
 describe('verificarAmbienteProducao (#735)', () => {
@@ -94,7 +97,7 @@ describe('verificarAmbienteProducao (#735)', () => {
     for (const n of faltam) expect(msg).toContain(n);
   });
 
-  it('só com NODE_ENV=production, todas as treze aparecem', () => {
+  it('só com NODE_ENV=production, todas as catorze aparecem', () => {
     const msg = mensagem({ NODE_ENV: 'production' });
     for (const n of VARIAVEIS) expect(msg).toContain(n);
   });

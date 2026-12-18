@@ -454,12 +454,13 @@ describe.skipIf(skip)('Trilho na transacção da escrita (#749) — DB efémera'
     });
 
     it('soft delete: um Colaborador arquivado não aparece no findFirst, e o update por id passa e deixa trilho', async () => {
-      const dados = { ...(await dadosMinimos(db, 'Colaborador', TENANT)), deletedAt: new Date(), nome: 'arquivado' };
+      // #834 / ADR-0054: `nome` do Colaborador é redigido no trilho; usa-se `localizacao` (não pessoal).
+      const dados = { ...(await dadosMinimos(db, 'Colaborador', TENANT)), deletedAt: new Date(), localizacao: 'arquivado' };
       const { id } = await db.colaborador.create({ data: dados });
       expect(await noTenant(() => prisma.colaborador.findFirst({ where: { id } }))).toBeNull();
-      await noTenant(() => prisma.colaborador.update({ where: { id }, data: { nome: 'solta' } }));
-      await noTenant(() => prisma.$transaction((tx: any) => tx.colaborador.update({ where: { id }, data: { nome: 'em tx' } })));
-      expect((await trilho(id)).map((r) => [r.data.before.nome, r.data.after.nome])).toEqual([
+      await noTenant(() => prisma.colaborador.update({ where: { id }, data: { localizacao: 'solta' } }));
+      await noTenant(() => prisma.$transaction((tx: any) => tx.colaborador.update({ where: { id }, data: { localizacao: 'em tx' } })));
+      expect((await trilho(id)).map((r) => [r.data.before.localizacao, r.data.after.localizacao])).toEqual([
         ['arquivado', 'solta'],
         ['solta', 'em tx'],
       ]);

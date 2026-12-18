@@ -37,6 +37,24 @@ const PRESERVAR_POR_ENTIDADE: Readonly<Record<string, ReadonlySet<string>>> = {
 };
 
 /**
+ * Chaves redigidas SÓ nesta entidade (#834, ADR-0054 §1). `nome`, `email` e `telefone` são dados de
+ * negócio num cliente ou fornecedor, e não podem entrar na lista global do logger. Na ficha do
+ * colaborador são dados pessoais: o `AuditLog` é append-only, e o que lá ficasse em claro
+ * sobreviveria a qualquer anonimização. O trilho guarda o `codigo` e o id, que bastam para saber
+ * de quem é o acto.
+ */
+const REDIGIR_POR_ENTIDADE: Readonly<Record<string, ReadonlySet<string>>> = {
+  Colaborador: new Set([
+    'nome', 'dataNascimento', 'naturalidadeDistrito',
+    'email', 'telefone', 'telefoneAlternativo',
+    'enderecoRua', 'enderecoNumero', 'enderecoBairro', 'enderecoCidade', 'enderecoProvincia',
+    'enderecoCodigoPostal',
+    'emergenciaNome', 'emergenciaParentesco', 'emergenciaTelefone',
+    'fotoUrl', 'observacoes',
+  ]),
+};
+
+/**
  * Ponto ÚNICO de redacção do trilho (ADR-0015 §3), partilhado pela `audit-extension` e por
  * `registarAuditoriaEmTx`: normaliza para JSON (`Decimal`→string, `Date`→ISO, o que o Prisma faria
  * ao gravar o `Json`) e redige com o redactor do logger. `undefined`/`null` passam como estão.
@@ -45,7 +63,14 @@ export function redigirParaAuditoria(entidade: string, valor: unknown): Prisma.I
   if (valor === undefined) return undefined;
   if (valor === null) return null;
   const json = JSON.parse(JSON.stringify(valor)) as unknown;
-  return redactObject(json, 0, PRESERVAR_POR_ENTIDADE[entidade]) as Prisma.InputJsonValue;
+  const redigido = redactObject(json, 0, PRESERVAR_POR_ENTIDADE[entidade]);
+  const extra = REDIGIR_POR_ENTIDADE[entidade];
+  if (!extra || redigido === null || typeof redigido !== 'object' || Array.isArray(redigido)) {
+    return redigido as Prisma.InputJsonValue;
+  }
+  const saida: Record<string, unknown> = { ...(redigido as Record<string, unknown>) };
+  for (const chave of Object.keys(saida)) if (extra.has(chave)) saida[chave] = '[REDACTED]';
+  return saida as Prisma.InputJsonValue;
 }
 
 export async function registarAuditoriaEmTx(

@@ -9,7 +9,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ValidationError } from '@/lib/errors';
 import type { ObjectStorage } from './porta';
-import { urlDoBucket } from './url-bucket';
+import { bucketDaKey, urlDoBucket } from './url-bucket';
 
 /**
  * Adaptador S3 (produção). Config via env (`S3_BUCKET`, `S3_REGION`; `S3_ENDPOINT` e
@@ -23,8 +23,9 @@ const ALGORITMO = 'AWS4-HMAC-SHA256';
 
 let clienteS3: S3Client | null = null;
 
-function bucket(): string {
-  const b = process.env.S3_BUCKET;
+/** Bucket da key: o dos documentos pessoais ou o geral (#834, `bucketDaKey`). */
+function bucket(key: string): string {
+  const b = bucketDaKey(key);
   if (!b) throw new Error('S3_BUCKET não definido (STORAGE_DRIVER=s3)');
   return b;
 }
@@ -73,7 +74,7 @@ async function assinarPost(
     );
   }
   const region = process.env.S3_REGION!;
-  const b = bucket();
+  const b = bucket(key);
   const cred = await cliente().config.credentials();
   const agora = new Date();
   const amzDate = agora.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -122,18 +123,18 @@ export function criarS3Storage(): ObjectStorage {
     },
 
     async presignGet(key, ttlSegundos) {
-      const comando = new GetObjectCommand({ Bucket: bucket(), Key: key });
+      const comando = new GetObjectCommand({ Bucket: bucket(key), Key: key });
       return getSignedUrl(cliente(), comando, { expiresIn: ttlSegundos });
     },
 
     async put(key, bytes, contentType) {
       await cliente().send(
-        new PutObjectCommand({ Bucket: bucket(), Key: key, Body: bytes, ContentType: contentType }),
+        new PutObjectCommand({ Bucket: bucket(key), Key: key, Body: bytes, ContentType: contentType }),
       );
     },
 
     async delete(key) {
-      await cliente().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
+      await cliente().send(new DeleteObjectCommand({ Bucket: bucket(key), Key: key }));
     },
   };
 }

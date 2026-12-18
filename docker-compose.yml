@@ -54,6 +54,8 @@ x-erp-ambiente: &erp-ambiente
   # pé e o bucket criado; mudar para s3 será só trocar estas variáveis.
   STORAGE_DRIVER: local
   S3_BUCKET: ${S3_BUCKET:-gespro-uploads}
+  # Documentos pessoais (colaborador, motorista) — bucket próprio (#834, ADR-0054 §2).
+  S3_PESSOAL_BUCKET: ${S3_PESSOAL_BUCKET:-gespro-pessoal}
   S3_REGION: local
   S3_ENDPOINT: http://minio:9000
   S3_FORCE_PATH_STYLE: "true"
@@ -300,6 +302,7 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-gespro}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-gespro-minio-dev}
       S3_BUCKET: ${S3_BUCKET:-gespro-uploads}
+      S3_PESSOAL_BUCKET: ${S3_PESSOAL_BUCKET:-gespro-pessoal}
     volumes:
       - ./infra/local/minio/init-buckets.sh:/init-buckets.sh:ro
     entrypoint: ["sh", "/init-buckets.sh"]

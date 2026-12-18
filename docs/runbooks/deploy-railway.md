@@ -98,7 +98,7 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
      realm `master` — apagado no passo 9.
    - `erp`: `AUTH_SECRET`, `METRICS_SECRET`, `EMAIL_VERIFY_SECRET` (`openssl rand -hex 32`),
      `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CAPTCHA_SECRET_KEY`,
-     `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`,
+     `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `S3_BUCKET`, `S3_PESSOAL_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`,
      `AWS_SECRET_ACCESS_KEY`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` — origem
      em §Variáveis do ERP. A `NEXT_PUBLIC_TURNSTILE_SITE_KEY` entra no **build** (é `ARG` do
      `Dockerfile`): mudá-la exige um redeploy com build, não basta reiniciar.
@@ -205,6 +205,7 @@ As restantes (nó do ERP; aqui só para a lista do #572 ficar num sítio):
 | `AUTH_SESSION_MAX_AGE`, `KEYCLOAK_SSO_MAX_SECONDS` | `900`, `43200` |
 | `STORAGE_DRIVER` | `s3` |
 | `S3_BUCKET`, `S3_REGION` | outputs do Terraform de storage (bucket S3 na UE com Object Lock) |
+| `S3_PESSOAL_BUCKET` | output `s3_pessoal_bucket_name` (documentos pessoais, sem Object Lock — ADR-0054; o arranque em produção exige-a) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | utilizador IAM do Terraform de storage, só com acesso a esse bucket; selados. Sem `S3_ENDPOINT` nem `S3_FORCE_PATH_STYLE` (é S3 real) |
 | `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | destino OTLP, quando houver (ADR-0019); sem endpoint o SDK não arranca |
 | `APP_VERSION` | o SHA do commit (`RAILWAY_GIT_COMMIT_SHA`) |
