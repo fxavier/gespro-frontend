@@ -365,7 +365,10 @@ test.describe('ciclo de fim de exercício completo num tenant novo (#366)', () =
       await expect(
         massaBalanco(page, 'Capital próprio').locator('tr').filter({ hasText: 'Resultado do período (por apurar)' }),
       ).toHaveCount(0);
-      await expect(page.getByText('Equilibrado', { exact: true })).toBeVisible();
+      // No `#main-content`, como as massas acima: no build de produção o React deixa por instantes uma
+      // segunda cópia do conteúdo do `<Suspense>` (o `<div hidden>` do streaming, fora do main) e o
+      // `getByText` da página inteira caía no modo estrito com 2 elementos (#919, PR #924).
+      await expect(page.locator(MAIN).getByText('Equilibrado', { exact: true })).toBeVisible();
     });
 
     await test.step('7a. a11y do balanço — claro e escuro', async () => {

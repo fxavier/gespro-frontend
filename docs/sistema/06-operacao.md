@@ -117,7 +117,7 @@ serviço no [runbook de deploy §Variáveis](../runbooks/deploy-railway.md#vari�
 | Anti-abuso | `CAPTCHA_PROVIDER=turnstile`, `CAPTCHA_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (**build-time**: mudá-la exige rebuild) |
 | E-mail | `EMAIL_PROVIDER=smtp`, `SMTP_*` (partilhadas com o Keycloak; STARTTLS 587) |
 | Documentos | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
-| Faturação | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (Price IDs na tabela `Plano` ou `STRIPE_PRICE_<CODIGO>_<CICLO>`, ADR-0049) |
+| Faturação | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (Price IDs na tabela `Plano` ou `STRIPE_PRICE_<CODIGO>_<CICLO>`, ADR-0049). Com chave live (`sk_live_`/`rk_live_`) a cobrança só abre com `COBRANCA_AUTORIZADA=true` — acto humano, depois de o ADR-0021 passar a Aceite (#704); sem ela, `COBRANCA_NAO_AUTORIZADA` (503) |
 | Telemetria | `OTEL_SERVICE_NAME=gespro-erp`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (sem endpoint, o SDK OTLP não arranca — destino por decidir, D4) |
 
 A validação de `process.env` no arranque (falhar cedo com a lista do que falta) continua por fazer (#572).
@@ -216,6 +216,7 @@ em baixo — não coberto»).
 | [restauro-keycloak](../runbooks/restauro-keycloak.md) | Restaurar a identidade |
 | [identidade-orfa-registo](../runbooks/identidade-orfa-registo.md) | Registo falhado deixou identidade no Keycloak e o e-mail ficou bloqueado (#581) |
 | [purga-dados-pessoais](../runbooks/purga-dados-pessoais.md) | Pedido de eliminação do titular: o que a aplicação apaga, o que fica retido, purga sob Object Lock |
+| [eliminacao-tenant](../runbooks/eliminacao-tenant.md) | Pedido do cliente para eliminar a empresa inteira: pré-condições, simulação, `scripts/eliminar-tenant.ts`, ficheiros, o que fica retido |
 | [ensaio-restauro](../runbooks/ensaio-restauro.md) | Registo dos ensaios cronometrados |
 
 ## Infraestrutura como código

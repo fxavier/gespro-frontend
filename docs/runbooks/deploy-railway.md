@@ -200,6 +200,7 @@ As restantes (nó do ERP; aqui só para a lista do #572 ficar num sítio):
 | `SITE_URL` | URL do site de marketing |
 | `EMAIL_PROVIDER` | `smtp`; `SMTP_*` → shared |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | painel Stripe (o Price ID vem da tabela `Plano`, ADR-0049) |
+| `COBRANCA_AUTORIZADA` | **não definir** enquanto o ADR-0021 estiver Proposto: com chave `sk_live_` e sem `true`, o Stripe recusa tudo com `COBRANCA_NAO_AUTORIZADA` (#704). Pô-la a `true` é acto humano, depois do parecer fiscal |
 | `CAPTCHA_PROVIDER`, `CAPTCHA_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | `turnstile` + chaves do painel Cloudflare (sem elas o registo público é recusado) |
 | `AUTH_SESSION_MAX_AGE`, `KEYCLOAK_SSO_MAX_SECONDS` | `900`, `43200` |
 | `STORAGE_DRIVER` | `s3` |
