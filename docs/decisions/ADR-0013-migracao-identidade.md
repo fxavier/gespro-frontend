@@ -45,9 +45,17 @@ O registo público passa a esta sequência, protegida pela `ChaveIdempotencia` q
 
 A ordem é deliberada: **o lado que não tem transacção vai primeiro**. Se o passo 1 falhar, nada foi
 escrito em Postgres e o pedido é simplesmente repetível. Se o passo 2 falhar, fica uma organização no
-Keycloak sem tenant — estado detectável, reparável e **inofensivo**, porque sem `User` local não há
-autorização nenhuma (ADR-0011). O contrário — tenant sem identidade — seria um cliente pago sem forma
-de entrar.
+Keycloak sem tenant — estado detectável e reparável; sem `User` local não há autorização nenhuma
+(ADR-0011). O contrário — tenant sem identidade — seria um cliente pago sem forma de entrar.
+
+> **Correcção de 2026-12 (#549, #582).** A versão inicial chamava a esta órfã «inofensiva». Não é: sem
+> `User` local não dá autorização, mas a identidade continua a ser uma **conta** — e um registo ou um
+> convite posterior com o mesmo e-mail que a reaproveitasse (`garantirUtilizador` é idempotente por
+> e-mail) escrevia-lhe uma credencial ou ligava-lhe um `User`. Foi esse o vector da #549: o registo
+> público escrevia a palavra-passe de um anónimo numa identidade que já existia. A regra passou a ser
+> a do ADR-0031 §2-quater — identidade que o pedido não criou é recusada com `EMAIL_JA_REGISTADO`,
+> sem lhe tocar. Consequência aceite: uma órfã **bloqueia** esse e-mail até ser apagada no Keycloak
+> (ou até a #581 a tornar reclamável por retoma idempotente).
 
 ### 3. Reconciliação como rede de segurança
 
