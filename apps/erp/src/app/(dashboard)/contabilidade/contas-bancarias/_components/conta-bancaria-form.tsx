@@ -32,12 +32,16 @@ import {
 } from '@/components/ui/form';
 import { FormPage, FormSection, UnsavedChangesGuard, Combobox } from '@/components/patterns';
 import { criarContaBancaria, atualizarContaBancaria } from '@/server/actions/contabilidade.actions';
+import { z } from 'zod';
 import {
   CriarContaBancariaSchema,
   type CriarContaBancariaInput,
 } from '@/lib/validations/contabilidade';
+import { MOEDA_CONTA_BANCARIA } from '@/lib/meios-pagamento';
 
 export type ContaPGCOption = { id: string; label: string };
+
+type FormValues = Omit<CriarContaBancariaInput, 'moeda'> & { moeda: string };
 
 /**
  * Omissões da BD para a configuração de reconciliação (schema `ContaBancaria`,
@@ -120,13 +124,22 @@ export function ContaBancariaForm({
   contasPGC: ContaPGCOption[];
   /** Presente em modo edição. */
   contaId?: string;
-  valoresIniciais?: Partial<CriarContaBancariaInput>;
+  /** `moeda` é texto: uma conta anterior à #827 pode estar noutra moeda. */
+  valoresIniciais?: Partial<Omit<CriarContaBancariaInput, 'moeda'>> & { moeda?: string };
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const form = useForm<CriarContaBancariaInput>({
-    resolver: zodResolver(CriarContaBancariaSchema) as unknown as Resolver<CriarContaBancariaInput>,
+  // #827: só se escolhe MZN. Uma conta antiga noutra moeda continua editável com a sua moeda
+  // (que não se envia, logo não muda) ou passa a MZN; nunca o contrário.
+  const moedaAntiga =
+    valoresIniciais?.moeda && valoresIniciais.moeda !== MOEDA_CONTA_BANCARIA ? valoresIniciais.moeda : undefined;
+  const schema = moedaAntiga
+    ? CriarContaBancariaSchema.extend({ moeda: z.enum([MOEDA_CONTA_BANCARIA, moedaAntiga]) })
+    : CriarContaBancariaSchema;
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schema) as unknown as Resolver<FormValues>,
     defaultValues: {
       banco: valoresIniciais?.banco ?? '',
       agencia: valoresIniciais?.agencia ?? '',
@@ -150,8 +163,10 @@ export function ContaBancariaForm({
     mode: 'onBlur',
   });
 
-  const onSubmit = form.handleSubmit((data) => {
+  const onSubmit = form.handleSubmit(({ moeda, ...resto }) => {
     startTransition(async () => {
+      // A moeda antiga não se reenvia: o servidor só aceita MZN, e sem a chave a moeda fica.
+      const data = moeda === MOEDA_CONTA_BANCARIA ? { ...resto, moeda: MOEDA_CONTA_BANCARIA as typeof MOEDA_CONTA_BANCARIA } : resto;
       const res = contaId
         ? await atualizarContaBancaria({ id: contaId, ...data })
         : await criarContaBancaria(data);
@@ -159,7 +174,7 @@ export function ContaBancariaForm({
         const details = res.error.details as { fieldErrors?: Record<string, string[]> } | undefined;
         if (details?.fieldErrors) {
           Object.entries(details.fieldErrors).forEach(([field, messages]) => {
-            form.setError(field as keyof CriarContaBancariaInput, {
+            form.setError(field as keyof FormValues, {
               type: 'server',
               message: messages[0],
             });
@@ -271,10 +286,22 @@ export function ContaBancariaForm({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Moeda</FormLabel>
-                  <FormControl>
-                    <Input maxLength={3} className="uppercase font-mono" {...field} />
-                  </FormControl>
-                  <FormDescription>Código ISO de 3 letras (ex.: MZN)</FormDescription>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue>{field.value}</SelectValue>
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value={MOEDA_CONTA_BANCARIA}>MZN — Metical</SelectItem>
+                      {moedaAntiga && <SelectItem value={moedaAntiga}>{moedaAntiga} (actual)</SelectItem>}
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    {moedaAntiga
+                      ? `Uma conta em ${moedaAntiga} não recebe nem paga: sem câmbio, os montantes seriam lançados em meticais.`
+                      : 'Só meticais: ainda não há câmbio.'}
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

@@ -32,6 +32,7 @@ import type {
   FiltroBalanceteVerificacaoInput,
 } from '@/lib/validations/contabilidade';
 import { MSG_CONTA_MAE_NAO_ENCONTRADA } from '@/lib/validations/contabilidade';
+import { MOEDA_CONTA_BANCARIA, MENSAGEM_MOEDA_CONTA_BANCARIA } from '@/lib/meios-pagamento';
 import { montarBalanceteVerificacao, CLASSES_BALANCO, normalizarIntervaloPeriodos } from './balancete-verificacao';
 import type { BalanceteVerificacaoResult, RazaoConta } from './contabilidade.interface';
 import type { CalendarioContabilisticoInput } from '@/lib/validations/plataforma';
@@ -1970,7 +1971,15 @@ async function validarContaContabilBancaria(contaContabilId: string, tenantId: s
   }
 }
 
+/** #827: só há contas em MZN (o schema já o diz; o serviço não depende de quem o chama). */
+function exigirMoedaContaBancaria(moeda: string | undefined): void {
+  if (moeda !== undefined && moeda !== MOEDA_CONTA_BANCARIA) {
+    throw new BusinessRuleError('MOEDA_NAO_SUPORTADA', MENSAGEM_MOEDA_CONTA_BANCARIA);
+  }
+}
+
 export async function criarContaBancaria(input: CriarContaBancariaInput, ctx: Ctx): Promise<ContaBancaria> {
+  exigirMoedaContaBancaria(input.moeda);
   await validarContaContabilBancaria(input.contaContabilId, ctx.tenantId);
   const existente = await prisma.contaBancaria.findFirst({
     where: { tenantId: ctx.tenantId, banco: input.banco, numeroConta: input.numeroConta },
@@ -1996,6 +2005,8 @@ export async function criarContaBancaria(input: CriarContaBancariaInput, ctx: Ct
 }
 
 export async function atualizarContaBancaria(input: AtualizarContaBancariaInput, ctx: Ctx): Promise<ContaBancaria> {
+  // Uma conta antiga noutra moeda pode passar a MZN, nunca o contrário (#827).
+  exigirMoedaContaBancaria(input.moeda);
   const { id, toleranciaValor, ...resto } = input;
   // Só os campos fornecidos: um update parcial não repõe omissões (issue #140).
   const data = {
