@@ -1050,6 +1050,10 @@ model NotaDebito {
   observacoes        String?
   motivoCancelamento String?          // ADR-0039 §3 — nunca por cima de observacoes
   lancamentoId       String?          // FK Lancamento (escalar)
+  /// #619 — paridade com a NC: o estorno do lançamento da emissão (cancelamento) e o
+  /// lançamento do recebimento (liquidação), ambos FK Lancamento escalares.
+  lancamentoEstornoId    String?
+  lancamentoLiquidacaoId String?
   emitidoPorId       String           // FK User (escalar)
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt

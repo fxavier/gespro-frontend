@@ -432,7 +432,8 @@ débito** ([Contabilidade](05-contabilidade.md#como-configurar-a-conta-de-cada-n
 A nota tem de estar **Emitida**. Liquidar e cancelar pedem cada uma a sua permissão (Administrador, Gestor,
 Financeiro); os botões só aparecem a quem a tem. O detalhe (`/vendas/notas-debito/<nota>`) mostra em **Linhas** as
 linhas e totais e em **Detalhes** o motivo, a **Natureza**, a **Conta a crédito**, a factura de referência, o
-lançamento da emissão e, depois de cancelada, o **Motivo** e o estorno.
+lançamento da emissão, depois de liquidada, a ligação ao lançamento do recebimento e, depois de cancelada, o
+**Motivo** e o estorno.
 
 **Liquidar (o cliente pagou)**
 1. No detalhe, **Liquidar**. Em **Recebimento** recebe-se o **total** da nota.
@@ -441,9 +442,11 @@ lançamento da emissão e, depois de cancelada, o **Motivo** e o estorno.
    caixa aberta — sem ela, «Não tem sessão de caixa aberta…» e o botão fica desactivado.
 3. **Liquidar** → «Nota de débito ‹número› liquidada.», estado **Liquidada**. Lançamento: débito da conta do meio (111
    Caixa, ou a do banco/carteira), crédito **411**, pelo total; em numerário, também recebimento na sua sessão de caixa.
+   Em **Detalhes**, **Lançamento do recebimento › Ver lançamento** abre-o.
 
 **Cancelar (a nota estava errada):** **Cancelar**, escreva o motivo e confirme → **Cancelada**, com o lançamento da
-emissão **estornado com a data de hoje**. Se o período da emissão já tem o IVA apurado, o cancelamento é recusado e
+emissão **estornado com a data de hoje** (se já tinha sido estornado à mão na contabilidade, não se estorna outra vez:
+o detalhe liga a esse estorno). Se o período da emissão já tem o IVA apurado, o cancelamento é recusado e
 nada muda — corrija com uma nota de crédito.
 
 **Liquidada** e **Cancelada** são finais.
