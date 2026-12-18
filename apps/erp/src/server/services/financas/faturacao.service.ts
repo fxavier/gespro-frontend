@@ -1041,18 +1041,20 @@ async function calcularHashIntegridade(
     // `$queryRaw` (e não `tx.tenant`): os duplos de tx dos testes unitários só expõem os
     // delegados que a emissão já usava.
     tx.$queryRaw<Array<{ nuit: string }>>`SELECT nuit FROM "Tenant" WHERE id = ${ctx.tenantId}`,
-    tx.fatura.findFirst({
-      where: { tenantId: ctx.tenantId, serieDocumentoId },
-      orderBy: { numero: 'desc' },
-      select: { hashValidacao: true },
-    }),
+    // #721 (spec 25 R4.3) — o anterior é o do número INTEIRO anterior, não o da ordem textual
+    // (`FAT/2026/1000000` < `FAT/2026/999999` em texto). Mesma regra que `compararNumeroNaSerie` (integridade-fiscal).
+    tx.$queryRaw<Array<{ hashValidacao: string | null }>>`
+      SELECT "hashValidacao" FROM "Fatura"
+      WHERE "tenantId" = ${ctx.tenantId} AND "serieDocumentoId" = ${serieDocumentoId}
+      ORDER BY length(numero) DESC, numero DESC
+      LIMIT 1`,
   ]);
   const serializacao = serializarDocumentoParaHash(documento, {
     nuitEmitente: emitente[0]?.nuit ?? '',
     nuitAdquirente,
   });
   return createHash('sha256')
-    .update(serializacao + (anterior?.hashValidacao ?? ''))
+    .update(serializacao + (anterior?.[0]?.hashValidacao ?? ''))
     .digest('hex');
 }
 

@@ -1,5 +1,14 @@
 # Estado do Programa de Modernização — GestPro ERP
 
+## 🧾 Spec 25 / #721 — cadeia de hash pelo número inteiro (2026-12-18)
+
+A emissão de FT/FR, o selo de NC/ND e o verificador diário (#571, ADR-0054) liam o documento anterior por ordem
+**textual** de `numero`: acima de 999 999 a cadeia partia e o verificador acusava divergências num tenant íntegro.
+Passam todos a ordenar pelo inteiro (`length(numero), numero`). Oráculo: `test/integration/cadeia-numero-inteiro-721.test.ts`.
+O resto do #721 é humano (`ready-for-human`): WS-0 junto da AT, ficheiro mensal (WS-1, depende do modelo da AT) e
+assinatura RSA com KMS (WS-2, ADR-0054 §adiado). **Até lá o GestPro não produz a comunicação mensal de facturas à
+AT** — limitação a declarar aos clientes sujeitos passivos de IVA.
+
 ## 🛡️ CI do `main` protegido (#573) — entregue (2026-12-18)
 
 Os **12** jobs do `ci.yml` passaram a checks obrigatórios do `main` (eram 5: faltavam a11y, SCA, cobertura, site,
