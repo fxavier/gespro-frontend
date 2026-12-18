@@ -251,10 +251,18 @@ export function motivoIsencaoAutomatico(regimeIva: string | null | undefined): s
  */
 export function serializarDocumentoParaHash(
   fatura: FaturaInput,
-  partes: { nuitEmitente: string; nuitAdquirente: string | null },
+  partes: {
+    nuitEmitente: string;
+    nuitAdquirente: string | null;
+    /**
+     * #571 — NC e ND acrescentam o documento de referência e o motivo. Ausente na Factura, cuja
+     * serialização fica exactamente a do #336 (os hashes já gravados continuam a verificar).
+     */
+    extras?: string[];
+  },
 ): string {
   const dec = (v: DecimalLike) => serializeCell(v, 'decimal');
-  return JSON.stringify([
+  const campos: unknown[] = [
     fatura.numero,
     fatura.serieTipo,
     fatura.moeda,
@@ -275,5 +283,7 @@ export function serializarDocumentoParaHash(
       dec(l.total),
       l.motivoIsencao ?? '',
     ]),
-  ]);
+  ];
+  if (partes.extras) campos.push(...partes.extras);
+  return JSON.stringify(campos);
 }

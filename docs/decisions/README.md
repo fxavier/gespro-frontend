@@ -10,7 +10,7 @@ o histórico).
 - **Ficheiro**: `ADR-<NNNN>-<slug>.md` (quatro dígitos, zero-padded). Os ADRs 0001–0004 usam o
   prefixo curto `<NNNN>-<slug>.md` por razões históricas; do 0006 em diante a convenção é
   `ADR-<NNNN>-<slug>.md`.
-- **Numeração**: sequencial e **única**. O próximo número livre é **0054**.
+- **Numeração**: sequencial e **única**. O próximo número livre é **0055**.
 - **Estado**: `Proposto` → `Aceite` → (`Substituído por ADR-XXXX` | `Descontinuado`).
 - **Citação**: use sempre o identificador canónico da coluna «ADR» deste índice. Para os três
   documentos que colidem no número 0005, o identificador canónico é `ADR-0005-a`, `-b` ou `-c`
@@ -121,6 +121,7 @@ o histórico).
 | [0040](./ADR-0040-balancete-verificacao-phc.md) | **Balancete de verificação no modelo PHC: período, acumulado e abertura implícita** | Proposto | 0033, 0018; cruza 0035, 0037 |
 | [0041](./ADR-0041-pos-documento-fiscal-contabilidade.md) | **Venda POS emite documento fiscal e lança na contabilidade** | Proposto | 0033, 0034; cruza 0037, 0039 |
 | [0042](./ADR-0042-custo-das-vendas-inventario.md) | **Custo das vendas: inventário periódico primeiro, permanente depois** | Proposto | 0033, 0041; cruza 0034, 0035, 0037 |
+| [0054](./ADR-0054-integridade-documentos-fiscais.md) | **Integridade dos documentos fiscais: cadeia de hash em FT, FR, NC e ND, trigger e verificador** | Proposto (§5 espera parecer legal) | 0041, 0039, 0015; cruza 0050 |
 
 > O 0036 olha para a frente (o que está prestes a mover-se) e o 0037 para trás (o que se moveu, e
 > porquê). Partilham `prisma/schema/financas.prisma` e a FK `CompromissoTesouraria.rubricaId`, por

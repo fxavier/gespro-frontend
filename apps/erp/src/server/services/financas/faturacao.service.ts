@@ -1,5 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { ordenarLinhasParaEmissao, selarDocumentoEmTx } from './integridade-fiscal.service';
 import { Prisma, type MetodoPagamentoTipo, type TipoSerieDocumento as TipoSeriePrisma } from '@prisma/client';
 import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
@@ -1148,7 +1149,8 @@ export async function emitirDocumentoEmTx(
   await antesDeNumerar?.();
   const { numero, serieDocumentoId } = await numerarDocumento(tx, tipoSerie, ctx, input.dataEmissao);
 
-  const linhas = input.linhas.map((l, i) => ({
+  // #571 — ordem canónica: a que entra no hash é a que se relê por `ordemLinha`.
+  const linhas = ordenarLinhasParaEmissao(input.linhas.map((l, i) => ({
     produtoId: l.produtoId ?? null,
     descricao: l.descricao,
     quantidade: new Prisma.Decimal(l.quantidade.toFixed(4)),
@@ -1160,7 +1162,7 @@ export async function emitirDocumentoEmTx(
     total: new Prisma.Decimal(l.total),
     motivoIsencao: motivoIsencaoDaLinha(l),
     ordemLinha: l.ordemLinha ?? i,
-  }));
+  })));
   const moeda = input.moeda ?? 'MZN';
 
   // #336 — hash de integridade encadeado por série. A série já está trancada por
@@ -1617,7 +1619,7 @@ export async function emitirNotaCreditoEmTx(
   });
 
   await Promise.all(
-    input.linhas.map((l, i) =>
+    ordenarLinhasParaEmissao(input.linhas.map((l, i) => ({ ...l, ordemLinha: l.ordemLinha ?? i }))).map((l) =>
       tx.linhaNotaCredito.create({
         data: {
           tenantId: ctx.tenantId,
@@ -1632,7 +1634,7 @@ export async function emitirNotaCreditoEmTx(
           ivaItem: new Prisma.Decimal(l.ivaItem),
           total: new Prisma.Decimal(l.total),
           motivoIsencao: motivoIsencaoDaLinha(l),
-          ordemLinha: l.ordemLinha ?? i,
+          ordemLinha: l.ordemLinha,
         },
       }),
     ),
@@ -1664,6 +1666,12 @@ export async function emitirNotaCreditoEmTx(
     where: { id: nc.id },
     include: INCLUDE_NOTA_CREDITO,
   }))!;
+  // #571 — hash encadeado na série, calculado sobre o que ficou gravado (o que o verificador relê).
+  emitida.hashValidacao = await selarDocumentoEmTx(tx, ctx, 'NotaCredito', {
+    ...emitida,
+    nuitAdquirente: faturaOriginal.nuitCliente ?? null,
+    extras: [faturaOriginal.numero, emitida.motivo],
+  });
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
@@ -2175,7 +2183,10 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
   exigirMotivoIsencao(input.linhas);
   return prismaBase.$transaction(async (tx) => {
     // W9: validar clienteId pertence ao tenant
-    const cliente = await tx.cliente.findFirst({ where: { id: input.clienteId, tenantId: ctx.tenantId }, select: { id: true } });
+    const cliente = await tx.cliente.findFirst({
+      where: { id: input.clienteId, tenantId: ctx.tenantId },
+      select: { id: true, nuit: true },
+    });
     if (!cliente) throw new NotFoundError('Cliente não encontrado');
 
     // Tudo o que pode recusar vem ANTES da numeração (ADR-0039 §1).
@@ -2193,6 +2204,8 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
         serieDocumentoId,
         numero,
         clienteId: input.clienteId,
+        // #571 — NUIT congelado na emissão, como na Factura: entra no hash.
+        nuitCliente: cliente.nuit ?? null,
         faturaReferenciaId: input.faturaReferenciaId ?? null,
         motivo: input.motivo,
         natureza: input.natureza,
@@ -2210,7 +2223,7 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
     });
 
     await Promise.all(
-      input.linhas.map((l, i) =>
+      ordenarLinhasParaEmissao(input.linhas.map((l, i) => ({ ...l, ordemLinha: l.ordemLinha ?? i }))).map((l) =>
         tx.linhaNotaDebito.create({
           data: {
             tenantId: ctx.tenantId,
@@ -2225,7 +2238,7 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
             ivaItem: new Prisma.Decimal(l.ivaItem),
             total: new Prisma.Decimal(l.total),
             motivoIsencao: motivoIsencaoDaLinha(l),
-            ordemLinha: l.ordemLinha ?? i,
+            ordemLinha: l.ordemLinha,
           },
         }),
       ),
@@ -2257,6 +2270,12 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
       where: { id: nd.id },
       include: INCLUDE_NOTA_DEBITO,
     }))!;
+    // #571 — hash encadeado na série, sobre o que ficou gravado.
+    emitida.hashValidacao = await selarDocumentoEmTx(tx, ctx, 'NotaDebito', {
+      ...emitida,
+      nuitAdquirente: emitida.nuitCliente,
+      extras: [emitida.faturaReferencia?.numero ?? '', emitida.motivo],
+    });
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },

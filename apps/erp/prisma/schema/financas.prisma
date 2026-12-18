@@ -981,6 +981,7 @@ model NotaCredito {
   dataEmissao      DateTime
   observacoes      String?
   motivoCancelamento String?         // ADR-0039 §3 — nunca por cima de observacoes
+  hashValidacao    String?           // #571 — hash de integridade encadeado por série (como a Fatura)
   lancamentoId     String?           // FK Lancamento de estorno (escalar)
   // #148 — cancelar estorna o lançamento da NC; liquidar é total, por devolução ou compensação.
   lancamentoEstornoId    String?            // FK Lancamento que estornou o da NC (escalar)
@@ -1033,6 +1034,7 @@ model NotaDebito {
   serieDocumentoId   String
   numero             String           // ND/2024/000001
   clienteId          String           // FK cross-domínio (WS C) — escalar
+  nuitCliente        String?          // #571 — NUIT congelado na emissão (entra no hash); nulo nas anteriores
   faturaReferenciaId String?          // FK Fatura referenciada (se existir) — escalar
   motivo             String
   /// ACERTO_PRECO por omissão: é o comportamento anterior ao ADR-0039, e as ND
@@ -1049,6 +1051,7 @@ model NotaDebito {
   dataEmissao        DateTime
   observacoes        String?
   motivoCancelamento String?          // ADR-0039 §3 — nunca por cima de observacoes
+  hashValidacao      String?          // #571 — hash de integridade encadeado por série
   lancamentoId       String?          // FK Lancamento (escalar)
   /// #619 — paridade com a NC: o estorno do lançamento da emissão (cancelamento) e o
   /// lançamento do recebimento (liquidação), ambos FK Lancamento escalares.
