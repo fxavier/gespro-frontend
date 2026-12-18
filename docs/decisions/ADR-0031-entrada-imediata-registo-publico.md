@@ -76,6 +76,28 @@ o problema em vez de o proteger.
    `requiredActions` e não neste interruptor. O que muda é o sítio da regra: a exigência de
    e-mail confirmado sai do **login** — onde este ADR a recusa — e passa para os travões do §5,
    onde ela morde nos actos que importam.
+2-quater. **Identidade preexistente é recusada, nunca reaproveitada** (adenda de 2026-12, #549,
+   PR #578 e #579). O §2-bis pedia uma «verificação de existência antes da escrita»; uma leitura
+   prévia não chega, porque entre ela e a escrita há corrida (TOCTOU), e «não há `User` local com
+   este e-mail» **não** prova posse da identidade — foi assim que o registo público escrevia a
+   palavra-passe de um anónimo na conta do administrador de plataforma, que não tem `User` local.
+   A regra que vale é esta:
+   - `garantirUtilizador` devolve `{ sub, criado }`, e quem diz `criado: true` é o 201 do Keycloak,
+     não uma leitura. Uma identidade que já existia — órfã de um registo falhado, administrador de
+     plataforma, pedido concorrente — volta com `criado: false`.
+   - Com `criado: false`, o chamador recusa com `EMAIL_JA_REGISTADO` (409) **antes** de escrever o
+     que quer que seja: nada de `definirPalavraPasse`, nada de e-mail de acções, nenhum `User` a
+     apontar para esse `sub`. Vale no registo público (`registarTenant`) **e** no
+     `criarUtilizador` da gestão de utilizadores do tenant. O registo deixa no log só o `sub`
+     (`registo.identidade_preexistente`), nunca o e-mail.
+   - O `provisionarTenant` deixou de procurar ou criar a identidade: recebe o `keycloakSub` de quem
+     o chama — a identidade que esse pedido acabou de criar — e grava exactamente esse `sub` no
+     `User` do administrador.
+   - A compensação que apaga uma identidade criada a meio só a apaga se foi este pedido que a criou
+     e se nenhum `User` a referencia.
+   Consequência aceite: uma identidade órfã (ADR-0013 §2/§3) passa a **bloquear** esse e-mail — o
+   registo recusa-o até alguém a apagar no Keycloak. Tornar a órfã reclamável por retoma
+   idempotente é a #581.
 3. A lógica pública — captcha, limitação, Zod, idempotência, Keycloak, transacção — vive numa
    **única** função partilhada (`registarTenant`). O Route Handler `POST /api/publico/registo`
    passa a adaptador HTTP, com os códigos de erro publicados inalterados. Isto não é arrumação:
