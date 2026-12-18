@@ -16,9 +16,10 @@ import { ENDPOINT_PLANOS } from "./env";
  *                        precoMensal: { valor, moeda },
  *                        precoAnual:  { valor, moeda } }] } }
  *
- * Enquanto o endpoint não existir, `obterPlanos()` degrada para o catálogo de
- * demonstração (`PLANOS_DEMONSTRACAO`) e assinala `origem: "demonstracao"`,
- * para a página avisar que os valores são indicativos.
+ * Se o endpoint falhar (ERP em baixo, site a arrancar sem ERP, payload fora do
+ * contrato), `obterPlanos()` degrada para o catálogo de demonstração
+ * (`PLANOS_DEMONSTRACAO`), assinala `origem: "demonstracao"` — a página avisa que
+ * os valores são indicativos — e regista o motivo no servidor (issue n.º 59).
  */
 
 /** Preço tolerante à serialização: `Decimal` chega como string, mas aceita número. */
@@ -62,12 +63,16 @@ const listaSchema = z.object({
 
 /**
  * O endpoint do ERP responde com o envelope dos Route Handlers
- * (`{ data: { trialDias, planos } }`); a forma nua `{ planos }` continua aceite.
+ * (`{ data: { trialDias, planos } }`); a forma nua `{ planos }` continua aceite. Desembrulha-se
+ * ANTES de validar (não com `z.union`) para que um payload fora do contrato diga em que caminho
+ * falhou — uma união só diz «nenhuma das formas serviu» (issue n.º 59).
  */
-const respostaSchema = z.union([
-  z.object({ data: listaSchema }).transform((r) => r.data),
-  listaSchema,
-]);
+function desembrulhar(corpo: unknown): unknown {
+  if (corpo && typeof corpo === "object" && "data" in corpo) {
+    return (corpo as { data: unknown }).data;
+  }
+  return corpo;
+}
 
 export type Preco = z.infer<typeof precoSchema>;
 export type Plano = z.infer<typeof planoSchema>;
@@ -91,8 +96,8 @@ export interface Catalogo {
  * limite, é uma promessa. Mesma razão por que `documentosMes` e `produtos`
  * nunca chegaram a este ficheiro.
  *
- * TODO(spec 19): remover quando `GET /api/publico/planos` estiver disponível
- * em todos os ambientes.
+ * Não é o caminho normal desde o n.º 527 (envelope aceite) e o n.º 59 (queda
+ * registada): só serve para o site arrancar sem ERP.
  */
 export const PLANOS_DEMONSTRACAO: Plano[] = [
   {
@@ -173,19 +178,39 @@ export async function obterPlanos(): Promise<Catalogo> {
     });
 
     if (!resposta.ok) {
-      return { planos: PLANOS_DEMONSTRACAO, origem: "demonstracao" };
+      return demonstracao({ estado: resposta.status });
     }
 
     const corpo: unknown = await resposta.json();
-    const validado = respostaSchema.safeParse(corpo);
+    const validado = listaSchema.safeParse(desembrulhar(corpo));
     if (!validado.success) {
-      return { planos: PLANOS_DEMONSTRACAO, origem: "demonstracao" };
+      return demonstracao({
+        problemas: validado.error.issues.map(
+          (i) => `${i.path.join(".") || "(raiz)"}: ${i.message}`,
+        ),
+      });
     }
 
     return { planos: ordenar(validado.data.planos), origem: "plataforma" };
-  } catch {
-    return { planos: PLANOS_DEMONSTRACAO, origem: "demonstracao" };
+  } catch (erro) {
+    return demonstracao({
+      erro: erro instanceof Error ? erro.message : String(erro),
+    });
   }
+}
+
+/**
+ * Degradação para a demonstração — nunca em silêncio (issue n.º 59). O aviso na página diz ao
+ * visitante que os valores são indicativos; este registo diz a quem opera PORQUÊ (estado HTTP,
+ * caminho do payload fora do contrato, erro de rede). Foi por faltar que um desencontro de forma
+ * entre o ERP e o site pôs preços de demonstração no ar sem ninguém dar por isso.
+ */
+function demonstracao(motivo: Record<string, unknown>): Catalogo {
+  console.warn(
+    "[planos] catálogo de demonstração em uso — GET /api/publico/planos falhou",
+    { endpoint: ENDPOINT_PLANOS, ...motivo },
+  );
+  return { planos: PLANOS_DEMONSTRACAO, origem: "demonstracao" };
 }
 
 /**

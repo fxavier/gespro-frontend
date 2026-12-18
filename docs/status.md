@@ -51,7 +51,9 @@ ao site e ao ecrã de facturação (#527/#532). ADR em
 (**Proposto** — marcá-lo `Aceite` é um acto humano); documentação alinhada no #536.
 
 **Seguimento**: #533 (middleware → `src/proxy.ts`, convenção do Next 16), #534 (avisos do formulário de planos,
-Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos).
+Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos),
+#59 (o site desembrulha `{ data }` antes de validar e regista no servidor cada queda para o catálogo de demonstração,
+com o motivo — o desencontro de forma que pôs preços de demonstração no ar vivia em silêncio).
 
 ## 📚 Documentação do sistema e manual de utilizador (2026-09-24)
 
