@@ -125,6 +125,10 @@ A anulação POS (acima) devolve pelos meios originais; a devolução, pelo que 
   número inventado com aspecto de contabilidade. Fica para uma issue com custo médio ponderado; a conta
   folha entra com o primeiro escritor.
 - **Conta de vendas por artigo/família**: hoje não há modelo; 711 é a omissão.
+  *Adenda (#333, 2026-12)*: resolvida ao nível **família** — `ContaVendasCategoria` (família → conta do grupo 71,
+  omissão 711 pela ausência de linha), um único resolvedor `resolverReceitasPorConta` usado pela factura, pela venda
+  POS e pelo estorno da nota de crédito; ecrã `/contabilidade/configuracoes/contas-vendas-familia`. O nível artigo
+  fica por pedir.
 - **Modo de integração diferido**: só o modo imediato é implementado.
 - **Vendas POS históricas sem documento**: lacuna aceite e documentada; a regularização por script é
   issue própria. O seed de demonstração não muda (as golden da DFC e da projecção dependem dele).
