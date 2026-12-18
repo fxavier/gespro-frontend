@@ -246,7 +246,8 @@ Estas regras valem em todos os módulos.
 | Mensagem mostrada | Porquê | O que fazer |
 |---|---|---|
 | Já existe uma conta registada com este NUIT. Inicie sessão ou recupere a palavra-passe. | O NUIT já tem conta | Entre com ela ou peça acesso ao administrador dela |
-| Este endereço de e-mail já está associado a uma conta GestPro. Cada pessoa tem uma única identidade, numa única empresa — quem gere duas empresas precisa de dois endereços de e-mail distintos. | O e-mail já tem identidade no GestPro, mesmo sem empresa (também ao repetir um registo cuja identidade uma falha já criou) | Use outro endereço, ou entre / recupere a palavra-passe se a conta é sua |
+| Este endereço de e-mail já está associado a uma conta GestPro. Cada pessoa tem uma única identidade, numa única empresa — quem gere duas empresas precisa de dois endereços de e-mail distintos. | O e-mail já tem identidade no GestPro, mesmo sem empresa (também ao repetir, com dados diferentes ou noutra página, um registo cuja identidade uma falha já criou) | Use outro endereço, ou entre / recupere a palavra-passe se a conta é sua. Se foi um registo seu que falhou e já não tem a página aberta, contacte o suporte GestPro para libertar o endereço |
+| Não foi possível concluir o registo. | Falha temporária do servidor a meio do registo | Carregue outra vez em **Criar conta e entrar** **sem alterar nenhum campo**: o registo retoma onde ficou e conclui |
 | O plano escolhido não está disponível. Escolha outro plano. | O plano saiu do catálogo durante o registo | Actualize a página e escolha outro |
 | NUIT inválido (9 dígitos não repetidos) · As palavras-passe não coincidem · A palavra-passe tem de ter pelo menos 10 caracteres | Validação do formulário | Corrija o campo assinalado |
 | Verificação anti-robô falhou. Actualize a página e tente de novo. | Verificação não aceite | Actualize a página e repita |

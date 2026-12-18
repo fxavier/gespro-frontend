@@ -55,7 +55,8 @@ Keycloak sem tenant — estado detectável e reparável; sem `User` local não h
 > público escrevia a palavra-passe de um anónimo numa identidade que já existia. A regra passou a ser
 > a do ADR-0031 §2-quater — identidade que o pedido não criou é recusada com `EMAIL_JA_REGISTADO`,
 > sem lhe tocar. Consequência aceite: uma órfã **bloqueia** esse e-mail até ser apagada no Keycloak
-> (ou até a #581 a tornar reclamável por retoma idempotente).
+> (runbook `identidade-orfa-registo.md`), salvo a retoma idempotente do pedido que a criou — mesma
+> chave, mesmo corpo, mesmo `sub` (#581, adenda ao ADR-0031 §2-bis).
 
 ### 3. Reconciliação como rede de segurança
 

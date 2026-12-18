@@ -419,6 +419,10 @@ model ChaveIdempotencia {
   estado       String  @default("EM_CURSO")
   respostaJson Json?
   tenantId     String?
+  /// `sub` da identidade Keycloak que ESTE pedido criou (201), gravado antes do
+  /// provisionamento (#581). Só uma retoma com a mesma chave e o mesmo fingerprint a
+  /// pode reclamar, e só se o Keycloak devolver este mesmo `sub`. A reabertura não o limpa.
+  keycloakSubCriado String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
