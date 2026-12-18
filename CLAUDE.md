@@ -282,7 +282,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - **D/finanças expõe também (ADR-0041)**: `emitirDocumentoEmTx` (núcleo da emissão, na tx do chamador; `FATURA_RECIBO` nasce `PAGA`) e `construirLancamentoVendaPOS` (D meio de pagamento / C 711 / C 44331) — chamados pelo `faturacaoService` injectado, nunca por import do módulo.
 - Fluxos ligados: venda/POS→stock+caixa+documento+contabilidade · recepção→stock+conta a pagar · factura→contabilidade · produção→consumo/entrada de stock.
 - **O que (não) lança na contabilidade, do lado das vendas**: factura e nota de crédito
-  lançam D 411 / C 711 / C 44331 (diário de vendas); a **encomenda convertida em venda** emite documento como o POS
+  lançam D 411 / C 71x / C 44331 (diário de vendas) — a receita reparte-se pela **conta de vendas da família** do
+  produto de cada linha (#333, `ContaVendasCategoria`, ecrã `/contabilidade/configuracoes/contas-vendas-familia`;
+  sem conta ou sem produto, 711) por `resolverReceitasPorConta` (`conta-vendas.service`), o **único** resolvedor —
+  a emissão (`emitirDocumentoEmTx`, logo também POS e encomenda) e a NC chamam-no; não o dupliques; a **encomenda convertida em venda** emite documento como o POS
   (`emitirDocumentoEmTx`, Factura-Recibo ou Factura, #563). A **nota de débito** credita a conta da sua **natureza**
   (ADR-0039 §1): `contaCreditoId` escolhida no acto ?? omissão do tenant (`ContaNaturezaNotaDebito`, ecrã
   `/contabilidade/configuracoes/naturezas-nota-debito`: 711 acerto de preço, 781 juros, 769 penalização; despesas
@@ -290,7 +293,7 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   `validarContaParaNatureza`, partilhada com o ecrã — não a dupliques. A **venda POS** (ADR-0041) emite, na mesma tx, Factura-Recibo
   (paga, série `FATURA_RECIBO`, nasce `PAGA`) ou Factura (parte a `CREDITO`: `EMITIDA`/`PARCIALMENTE_PAGA`, a venda nasce `FATURADA`) e
   lança D meio de pagamento (111 dinheiro · 411 crédito · conta do meio em `/contabilidade/configuracoes/meios-pagamento-pos`,
-  omissão 121) / C 711 / C 44331; só o `DINHEIRO` entra na caixa. O **recebimento de facturas**
+  omissão 121) / C 71x (conta de vendas da família, omissão 711) / C 44331; só o `DINHEIRO` entra na caixa. O **recebimento de facturas**
   (`registarPagamento`, ecrã `/faturacao/[id]/pagamento`) lança D conta do meio / C 411 (origem `PAGAMENTO`,
   `documentoOrigemTipo 'Fatura'`, meio por `resolverContaMeioPagamento`; numerário também `RECEBIMENTO` na caixa) —
   logo uma factura tem **vários** lançamentos com o seu id como origem: o da emissão lê-se por `Fatura.lancamentoId`,

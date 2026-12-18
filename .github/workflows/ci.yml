@@ -3,10 +3,18 @@
 # Corre em todo PR → main e em pushes a main/ws-*/feat-*.
 # Todos os jobs têm de ser verdes para que o merge seja permitido (branch protection).
 #
-# Branch protection requerida (configurar em Settings → Branches → main):
-#   Required status checks: lint-type, gates, sca, test, integration, coverage, e2e, a11y, site, build, image, terraform
-#   Require branches to be up to date before merging: ✓
-#   Restrict who can push to matching branches: maintainers
+# Branch protection do `main` (#573) — os 12 jobs são *required*, pelo NOME (`name:`) de cada
+# job, não pela chave: renomear um `name:` deixa o check antigo «Expected» para sempre e trava
+# todos os merges. Ao renomear/acrescentar um job, actualiza a protecção no mesmo PR:
+#   gh api repos/fxavier/gespro-frontend/branches/main/protection/required_status_checks
+# Estado (2026-12-18): os 12 nomes abaixo, `strict: false` (o PR não precisa de estar em dia
+# com o `main`: o push ao `main` corre a suite inteira sobre o resultado do merge), sem
+# `enforce_admins` (um administrador ainda pode forçar com `gh pr merge --admin`).
+#   Lint + Type check · Architecture gates · SCA (pnpm audit) · Unit tests + coverage ·
+#   Integration tests (Testcontainers) · Coverage (unit + integração) ·
+#   E2E tests (Playwright, next start) · Accessibility (axe WCAG AA) ·
+#   Site (lint + types + tests + a11y + build) · Production build ·
+#   Docker image (build + smoke) · Terraform (fmt + test)
 #
 # Segredos necessários no repositório (Settings → Secrets → Actions):
 #   AUTH_SECRET          — string aleatória ≥ 32 chars para NextAuth
@@ -35,6 +43,9 @@ on:
 permissions:
   contents: read
 
+# No `main`, um merge novo cancela a corrida do anterior: as corridas «cancelled» do `main` são
+# isto, não falhas (#573). A cabeça do `main` tem sempre corrida inteira, e cada cabeça contém
+# os merges anteriores; para isolar um merge intermédio, relança o CI sobre esse commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
