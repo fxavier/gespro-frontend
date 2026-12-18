@@ -51,7 +51,7 @@ O objectivo é **governar a conta**: cada pessoa com o acesso de que precisa e n
 | Subscrição | Vínculo entre a empresa e o GestPro: plano, periodicidade e estado. Pagamento por cartão através do Stripe. |
 | Período de Teste | Os primeiros 14 dias, sem cartão, com o plano escolhido no registo. |
 | Modo de Leitura | 30 dias em que a empresa entra, consulta e exporta tudo, mas não grava. Qualquer fim de subscrição passa por aqui: fim do teste, cancelamento ou falta de pagamento. |
-| Acesso Fechado | Fim dos 30 dias de Modo de Leitura: só ADMIN e GESTOR entram, e apenas no ecrã **Subscrição**, para pagar. **Os dados não são apagados.** O selo do estado mostra «Fechada». |
+| Acesso Fechado | Fim dos 30 dias de Modo de Leitura: só ADMIN e GESTOR entram, e apenas no ecrã **Subscrição**, para pagar ou para **Exportar todos os dados**. **Os dados não são apagados.** O selo do estado mostra «Fechada». |
 
 ## Ecrãs
 
@@ -277,6 +277,15 @@ Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém)
 
 **Resultado:** com subscrição paga, «A subscrição será cancelada no fim do período já pago.» e Modo de Leitura depois desse fim; sem pagamento no Stripe (ex.: em teste), «Subscrição cancelada.» e Modo de Leitura imediato.
 
+### Como exportar todos os dados da empresa
+
+**Antes de começar:** `assinatura:gerir` (ADMIN, GESTOR). Funciona em qualquer estado: Período de Teste, Activa, Modo de Leitura e Acesso Fechado.
+
+1. No ecrã **Subscrição**, cartão **Os dados da empresa**, clique em **Exportar todos os dados**.
+2. Guarde o ficheiro `gestpro-exportacao-integral-<data>.zip`.
+
+**Resultado:** um ZIP com um ficheiro CSV por tipo de registo (`dados/Cliente.csv`, `dados/Fatura.csv`, `dados/Lancamento.csv`…) com **todos** os registos da empresa, incluindo os desactivados e apagados; um `manifesto.json` com o número de registos de cada ficheiro e um `LEIAME.txt` que explica o formato (separador `;`, UTF-8, ponto decimal, datas ISO). Os ficheiros anexados (documentos digitalizados) ainda não vêm no ZIP — só as suas referências. Pode exportar no máximo 10 vezes por minuto.
+
 ### O que pode e não pode fazer em cada estado da subscrição
 
 | | Período de Teste / Activa | Modo de Leitura (30 dias) | Acesso Fechado |
@@ -284,6 +293,7 @@ Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém)
 | Entrar no GestPro | Sim | Sim | **Só ADMIN e GESTOR**, e apenas no ecrã **Subscrição**; os restantes vêem «A subscrição da sua empresa está fechada. Só um administrador pode entrar para regularizar o pagamento.» |
 | Consultar listas, fichas, relatórios, Analytics | Sim | Sim | Não |
 | Exportar (CSV/XLSX) | Sim | **Sim** | Não |
+| Exportar todos os dados (ZIP, ecrã **Subscrição**) | Sim (ADMIN, GESTOR) | **Sim** (ADMIN, GESTOR) | **Sim** (ADMIN, GESTOR) |
 | Gravar (criar, editar, emitir, anular, aprovar, gerir utilizadores…) | Sim | **Não** — «A sua subscrição terminou e a conta está em modo de leitura…» | Não |
 | Marcar notificações como lidas e mudar preferências | Sim | **Sim** | Não |
 | Subscrever / pagar / gerir o cartão / cancelar | Sim | **Sim** | **Sim** (ADMIN, GESTOR, no ecrã **Subscrição**) |
@@ -433,7 +443,7 @@ Contas antigas podem ainda mostrar **Suspensa**, **Expirado** ou **Cancelada**; 
 
 **Desactivei um utilizador por engano. Perdi-o?** Não: filtre **Estado** › Inactivo e use **⋯** › **Reactivar**.
 
-**Se a subscrição acabar, perco os dados?** Não. 30 dias de Modo de Leitura (pode exportar tudo), depois o acesso fecha mas os dados ficam; o administrador continua a poder entrar e subscrever, e tudo reabre como estava.
+**Se a subscrição acabar, perco os dados?** Não. 30 dias de Modo de Leitura (pode exportar tudo), depois o acesso fecha mas os dados ficam; o administrador continua a poder entrar para subscrever — e tudo reabre como estava — ou para **Exportar todos os dados**.
 
 **O plano que tenho deixou de aparecer na lista. Perdi-o?** Não: foi arquivado, mas quem o tem mantém-no, com os mesmos limites. Para renovar ou mudar de ciclo, escolha um dos disponíveis.
 

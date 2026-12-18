@@ -1,0 +1,35 @@
+/**
+ * GET /api/conta/exportacao-integral — todos os dados do tenant num ZIP (issue #709, Termos §5).
+ *
+ * Permissão `assinatura:gerir`: é com ela que se entra em `FECHADA` (#99), e esta rota tem de
+ * responder aí — sair de um serviço levando os seus dados é o que os Termos prometem. Em
+ * `leitura`/`pagamento` o `withApi` só recusa escrita, e o proxy deixa passar `/api/*`.
+ * Rate-limit das exportações (10/min por utilizador).
+ */
+import { withApi } from '@/lib/api/with-api';
+import { gerarExportacaoIntegral } from '@/server/services/plataforma/exportacao-integral.service';
+
+export const runtime = 'nodejs';
+
+const diaMaputo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' });
+
+export const GET = withApi(
+  async (_req, ctx) => {
+    const agora = new Date();
+    const { zip } = await gerarExportacaoIntegral(ctx.tenantId, agora);
+    const nome = `gestpro-exportacao-integral-${diaMaputo.format(agora)}.zip`;
+    return new Response(zip, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${nome}"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  },
+  {
+    permission: 'assinatura:gerir',
+    rota: '/api/conta/exportacao-integral',
+    limitarExportacao: true,
+  },
+);
