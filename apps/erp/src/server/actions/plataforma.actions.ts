@@ -127,6 +127,22 @@ export const reporPalavraPasse = createSafeAction({
   },
 });
 
+/**
+ * Reenvia o convite (#583) a um utilizador cujo convite está por cumprir —
+ * quando o e-mail de acções da criação falhou. Conta para o limite de convites.
+ */
+export const reenviarConvite = createSafeAction({
+  schema: z.object({ id: idEntidade('ID de utilizador inválido') }),
+  permission: 'admin:gerir_utilizadores',
+  // Como `reporPalavraPasse`: só escreve no Keycloak (e no trilho), nada a
+  // revalidar. Em Leitura não se enviam convites.
+  permiteEmLeitura: false,
+  handler: async ({ id }, ctx) => {
+    await userAdminService.reenviarConvite(id, ctx);
+    return { enviado: true as const };
+  },
+});
+
 export const actualizarUtilizador = createSafeAction({
   schema: z.object({
     id: idEntidade('ID de utilizador inválido'),

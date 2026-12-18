@@ -20,6 +20,13 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## ✉️ Reenviar o convite (#583) — entregue (2026-12-18)
+
+«Reenviar convite» na ficha do utilizador (`userAdminService.reenviarConvite`): volta a disparar o e-mail de acções
+do Keycloak quando o do convite falhou. Só com `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir (lido no Keycloak por
+`obterIdentidade`), mesmas guardas do convite e o mesmo balde do limitador de convites; trilho `REENVIAR_CONVITE`.
+Adenda ao ADR-0013; oráculo `test/integration/reenviar-convite-583.test.ts`.
+
 ## 🧾 Regularização das vendas POS anteriores ao ADR-0041 (#335, #753) — script entregue (2026-12-18)
 
 `apps/erp/scripts/regularizar-vendas-pos.ts` (dry-run por omissão, `--aplicar` para escrever): cada venda POS `CONCLUIDA`/`FATURADA` sem `faturaId` ganha Factura-Recibo (ou Factura, se a crédito; sem cliente, ao Consumidor Final) e o lançamento D meio / C 711 / C 44331, com a data da venda, pela emissão do POS (`emitirDocumentoEmTx`). Período fechado / IVA apurado / data anterior ao último documento da série (#731) / documento, devolução ou lançamento já existentes ficam no relatório sem escrita (saída 2). Decisão em adenda ao ADR-0041 §9. **Por fazer**: correr `--aplicar` nos tenants (no `demo` local o dry-run lista 57 vendas, todas bloqueadas pelo #731 — a série FR já tem documentos de Outubro; são as excepções registadas). Continua por fazer também o `--aplicar` do #612 (abaixo).
