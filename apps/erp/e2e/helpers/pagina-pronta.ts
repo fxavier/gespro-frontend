@@ -55,6 +55,11 @@ function rede(page: Page): Rede {
     if (nova.emVoo.delete(req)) nova.ultimaActividade = Date.now();
   };
   page.on('request', (req) => {
+    // Documento novo no frame principal (`page.goto`, `location.assign`, reload): os pedidos do
+    // documento anterior morrem com ele, mas o Playwright nem sempre emite `requestfinished`/
+    // `requestfailed` para eles — um pedido RSC em voo no instante do `goto` ficava no conjunto
+    // para sempre e a página «nunca» ficava pronta (#763: 30 s estourados em 21, 23, 40 e 41).
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) nova.emVoo.clear();
     if (ehPrefetchDoRouter(req) || !ehDaApp(page, req)) return;
     nova.emVoo.add(req);
     nova.ultimaActividade = Date.now();
@@ -73,6 +78,17 @@ function hidratada(): boolean {
   // hidratação — nunca chegam a ter fibra.
   const controlos = document.querySelectorAll('input:not([type="hidden"]), textarea, select, button');
   return Array.from(controlos).every(temFibra);
+}
+
+/**
+ * O mesmo critério de {@link hidratada}, a contar: quantos elementos (body incluído) ainda não têm
+ * fibra. 0 = hidratada. Corre no browser — tem de ser auto-contida.
+ */
+function controlosPorHidratar(): number {
+  const temFibra = (el: Element) => Object.keys(el).some((k) => k.startsWith('__reactFiber$'));
+  if (!document.body || !temFibra(document.body)) return document.querySelectorAll('*').length || 1;
+  const controlos = document.querySelectorAll('input:not([type="hidden"]), textarea, select, button');
+  return Array.from(controlos).filter((el) => !temFibra(el)).length;
 }
 
 /**
@@ -102,18 +118,31 @@ export async function esperarPaginaPronta(page: Page, opcoes: { timeout?: number
   const timeout = opcoes.timeout ?? 30_000;
   const r = rede(page);
   await page.waitForLoadState('load', { timeout });
+  // A mensagem diz PORQUÊ (#763): sem trace da primeira tentativa, «não ficou pronta» sozinho não
+  // distingue um pedido pendurado de controlos sem fibra.
+  let motivo = '';
   await expect
     .poll(
       async () => {
-        if (r.emVoo.size > 0 || Date.now() - r.ultimaActividade < QUIETO_MS) return false;
+        if (r.emVoo.size > 0) {
+          motivo = `pedidos em voo: ${[...r.emVoo].map((q) => `${q.method()} ${q.url()}`).join(', ')}`;
+          return false;
+        }
+        if (Date.now() - r.ultimaActividade < QUIETO_MS) return false;
         // Uma navegação a meio destrói o contexto de execução: ainda não está pronta.
-        return page.evaluate(hidratada).catch(() => false);
+        const semFibra = await page.evaluate(controlosPorHidratar).catch(() => -1);
+        motivo = semFibra < 0 ? 'navegação a meio' : `${semFibra} elemento(s) sem fibra do React`;
+        return semFibra === 0;
       },
       {
         timeout,
         intervals: [100],
-        message: 'a página não ficou pronta (rede quieta sem prefetch + hidratada)',
+        message: `a página não ficou pronta (rede quieta sem prefetch + hidratada) — ${page.url()}`,
       },
     )
-    .toBe(true);
+    .toBe(true)
+    .catch((e: Error) => {
+      e.message = `[último motivo: ${motivo}] ${e.message}`;
+      throw e;
+    });
 }

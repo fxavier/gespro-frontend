@@ -36,16 +36,16 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   /*
-   * Uma nova tentativa em CI é MEDIDA TEMPORÁRIA (#763): um teste que só passa à segunda é
-   * instável, não verde. O CI não os esconde — `scripts/e2e-flaky.mjs` lê o relatório JSON
-   * abaixo e publica-os no resumo do job e como aviso por teste, sem bloquear. Corrigidos os
-   * instáveis, um follow-up do #763 põe isto a 0 em CI (instável = falha). Local: sempre 0.
+   * Em CI há UMA nova tentativa, e ela não deixa passar nada (#763): um teste que só passa à
+   * segunda é instável, não verde — `scripts/e2e-flaky.mjs` lê o relatório JSON abaixo e FALHA
+   * o job, com o erro da primeira tentativa no resumo. A nova tentativa serve para separar
+   * «instável» de «partido» e para gravar o trace (`trace: 'on-first-retry'`). Local: sempre 0.
    */
   retries: process.env.CI ? 1 : 0,
   reporter: [
     ['list'],
     ['html', { outputFolder: RELATORIO, open: 'never' }],
-    // Lido pelo `scripts/e2e-flaky.mjs` no CI (#763) — instáveis no resumo do job.
+    // Lido pelo `scripts/e2e-flaky.mjs` no CI (#763) — um instável falha o job.
     ['json', { outputFile: `${RELATORIO}/results.json` }],
   ],
   use: {
