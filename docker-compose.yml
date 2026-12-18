@@ -249,11 +249,20 @@ services:
   # ----------------------------------------------------------------------------
   # MinIO — fala a API S3 a sério (é o que torna a política de POST do ADR-0017
   # verificável). Bucket criado e versionado no arranque pelo one-shot minio-init.
+  #
+  # Imagem (#662): o `minio/minio` e o `minio/mc` saíram do Docker Hub. Servidor e
+  # init usam a imagem da Chainguard, fixada por digest (o plano gratuito só
+  # publica `latest`; o digest é que fixa) — traz `minio`, `mc` e `bash`, mas não
+  # `curl`. É a MESMA referência dos testes de integração
+  # (apps/erp/test/integration/imagens.ts): mudar as duas em conjunto.
   # ----------------------------------------------------------------------------
   minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: cgr.dev/chainguard/minio@sha256:2ef0154c31a4a98c80a338a39776e8797c13068bcfd9313fa77b8de95584fae5
     container_name: gespro-minio
     profiles: [full]
+    # A imagem corre como uid 65532; os volumes criados pela imagem antiga
+    # (minio/minio) têm ficheiros de root, que esse uid não consegue escrever.
+    user: "0:0"
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-gespro}
@@ -264,7 +273,13 @@ services:
     volumes:
       - gespro-minio-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live"]
+      # Sem curl na imagem: o pedido HTTP vai pelo /dev/tcp do bash.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && read -r linha <&3 && [[ "$$linha" == *' 200 '* ]]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -274,7 +289,8 @@ services:
           memory: 512m
 
   minio-init:
-    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    # A mesma imagem do servidor: traz o `mc` e o `sh` de que o init-buckets.sh precisa.
+    image: cgr.dev/chainguard/minio@sha256:2ef0154c31a4a98c80a338a39776e8797c13068bcfd9313fa77b8de95584fae5
     container_name: gespro-minio-init
     profiles: [full]
     depends_on:
