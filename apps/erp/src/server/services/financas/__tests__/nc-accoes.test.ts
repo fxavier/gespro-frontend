@@ -71,12 +71,16 @@ function corresponde(row: Row, where: Row | undefined): boolean {
 }
 
 // #708: `user` (autor do trilho) e `auditLog` (o trilho, na mesma tx — reverte com ela).
-const MODELOS = ['notaCredito', 'fatura', 'periodoContabil', 'apuramentoIva', 'lancamento', 'user', 'auditLog'] as const;
+// #947: `historicoTransacao` (a ficha do cliente, escrita na mesma tx — reverte com ela).
+const MODELOS = [
+  'notaCredito', 'fatura', 'periodoContabil', 'apuramentoIva', 'lancamento', 'user', 'auditLog', 'historicoTransacao',
+] as const;
 type Modelo = (typeof MODELOS)[number];
 
 class Duplo {
   tabelas: Record<Modelo, Row[]> = {
     notaCredito: [], fatura: [], periodoContabil: [], apuramentoIva: [], lancamento: [], user: [], auditLog: [],
+    historicoTransacao: [],
   };
   registo: Entrada[] = [];
   /** Corre quando uma tranca é pedida, antes de a conceder: o commit de um concorrente. */
@@ -168,6 +172,17 @@ class Duplo {
       this.registo.push({ tipo: 'escrita', modelo: 'auditLog', op: 'createMany', data: { linhas: data.length } });
       this.tabelas.auditLog.push(...data.map((r, i) => ({ id: `audit-${this.tabelas.auditLog.length + i + 1}`, ...r })));
       return { count: data.length };
+    },
+  };
+  /** #947: a ficha do cliente — append-only, uma entrada por `create` singular (o contrato do comercial). */
+  readonly historicoTransacao = {
+    ...this.tabela('historicoTransacao'),
+    create: async (args: Row) => {
+      const data = args.data as Row;
+      this.registo.push({ tipo: 'escrita', modelo: 'historicoTransacao', op: 'create', data });
+      const linha = { id: `hist-${this.tabelas.historicoTransacao.length + 1}`, ...data };
+      this.tabelas.historicoTransacao.push(linha);
+      return { ...linha };
     },
   };
 
@@ -290,6 +305,7 @@ const DATA_LIQ = new Date('2026-09-25T10:00:00Z');
 const ID_NC = 'cnc0000000000000000000001';
 const ID_FAT = 'cfat000000000000000000001';
 const ID_CONTA_BANCARIA = 'cbanco0000000000000000001';
+const ID_CLIENTE = 'ccli0000000000000000000001';
 
 type Perm = 'caixa:operar' | 'financas:banca:escrita' | 'faturacao:nc:liquidar';
 
@@ -303,8 +319,13 @@ const CTX_A = ctxCom();
 
 let d: Duplo;
 
+/**
+ * FK obrigatória NotaCredito.faturaOriginalId → Fatura: na base real a factura original existe
+ * sempre. Semear a NC semeia também essa factura (no tenant da NC) quando o teste não a semeou;
+ * um `semearFatura` posterior substitui-a.
+ */
 function semearNC(extra: Row = {}): Row {
-  return d.semear('notaCredito', {
+  const nc = d.semear('notaCredito', {
     id: ID_NC,
     tenantId: TA,
     numero: 'NC/2026/000003',
@@ -322,14 +343,23 @@ function semearNC(extra: Row = {}): Row {
     lancamentoLiquidacaoId: null,
     formaLiquidacao: null,
     dataLiquidacao: null,
+    moeda: 'MZN',
     ...extra,
   });
+  if (!d.tabelas.fatura.some((f) => f.id === nc.faturaOriginalId)) {
+    semearFatura({ id: nc.faturaOriginalId, tenantId: nc.tenantId });
+  }
+  return nc;
 }
 
 function semearFatura(extra: Row = {}): Row {
+  const id = (extra.id as string | undefined) ?? ID_FAT;
+  d.tabelas.fatura = d.tabelas.fatura.filter((f) => f.id !== id); // substitui a factura implícita da NC
   return d.semear('fatura', {
     id: ID_FAT,
     tenantId: TA,
+    clienteId: ID_CLIENTE,
+    moeda: 'MZN',
     numero: 'FAT/2026/000010',
     total: new Prisma.Decimal('1160'),
     totalPago: new Prisma.Decimal('0'),
@@ -492,6 +522,17 @@ describe('cancelarNotaCredito', () => {
     expect(nc.observacoes).toBe('Observação original do emissor');
     expect(nc.formaLiquidacao).toBeNull();
     expect(nc.lancamentoLiquidacaoId).toBeNull();
+
+    // #947: uma entrada CANCELADO na ficha do cliente da factura original.
+    expect(d.escritas('historicoTransacao')).toHaveLength(1);
+    expect(d.tabelas.historicoTransacao).toHaveLength(1);
+    expect(d.tabelas.historicoTransacao[0]).toMatchObject({
+      tenantId: TA,
+      clienteId: ID_CLIENTE,
+      tipo: 'NOTA_CREDITO',
+      referencia: 'NC/2026/000003',
+      status: 'CANCELADO',
+    });
   });
 
   // #751: a venda tranca-se antes da NC (Venda → Comissao → Fatura/NC), e para a achar é preciso a

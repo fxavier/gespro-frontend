@@ -13,11 +13,14 @@ import {
 import { criarSubscricaoTrial } from '@/server/services/plataforma/assinatura.service';
 import { definirPalavraPasse, eliminarUtilizador, garantirUtilizador } from '@/server/auth/keycloak';
 import {
+  CODIGO_REGISTO_RETOMADO,
   concluirChave,
-  esquecerSubCriado,
+  exigirSubDaChaveNaTx,
   falharChave,
   fingerprintDe,
+  libertarSubCriado,
   registarSubCriado,
+  reporSubCriado,
   reservarChave,
 } from '@/server/provisioning/idempotencia';
 import { prismaBase } from '@/server/db/client';
@@ -121,13 +124,18 @@ function falha(
 }
 
 /**
- * Apaga a identidade **que este pedido criou**, e só essa.
+ * Apaga a identidade **que este pedido criou** (ou reclamou), e só essa.
  *
- * `criouAqui` vem do 201 do Keycloak, logo já exclui a corrida em que dois
- * pedidos partilham o `sub`: o que a perde sai no passo 7 com
- * `EMAIL_JA_REGISTADO` (#549) e nunca chega aqui. O guarda-costas em Postgres
- * é defesa em profundidade — se alguém já referencia o `sub`, a identidade
- * tem dono: não se toca.
+ * `criouAqui` vem do 201 do Keycloak (ou da reclamação #581), logo já exclui a
+ * corrida em que dois pedidos de chaves diferentes partilham o `sub`: o que a
+ * perde sai no passo 7 com `EMAIL_JA_REGISTADO` (#549) e nunca chega aqui.
+ *
+ * Fica a corrida entre pedidos da MESMA chave (#914): um lento que gravou o
+ * `sub` e uma retoma que o reclamou. A decisão «ninguém a referencia, apaga-se»
+ * é tomada por `libertarSubCriado` sob a tranca da chave — a mesma que a
+ * transacção do provisionamento toma antes de escrever o `User`
+ * (`exigirSubDaChaveNaTx`). Ou o outro já comprometeu (há `User`: não se toca),
+ * ou já não vai comprometer (a chave deixou de lhe guardar o `sub`).
  */
 async function apagarIdentidadeSeForNossa(
   sub: string,
@@ -136,21 +144,22 @@ async function apagarIdentidadeSeForNossa(
 ): Promise<void> {
   if (!criouAqui || !sub) return;
   try {
-    const dono = await prismaBase.user.findFirst({
-      where: { keycloakSub: sub },
-      select: { id: true },
-    });
-    if (dono) {
+    // Ao libertar, a chave esquece o `sub`: a retoma seguinte volta a passar
+    // pelo captcha (#581) e nenhum pedido desta chave compromete sobre ele.
+    if (!(await libertarSubCriado(chave, sub))) {
       logger.warn(
         { sub },
         '[registo] identidade criada por este pedido já tem User local — corrida; não se apaga',
       );
       return;
     }
-    await eliminarUtilizador(sub);
-    // Sem identidade, a chave deixa de ter órfã para reclamar (#581): a retoma
-    // seguinte volta a passar pelo captcha.
-    await esquecerSubCriado(chave);
+    try {
+      await eliminarUtilizador(sub);
+    } catch (err) {
+      // Continua no realm: volta a ser reclamável pela retoma desta chave.
+      await reporSubCriado(chave, sub);
+      throw err;
+    }
   } catch (err) {
     logger.error(
       { err: (err as Error)?.message, sub },
@@ -399,8 +408,21 @@ export async function registarTenant(
       planoId: dados.planoId as PlanoId,
       provincia: dados.provincia,
       termosVersao: TERMOS_VERSAO,
+      // Primeira coisa da transacção: tranca a chave e confirma que ela ainda
+      // guarda este `sub` — uma retoma pode tê-lo libertado e apagado (#914).
+      verificarNaTx: (tx) => exigirSubDaChaveNaTx(tx, chave, sub),
     });
   } catch (e) {
+    if (e instanceof AppError && e.code === CODIGO_REGISTO_RETOMADO) {
+      // Outro pedido desta chave retomou-a, libertou a identidade e apagou-a
+      // (#914). Nada se comprometeu; a chave e a identidade já não são deste
+      // pedido — não se mexe em nenhuma das duas.
+      logger.warn(
+        { sub, evento: 'registo.retomado_por_outro_pedido' },
+        '[registo] a chave já não guarda o sub deste pedido — não se compromete (#914)',
+      );
+      return falha(e.status, e.code, e.message);
+    }
     await falharChave(chave);
     if (e instanceof AppError) {
       // Recusa determinística (NUIT/e-mail já registados, RBAC, slug): a

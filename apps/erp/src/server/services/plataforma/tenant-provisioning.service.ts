@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { prismaBase } from '@/server/db/client';
 import { violaUnicidade } from '@/server/db/unicidade';
 import { BusinessRuleError } from '@/lib/errors';
@@ -47,6 +48,12 @@ export interface ProvisionarTenantInput {
   provincia: string;
   /** Versão dos Termos aceite no registo público (#727); a plataforma, que cria por contrato, omite. */
   termosVersao?: string;
+  /**
+   * Corre como PRIMEIRA instrução da transacção e pode recusar lançando (tudo
+   * reverte). O registo público usa-a para trancar a chave de idempotência e
+   * confirmar que ainda lhe pertence a identidade (#914).
+   */
+  verificarNaTx?: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
 export interface ResultadoProvisionamento {
@@ -193,6 +200,9 @@ async function executarProvisionamento(
 
   return prismaBase.$transaction(
     async (tx) => {
+      // 0. Verificação de quem chama, antes de qualquer escrita (#914).
+      if (input.verificarNaTx) await input.verificarNaTx(tx);
+
       // 1. Tenant
       const tenant = await tx.tenant.create({
         data: {

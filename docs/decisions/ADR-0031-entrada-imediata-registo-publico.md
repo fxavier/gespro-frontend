@@ -82,6 +82,25 @@ o problema em vez de o proteger.
      sem mudar nenhum campo (o token do captcha não conta) reenvia o corpo e a chave originais. Não se apaga a órfã no 5xx
      (alternativa rejeitada: contraria o ADR-0013 §3). Órfã sem retoma possível:
      [`runbooks/identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
+   - **Adenda (#914, 2026-12-18) — proposta, a aceitar por humano.** A retoma abriu uma corrida
+     entre pedidos da **mesma** chave: um pedido lento grava o `sub` e pára (> 10 min, a chave
+     passa a abandonada); a retoma reabre-a, reclama a identidade, recebe uma recusa
+     determinística e apaga-a — «nenhum `User` a referencia» é verdade enquanto o lento não
+     compromete; o lento compromete a seguir um tenant cujo `User` aponta para uma identidade que
+     já não existe. Regra: **as duas decisões — comprometer sobre um `sub` e apagá-lo — tomam-se
+     sob a mesma tranca, a linha da `ChaveIdempotencia` (`FOR UPDATE`)**. A transacção do
+     `provisionarTenant` toma-a como primeira instrução (`verificarNaTx` →
+     `exigirSubDaChaveNaTx`) e só segue se a chave ainda guardar o seu `sub`; senão reverte e o
+     pedido sai `REGISTO_RETOMADO` (409) sem tocar na chave nem na identidade. A compensação
+     (`libertarSubCriado`) toma a mesma tranca, lê `User` depois dela e, se ninguém a referencia,
+     **limpa `keycloakSubCriado` antes** de apagar no Keycloak (se o apagamento falhar, repõe-no:
+     a órfã continua reclamável). Ou o outro já comprometeu e há `User` (não se apaga), ou a chave
+     já não lhe guarda o `sub` (não compromete). `falharChave` deixa de rebaixar uma chave
+     `CONCLUIDA`. Ordem de trancas no registo: chave → `Tenant`/`User`/…. Alternativa rejeitada:
+     *advisory lock* pela chave à volta do pedido inteiro — teria de atravessar as chamadas ao
+     Keycloak (ligação presa ou tranca de sessão num *pool*), e a linha da chave já é o objecto
+     disputado. Prova: `test/integration/registo-orfa-corrida-914.test.ts` (os dois
+     intercalamentos, deterministas).
 2-ter. **O realm tem de ter `verifyEmail: false`**, e não é detalhe de configuração — é
    condição de a decisão funcionar. Com `verifyEmail: true`, o Keycloak recusa o *direct grant*
    a qualquer conta por verificar **mesmo sem acções obrigatórias pendentes**, e o §2 não

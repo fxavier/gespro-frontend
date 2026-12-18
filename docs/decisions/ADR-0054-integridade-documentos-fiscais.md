@@ -95,3 +95,24 @@ errado não vale como prova. O parecer legal fica por pedir (acto humano, issue 
   o atrito é o objectivo.
 - Um teste unitário que dobre o `tx` à mão e emita NC/ND precisa de `$queryRaw` e de `update` no duplo.
 - Oráculo: `test/integration/integridade-fiscal-571.test.ts`.
+
+## Adenda (2026-12-18, #937) — NUIT do emitente congelado no documento
+
+O hash inclui o NUIT do emitente, que se lia de `Tenant.nuit` na emissão **e** na verificação. O NUIT do
+tenant pode mudar (o administrador de plataforma edita-o); a partir daí o verificador recalculava todos os
+documentos anteriores com o NUIT novo e acusava `HASH_DIVERGENTE` em todos — falso alarme que falha o cron.
+
+**Decisão**: `Fatura`, `NotaCredito` e `NotaDebito` ganham `nuitEmitente`, o NUIT do emitente **no acto da
+emissão** — o mesmo que entra no hash. O verificador e o `selarDocumentoEmTx` lêem-no do documento, nunca do
+`Tenant`. Recusar a mudança do NUIT com documentos emitidos foi descartado: um NUIT mal escrito no registo
+tem de se poder corrigir, e o documento antigo deve continuar a mostrar o NUIT com que foi emitido.
+
+- A migração `20261218201500_nuit_emitente_congelado` preenche os documentos existentes com o NUIT actual do
+  tenant (o que os hashes gravados usaram — nenhum NUIT mudou desde o #336; não há produção) antes de a coluna
+  entrar na lista protegida, logo sem desligar o trigger.
+- Um trigger `BEFORE INSERT` (`gespro_congelar_nuit_emitente`) preenche `nuitEmitente` com o NUIT do tenant
+  quando o `INSERT` o omite (seeds, fixtures, NC/ND); a emissão da Factura passa-o explicitamente.
+- `nuitEmitente` entra nos campos protegidos dos três triggers `*_integridade_fiscal` (§2); alterá-lo com o
+  trigger desligado é apanhado pelo verificador, porque está no hash.
+- A futura assinatura assimétrica (§5, #922) assina sobre o NUIT congelado, pela mesma razão.
+- Oráculo: `test/integration/nuit-emitente-congelado-937.test.ts`.
