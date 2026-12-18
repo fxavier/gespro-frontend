@@ -90,11 +90,6 @@ describe.skipIf(skip)('#560 — limites do plano sob concorrência — DB eféme
         `CREATE TRIGGER lp560_lenta BEFORE INSERT OR UPDATE ON "${tabela}" FOR EACH ROW EXECUTE FUNCTION lp560_escrita_lenta()`,
       );
     }
-    // Aquecimento: o primeiro convite carrega módulos tardios (o `import('@/lib/auth')` do
-    // serviço, dobrado). Cinco cargas simultâneas desse import no Vitest deixam quatro a ler o
-    // next-auth real (ERR_MODULE_NOT_FOUND em `next/server`) — um convite sequencial antes evita-o.
-    const aquecer = await novoTenant('aquecer');
-    await users.criarUtilizador(convite(aquecer), aquecer.ctx);
   });
 
   afterAll(async () => {
@@ -192,7 +187,14 @@ describe.skipIf(skip)('#560 — limites do plano sob concorrência — DB eféme
 
   /** Corre as chamadas em paralelo e separa os desfechos. */
   async function emParalelo(chamadas: Array<() => Promise<unknown>>) {
-    const r = await Promise.allSettled(chamadas.map((f) => f()));
+    // Arranques espaçados de 5 ms: o `criarUtilizador` abre com `await import('@/lib/auth')`
+    // (dobrado), e cinco desses imports no MESMO tick fazem o Vitest deixar quatro passar ao
+    // next-auth real (ERR_MODULE_NOT_FOUND em `next/server`). 5 ms não tira a corrida: o Keycloak
+    // dobrado demora 30 ms e cada escrita 200 ms, logo todas as contagens sem tranca continuam a
+    // acontecer antes do primeiro commit.
+    const r = await Promise.allSettled(
+      chamadas.map((f, i) => new Promise((ok) => setTimeout(ok, i * 5)).then(f)),
+    );
     const ok = r.filter((x) => x.status === 'fulfilled').length;
     const recusas = r.filter((x): x is PromiseRejectedResult => x.status === 'rejected').map((x) => x.reason);
     // Uma recusa que não é a do limite é um defeito do teste ou do ambiente: mostra-a inteira.
