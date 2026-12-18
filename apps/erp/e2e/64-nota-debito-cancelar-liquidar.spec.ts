@@ -12,10 +12,11 @@
  * 16 %) para o cliente Maria Santos no tenant `demo`, com a série NOTA_DEBITO avançada:
  *   - uma LIQUIDADA: lançamento da emissão (D 411 / C 711 / C 44331) e recebimento
  *     (D 121 / C 411, 116,00);
- *   - uma CANCELADA, datada do dia 15 do mês anterior: lançamento da emissão e o seu estorno.
- *     O mês anterior, e não o corrente, porque cancelar é recusado (ND_PERIODO_IVA_APURADO) num
- *     período com o IVA já apurado, e o mês corrente do `demo` pode tê-lo (resíduo de outras
- *     corridas). Se o mês anterior também estiver apurado, este caso falha nessa recusa.
+ *   - uma CANCELADA, datada de hoje: lançamento da emissão e o seu estorno.
+ *     Era datada do dia 15 do mês anterior (o mês corrente do `demo` pode ter o IVA apurado, e
+ *     cancelar é aí recusado com ND_PERIODO_IVA_APURADO). Desde o #731 uma ND não pode recuar a
+ *     antes da última da série — e a do caso «liquidar», logo acima, é de hoje. Com o mês corrente
+ *     apurado falham os dois casos, já na emissão.
  * Não há limpeza: documento fiscal emitido não se apaga. A sentinela do `projecao.golden` acusa.
  */
 
@@ -25,13 +26,6 @@ import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const CLIENTE = 'Maria Santos'; // CLI-0003 do seed comercial
 const CONTA_BANCARIA = /Millennium bim/;
-
-/** Dia 15 do mês anterior (Maputo), `aaaa-mm-dd`. */
-function dia15DoMesAnterior(): string {
-  const [ano, mes] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(new Date()).split('-').map(Number);
-  const d = new Date(Date.UTC(ano, mes - 2, 15));
-  return d.toISOString().slice(0, 10);
-}
 
 const popoverAberto = (page: Page) => page.locator('[data-radix-popper-content-wrapper]').last();
 
@@ -95,7 +89,7 @@ test.describe('/vendas/notas-debito/[id] — cancelar e liquidar (#565)', () => 
 
   test('cancelar com motivo: a ND fica CANCELADA, com o motivo e o estorno', async ({ page }) => {
     test.setTimeout(240_000);
-    const numero = await emitirEAbrirDetalhe(page, 'ND cancelar', dia15DoMesAnterior());
+    const numero = await emitirEAbrirDetalhe(page, 'ND cancelar');
     await page.getByRole('tab', { name: /Detalhes/ }).click();
     await expect(page.getByTestId('nd-lancamento')).toBeVisible();
 
