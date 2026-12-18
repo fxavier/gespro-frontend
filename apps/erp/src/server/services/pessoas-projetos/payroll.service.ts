@@ -1558,7 +1558,8 @@ export const PayrollService = {
   async listarEscaloesIRPS(ctx: Ctx) {
     return prisma.escalaoIRPS.findMany({
       where: { tenantId: ctx.tenantId },
-      orderBy: [{ vigenciaInicio: 'desc' }, { ordem: 'asc' }],
+      // #710: dentro da vigência, coluna a coluna (0 = tabela geral primeiro)
+      orderBy: [{ vigenciaInicio: 'desc' }, { numeroDependentes: 'asc' }, { ordem: 'asc' }],
     });
   },
 };

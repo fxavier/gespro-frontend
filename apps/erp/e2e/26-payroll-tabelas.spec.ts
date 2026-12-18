@@ -487,4 +487,64 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
       expect(Number(r.rows[0].n), 'zero escalões IRPS esperados para 2099-02').toBe(0);
     });
   });
+
+  // ── AC5 (#710): tabela por dependentes — fonte legal obrigatória; persiste;
+  //    a vigência seguinte pré-preenche TODAS as colunas (nada se perde) ─────────
+
+  test('AC5 #710 — IRPS Março 2099 com tabela para 1 dependente: exige fonte; grava a coluna; pré-preenche-a', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+
+    await page.goto(IRPS_NOVA);
+    await esperarPaginaPronta(page);
+    // Após AC3, a vigência em vigor é 2099-01 só com a tabela geral (5 escalões)
+    await expect(page.locator('[data-escalao-linha]')).toHaveCount(5, { timeout: 20_000 });
+
+    await page.getByRole('button', { name: 'Adicionar tabela para 1 dependente', exact: true }).click();
+    const coluna1 = page.locator('[data-coluna-dependentes="1"] [data-escalao-linha]');
+    await expect(coluna1).toHaveCount(5, { timeout: 10_000 });
+    // A coluna 1 começa como cópia da geral; baixa a taxa do último escalão
+    const taxa5 = page.getByLabel('1 dependente — escalão 5 taxa', { exact: true });
+    await taxa5.fill('30');
+    await expect(taxa5).toHaveValue('30');
+
+    await escolherOpcao(page, 'Mês', 'Março');
+    await page.getByLabel('Ano', { exact: true }).fill(String(ANO_TESTE));
+    await page.getByLabel('Descrição', { exact: true }).fill('');
+
+    // Sem fonte legal → recusa no cliente; nada gravado
+    await page.getByRole('button', { name: 'Guardar vigência', exact: true }).click();
+    await expect(page.getByText(/fonte legal/i).first()).toBeVisible({ timeout: 10_000 });
+    expect(new URL(page.url()).pathname).toMatch(/\/rh\/payroll\/tabelas\/irps\/nova$/);
+
+    const fonte = `E2E #710 BR fictício ${Date.now()}`;
+    await page.getByLabel('Descrição', { exact: true }).fill(fonte);
+    await page.getByRole('button', { name: 'Guardar vigência', exact: true }).click();
+    await page.waitForURL(/\/rh\/payroll\/tabelas$/, { timeout: 30_000 });
+
+    const secaoIRPS = page.locator('section', { hasText: 'IRPS' }).first();
+    await expect(secaoIRPS.locator('tr[data-vigente]')).toHaveCount(10, { timeout: 15_000 });
+    await expect(secaoIRPS).toContainText(`Fonte: ${fonte}`);
+
+    await withPg(async (c) => {
+      const r = await c.query<{ dep: number; n: string; taxa_max: string }>(
+        `SELECT "numeroDependentes" AS dep, COUNT(*) AS n, MAX(taxa)::text AS taxa_max
+         FROM "EscalaoIRPS"
+         WHERE "tenantId" = $1
+           AND "vigenciaInicio" = timestamp '2099-03-01 00:00:00'
+           AND "vigenciaFim" IS NULL
+         GROUP BY 1 ORDER BY 1`,
+        [tenantId],
+      );
+      expect(r.rows.map((l) => [l.dep, Number(l.n)])).toEqual([[0, 5], [1, 5]]);
+      expect(parseFloat(r.rows[1].taxa_max)).toBeCloseTo(0.3, 6);
+    });
+
+    // A vigência seguinte parte das DUAS colunas — não apaga a dos dependentes
+    await page.goto(IRPS_NOVA);
+    await esperarPaginaPronta(page);
+    await expect(page.locator('[data-escalao-linha]')).toHaveCount(10, { timeout: 20_000 });
+    await expect(page.getByLabel('1 dependente — escalão 5 taxa', { exact: true })).toHaveValue('30');
+  });
 });
