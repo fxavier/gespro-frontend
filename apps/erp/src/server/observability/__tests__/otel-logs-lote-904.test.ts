@@ -84,7 +84,9 @@ async function arrancar() {
 }
 
 function sigterm(): () => unknown {
-  const novos = process.listeners('SIGTERM').filter((l) => !SIGTERM_ORIGINAIS.includes(l));
+  const novos = process.listeners('SIGTERM').filter(
+    (l) => !SIGTERM_ORIGINAIS.includes(l) && l.name !== 'ouvinteDoNext',
+  );
   expect(novos, 'registerNode() tem de registar um ouvinte de SIGTERM').toHaveLength(1);
   return novos[0] as () => unknown;
 }
@@ -122,6 +124,8 @@ describe('#904 — logs exportados em lote', () => {
   it('SIGTERM despeja o lote pendente ANTES de o process.exit do Next fechar o processo', async () => {
     const exitReal = vi.fn();
     process.exit = exitReal as unknown as typeof process.exit;
+    // O start-server do Next regista o seu ouvinte de SIGTERM antes do hook de instrumentação.
+    process.on('SIGTERM', function ouvinteDoNext() {});
     const logger = await arrancar();
     const ouvinte = sigterm();
 
@@ -132,10 +136,12 @@ describe('#904 — logs exportados em lote', () => {
     // O start-server do Next trata o SIGTERM e chama process.exit(143) no fim da sua
     // limpeza — que pode chegar antes de a exportação HTTP terminar.
     ouvinte();
+    // Entre o sinal e o exit o Next ainda drena os pedidos em curso: os logs deles contam.
+    logger.info({}, 'request end de um pedido a drenar');
     process.exit(143);
     expect(exitReal, 'o processo saiu antes de despejar os logs').not.toHaveBeenCalled();
 
     await vi.waitFor(() => expect(exitReal).toHaveBeenCalledWith(143));
-    expect(registosExportados()).toBe(2);
+    expect(registosExportados()).toBe(3);
   });
 });
