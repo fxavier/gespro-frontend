@@ -74,6 +74,24 @@ desfecho é uma conversa de vendas, não corrupção de dados, e serializar na l
 (`FOR UPDATE`, como em `proximoNumeroSerie`) travaria toda a criação de utilizadores do Tenant para
 evitar um caso raro.
 
+#### 3-bis. Adenda (2026-12-18, #560): a corrida deixa de ser aceite
+
+A aceitação acima partia de que fechar a corrida obrigava a serializar na linha da `Assinatura`. Não
+obriga, e a corrida não era «um acima»: N pedidos simultâneos liam a mesma contagem e criavam **todos**
+(5 armazéns num plano de 1), o que esvazia o modelo comercial deste ADR. A partir da #560:
+
+- A contagem que decide corre **na mesma transacção** que cria ou reactiva, depois de
+  `pg_advisory_xact_lock(hashtext('limite-plano:<recurso>:<tenantId>'))` — `exigirLugarNoPlanoEmTx`
+  (`src/server/billing/limites-plano.ts`). A tranca é por tenant **e** por recurso: serializa só quem
+  disputa um lugar do mesmo Limite; o resto da criação de utilizadores e localizações não espera.
+  Sem Limite (sem Assinatura, `-1`) não se tranca nada.
+- Nos utilizadores, a verificação sem tranca continua **antes** do Keycloak (recusa barata, nada
+  escrito); a que vale repete-se dentro da `$transaction` que escreve o `User`, depois do Keycloak. Se
+  recusar, o lado Keycloak é compensado: a identidade criada pelo convite é apagada; a identidade
+  reactivada volta a ser desligada.
+- Oráculo: `test/integration/limites-plano-corrida-560.test.ts` (5 pedidos concorrentes com 1 lugar
+  livre → exactamente 1 passa, para armazéns e utilizadores, criar e reactivar).
+
 ### 4. Estar acima do Limite é um estado tolerado, nunca uma acção nossa
 
 O Tenant pode descer de plano com mais utilizadores do que o plano de destino permite, e um Limite do
