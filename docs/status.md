@@ -1,5 +1,13 @@
 # Estado do Programa de Modernização — GestPro ERP
 
+## 🛡️ CI do `main` protegido (#573) — entregue (2026-12-18)
+
+Os **12** jobs do `ci.yml` passaram a checks obrigatórios do `main` (eram 5: faltavam a11y, SCA, cobertura, site,
+build, imagem e Terraform); lista e regras no cabeçalho do `ci.yml`. O `main` está verde desde 2026-12-12 (corridas
+`49024881047`, `49099498065`, `49102642228` seguidas; idem em 2026-12-18). As corridas «cancelled» do `main` são a
+`concurrency` (um merge novo cancela a corrida do anterior), não falhas. **Humano**: decidir se liga `enforce_admins`
+e `strict` (hoje desligados — ver cabeçalho do `ci.yml`).
+
 ## 🧩 Módulos por tenant (ADR-0051 · spec 26) — Fase 1 entregue em PRs (2026-11-30)
 
 Grafo `.claude/grafos/26-modulos-por-tenant.md`, fecho em [`handoff/26-modulos-fecho.md`](handoff/26-modulos-fecho.md).
