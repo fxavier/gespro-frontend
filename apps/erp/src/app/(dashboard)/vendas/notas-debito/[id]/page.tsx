@@ -8,7 +8,6 @@
 
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import type { NaturezaNotaDebito } from '@prisma/client';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as faturacaoService from '@/server/services/financas/faturacao.service';
 import { TRANSICOES_NOTA_DEBITO } from '@/server/services/financas/faturacao.interface';
@@ -21,13 +20,6 @@ import { ROTULO_NATUREZA_ND, rotuloContaPGC } from '@/lib/nota-debito';
 import { LinhasDocumento } from '../../../faturacao/_components/linhas-documento';
 import { PERM, acessoDocumento } from '../../../faturacao/_components/acesso-documento';
 import { AcoesNotaDebito } from './_components/acoes-nota-debito';
-
-/** Colunas da ND que o tipo `NotaDebito` do serviço ainda não declara (ADR-0039). */
-type ColunasAdr0039 = {
-  natureza: NaturezaNotaDebito;
-  contaCreditoId: string | null;
-  motivoCancelamento: string | null;
-};
 
 function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
@@ -48,9 +40,8 @@ export default async function NotaDebitoDetalhePage({ params }: { params: Promis
   const { id } = await params;
   const { ctx, tem } = await acessoDocumento();
 
-  const lida = await runWithTenantContext(ctx, () => faturacaoService.obterNotaDebito(id, ctx));
-  if (!lida) notFound();
-  const nd = lida as typeof lida & ColunasAdr0039;
+  const nd = await runWithTenantContext(ctx, () => faturacaoService.obterNotaDebito(id, ctx));
+  if (!nd) notFound();
 
   const [cliente, contaCredito, lancamento] = await runWithTenantContext(ctx, () =>
     Promise.all([
@@ -59,6 +50,9 @@ export default async function NotaDebitoDetalhePage({ params }: { params: Promis
       nd.lancamentoId ? contabilidadeService.obterLancamentoDetalhe(nd.lancamentoId, ctx) : Promise.resolve(null),
     ]),
   );
+
+  // #619 — a ND guarda o estorno; as canceladas antes da migração caem no lado do lançamento.
+  const estornoId = nd.lancamentoEstornoId ?? lancamento?.estorno?.id ?? null;
 
   const permitidas = TRANSICOES_NOTA_DEBITO[nd.status] ?? [];
   const podeLiquidar = permitidas.includes('LIQUIDADA') && tem(PERM.ndLiquidar);
@@ -107,6 +101,11 @@ export default async function NotaDebitoDetalhePage({ params }: { params: Promis
             Recebida pelo total ({formatMZN(nd.total.toString())}): o recebimento foi lançado a débito da conta do
             meio e a crédito de 411 Clientes, com esta nota como documento de origem.
           </p>
+          {nd.lancamentoLiquidacaoId && (
+            <Campo rotulo="Lançamento do recebimento">
+              {ligacaoLancamento(nd.lancamentoLiquidacaoId, 'Ver lançamento', 'nd-recebimento')}
+            </Campo>
+          )}
         </div>
       )}
 
@@ -119,9 +118,13 @@ export default async function NotaDebitoDetalhePage({ params }: { params: Promis
           <Campo rotulo="Motivo">
             <p className="whitespace-pre-wrap">{nd.motivoCancelamento ?? '—'}</p>
           </Campo>
-          {lancamento?.estorno && (
+          {estornoId && (
             <Campo rotulo="Estorno do lançamento">
-              {ligacaoLancamento(lancamento.estorno.id, `Ver estorno ${lancamento.estorno.numero}`, 'nd-estorno')}
+              {ligacaoLancamento(
+                estornoId,
+                lancamento?.estorno ? `Ver estorno ${lancamento.estorno.numero}` : 'Ver estorno',
+                'nd-estorno',
+              )}
             </Campo>
           )}
         </div>
