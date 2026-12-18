@@ -14,7 +14,9 @@
  *       está na factura → `PRODUTO_NAO_FACTURADO`;
  *   (c) reembolso sem factura → `REEMBOLSO_SEM_DOCUMENTO`, ao criar e ao processar, sem
  *       `MovimentoCaixa`; sem factura e sem reembolso (só stock) continua permitido;
- *   (d) quantidade acima de facturado − já creditado → `QUANTIDADE_ACIMA_DO_FACTURADO`.
+ *   (d) quantidade acima de facturado − já creditado → `QUANTIDADE_ACIMA_DO_FACTURADO`;
+ *   (i) o creditado por NC de devolução abate-se ao grupo do seu preço, mesmo com quantidades
+ *       decimais em que r2(subtotal ÷ quantidade) se afasta do preço do grupo (#592).
  *
  * Contra Postgres real (Testcontainers), harness de `devolucao-troca-documento.test.ts`.
  * Requer Docker; SKIP_INTEGRATION=true → saltado.
@@ -301,6 +303,49 @@ describe.skipIf(skip)('Devolução ligada à factura, preço da factura e reembo
 
     const a900: any = await criar({ vendaId: venda.id, itens: [item(1, 900)] });
     expect(a900.faturaId).toBe(venda.faturaId);
+  });
+
+  it('(i) #592: factura A 1×20 + A 3×10,01 + B 1×1000; creditar A@10,01 ×0,1 abate ao grupo 10,01, não ao de 20', async () => {
+    // A NC de devolução grava subtotal = r2(30,03 × 0,1 ÷ 3) = 1,00; a chave antiga r2(1,00 ÷ 0,1)
+    // = 10,00 não casava com o grupo 10,01 e o crédito caía, pela ordem da factura, no grupo de 20.
+    // (O exemplo do issue, A 1,5×10,01, não sai pelo POS: 15,015 fica a meio cêntimo e o desconto
+    // derivado da linha dá TOTAIS_NAO_BATEM — o mesmo desencontro, com 3 em vez de 1,5.)
+    const { calcularTotaisVendaPOS } = await import('@/lib/vendas-totais');
+    const itens = [
+      { produtoId: produtoA, nomeProduto: 'Artigo', quantidade: 1, precoUnitario: 20, desconto: 0, taxaIva: 0.16 },
+      { produtoId: produtoA, nomeProduto: 'Artigo', quantidade: 3, precoUnitario: 10.01, desconto: 0, taxaIva: 0.16 },
+      { produtoId: produtoB, nomeProduto: 'Artigo', quantidade: 1, precoUnitario: 1000, desconto: 0, taxaIva: 0.16 },
+    ];
+    const input = validacoes.CreateVendaSchema.parse({
+      origem: 'POS',
+      clienteId,
+      vendedorId: ctx.userId,
+      sessaoPOSId,
+      sessaoCaixaId,
+      localizacaoOrigemId: localizacaoId,
+      itens,
+      pagamentos: [{ tipo: 'DINHEIRO', valor: calcularTotaisVendaPOS(itens).total.toNumber() }],
+    });
+    const row: any = await runCtx(ctx, () => comercial.vendaService.criar(input, ctx));
+    const venda = await db.venda.findFirst({ where: { id: row.id, tenantId: TENANT } });
+    expect(venda?.faturaId, 'pré-condição: venda POS com Factura-Recibo').toBeTruthy();
+
+    const primeira: any = await criar({ vendaId: venda.id, itens: [item(0.1, 10.01)] });
+    await aprovarEProcessar(primeira.id, false);
+    const nc = await db.notaCredito.findFirst({ where: { tenantId: TENANT, faturaOriginalId: venda.faturaId }, include: { linhas: true } });
+    expect(dec(nc.linhas[0].subtotal).toFixed(2), 'pré-condição: subtotal ÷ quantidade ≠ 10,01').toBe('1.00');
+
+    const devolviveis: any = await runCtx(ctx, () => comercial.devolucaoService.linhasDevolviveis(venda.id, ctx));
+    const deA = Object.fromEntries(
+      devolviveis.linhas.filter((l: any) => l.produtoId === produtoA).map((l: any) => [dec(l.valorUnitario).toFixed(2), l.quantidadeDevolvivel]),
+    );
+    expect(deA).toEqual({ '20.00': '1', '10.01': '2.9' });
+
+    const acima = await capturarErro(() => criar({ vendaId: venda.id, itens: [item(3, 10.01)] }));
+    expect(acima?.code, 'só resta 2,9 de A@10,01').toBe('QUANTIDADE_ACIMA_DO_FACTURADO');
+
+    const a20: any = await criar({ vendaId: venda.id, itens: [item(1, 20)] });
+    expect(a20.faturaId, 'A@20 ×1 continua devolvível').toBe(venda.faturaId);
   });
 
   it('(h) NC manual sem produto a consumir o valor da factura → processar recusa NC_EXCEDE_FATURA, sem segunda NC', async () => {
