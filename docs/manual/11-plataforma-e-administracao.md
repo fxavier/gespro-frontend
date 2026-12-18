@@ -132,7 +132,7 @@ Em **Core Tenancy › Gerir Utilizadores**, use **Pesquisar por nome ou email…
 <!-- captura: 11-plataforma-e-administracao/utilizador-novo.png | /core-tenancy/utilizadores/novo -->
 ![Novo Utilizador](img/11-plataforma-e-administracao/utilizador-novo.png)
 
-**Resultado:** com convite, «Utilizador criado. O convite seguiu por e-mail.» e volta à lista. Com palavra-passe, abre **Utilizador criado** com **E-mail** e **Palavra-passe provisória**: **Copiar** ou anote e entregue ao próprio — **esta palavra-passe não volta a ser mostrada** (se sair sem a guardar, terá de a repor na ficha) — e clique **Já anotei — concluir**. A pessoa entra como em [Primeiros passos](00-primeiros-passos.md).
+**Resultado:** com convite, «Utilizador criado. O convite seguiu por e-mail.» e volta à lista. Com palavra-passe, abre **Utilizador criado** com **E-mail** e **Palavra-passe provisória**: **Copiar** ou anote e entregue ao próprio — **esta palavra-passe não volta a ser mostrada** (se sair sem a guardar, terá de lhe [repor a palavra-passe](#como-repor-a-palavra-passe-de-um-utilizador) na ficha — e aí a pessoa recebe uma ligação por e-mail, não uma nova provisória) — e clique **Já anotei — concluir**. A pessoa entra como em [Primeiros passos](00-primeiros-passos.md).
 
 ### Como reenviar o convite a um utilizador
 
@@ -146,17 +146,18 @@ Se a pessoa convidada não recebeu o e-mail do convite (veja também o spam), re
 
 ### Como repor a palavra-passe de um utilizador
 
-Quem se esqueceu pode recuperá-la sozinho com **Esqueceu-se da palavra-passe?** no ecrã de entrada ([Primeiros passos](00-primeiros-passos.md#como-recuperar-a-palavra-passe)); a reposição pelo administrador não depende de e-mail.
+A reposição envia **ao próprio utilizador**, por e-mail, uma ligação para definir uma palavra-passe nova — a mesma mensagem que ele receberia com **Esqueceu-se da palavra-passe?** no ecrã de entrada ([Primeiros passos](00-primeiros-passos.md#como-recuperar-a-palavra-passe)). Quem repõe **não vê nem escolhe palavra-passe nenhuma**: assim ninguém fica a saber a palavra-passe de um colega nem pode entrar em nome dele.
 
-**Antes de começar:** `admin:gerir_utilizadores` (ADMIN, GESTOR).
+**Antes de começar:** `admin:gerir_utilizadores` (ADMIN, GESTOR) e ter, pelo menos, todas as permissões do utilizador (um GESTOR não repõe a palavra-passe de um ADMIN nem de um FINANCEIRO). O utilizador tem de estar **activo** e o endereço dele tem de receber e-mail. Não funciona em Modo de Leitura.
 
-1. Na ficha do utilizador, **Repor palavra-passe** › na janela **Repor a palavra-passe de …?**, **Repor palavra-passe**.
-2. Em **Palavra-passe reposta**, **Copiar** ou anote › **Já anotei**.
+1. Na ficha do utilizador, **Repor palavra-passe** › na janela **Repor a palavra-passe de …?**, **Enviar ligação**.
 
 <!-- captura: 11-plataforma-e-administracao/utilizador-detalhe.png | /core-tenancy/utilizadores >primeiro -->
 ![Ficha do utilizador](img/11-plataforma-e-administracao/utilizador-detalhe.png)
 
-**Resultado:** a antiga deixa de funcionar de imediato; a nova é provisória (troca obrigatória no próximo acesso) e não volta a ser mostrada. Repor não conclui um convite: quem foi criado por convite e não o concluiu vê ao entrar «O seu convite ainda não foi concluído…» e tem de usar a mensagem recebida — se ela não chegou, [reenvie o convite](#como-reenviar-o-convite-a-um-utilizador).
+**Resultado:** «Enviámos a … a ligação para definir uma nova palavra-passe.» O utilizador segue a ligação (válida durante 12 horas, como a mensagem indica), escolhe a palavra-passe nova e entra com ela em `/auth/login`. **Até lá, a palavra-passe actual continua a funcionar** — repor não bloqueia a conta; para cortar o acesso de imediato, [desactive o utilizador](#como-alterar-desactivar-ou-reactivar-um-utilizador). A reposição fica no Registo de Auditoria e conta para um limite de 20 reposições por hora na empresa, separado do dos convites.
+
+Repor não conclui um convite: quem foi criado por convite e não o concluiu vê ao entrar «O seu convite ainda não foi concluído…» e tem de usar a mensagem do convite — se ela não chegou, [reenvie o convite](#como-reenviar-o-convite-a-um-utilizador).
 
 ### Como alterar, desactivar ou reactivar um utilizador
 
@@ -413,7 +414,9 @@ Contas antigas podem ainda mostrar **Suspensa**, **Expirado** ou **Cancelada**; 
 | NUIT inválido (9 dígitos não repetidos) / Província inválida para Moçambique / Email inválido | Campos de **Dados da empresa** mal preenchidos. | Corrija o campo assinalado. |
 | Nome obrigatório / Email inválido | Campos por preencher ou mal escritos. | Corrija o campo assinalado. |
 | Demasiados convites enviados. Tente novamente dentro de N minutos. | Muitos utilizadores criados em pouco tempo. | Espere o tempo indicado. |
-| Demasiadas reposições seguidas. Tente novamente dentro de N minutos. | Muitas reposições seguidas. | Espere o tempo indicado. |
+| Demasiadas reposições seguidas. Tente novamente dentro de N minutos. | Mais de 20 reposições de palavra-passe na última hora, na empresa. | Espere o tempo indicado. |
+| Não foi possível enviar o e-mail de reposição. Tente novamente dentro de alguns minutos. | O e-mail com a ligação não saiu (serviço de e-mail indisponível, ou utilizador inactivo). | Confirme que o utilizador está activo e tente daí a pouco; se persistir, contacte o suporte GestPro. |
+| Não pode gerir um utilizador com permissões que não tem: … | O utilizador tem permissões que o seu perfil não tem (ao repor a palavra-passe, editar, desactivar ou reactivar). | Peça a um ADMIN. |
 | O navegador não deixou copiar. Anote a palavra-passe antes de sair. | O navegador bloqueou a cópia. | Anote à mão. |
 | Não pode desactivar o próprio utilizador | Tentou desactivar-se. | Peça a outro administrador. |
 | Não é possível desactivar o último administrador da empresa | É o único ADMIN activo. | Crie ou mantenha outro ADMIN primeiro. |

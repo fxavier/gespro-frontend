@@ -18,6 +18,7 @@ import { recordRequest } from '@/server/observability/metrics';
 import { recordHttpRequest } from '@/server/observability/prom-registry';
 import { exportLimiter, rateLimitedResponse } from '@/server/security/rate-limiter';
 import { normalizeRoute } from './route-utils';
+import { carregarAuth } from '@/lib/auth-tardio';
 import { MODULOS, moduloDaPermissao } from '@/lib/modulos';
 import { contextoModulos } from '@/server/modulos/estado';
 import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
@@ -154,7 +155,7 @@ export function withApi<Q = undefined, P = ParamsBrutos>(
       if (!opts?.public) {
         // Import tardio: uma rota `public` (crons, probes, webhooks) nunca carrega o
         // next-auth — nem precisa de sessão, nem o arrasta para fora do runtime Next.
-        const { auth } = await import('@/lib/auth');
+        const { auth } = await carregarAuth();
         const session = await auth();
         if (!session?.user) throw new UnauthorizedError();
         const { id: uid, tenantId: tid } = session.user;

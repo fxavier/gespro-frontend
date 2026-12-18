@@ -5,6 +5,7 @@ import { Prisma, type MetodoPagamentoTipo, type TipoSerieDocumento as TipoSerieP
 import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
+import { carregarAuth } from '@/lib/auth-tardio';
 import {
   FORMATO_NUMERO_SERIE,
   ROTULO_TIPO_SERIE,
@@ -897,8 +898,9 @@ export async function exigirEmailConfirmadoParaEmitir(): Promise<void> {
   // inteiro, e este ficheiro é importado por todo o lado onde se lê facturação
   // — inclusive por caminhos que nunca emitem nada. Assim o custo só existe
   // quando se emite. (Mesmo motivo por que a L4 importa o transporte de e-mail
-  // desta maneira em `keycloak.ts`.)
-  const { auth } = await import('@/lib/auth');
+  // desta maneira em `keycloak.ts`.) Por `carregarAuth` e não `await import`
+  // directo: N chamadas concorrentes partilham um só `import()` (#933).
+  const { auth } = await carregarAuth();
   const sessao = await auth();
   if (sessao?.user?.emailVerificado === true) return;
 
@@ -1688,6 +1690,23 @@ export async function emitirNotaCreditoEmTx(
     data: { lancamentoId: lancamentoNC.id },
   });
 
+  // #947 — a ficha do cliente (o da factura: a NC não tem cliente próprio) vê o crédito na emissão,
+  // PENDENTE até à liquidação ou ao cancelamento, que acrescentam entradas novas (append-only).
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+    tx,
+    {
+      clienteId: faturaOriginal.clienteId,
+      tipo: 'NOTA_CREDITO',
+      referencia: numero,
+      descricao: `Nota de crédito ${numero} — ${input.motivo} (factura ${faturaOriginal.numero})`,
+      valor: subtotal.plus(ivaTotal),
+      moeda: faturaOriginal.moeda,
+      dataTransacao: input.dataEmissao,
+      status: 'PENDENTE',
+    },
+    ctx,
+  );
+
   // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
   const emitida = (await tx.notaCredito.findFirst({
     where: { id: nc.id },
@@ -1747,7 +1766,7 @@ function diaMaputo(data: Date): number {
  */
 async function compensarNaFaturaOriginalEmTx(
   tx: Prisma.TransactionClient,
-  nc: { faturaOriginalId: string },
+  nc: { faturaOriginalId: string; numero: string },
   valor: Prisma.Decimal,
   data: Date,
   ctx: Ctx,
@@ -1786,6 +1805,22 @@ async function compensarNaFaturaOriginalEmTx(
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'Fatura', entidadeId: fatura.id, accao: 'UPDATE', operacao: 'COMPENSAR_NC', antes: fatura, depois: compensada },
+    ctx,
+  );
+  // #947 — o abate é uma entrada nova na referência da factura (a da emissão não se altera).
+  // NOTA_CREDITO, não PAGAMENTO: não entrou dinheiro, a factura foi saldada por crédito.
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+    tx,
+    {
+      clienteId: fatura.clienteId,
+      tipo: 'NOTA_CREDITO',
+      referencia: fatura.numero,
+      descricao: `Compensação pela nota de crédito ${nc.numero}`,
+      valor,
+      moeda: fatura.moeda,
+      dataTransacao: data,
+      status: 'CONCLUIDO',
+    },
     ctx,
   );
 }
@@ -1887,6 +1922,33 @@ async function liquidarNotaCreditoNucleoEmTx(
       lancamentoLiquidacaoId,
     },
   });
+  // #947 — a liquidação (qualquer das quatro entradas) conclui a NC na ficha do cliente: entrada
+  // nova, a PENDENTE da emissão não se altera. O cliente é o da factura original.
+  const faturaOriginal = await tx.fatura.findFirst({
+    where: { id: nc.faturaOriginalId, tenantId: ctx.tenantId },
+    select: { clienteId: true, numero: true },
+  });
+  if (!faturaOriginal) throw new NotFoundError('Factura original não encontrada');
+  const como =
+    plano.abate?.destino === 'ABATE_FATURA_ORIGINAL'
+      ? `compensada na factura ${faturaOriginal.numero}`
+      : plano.abate
+        ? 'compensada no documento da troca'
+        : 'devolvida';
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+    tx,
+    {
+      clienteId: faturaOriginal.clienteId,
+      tipo: 'NOTA_CREDITO',
+      referencia: nc.numero,
+      descricao: `Liquidação da nota de crédito ${nc.numero} — ${como}`,
+      valor: nc.total,
+      moeda: nc.moeda,
+      dataTransacao: plano.data,
+      status: 'CONCLUIDO',
+    },
+    ctx,
+  );
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nc, depois: liquidada },
@@ -2144,6 +2206,26 @@ export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx):
       // NC legada sem lançamento: nada a estornar, a coluna fica como está (null).
       data: { status: 'CANCELADA', motivoCancelamento: motivo, ...(lancamentoEstornoId ? { lancamentoEstornoId } : {}) },
     });
+    // #947 — como a ND (#936): entrada CANCELADO com a mesma referência; a PENDENTE da emissão fica.
+    const faturaOriginal = await tx.fatura.findFirst({
+      where: { id: nc.faturaOriginalId, tenantId: ctx.tenantId },
+      select: { clienteId: true },
+    });
+    if (!faturaOriginal) throw new NotFoundError('Factura original não encontrada');
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+      tx,
+      {
+        clienteId: faturaOriginal.clienteId,
+        tipo: 'NOTA_CREDITO',
+        referencia: nc.numero,
+        descricao: `Cancelamento da nota de crédito ${nc.numero} — ${motivo}`,
+        valor: nc.total,
+        moeda: nc.moeda,
+        dataTransacao: new Date(),
+        status: 'CANCELADO',
+      },
+      ctx,
+    );
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nc, depois: cancelada },
