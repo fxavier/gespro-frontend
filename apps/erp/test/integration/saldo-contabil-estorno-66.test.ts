@@ -16,10 +16,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { lancarManualConfirmado } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
-
-type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -29,7 +28,7 @@ const marco = (dia: number) => new Date(Date.UTC(2026, 2, dia, 10, 0, 0));
 const fimDia = (dia: number) => new Date(Date.UTC(2026, 2, dia, 21, 59, 59, 999));
 
 describe.skipIf(skip)('saldoContabilAte conta o par original+estorno como zero (#66)', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TS = Date.now();
   const TENANT_ID = `tenant-saldo-estorno-66-${TS}`;
   const USER_ID = `user-saldo-estorno-66-${TS}`;
@@ -81,7 +80,7 @@ describe.skipIf(skip)('saldoContabilAte conta o par original+estorno como zero (
     for (const c of [
       { codigo: '12-EST', nome: 'Depósitos à ordem', classe: 'CLASSE_1', natureza: 'DEVEDORA', tipo: 'ATIVO' },
       { codigo: '52-EST', nome: 'Capital', classe: 'CLASSE_5', natureza: 'CREDORA', tipo: 'CAPITAL_PROPRIO' },
-    ]) {
+    ] as const) {
       const conta = await db.contaPGC.create({
         data: { tenantId: TENANT_ID, ...c, nivel: c.codigo.length, aceitaLancamento: true, ativo: true },
       });
@@ -108,7 +107,7 @@ describe.skipIf(skip)('saldoContabilAte conta o par original+estorno como zero (
         { contaId: contas['52-EST'], tipo: 'CREDITO', valor: 300 },
       ],
     });
-    const original = await db.lancamento.findFirst({ where: { id: deposito.id, tenantId: TENANT_ID } });
+    const original = (await db.lancamento.findFirst({ where: { id: deposito.id, tenantId: TENANT_ID } }))!;
     expect(original.status, 'pré-condição: o original ficou ESTORNADO').toBe('ESTORNADO');
   });
 
