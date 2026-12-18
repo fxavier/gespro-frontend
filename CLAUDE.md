@@ -106,9 +106,10 @@ e, com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`, só o `07-sessao`. C
 de pais sem `page.tsx` — e esse 404 fica pendurado no browser (#594). As migalhas já não ligam a pais sem página
 (#695: `lib/migalhas.ts` consulta `lib/rotas-com-pagina.ts`, **gerado** — página nova ou apagada ⇒
 `node scripts/gerar-rotas-com-pagina.mjs` em `apps/erp`, senão o `migalhas-695.test.ts` falha). Usa `esperarPaginaPronta(page)`
-(`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI é **temporário**: o passo
-`scripts/e2e-flaky.mjs` lista os que só passaram à segunda no resumo do job e como `::warning::`, sem bloquear —
-um teste nessa lista é instável, não verde; corrige-o antes do follow-up do #763 que põe retries a 0.
+(`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI **não deixa passar
+nada** (#763): o passo `scripts/e2e-flaky.mjs` falha o job se algum teste só passou à segunda, com o erro da primeira
+tentativa no resumo. A causa habitual é agir antes de `esperarPaginaPronta`: clicar numa linha antes da hidratação
+perde o clique, e logo a seguir a um `goto` o mesmo campo/texto pode estar no DOM **duas vezes** (o modo estrito acusa).
 
 ```bash
 # Desempenho (ADR-0018) — cenários k6, planos de execução e a linha de base

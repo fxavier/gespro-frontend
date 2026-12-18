@@ -110,6 +110,8 @@ test.describe('issue #347 — «Nenhuma (conta raiz)» tira a mãe à conta', ()
     // O detalhe (recarregado do servidor) já não tem mãe.
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Hierarquia' })).toBeVisible({ timeout: 30_000 });
+    // Até ao fim da hidratação o texto pode estar no DOM duas vezes (SSR por revelar + cliente) (#763).
+    await esperarPaginaPronta(page);
     await expect(page.getByText('Nenhuma — é uma conta de raiz.')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole('link', { name: `${COD_MAE} — ${NOME_MAE}` })).toHaveCount(0);
   });
