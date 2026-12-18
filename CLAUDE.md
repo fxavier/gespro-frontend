@@ -106,9 +106,10 @@ e, com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`, só o `07-sessao`. C
 de pais sem `page.tsx` — e esse 404 fica pendurado no browser (#594). As migalhas já não ligam a pais sem página
 (#695: `lib/migalhas.ts` consulta `lib/rotas-com-pagina.ts`, **gerado** — página nova ou apagada ⇒
 `node scripts/gerar-rotas-com-pagina.mjs` em `apps/erp`, senão o `migalhas-695.test.ts` falha). Usa `esperarPaginaPronta(page)`
-(`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI é **temporário**: o passo
-`scripts/e2e-flaky.mjs` lista os que só passaram à segunda no resumo do job e como `::warning::`, sem bloquear —
-um teste nessa lista é instável, não verde; corrige-o antes do follow-up do #763 que põe retries a 0.
+(`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI **não deixa passar
+nada** (#763): o passo `scripts/e2e-flaky.mjs` falha o job se algum teste só passou à segunda, com o erro da primeira
+tentativa no resumo. A causa habitual é agir antes de `esperarPaginaPronta`: clicar numa linha antes da hidratação
+perde o clique, e logo a seguir a um `goto` o mesmo campo/texto pode estar no DOM **duas vezes** (o modo estrito acusa).
 
 ```bash
 # Desempenho (ADR-0018) — cenários k6, planos de execução e a linha de base
@@ -330,7 +331,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   documento novo sob o worker só pode ter componentes-função sem hooks e, como prop-função, o `render` de numeração
   de páginas que devolve texto. O worker é lançado por `process.getBuiltinModule` (um `new Worker` importado faz o
   Turbopack tentar empacotar o projecto inteiro e o `next build` falha) e entra no standalone por
-  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se. Paginação por N
+  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se.
+  Medido com `perf/k6/scenarios/pos-venda-com-pdf.js` (`perf/README.md`): um PDF de 3000 linhas ao lado do POS
+  não mexe no p95 (−6 %/+8 %); PDF atrás de PDF dobra-o, por contenção do anfitrião e não do event loop (um
+  processo à parte faz o mesmo) — com 1 vCPU por réplica o worker deixa de ter núcleo próprio. Paginação por N
   linhas fixas só bate com «Página x de N» se nenhuma célula partir linha (`maxLines: 1, textOverflow: 'ellipsis'`).
   A sessão (`auth()`) **não** traz nome nem email do utilizador: para «emitido por», lê o `User` pelo `ctx.userId`.
 - **Notificações** (`src/server/services/plataforma/notificacao.service.ts`, `src/server/email/*`) — padrão "persistir-depois-enviar": grava `Notificacao` (estado `PENDENTE`) dentro da tx, envia email como efeito colateral **fora** da tx; porta `EmailProvider` (smtp/noop).

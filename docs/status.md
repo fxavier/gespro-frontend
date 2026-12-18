@@ -27,6 +27,10 @@ reclama-o (adenda ao ADR-0031 §2-bis, proposta). O 5xx do provisionamento sai `
 a tentativa original se nenhum campo mudar. Runbook novo: [`runbooks/identidade-orfa-registo.md`](runbooks/identidade-orfa-registo.md). **Humano**: aceitar a
 adenda; smoke contra Turnstile real (a retoma não re-verifica o captcha).
 
+## 📜 ADR-0031 §2-quater e ADR-0013 §2 — identidade preexistente recusada (#582) — docs (2026-12-18)
+
+A regra da #549 (PR #578, #579) passa a estar nos ADRs: identidade Keycloak que o pedido não criou (`garantirUtilizador` → `criado: false`) é recusada com `EMAIL_JA_REGISTADO` sem lhe tocar, no registo público e no `criarUtilizador`; o `provisionarTenant` recebe o `keycloakSub` de quem o chama. O ADR-0013 deixa de chamar «inofensiva» à identidade órfã e regista que ela bloqueia o e-mail (#581, por fazer). Oráculo: `src/lib/__tests__/docs-identidade-preexistente-582.test.ts`. O estado dos dois ADRs não muda (acto humano, ADR-0023).
+
 ## 🧾 Regularização das vendas POS anteriores ao ADR-0041 (#335, #753) — script entregue (2026-12-18)
 
 `apps/erp/scripts/regularizar-vendas-pos.ts` (dry-run por omissão, `--aplicar` para escrever): cada venda POS `CONCLUIDA`/`FATURADA` sem `faturaId` ganha Factura-Recibo (ou Factura, se a crédito; sem cliente, ao Consumidor Final) e o lançamento D meio / C 711 / C 44331, com a data da venda, pela emissão do POS (`emitirDocumentoEmTx`). Período fechado / IVA apurado / data anterior ao último documento da série (#731) / documento, devolução ou lançamento já existentes ficam no relatório sem escrita (saída 2). Decisão em adenda ao ADR-0041 §9. **Por fazer**: correr `--aplicar` nos tenants (no `demo` local o dry-run lista 57 vendas, todas bloqueadas pelo #731 — a série FR já tem documentos de Outubro; são as excepções registadas). Continua por fazer também o `--aplicar` do #612 (abaixo).
