@@ -8,9 +8,9 @@
  * partir do código-fonte e de pull anónimo. Fixada por digest: o plano gratuito só publica
  * `latest`, e é o digest que impede uma reconstrução de mudar a imagem por baixo do teste.
  *
- * A MESMA referência está no `docker-compose.yml` (serviço `minio`, perfil `full`) — mudar as duas
- * em conjunto. A imagem corre como uid 65532 e não traz `/data` nem shell: os testes montam
- * `/data` em tmpfs (`withTmpFs`), que nasce gravável por qualquer utilizador.
+ * A MESMA referência está no `docker-compose.yml` (serviços `minio` e `minio-init`, perfil `full`)
+ * — mudar as duas em conjunto. Corre como uid 65532, com `/data` já gravável na imagem, e o mesmo
+ * entrypoint (`minio`): o `withCommand(['server', '/data'])` dos testes não muda.
  *
  * Um sítio só: os testes de S3 (#430, #575) importam daqui.
  */

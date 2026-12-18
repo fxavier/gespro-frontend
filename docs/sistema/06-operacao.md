@@ -94,7 +94,7 @@ docker compose --profile full up -d --build   # segredos por .env na raiz (ver .
 | `db` + `db-init` | `postgres:17-alpine` | :5432 | Bases `gespro` e `keycloak`; `archive_mode=on` (WAL arquivado) |
 | `keycloak` | `quay.io/keycloak/keycloak:26.7.0` | http://localhost:8081 | Realm `gespro` de `infra/keycloak/` |
 | `valkey` | `valkey/valkey:8-alpine` | — | Rate-limit partilhado |
-| `minio` + `minio-init` | `cgr.dev/chainguard/minio`, `cgr.dev/chainguard/minio-client:latest-dev` (fixados por digest, #662) | consola :9001 | Documentos (API S3) |
+| `minio` + `minio-init` | `cgr.dev/chainguard/minio` (os dois, fixada por digest, #662) | consola :9001 | Documentos (API S3) |
 | `otel-lgtm` | `grafana/otel-lgtm:0.31.0` | Grafana :3002, OTLP 4317/4318 | Logs, métricas, traces, alertas |
 | `mailpit` | `axllent/mailpit:v1.30.7` | http://localhost:8025 | SMTP de teste |
 | `cron` | `alpine:3.22` | — | Chama `/api/cron/*` com `CRON_SECRET` (`infra/local/cron/crontab`) |

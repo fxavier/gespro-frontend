@@ -250,19 +250,18 @@ services:
   # MinIO — fala a API S3 a sério (é o que torna a política de POST do ADR-0017
   # verificável). Bucket criado e versionado no arranque pelo one-shot minio-init.
   #
-  # Imagens (#662): o `minio/minio` e o `minio/mc` saíram do Docker Hub. Servidor e
-  # cliente vêm da Chainguard, fixados por digest (o plano gratuito só publica
-  # `latest`; o digest é que fixa). O servidor usa a MESMA referência que os
-  # testes de integração (apps/erp/test/integration/imagens.ts) — mudar as duas
-  # em conjunto. A imagem do servidor não tem shell nem curl: sem healthcheck; o
-  # minio-init espera pelo MinIO no seu próprio ciclo (`mc alias set`).
+  # Imagem (#662): o `minio/minio` e o `minio/mc` saíram do Docker Hub. Servidor e
+  # init usam a imagem da Chainguard, fixada por digest (o plano gratuito só
+  # publica `latest`; o digest é que fixa) — traz `minio`, `mc` e `bash`, mas não
+  # `curl`. É a MESMA referência dos testes de integração
+  # (apps/erp/test/integration/imagens.ts): mudar as duas em conjunto.
   # ----------------------------------------------------------------------------
   minio:
     image: cgr.dev/chainguard/minio@sha256:2ef0154c31a4a98c80a338a39776e8797c13068bcfd9313fa77b8de95584fae5
     container_name: gespro-minio
     profiles: [full]
-    # A imagem corre como uid 65532 e não traz /data: um volume novo nasce de
-    # root, e os volumes criados pela imagem antiga têm ficheiros de root.
+    # A imagem corre como uid 65532; os volumes criados pela imagem antiga
+    # (minio/minio) têm ficheiros de root, que esse uid não consegue escrever.
     user: "0:0"
     command: server /data --console-address ":9001"
     environment:
@@ -273,19 +272,30 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - gespro-minio-data:/data
+    healthcheck:
+      # Sem curl na imagem: o pedido HTTP vai pelo /dev/tcp do bash.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && read -r linha <&3 && [[ "$$linha" == *' 200 '* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     deploy:
       resources:
         limits:
           memory: 512m
 
   minio-init:
-    # Variante `-dev`: traz o `sh` (BusyBox) de que o init-buckets.sh precisa.
-    image: cgr.dev/chainguard/minio-client:latest-dev@sha256:acb695ee9a0f49cfbee81a6f8a30be20d324ed357e253a65070210db81b56940
+    # A mesma imagem do servidor: traz o `mc` e o `sh` de que o init-buckets.sh precisa.
+    image: cgr.dev/chainguard/minio@sha256:2ef0154c31a4a98c80a338a39776e8797c13068bcfd9313fa77b8de95584fae5
     container_name: gespro-minio-init
     profiles: [full]
     depends_on:
       minio:
-        condition: service_started
+        condition: service_healthy
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-gespro}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-gespro-minio-dev}
