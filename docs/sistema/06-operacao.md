@@ -258,4 +258,4 @@ Do ADR-0050 e do runbook, por esta ordem:
 6. Webhook de projecto, monitores, monitor externo + 5 heartbeats (D5); ensaio sintético do alerta (≤ 10 min).
 7. Ensaio de restauro cronometrado das duas bases para o mesmo instante.
 8. Parecer jurídico sobre residência dos dados na UE (D1, com o #55); fiscalidade da subscrição (ADR-0021); `Price` USD no Stripe e smoke em test-mode.
-9. Correr `apps/erp/scripts/regularizar-vendas-encomenda.ts --aplicar` nos tenants (#612).
+9. Correr `apps/erp/scripts/regularizar-vendas-encomenda.ts --aplicar` nos tenants (#612). Desde o #731, uma venda cuja data é anterior à da última factura (ou factura-recibo) da série desse ano sai `BLOQUEADA` com `DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE` — correr antes de emitir documentos novos nesse ano, ou decidir essas vendas à mão.

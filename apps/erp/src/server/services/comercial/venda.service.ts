@@ -353,7 +353,9 @@ export class VendaService implements IVendaService {
     const totais = calcularTotaisVendaPOS(input.itens);
     const { total } = totais;
     const itensTotais = input.itens.map((item, k) => ({ item, ...totais.linhas[k] }));
-    const dataVenda = input.dataVenda ?? new Date();
+    // #731 — a venda POS é sempre «agora», no relógio do servidor: a data do terminal (cliente)
+    // seria a do documento fiscal emitido na mesma tx, e podia recuar na série.
+    const dataVenda = input.origem === 'POS' ? new Date() : (input.dataVenda ?? new Date());
 
     // 1a. Venda POS: Σ pagamentos = total, ao cêntimo (ADR-0041 §4). Verificado antes da
     //     transacção para que esta regra fale primeiro — dentro dela, um crédito desalinhado

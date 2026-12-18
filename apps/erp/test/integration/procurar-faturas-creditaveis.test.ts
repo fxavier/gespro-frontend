@@ -344,8 +344,19 @@ describe.skipIf(skip)('procurarFaturasCreditaveis — saldo creditável (#86, #2
     }
   });
 
+  /**
+   * #731: a série não aceita uma factura de um dia (Maputo) anterior ao da última. Perto da
+   * meia-noite, «há 2 horas» seria ontem: a base não recua para antes do início do dia de hoje.
+   */
+  const noDiaDeHoje = (t: number) => {
+    const DIA = 86_400_000;
+    const DUAS_HORAS = 2 * 3_600_000; // Africa/Maputo = UTC+2, sem hora de Verão
+    const inicioHoje = Math.floor((Date.now() + DUAS_HORAS) / DIA) * DIA - DUAS_HORAS;
+    return Math.max(t, inicioHoje + 60_000);
+  };
+
   it('as 20 mais recentes, por dataEmissao desc', async () => {
-    const base = Date.now() - 60 * 60_000;
+    const base = noDiaDeHoje(Date.now() - 60 * 60_000);
     const emitidas: Array<{ id: string; numero: string }> = [];
     for (let i = 0; i < 21; i++) {
       emitidas.push(
@@ -359,7 +370,7 @@ describe.skipIf(skip)('procurarFaturasCreditaveis — saldo creditável (#86, #2
   }, 180_000);
 
   it('facturas totalmente creditadas não gastam lugares no top-20', async () => {
-    const base = Date.now() - 2 * 60 * 60_000;
+    const base = noDiaDeHoje(Date.now() - 2 * 60 * 60_000);
     // A mais antiga tem saldo; as 20 mais recentes ficam creditadas por inteiro.
     const antiga = await emitirFatura({ cliente: clienteLotes, quantidade: 1, dataEmissao: new Date(base) });
     for (let i = 1; i <= 20; i++) {
