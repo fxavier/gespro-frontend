@@ -48,7 +48,18 @@ vi.mock('@/server/provisioning/idempotencia', async () => {
     concluirChave: mocks.concluirChave,
     falharChave: mocks.falharChave,
     registarSubCriado: mocks.registarSubCriado,
-    esquecerSubCriado: mocks.esquecerSubCriado,
+    // #914: a decisão de apagar passou para `libertarSubCriado`, que tranca a
+    // chave numa transacção. O dublê reproduz o contrato — `false` se houver
+    // `User` a referenciar o `sub`, senão esquece-o na chave e devolve `true`
+    // — e a tranca prova-se em `test/integration/registo-orfa-corrida-914`.
+    libertarSubCriado: vi.fn(async (chave: string) => {
+      if (await mocks.userFindFirst()) return false;
+      await mocks.esquecerSubCriado(chave);
+      return true;
+    }),
+    reporSubCriado: vi.fn(),
+    exigirSubDaChaveNaTx: vi.fn(),
+    CODIGO_REGISTO_RETOMADO: real.CODIGO_REGISTO_RETOMADO,
   };
 });
 // `prismaBase` só é tocado pelo guarda-costas do apagamento (e nunca no
