@@ -78,9 +78,6 @@ describe.skipIf(skip)('#560 — limites do plano sob concorrência — DB eféme
     ({ runWithTenantContext: runCtx } = await import('@/server/db/tenant-extension'));
     ({ userAdminService: users } = await import('@/server/services/plataforma/user-admin.service'));
     ({ stockService: stock } = await import('@/server/services/inventario/stock.service'));
-    // O serviço importa `@/lib/auth` (dobrado) dinamicamente; cinco imports dinâmicos
-    // simultâneos do mesmo módulo dobrado dão ERR_MODULE_NOT_FOUND no Vitest. Aquece-se aqui.
-    await import('@/lib/auth');
     await db.$executeRawUnsafe(`
       CREATE OR REPLACE FUNCTION lp560_escrita_lenta() RETURNS trigger AS $$
       BEGIN
@@ -93,6 +90,11 @@ describe.skipIf(skip)('#560 — limites do plano sob concorrência — DB eféme
         `CREATE TRIGGER lp560_lenta BEFORE INSERT OR UPDATE ON "${tabela}" FOR EACH ROW EXECUTE FUNCTION lp560_escrita_lenta()`,
       );
     }
+    // Aquecimento: o primeiro convite carrega módulos tardios (o `import('@/lib/auth')` do
+    // serviço, dobrado). Cinco cargas simultâneas desse import no Vitest deixam quatro a ler o
+    // next-auth real (ERR_MODULE_NOT_FOUND em `next/server`) — um convite sequencial antes evita-o.
+    const aquecer = await novoTenant('aquecer');
+    await users.criarUtilizador(convite(aquecer), aquecer.ctx);
   });
 
   afterAll(async () => {
