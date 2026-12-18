@@ -119,9 +119,6 @@ describe.skipIf(skip)('Folha de pagamento — corridas (#555)', () => {
       },
     });
     await run(() => caixa.abrirSessao({ fundoInicial: 1000 }, ctx));
-    // Aquecimento: o primeiro lançamento cria o exercício e o período correntes. Sem ele,
-    // a ronda 1 de (a) corre também contra o `upsert` do exercício (P2002), que não é #555.
-    await folhaProcessada();
   }, 180_000);
 
   afterAll(async () => {
