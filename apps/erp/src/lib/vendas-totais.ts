@@ -43,9 +43,25 @@ const r2 = (d: Prisma.Decimal) => d.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF
  * Cotação (`LinhaDocumentoSchema`), cujo desconto é um valor e não uma percentagem.
  */
 export function arredondarLinha(base: Valor, taxaIva: Valor): LinhaTotaisVendaPOS {
-  const sub = r2(D(base));
+  // #897: a base nunca fica abaixo de zero. Só a linha POS toda descontada sobre um meio cêntimo
+  // (1,5 × 10,01 a 100%: 15,015 − 15,02) chega cá negativa, e o meio para cima dava −0,01.
+  const sub = r2(Prisma.Decimal.max(D(base), 0));
   const iva = r2(sub.mul(D(taxaIva)));
   return { subtotal: sub, ivaItem: iva, total: sub.plus(iva) };
+}
+
+/**
+ * Desconto em VALOR da linha do documento fiscal que reproduz uma linha da venda POS (#897): na
+ * factura o desconto não é percentagem, e `arredondarLinha(q·p − d, taxa)` — a regra do núcleo de
+ * emissão — tem de devolver o mesmo `subtotal` que o terminal calculou.
+ *
+ * d = q·p − subtotal, a 2 casas meio para cima, e nunca negativo: sem desconto, 1,5 × 10,01 =
+ * 15,015 arredonda para 15,02 e o resíduo −0,005 não é desconto (arredondá-lo dava −0,01 e o
+ * documento 15,03). Só a linha toda descontada pode passar q·p, e nunca além do cêntimo.
+ */
+export function descontoEmValor(quantidade: Valor, precoUnitario: Valor, subtotal: Valor): Prisma.Decimal {
+  const resto = D(quantidade).mul(D(precoUnitario)).minus(D(subtotal));
+  return resto.gt(0) ? r2(resto) : new Prisma.Decimal(0);
 }
 
 /**
