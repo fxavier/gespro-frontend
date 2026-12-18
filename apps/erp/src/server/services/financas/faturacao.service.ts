@@ -5,6 +5,7 @@ import { Prisma, type MetodoPagamentoTipo, type TipoSerieDocumento as TipoSerieP
 import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
+import { carregarAuth } from '@/lib/auth-tardio';
 import {
   FORMATO_NUMERO_SERIE,
   ROTULO_TIPO_SERIE,
@@ -892,8 +893,9 @@ export async function exigirEmailConfirmadoParaEmitir(): Promise<void> {
   // inteiro, e este ficheiro é importado por todo o lado onde se lê facturação
   // — inclusive por caminhos que nunca emitem nada. Assim o custo só existe
   // quando se emite. (Mesmo motivo por que a L4 importa o transporte de e-mail
-  // desta maneira em `keycloak.ts`.)
-  const { auth } = await import('@/lib/auth');
+  // desta maneira em `keycloak.ts`.) Por `carregarAuth` e não `await import`
+  // directo: N chamadas concorrentes partilham um só `import()` (#933).
+  const { auth } = await carregarAuth();
   const sessao = await auth();
   if (sessao?.user?.emailVerificado === true) return;
 
