@@ -20,6 +20,13 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## ✉️ Reenviar o convite (#583) — entregue (2026-12-18)
+
+«Reenviar convite» na ficha do utilizador (`userAdminService.reenviarConvite`): volta a disparar o e-mail de acções
+do Keycloak quando o do convite falhou. Só com `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir (lido no Keycloak por
+`obterIdentidade`), mesmas guardas do convite e o mesmo balde do limitador de convites; trilho `REENVIAR_CONVITE`.
+Adenda ao ADR-0013; oráculo `test/integration/reenviar-convite-583.test.ts`.
+
 ## 📜 ADR-0031 §2-quater e ADR-0013 §2 — identidade preexistente recusada (#582) — docs (2026-12-18)
 
 A regra da #549 (PR #578, #579) passa a estar nos ADRs: identidade Keycloak que o pedido não criou (`garantirUtilizador` → `criado: false`) é recusada com `EMAIL_JA_REGISTADO` sem lhe tocar, no registo público e no `criarUtilizador`; o `provisionarTenant` recebe o `keycloakSub` de quem o chama. O ADR-0013 deixa de chamar «inofensiva» à identidade órfã e regista que ela bloqueia o e-mail (#581, por fazer). Oráculo: `src/lib/__tests__/docs-identidade-preexistente-582.test.ts`. O estado dos dois ADRs não muda (acto humano, ADR-0023).
