@@ -277,6 +277,9 @@ O critério do #576 — `/api/ready` a 503 durante 5 minutos chega ao canal de s
   aqui, o Railway e a AWS são subprocessadores. **A pergunta vai ao mesmo parecer do #55**, que hoje
   trata do acesso de suporte (art. 64) e não da localização; tem de lhe ser acrescentada. Até lá, a
   escolha é um risco declarado, não uma conformidade verificada.
+  Os subprocessadores, o país de cada um e as transferências para os EUA (Stripe, Cloudflare,
+  sede do Railway) estão declarados em `docs/compliance/registo-de-tratamentos.md` e na página
+  pública `/subprocessadores` do site (#728); a pergunta do parecer cobre-os também.
 - **D2 — Consola do Keycloak** (§3): resolvido pelo #664 (proxy de borda `keycloak-borda`); prova em
   produção [HUMANO].
 - **D3 — Janela de PITR do Railway**: confirmar no plano contratado a retenção e a granularidade, e

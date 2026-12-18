@@ -28,6 +28,13 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## 🔑 Registo público — órfã de um 5xx reclamável pela retoma idempotente (#581) — entregue (2026-12-18)
+
+`ChaveIdempotencia.keycloakSubCriado` guarda o `sub` criado pelo pedido; a retoma da mesma chave com o mesmo corpo
+reclama-o (adenda ao ADR-0031 §2-bis, proposta). O 5xx do provisionamento sai `retomavel: true` e o `/registo` reenvia
+a tentativa original se nenhum campo mudar. Runbook novo: [`runbooks/identidade-orfa-registo.md`](runbooks/identidade-orfa-registo.md). **Humano**: aceitar a
+adenda; smoke contra Turnstile real (a retoma não re-verifica o captcha).
+
 ## ✉️ Reenviar o convite (#583) — entregue (2026-12-18)
 
 «Reenviar convite» na ficha do utilizador (`userAdminService.reenviarConvite`): volta a disparar o e-mail de acções

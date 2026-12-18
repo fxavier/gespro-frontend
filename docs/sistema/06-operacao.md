@@ -214,7 +214,9 @@ em baixo — não coberto»).
 | [alertas-producao](../runbooks/alertas-producao.md) | Alarmes CloudWatch + SNS do alvo AWS (arquivado; nunca exercido) |
 | [restauro-bd](../runbooks/restauro-bd.md) | Restaurar a base do ERP (local e PITR) |
 | [restauro-keycloak](../runbooks/restauro-keycloak.md) | Restaurar a identidade |
+| [identidade-orfa-registo](../runbooks/identidade-orfa-registo.md) | Registo falhado deixou identidade no Keycloak e o e-mail ficou bloqueado (#581) |
 | [purga-dados-pessoais](../runbooks/purga-dados-pessoais.md) | Pedido de eliminação do titular: o que a aplicação apaga, o que fica retido, purga sob Object Lock |
+| [eliminacao-tenant](../runbooks/eliminacao-tenant.md) | Pedido do cliente para eliminar a empresa inteira: pré-condições, simulação, `scripts/eliminar-tenant.ts`, ficheiros, o que fica retido |
 | [ensaio-restauro](../runbooks/ensaio-restauro.md) | Registo dos ensaios cronometrados |
 
 ## Infraestrutura como código

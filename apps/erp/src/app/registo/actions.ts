@@ -65,6 +65,8 @@ export type EstadoRegisto =
       /** `fieldErrors` do Zod do servidor, para o formulário os mostrar no campo. */
       fieldErrors?: Record<string, string[]>;
       traceId?: string;
+      /** A falha deixou uma identidade que a retoma com o mesmo corpo reclama (#581). */
+      retomavel?: boolean;
     }
   /**
    * O provisionamento concluiu e o `signIn` não. É o caso que o design §7
@@ -149,6 +151,7 @@ async function executar(
       mensagem: resultado.mensagem,
       code: resultado.code,
       ...(detalhes?.fieldErrors ? { fieldErrors: detalhes.fieldErrors } : {}),
+      ...(resultado.retomavel ? { retomavel: true } : {}),
       traceId,
     };
   }
