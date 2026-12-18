@@ -24,6 +24,17 @@ export function carregarManifesto(raw) {
   if (!tenant) {
     throw new Error(`Tenant índice ${idx} não existe no manifesto (tens ${m.tenantsSeed.length})`);
   }
+  // #694: um manifesto mais velho que o gerador leva um marcador em vez da
+  // senha (anterior à #240: «sem-palavra-passe-local (ADR-0013)»; tenant sem
+  // identidade no realm: «sem-identidade-no-keycloak (#240)»). Falhar aqui, com
+  // o remédio, em vez de um `CredentialsSignin` opaco no `setup()`.
+  if (!tenant.senha || /^sem-/.test(tenant.senha)) {
+    throw new Error(
+      `Manifesto sem senha utilizável para ${tenant.adminEmail} («${tenant.senha}», gerado em ${m.geradoEm}). ` +
+        'Regenera-o: `VOLUME_SO_MANIFESTO=1 pnpm db:seed:volume` (só o manifesto, a base já tem o volume) ' +
+        'e confirma que o utilizador está em infra/keycloak/perf-users.json e no realm local.',
+    );
+  }
   return { manifesto: m, tenant };
 }
 
