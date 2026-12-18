@@ -1,6 +1,6 @@
 /**
  * Nova vigência IRPS — Server Component.
- * D3: só tabela geral (numeroDependentes = 0).
+ * #710: tabela geral (coluna 0) + uma tabela por número de dependentes.
  * D4: pré-preenchido com os escalões da vigência em vigor.
  */
 
@@ -21,11 +21,12 @@ export default async function IRPSNovaPage() {
     PayrollService.listarEscaloesIRPS(ctx),
   );
 
-  // Vigentes (vigenciaFim IS NULL) — D4: pré-preenchimento
-  // D3: só numeroDependentes = 0
+  // Vigentes (vigenciaFim IS NULL) — D4: pré-preenchimento.
+  // #710: TODAS as colunas de dependentes — a vigência nova fecha-as todas, e
+  // pré-preencher só a coluna 0 apagaria em silêncio as tabelas por dependentes.
   const vigentes = todosEscaloes
-    .filter((e) => e.vigenciaFim === null && e.numeroDependentes === 0)
-    .sort((a, b) => a.ordem - b.ordem);
+    .filter((e) => e.vigenciaFim === null)
+    .sort((a, b) => a.numeroDependentes - b.numeroDependentes || a.ordem - b.ordem);
 
   // Serializa Decimal→string para passar SC→CC
   const escaloesIniciais: EscalaoInicial[] = vigentes.map((e) => ({
@@ -33,6 +34,7 @@ export default async function IRPSNovaPage() {
     limiteSuperior: e.limiteSuperior?.toString() ?? null,
     taxa: e.taxa.toString(),
     parcelaAbater: e.parcelaAbater.toString(),
+    numeroDependentes: e.numeroDependentes,
   }));
 
   // Mês/ano por omissão: dia civil em Maputo (evita `new Date()` no client)
@@ -44,7 +46,7 @@ export default async function IRPSNovaPage() {
     <div className="p-6 space-y-6">
       <PageHeader
         title="Nova vigência IRPS"
-        description="Tabela geral de escalões (sem dependentes)"
+        description="Tabela geral de escalões e, se a lei as fixar, tabelas por número de dependentes"
         breadcrumbs={[
           { label: 'RH', href: '/rh/colaboradores' },
           { label: 'Salários', href: '/rh/payroll' },

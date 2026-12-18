@@ -112,12 +112,17 @@ Cobertura do motor de cálculo: **100% stmts/lines/funcs, 95.5% branches** (≥9
    `min(n, m)`; com lacunas cai para a coluna abaixo, nunca acima. Sem coluna
    aplicável (nenhuma carregada, ou falta a 0 para quem tem 0 dependentes) a
    folha falha com `TABELA_IRPS_EM_FALTA`. Carregar as outras colunas é dado,
-   não código: nova vigência via `criarEscaloesIRPSAction` com `numeroDependentes`
-   por escalão (o ecrã `/rh/payroll/tabelas/irps/nova` ainda só escreve a
-   coluna 0). **[HUMANO] (#710): a tabela legal de retenção por dependentes está
-   por validar no Boletim da República** — o seed continua a carregar só a coluna
-   0, logo a retenção de quem tem dependentes é ainda a da tabela geral (a mais).
-   A fonte legal de cada coluna vai na `descricao` do escalão.
+   não código: o ecrã `/rh/payroll/tabelas/irps/nova` edita a vigência **por
+   colunas** («Adicionar tabela para n dependentes», que começa como cópia da
+   geral) e pré-preenche **todas** as colunas vigentes — pré-preencher só a 0
+   fazia uma actualização da tabela geral apagar em silêncio as dos dependentes.
+   O `CriarEscaloesIRPSSchema` valida cada coluna em separado (escalões 1..n
+   contíguos), exige a coluna 0 e, havendo colunas > 0, exige a fonte legal na
+   `descricao` (que a listagem mostra como «Fonte:»). **[HUMANO] (#710): a tabela
+   legal de retenção por dependentes está por validar no Boletim da República** —
+   o seed continua a carregar só a coluna 0, logo a retenção de quem tem
+   dependentes é ainda a da tabela geral (a mais), até alguém carregar as colunas
+   validadas por esse ecrã.
 2. **⚠ Reforma fiscal 2026**: os valores 2026 não foram fixados por não ser
    possível validar o Boletim da República a partir daqui. A tabela seedada é a
    do CIRPS em vigor pré-reforma, com aviso no seed. **Acção para o orquestrador:
