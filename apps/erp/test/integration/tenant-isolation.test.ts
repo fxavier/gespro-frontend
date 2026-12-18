@@ -45,7 +45,7 @@ const MODELOS_TENANT_APROVADOS = [
   'CentroCusto', 'CentroTrabalho', 'Checklist', 'Cliente', 'Colaborador', 'ComentarioTarefa',
   'Comissao', 'ComponenteBOM', 'CompromissoTesouraria', 'ComunicacaoProjeto', 'ConfiguracaoFiscal',
   'ConfiguracaoProjeto', 'ConfiguracaoWorkflow', 'ConsumoProducao', 'ContaBancaria',
-  'ContaMeioPagamentoPOS', 'ContaNaturezaNotaDebito', 'ContaPGC', 'ContaPagar', 'ContactoCliente',
+  'ContaMeioPagamentoPOS', 'ContaNaturezaNotaDebito', 'ContaPGC', 'ContaVendasCategoria', 'ContaPagar', 'ContactoCliente',
   'ContactoFornecedor', 'ContagemInventario', 'ContagemStock', 'ContratoServico',
   'CorrespondenciaBancaria', 'Cotacao', 'CotacaoComercial', 'CotacaoFornecedor', 'CriterioAvaliacao',
   'Departamento', 'Devolucao', 'Diario', 'DisponibilidadeMotorista', 'DocumentoAtivo',

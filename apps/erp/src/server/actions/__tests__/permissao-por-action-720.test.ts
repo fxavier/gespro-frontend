@@ -125,6 +125,8 @@ const APROVADO: Record<string, string> = {
   'contabilidade:definirContaMeioPagamentoPOS': 'financas:configurar',
   'contabilidade:definirContaNaturezaNotaDebitoAction': 'financas:configurar',
   'contabilidade:procurarContasNaturezaNotaDebitoAction': 'financas:configurar',
+  'contabilidade:definirContaVendasCategoriaAction': 'financas:configurar',
+  'contabilidade:procurarContasVendasAction': 'financas:configurar',
   'contabilidade:criarContaBancaria': 'financas:banca:contas:escrita',
   'contabilidade:atualizarContaBancaria': 'financas:banca:contas:escrita',
   'contabilidade:definirContaBancariaActiva': 'financas:banca:contas:escrita',
