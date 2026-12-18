@@ -1,11 +1,11 @@
 # Runbook — Notificação de incidentes de segurança (Lei n.º 13/2026)
 
-**Governa:** [ADR-0054](../decisions/ADR-0054-obrigacoes-regulatorias-fornecedor.md) §5–§6 · issue #56.
+**Governa:** [ADR-0055](../decisions/ADR-0055-obrigacoes-regulatorias-fornecedor.md) §5–§6 · issue #56.
 **Detecção:** [`deploy-railway.md`](./deploy-railway.md) §Alertas e os runbooks `alerta-*.md`.
 
 > **Prazos e destinatário são provisórios.** A Lei 13/2026 está em vigor desde 29/09/2026, mas a
 > regulamentação (forma, prazo, canal) não foi lida. Os prazos abaixo são **internos e prudenciais**.
-> Quando a regulamentação for publicada, este ficheiro e o ADR-0054 §6 mudam no mesmo PR.
+> Quando a regulamentação for publicada, este ficheiro e o ADR-0055 §6 mudam no mesmo PR.
 
 ## Responsável
 

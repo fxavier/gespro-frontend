@@ -10,7 +10,7 @@ o histórico).
 - **Ficheiro**: `ADR-<NNNN>-<slug>.md` (quatro dígitos, zero-padded). Os ADRs 0001–0004 usam o
   prefixo curto `<NNNN>-<slug>.md` por razões históricas; do 0006 em diante a convenção é
   `ADR-<NNNN>-<slug>.md`.
-- **Numeração**: sequencial e **única**. O próximo número livre é **0055**.
+- **Numeração**: sequencial e **única**. O próximo número livre é **0056**.
 - **Estado**: `Proposto` → `Aceite` → (`Substituído por ADR-XXXX` | `Descontinuado`).
 - **Citação**: use sempre o identificador canónico da coluna «ADR» deste índice. Para os três
   documentos que colidem no número 0005, o identificador canónico é `ADR-0005-a`, `-b` ou `-c`
@@ -68,7 +68,7 @@ o histórico).
 | [0049](./ADR-0049-catalogo-planos-administrador-plataforma.md) | **Catálogo de planos na base de dados e administrador de plataforma** | Proposto | emenda 0027 (fonte do catálogo); concretiza 0011 §5; 0009, 0029, 0032 |
 | [0051](./ADR-0051-modulos-por-tenant.md) | **Módulos por tenant: direito, ligação e estado efectivo** | Aceite | emenda 0049 §2 e 0027 §1; concretiza 0011; 0009, 0014, 0024, 0032, 0033, 0034, 0041 |
 | [0052](./ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) | **Modelo comercial: quatro planos, plano Custom e preços na plataforma** | Aceite | reabre 0049 §4 e 0051 §7; mantém 0009 (USD); 0021, 0027 |
-| [0054](./ADR-0054-obrigacoes-regulatorias-fornecedor.md) | **Obrigações regulatórias da GestPro como fornecedor: licenciamento (taxa de 1 %) e cibersegurança** | **Proposto — requer confirmação jurídica** | 0052, 0021; cruza 0019, 0050 |
+| [0055](./ADR-0055-obrigacoes-regulatorias-fornecedor.md) | **Obrigações regulatórias da GestPro como fornecedor: licenciamento (taxa de 1 %) e cibersegurança** | **Proposto — requer confirmação jurídica** | 0052, 0021; cruza 0019, 0050 |
 
 **Operação e capacidade**
 
@@ -249,3 +249,7 @@ em diante é estritamente única.
 O [ADR-0023](./ADR-0023-governacao-documentacao.md) formaliza esta decisão e acrescenta o teste
 automático que impede a repetição — a colisão aconteceu porque a numeração dependia de as pessoas
 consultarem este índice, e agora não depende.
+
+O **0055** foi, durante algumas horas, um segundo 0054 (PR #930, em paralelo com o #923) e foi
+renumerado enquanto ambos eram `Proposto` e recentes; desde então
+`apps/erp/src/lib/__tests__/docs-adr-numeracao-unica.test.ts` recusa dois ficheiros com o mesmo número.
