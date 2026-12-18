@@ -131,8 +131,20 @@ export interface RelatorioIntegridade {
 
 type ClienteLeitura = Pick<
   Prisma.TransactionClient,
-  'fatura' | 'notaCredito' | 'notaDebito' | 'serieDocumento'
+  'fatura' | 'notaCredito' | 'notaDebito' | 'serieDocumento' | '$queryRaw'
 >;
+
+/**
+ * #941 — documentos lidos de cada vez. Um `findMany` com `include` das linhas manda os ids dos
+ * documentos como parâmetros do `IN` das linhas; ler o tenant inteiro de uma vez passava o limite do
+ * Postgres (32 767) e o Prisma rebentava com P2029. Por lote, a memória fica limitada por tenant.
+ */
+export const TAMANHO_LOTE_VERIFICADOR = 500;
+
+export interface OpcoesVerificacao {
+  /** Documentos por leitura (omissão: `TAMANHO_LOTE_VERIFICADOR`). */
+  tamanhoLote?: number;
+}
 
 const SELECT_LINHA = {
   id: true,
@@ -148,7 +160,6 @@ const SELECT_LINHA = {
   motivoIsencao: true,
 } as const;
 const ORDEM_LINHAS = [{ ordemLinha: 'asc' as const }, { id: 'asc' as const }];
-const ORDEM_DOCS = [{ serieDocumentoId: 'asc' as const }, { numero: 'asc' as const }];
 
 interface DocumentoLido extends Omit<DocumentoParaHash, 'serieTipo'> {
   id: string;
@@ -187,32 +198,37 @@ function* ordensDasLinhas<L extends { ordemLinha: number }>(linhas: L[]): Genera
   for (const c of combinacoes.slice(1)) yield c;
 }
 
-function verificarSerie(
+/** Estado da cadeia de uma série, levado de um lote para o seguinte. */
+interface EstadoCadeia {
+  anterior: string | null;
+  cadeiaComecou: boolean;
+}
+
+function verificarLote(
   tipo: TabelaDocumentoFiscal,
   docs: DocumentoLido[],
   serieTipo: string,
+  estado: EstadoCadeia,
   relatorio: RelatorioIntegridade,
 ): void {
-  let anterior: string | null = null;
-  let cadeiaComecou = false;
   for (const doc of docs) {
     if (doc.hashValidacao == null) {
-      if (cadeiaComecou) relatorio.divergencias.push({ tipo, id: doc.id, numero: doc.numero, motivo: 'HASH_EM_FALTA' });
+      if (estado.cadeiaComecou) relatorio.divergencias.push({ tipo, id: doc.id, numero: doc.numero, motivo: 'HASH_EM_FALTA' });
       else relatorio.semHash++;
-      anterior = null;
+      estado.anterior = null;
       continue;
     }
-    cadeiaComecou = true;
+    estado.cadeiaComecou = true;
     relatorio.documentosVerificados++;
     let bate = false;
     for (const linhas of ordensDasLinhas(doc.linhas)) {
-      if (hashDocumento({ ...doc, linhas, serieTipo }, doc.nuitEmitente ?? '', anterior) === doc.hashValidacao) {
+      if (hashDocumento({ ...doc, linhas, serieTipo }, doc.nuitEmitente ?? '', estado.anterior) === doc.hashValidacao) {
         bate = true;
         break;
       }
     }
     if (!bate) relatorio.divergencias.push({ tipo, id: doc.id, numero: doc.numero, motivo: 'HASH_DIVERGENTE' });
-    anterior = doc.hashValidacao;
+    estado.anterior = doc.hashValidacao;
   }
 }
 
@@ -226,82 +242,102 @@ export function compararNumeroNaSerie(a: string, b: string): number {
   return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
 }
 
-function porSerie(docs: DocumentoLido[]): Map<string, DocumentoLido[]> {
-  const m = new Map<string, DocumentoLido[]>();
-  for (const d of docs) {
-    const lista = m.get(d.serieDocumentoId) ?? [];
-    lista.push(d);
-    m.set(d.serieDocumentoId, lista);
+/** Lê os documentos com os ids dados (um lote), já no formato do hash. */
+const CARREGAR: Record<TabelaDocumentoFiscal, (db: ClienteLeitura, ids: string[]) => Promise<DocumentoLido[]>> = {
+  Fatura: async (db, ids) =>
+    (
+      await db.fatura.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
+          subtotal: true, ivaTotal: true, total: true, nuitCliente: true, nuitEmitente: true, hashValidacao: true,
+          linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
+        },
+      })
+    ).map((f) => ({ ...f, nuitAdquirente: f.nuitCliente })),
+  NotaCredito: async (db, ids) =>
+    (
+      await db.notaCredito.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
+          subtotal: true, ivaTotal: true, total: true, motivo: true, nuitEmitente: true, hashValidacao: true,
+          faturaOriginal: { select: { numero: true, nuitCliente: true } },
+          linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
+        },
+      })
+    ).map((nc) => ({
+      ...nc,
+      nuitAdquirente: nc.faturaOriginal.nuitCliente,
+      extras: [nc.faturaOriginal.numero, nc.motivo],
+    })),
+  NotaDebito: async (db, ids) =>
+    (
+      await db.notaDebito.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
+          subtotal: true, ivaTotal: true, total: true, motivo: true, nuitCliente: true, nuitEmitente: true, hashValidacao: true,
+          faturaReferencia: { select: { numero: true } },
+          linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
+        },
+      })
+    ).map((nd) => ({
+      ...nd,
+      nuitAdquirente: nd.nuitCliente,
+      extras: [nd.faturaReferencia?.numero ?? '', nd.motivo],
+    })),
+};
+
+/**
+ * Percorre os documentos de uma série pela ordem do número inteiro (`length(numero), numero` — a
+ * mesma da emissão e do `selarDocumentoEmTx`), um lote de cada vez, com cursor no último número lido.
+ * O número é único no tenant (`@@unique([tenantId, numero])`), logo o cursor não salta nem repete.
+ */
+async function* lotesDaSerie(
+  db: ClienteLeitura,
+  tabela: TabelaDocumentoFiscal,
+  tenantId: string,
+  serieId: string,
+  tamanhoLote: number,
+): AsyncGenerator<DocumentoLido[]> {
+  let ultimo: string | null = null;
+  for (;;) {
+    const depois: Prisma.Sql = ultimo == null ? Prisma.empty : Prisma.sql`AND (length(numero), numero) > (length(${ultimo}), ${ultimo})`;
+    const pagina: Array<{ id: string; numero: string }> = await db.$queryRaw<Array<{ id: string; numero: string }>>`
+      SELECT id, numero FROM ${SQL_TABELA[tabela]}
+       WHERE "tenantId" = ${tenantId} AND "serieDocumentoId" = ${serieId} ${depois}
+       ORDER BY length(numero), numero
+       LIMIT ${tamanhoLote}`;
+    if (pagina.length === 0) return;
+    const porId = new Map((await CARREGAR[tabela](db, pagina.map((p) => p.id))).map((d) => [d.id, d]));
+    yield pagina.map((p) => porId.get(p.id)).filter((d): d is DocumentoLido => d != null);
+    if (pagina.length < tamanhoLote) return;
+    ultimo = pagina[pagina.length - 1]!.numero;
   }
-  for (const lista of m.values()) lista.sort((x, y) => compararNumeroNaSerie(x.numero, y.numero));
-  return m;
 }
 
 /**
  * Recalcula as cadeias de hash de FT, FR, NC e ND de um tenant (#571). Só lê.
  * `db` permite correr dentro de uma transacção (testes, ou quem quer uma leitura consistente).
+ * Lê série a série e por lotes (#941): a memória e os parâmetros de cada consulta ficam limitados
+ * pelo lote, seja qual for o volume do tenant.
  */
 export async function verificarIntegridadeFiscal(
   tenantId: string,
   db: ClienteLeitura = prismaBase,
+  { tamanhoLote = TAMANHO_LOTE_VERIFICADOR }: OpcoesVerificacao = {},
 ): Promise<RelatorioIntegridade> {
-  const [series, faturas, notasCredito, notasDebito] = await Promise.all([
-    db.serieDocumento.findMany({ where: { tenantId }, select: { id: true, tipo: true } }),
-    db.fatura.findMany({
-      where: { tenantId },
-      orderBy: ORDEM_DOCS,
-      select: {
-        id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
-        subtotal: true, ivaTotal: true, total: true, nuitCliente: true, nuitEmitente: true, hashValidacao: true,
-        linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
-      },
-    }),
-    db.notaCredito.findMany({
-      where: { tenantId },
-      orderBy: ORDEM_DOCS,
-      select: {
-        id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
-        subtotal: true, ivaTotal: true, total: true, motivo: true, nuitEmitente: true, hashValidacao: true,
-        faturaOriginal: { select: { numero: true, nuitCliente: true } },
-        linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
-      },
-    }),
-    db.notaDebito.findMany({
-      where: { tenantId },
-      orderBy: ORDEM_DOCS,
-      select: {
-        id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
-        subtotal: true, ivaTotal: true, total: true, motivo: true, nuitCliente: true, nuitEmitente: true, hashValidacao: true,
-        faturaReferencia: { select: { numero: true } },
-        linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
-      },
-    }),
-  ]);
-  const tipoDaSerie = new Map(series.map((s) => [s.id, s.tipo as string]));
+  if (!Number.isInteger(tamanhoLote) || tamanhoLote < 1) throw new Error(`tamanhoLote inválido: ${tamanhoLote}`);
+  const series = await db.serieDocumento.findMany({ where: { tenantId }, select: { id: true, tipo: true }, orderBy: { id: 'asc' } });
   const relatorio: RelatorioIntegridade = { documentosVerificados: 0, semHash: 0, divergencias: [] };
-
-  const lidos: Array<[TabelaDocumentoFiscal, DocumentoLido[]]> = [
-    ['Fatura', faturas.map((f) => ({ ...f, nuitAdquirente: f.nuitCliente }))],
-    [
-      'NotaCredito',
-      notasCredito.map((nc) => ({
-        ...nc,
-        nuitAdquirente: nc.faturaOriginal.nuitCliente,
-        extras: [nc.faturaOriginal.numero, nc.motivo],
-      })),
-    ],
-    [
-      'NotaDebito',
-      notasDebito.map((nd) => ({
-        ...nd,
-        nuitAdquirente: nd.nuitCliente,
-        extras: [nd.faturaReferencia?.numero ?? '', nd.motivo],
-      })),
-    ],
-  ];
-  for (const [tipo, docs] of lidos) {
-    for (const [serieId, daSerie] of porSerie(docs)) {
-      verificarSerie(tipo, daSerie, tipoDaSerie.get(serieId) ?? '', relatorio);
+  const tabelas: TabelaDocumentoFiscal[] = ['Fatura', 'NotaCredito', 'NotaDebito'];
+  for (const tabela of tabelas) {
+    for (const serie of series) {
+      const estado: EstadoCadeia = { anterior: null, cadeiaComecou: false };
+      for await (const lote of lotesDaSerie(db, tabela, tenantId, serie.id, tamanhoLote)) {
+        verificarLote(tabela, lote, serie.tipo as string, estado, relatorio);
+      }
     }
   }
   return relatorio;
