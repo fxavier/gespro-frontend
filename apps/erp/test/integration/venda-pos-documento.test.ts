@@ -410,6 +410,17 @@ describe.skipIf(skip)('Venda POS paga → Factura-Recibo + lançamento atómicos
     expect(await contagens()).toEqual(antes);
   });
 
+  it('#731 — o POS ignora a dataVenda do cliente: venda e Factura-Recibo levam a hora do servidor', async () => {
+    const antes = Date.now();
+    const venda = await vender(itensMil(), [{ tipo: 'CARTAO', valor: 1160 }], { dataVenda: '2026-01-05T10:00:00Z' });
+    const depois = Date.now();
+    const fatura = await db.fatura.findFirst({ where: { id: venda.faturaId, tenantId: TENANT } });
+    for (const [nome, data] of [['Venda.dataVenda', venda.dataVenda], ['Fatura.dataEmissao', fatura.dataEmissao]] as const) {
+      expect(data.getTime(), `${nome} veio do cliente (${data.toISOString()})`).toBeGreaterThanOrEqual(antes - 1000);
+      expect(data.getTime(), nome).toBeLessThanOrEqual(depois + 1000);
+    }
+  });
+
   it('nenhuma venda POS do tenant fica sem documento, e nenhuma factura fica sem lançamento', async () => {
     expect(await db.venda.count({ where: { tenantId: TENANT, origem: 'POS', faturaId: null } })).toBe(0);
     expect(await db.fatura.count({ where: { tenantId: TENANT, lancamentoId: null } })).toBe(0);
