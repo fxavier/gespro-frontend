@@ -20,6 +20,7 @@ const ROTAS = [
   { caminho: "/recursos", nome: "Recursos" },
   { caminho: "/termos", nome: "Termos" },
   { caminho: "/privacidade", nome: "Privacidade" },
+  { caminho: "/subprocessadores", nome: "Subprocessadores" },
   { caminho: "/rota-que-nao-existe", nome: "404" },
 ];
 
