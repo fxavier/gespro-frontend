@@ -28,6 +28,10 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## 🔒 CSP aplicada sem páginas estáticas — ADR-0053 e verificação pós-build (#61) — (2026-12-18)
+
+O defeito do #61 (com `CSP_ENFORCE=true` o login prerendered saía sem nonce e não hidratava; o `next-themes` também) foi corrigido no #739: o layout raiz lê `headers()` e todas as páginas passam a dinâmicas. O #61 fecha o que faltava: a escolha do mecanismo e o custo ficam no [ADR-0053](decisions/ADR-0053-csp-nonce-sem-paginas-estaticas.md) (Proposto), e o job `build` do CI corre `scripts/verificar-rotas-estaticas-61.mjs` sobre o `prerender-manifest.json` — uma página nova prerendered (`force-static`, `revalidate`, `generateStaticParams`) falha o merge. Única excepção: `/_global-error` do Next. Oráculo: `src/lib/__tests__/rotas-estaticas-csp-61.test.ts`.
+
 ## 🔑 Registo público — órfã de um 5xx reclamável pela retoma idempotente (#581) — entregue (2026-12-18)
 
 `ChaveIdempotencia.keycloakSubCriado` guarda o `sub` criado pelo pedido; a retoma da mesma chave com o mesmo corpo
@@ -41,6 +45,7 @@ adenda; smoke contra Turnstile real (a retoma não re-verifica o captcha).
 do Keycloak quando o do convite falhou. Só com `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir (lido no Keycloak por
 `obterIdentidade`), mesmas guardas do convite e o mesmo balde do limitador de convites; trilho `REENVIAR_CONVITE`.
 Adenda ao ADR-0013; oráculo `test/integration/reenviar-convite-583.test.ts`.
+
 
 ## 📜 ADR-0031 §2-quater e ADR-0013 §2 — identidade preexistente recusada (#582) — docs (2026-12-18)
 
