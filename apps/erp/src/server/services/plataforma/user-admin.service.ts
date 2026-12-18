@@ -14,7 +14,7 @@ import { gerarPalavraPasseInicial } from '@/server/auth/palavra-passe';
 import { NotFoundError, BusinessRuleError } from '@/lib/errors';
 import { inviteLimiter } from '@/server/security/rate-limiter';
 import { paginate } from '@/server/db/paginate';
-import { CONTAR_ACTIVOS, exigirLugarNoPlano } from '@/server/billing/limites-plano';
+import { CONTAR_ACTIVOS, exigirLugarNoPlano, exigirLugarNoPlanoEmTx } from '@/server/billing/limites-plano';
 import type { Ctx } from '@/server/services/types';
 import type {
   CreateUserInput,
@@ -153,6 +153,10 @@ function retratoPapel(r: PrismaRoleWithPerms) {
  * Limite do plano (ADR-0027 §2–§3, #98): criar ou reactivar um `User` conta os
  * activos do tenant e recusa no limite. Corre ANTES do Keycloak — recusado,
  * nada é escrito em lado nenhum.
+ *
+ * É só a pré-verificação (#560): sem tranca, N pedidos simultâneos passam-na todos. A decisão
+ * que vale repete-se com `exigirLugarNoPlanoEmTx` dentro da `$transaction` que escreve o
+ * `User`, depois do Keycloak; recusada aí, o lado Keycloak é compensado.
  */
 function exigirLugarDeUtilizador(tenantId: string): Promise<void> {
   return exigirLugarNoPlano(prismaBase, tenantId, 'utilizadores', () =>
@@ -508,6 +512,9 @@ export const userAdminService: IUserAdminService = {
 
       // 2. Postgres numa transacção.
       userId = await prismaBase.$transaction(async (tx) => {
+        // #560: tranca e recontagem na tx que cria — a pré-verificação lá em cima não chega
+        // contra pedidos simultâneos. Recusado aqui, o `catch` abaixo apaga a identidade.
+        if (input.ativo ?? true) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'utilizadores');
         const u = await tx.user.create({
           data: {
             tenantId: ctx.tenantId,
@@ -625,6 +632,7 @@ export const userAdminService: IUserAdminService = {
     // primeiro. Na desactivação qualquer ordem é segura (falhe o lado que
     // falhar, o acesso fica fechado); na reactivação a ordem Keycloak-primeiro
     // evita um User local activo cuja identidade continua desligada.
+    const reactivar = input.ativo === true && !actual.ativo;
     if (input.ativo !== undefined && input.ativo !== actual.ativo) {
       // Reactivar é dar entrada nova no produto e conta como criar (ADR-0031).
       // Desactivar NÃO é travado: um estado de onde o cliente não pode sair é
@@ -648,22 +656,40 @@ export const userAdminService: IUserAdminService = {
             ? 'REACTIVAR'
             : 'DESACTIVAR'
           : 'ACTUALIZAR';
-      await prismaBase.$transaction(async (tx) => {
-        // update por id: o findUser acima já validou o tenant (regra CLAUDE.md).
-        const u = await tx.user.update({ where: { id: userId }, data });
-        await registarAuditoriaEmTx(
-          tx,
-          {
-            entidade: 'User',
-            entidadeId: userId,
-            accao: 'UPDATE',
-            operacao,
-            antes: retratoUtilizador(actual),
-            depois: { ...retratoUtilizador(actual), nome: u.nome, ativo: u.ativo },
-          },
-          ctx,
-        );
-      });
+      try {
+        await prismaBase.$transaction(async (tx) => {
+          // #560: a pré-verificação acima não chega contra reactivações/convites simultâneos.
+          if (reactivar) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'utilizadores');
+          // update por id: o findUser acima já validou o tenant (regra CLAUDE.md).
+          const u = await tx.user.update({ where: { id: userId }, data });
+          await registarAuditoriaEmTx(
+            tx,
+            {
+              entidade: 'User',
+              entidadeId: userId,
+              accao: 'UPDATE',
+              operacao,
+              antes: retratoUtilizador(actual),
+              depois: { ...retratoUtilizador(actual), nome: u.nome, ativo: u.ativo },
+            },
+            ctx,
+          );
+        });
+      } catch (erro) {
+        // #560: a identidade já foi ligada no Keycloak e o `User` local ficou inactivo —
+        // volta a desligá-la, para os dois lados não divergirem.
+        if (reactivar) {
+          try {
+            await definirActivo(actual.keycloakSub, false);
+          } catch (e) {
+            logger.error(
+              { err: (e as Error)?.message, keycloakSub: actual.keycloakSub },
+              '[utilizadores] identidade reactivada no Keycloak por desligar',
+            );
+          }
+        }
+        throw erro;
+      }
     }
     return mapUser(await findUser(userId, ctx));
   },

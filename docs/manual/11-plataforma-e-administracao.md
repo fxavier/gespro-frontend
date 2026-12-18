@@ -244,7 +244,7 @@ Módulos incluídos em cada plano (o **Núcleo** — contabilidade geral, IVA, c
 
 Ao mudar para um plano com menos módulos, os módulos que já usou passam a **Leitura** (vê e exporta, não grava) e nada se apaga; o ecrã **Subscrição** mostra-o em cada plano antes de mudar.
 
-Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém) são verificados: com o limite atingido, o GestPro recusa criar ou reactivar um utilizador e criar ou activar um armazém («O plano … permite até … e esse limite já foi atingido. …»). Contam só os activos; no Período de Teste valem os limites do plano escolhido; valem os limites que o plano tem **hoje**, também para subscrições existentes. Desactivar e mudar para um plano mais pequeno nunca são travados. A subscrição é cobrada em USD pelo Stripe e **não** é registada na contabilidade da sua empresa.
+Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém) são verificados: com o limite atingido, o GestPro recusa criar ou reactivar um utilizador e criar ou activar um armazém («O plano … permite até … e esse limite já foi atingido. …»). Contam só os activos; no Período de Teste valem os limites do plano escolhido; valem os limites que o plano tem **hoje**, também para subscrições existentes. Desactivar e mudar para um plano mais pequeno nunca são travados. Pedidos feitos ao mesmo tempo (por exemplo, dois administradores a convidar em simultâneo com um só lugar livre) não ultrapassam o limite: passa um e os outros recebem a mesma recusa. A subscrição é cobrada em USD pelo Stripe e **não** é registada na contabilidade da sua empresa.
 
 ### Como subscrever um plano (ou mudar de ciclo)
 

@@ -6,7 +6,7 @@ import { prisma, prismaBase } from '@/server/db/client';
 import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
-import { CONTAR_ACTIVOS, exigirLugarNoPlano } from '@/server/billing/limites-plano';
+import { exigirLugarNoPlanoEmTx } from '@/server/billing/limites-plano';
 import type {
   BaixaStockInput,
   EntradaStockInput,
@@ -100,29 +100,33 @@ export async function obterLocalizacao(id: string, ctx: Ctx): Promise<Localizaca
 /**
  * Limite do plano (ADR-0027 §2–§3, #98): passar a existir mais um ARMAZEM activo
  * conta os activos do tenant e recusa no limite. Desactivar nunca passa por aqui.
+ * A contagem e a escrita vão na MESMA tx, depois da tranca do limite (#560): sem isso,
+ * N pedidos simultâneos liam a mesma contagem e criavam todos.
  */
-function exigirLugarDeArmazem(ctx: Ctx): Promise<void> {
-  return exigirLugarNoPlano(prisma, ctx.tenantId, 'armazens', () =>
-    CONTAR_ACTIVOS.armazens(ctx.tenantId),
-  );
-}
-
 export async function criarLocalizacao(data: LocalizacaoCreate, ctx: Ctx): Promise<LocalizacaoDto> {
-  if (data.tipo === 'ARMAZEM' && (data.ativa ?? true)) await exigirLugarDeArmazem(ctx);
-  const l = await prisma.localizacao.create({
-    data: { ...data, tenantId: ctx.tenantId, tipo: data.tipo as never },
-    select: LOC_SELECT,
+  const ocupaLugar = data.tipo === 'ARMAZEM' && (data.ativa ?? true);
+  return prisma.$transaction(async (_tx) => {
+    const tx = _tx as unknown as TxClient;
+    if (ocupaLugar) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'armazens');
+    const l = await tx.localizacao.create({
+      data: { ...data, tenantId: ctx.tenantId, tipo: data.tipo as never },
+      select: LOC_SELECT,
+    });
+    return mapLoc(l);
   });
-  return mapLoc(l);
 }
 
 export async function actualizarLocalizacao(id: string, data: LocalizacaoUpdate, ctx: Ctx): Promise<LocalizacaoDto> {
   const actual = await obterLocalizacao(id, ctx);
   const eraArmazemActivo = actual.tipo === 'ARMAZEM' && actual.ativa;
   const seraArmazemActivo = (data.tipo ?? actual.tipo) === 'ARMAZEM' && (data.ativa ?? actual.ativa);
-  if (seraArmazemActivo && !eraArmazemActivo) await exigirLugarDeArmazem(ctx);
-  const l = await prisma.localizacao.update({ where: { id }, data: { ...data, ...(data.tipo ? { tipo: data.tipo as never } : {}) }, select: LOC_SELECT });
-  return mapLoc(l);
+  return prisma.$transaction(async (_tx) => {
+    const tx = _tx as unknown as TxClient;
+    if (seraArmazemActivo && !eraArmazemActivo) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'armazens');
+    // update por id: o `obterLocalizacao` acima já validou o tenant (regra CLAUDE.md).
+    const l = await tx.localizacao.update({ where: { id }, data: { ...data, ...(data.tipo ? { tipo: data.tipo as never } : {}) }, select: LOC_SELECT });
+    return mapLoc(l);
+  });
 }
 
 export async function desactivarLocalizacao(id: string, ctx: Ctx): Promise<void> {

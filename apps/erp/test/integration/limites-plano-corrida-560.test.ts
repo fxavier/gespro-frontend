@@ -192,9 +192,12 @@ describe.skipIf(skip)('#560 — limites do plano sob concorrência — DB eféme
   async function emParalelo(chamadas: Array<() => Promise<unknown>>) {
     const r = await Promise.allSettled(chamadas.map((f) => f()));
     const ok = r.filter((x) => x.status === 'fulfilled').length;
-    const codigos = r
-      .filter((x): x is PromiseRejectedResult => x.status === 'rejected')
-      .map((x) => (x.reason as { code?: string })?.code ?? String(x.reason));
+    const recusas = r.filter((x): x is PromiseRejectedResult => x.status === 'rejected').map((x) => x.reason);
+    // Uma recusa que não é a do limite é um defeito do teste ou do ambiente: mostra-a inteira.
+    for (const e of recusas) {
+      if (!String((e as { code?: string })?.code).startsWith('LIMITE_PLANO_')) console.error('[#560] recusa inesperada', e);
+    }
+    const codigos = recusas.map((e) => (e as { code?: string })?.code ?? String(e));
     return { ok, codigos };
   }
 

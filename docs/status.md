@@ -20,6 +20,10 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## 🔒 Limites do plano sob concorrência (#560) — entregue (2026-12-18)
+
+Os limites de utilizadores e armazéns (ADR-0027, #98) contavam fora de qualquer transacção: 5 pedidos simultâneos com 1 lugar livre criavam 5. Agora a contagem que decide corre na tx da escrita, depois de `pg_advisory_xact_lock` por tenant e recurso (`exigirLugarNoPlanoEmTx`); nos utilizadores, a recusa dentro da tx compensa o Keycloak (identidade criada apagada, reactivada desligada). ADR-0027 ganha o §3-bis (a corrida deixa de ser aceite). Oráculo: `test/integration/limites-plano-corrida-560.test.ts`.
+
 ## 📜 ADR-0031 §2-quater e ADR-0013 §2 — identidade preexistente recusada (#582) — docs (2026-12-18)
 
 A regra da #549 (PR #578, #579) passa a estar nos ADRs: identidade Keycloak que o pedido não criou (`garantirUtilizador` → `criado: false`) é recusada com `EMAIL_JA_REGISTADO` sem lhe tocar, no registo público e no `criarUtilizador`; o `provisionarTenant` recebe o `keycloakSub` de quem o chama. O ADR-0013 deixa de chamar «inofensiva» à identidade órfã e regista que ela bloqueia o e-mail (#581, por fazer). Oráculo: `src/lib/__tests__/docs-identidade-preexistente-582.test.ts`. O estado dos dois ADRs não muda (acto humano, ADR-0023).
