@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   runWithRequestContext: vi.fn(),
   revalidatePath: vi.fn(),
   updateTag: vi.fn(),
+  executeRaw: vi.fn(), // #589: advisory por tenant+ano na criação do exercício
 }));
 
 vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
@@ -91,6 +92,7 @@ beforeEach(() => {
       periodoContabil: { findFirst: mocks.periodoContabilFindFirst, upsert: mocks.periodoContabilUpsert },
       exercicioContabil: { upsert: mocks.exercicioContabilUpsert, findFirst: mocks.exercicioContabilFindFirst },
       serieDocumento: { createMany: mocks.serieDocumentoCreateMany },
+      $executeRaw: mocks.executeRaw, // #589
     }),
   );
   mocks.runWithTenantContext.mockImplementation((_: unknown, fn: () => unknown) => fn());
