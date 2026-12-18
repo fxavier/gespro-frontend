@@ -494,14 +494,17 @@ jobs:
           scripts/ci-standalone.sh arrancar "$RUNNER_TEMP/erp-sessao.log"
           npx playwright test --project=e2e e2e/07-sessao.spec.ts
 
-      # #763: `retries: 1` em CI é temporário — os que só passaram à segunda ficam à vista
-      # (resumo do job + aviso por teste), sem bloquear. Sai sempre com 0.
-      - name: E2E instáveis (resumo, não bloqueia)
+      # #763: um teste que só passou à segunda (`retries: 1`) é instável, não verde — este passo
+      # FALHA o job, com o erro da primeira tentativa no resumo e um erro por teste. Corre os dois
+      # relatórios antes de decidir.
+      - name: E2E instáveis (falham o job)
         if: always()
         working-directory: apps/erp
         run: |
-          node scripts/e2e-flaky.mjs playwright-report/suite/results.json
-          node scripts/e2e-flaky.mjs playwright-report/sessao/results.json
+          rc=0
+          node scripts/e2e-flaky.mjs playwright-report/suite/results.json || rc=1
+          node scripts/e2e-flaky.mjs playwright-report/sessao/results.json || rc=1
+          exit "$rc"
 
       - name: Logs do ERP e do Keycloak (diagnóstico, só em falha)
         # #614: o Keycloak morria no import do realm e ninguém via porquê.
@@ -644,7 +647,7 @@ jobs:
         working-directory: apps/erp
         run: npx playwright test --project=a11y
 
-      - name: Testes a11y instáveis (resumo, não bloqueia — #763)
+      - name: Testes a11y instáveis (falham o job — #763)
         if: always()
         working-directory: apps/erp
         run: node scripts/e2e-flaky.mjs playwright-report/results.json

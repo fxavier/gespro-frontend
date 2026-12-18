@@ -13,6 +13,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 /** O alerta do formulário — o Next tem um `role=alert` próprio para anunciar rotas. */
 const alerta = 'form [role=alert]';
@@ -25,6 +26,9 @@ async function criarUtilizador(
   await expect(page.getByRole('heading', { name: 'Novo Utilizador' })).toBeVisible({
     timeout: 30_000,
   });
+  // Escrever antes da hidratação muda o DOM e não o estado do React; e até lá pode haver duas
+  // cópias do formulário no DOM, que o modo estrito do getByLabel acusa (#763).
+  await esperarPaginaPronta(page);
   await page.getByLabel('Nome Completo').fill(opcoes.nome);
   await page.getByLabel('Email Corporativo').fill(opcoes.email);
   if (opcoes.comPalavraPasse) await page.getByText('Definir palavra-passe agora').click();
