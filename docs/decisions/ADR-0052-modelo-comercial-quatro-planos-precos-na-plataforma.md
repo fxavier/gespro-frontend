@@ -170,3 +170,12 @@ grava o valor **como o Stripe o cobra** e diz junto do campo se inclui IVA, conf
 | **Três planos fechados + Custom à la carte + adicionais para todos** ✅ (Direcção) | Preço previsível para quem o quer; liberdade para quem a quer | Mais combinações; o catálogo de preços passa a ser nosso |
 | Manter o ADR-0051 §7 (três planos + adicionais, USD, Price colado) | Desenho já aceite, menos código | A Direcção recusou-o a 2026-11-30 |
 | À la carte puro, sem planos fechados | Um só caminho | O que o ADR-0051 recusou: preço imprevisível, limites sem casa |
+
+## Adenda — 2026-12-18 (#56): taxa regulatória de 1 % da receita bruta
+
+Não muda nenhuma decisão deste ADR. O [ADR-0054](./ADR-0054-obrigacoes-regulatorias-fornecedor.md) §4
+acrescenta ao modelo uma linha de custo: o Decreto n.º 59/2023 (alterado pelo 44/2025) cobra aos
+provedores intermediários uma **taxa anual de 1 % da receita operacional bruta**, com isenção para
+startups (capital social ≤ 50.000 MT e facturação anual ≤ 2.500.000 MT). É custo da GestPro, **não**
+se repercute como linha na factura nem no checkout; quem fixa os preços no `/plataforma` conta com ele
+na margem, mesmo enquanto a isenção se aplicar. Articulado por confirmar no Boletim da República.
