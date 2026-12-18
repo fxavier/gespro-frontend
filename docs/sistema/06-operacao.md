@@ -118,7 +118,7 @@ serviço no [runbook de deploy §Variáveis](../runbooks/deploy-railway.md#vari�
 | E-mail | `EMAIL_PROVIDER=smtp`, `SMTP_*` (partilhadas com o Keycloak; STARTTLS 587) |
 | Documentos | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_PESSOAL_BUCKET` (ADR-0054), `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
 | Faturação | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (Price IDs na tabela `Plano` ou `STRIPE_PRICE_<CODIGO>_<CICLO>`, ADR-0049). Com chave live (`sk_live_`/`rk_live_`) a cobrança só abre com `COBRANCA_AUTORIZADA=true` — acto humano, depois de o ADR-0021 passar a Aceite (#704); sem ela, `COBRANCA_NAO_AUTORIZADA` (503) |
-| Telemetria | `OTEL_SERVICE_NAME=gespro-erp`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (sem endpoint, o SDK OTLP não arranca — destino por decidir, D4) |
+| Telemetria | `OTEL_SERVICE_NAME=gespro-erp`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (sem endpoint, o SDK OTLP não arranca — destino por decidir, D4). Opcionais: `OTEL_BLRP_*` afinam o lote de logs (#904, omissões do SDK) |
 
 A validação de `process.env` no arranque (falhar cedo com a lista do que falta) continua por fazer (#572).
 
@@ -148,7 +148,12 @@ horário pode variar alguns minutos; sem tranca para corridas sobrepostas (#572)
   `error.traceId`. Cada registo, **já redigido**, sai por dois caminhos (#693, ADR-0019 §1): o stdout
   (que a plataforma recolhe e onde contam os filtros de métrica) e a API de logs do OpenTelemetry,
   exportada por OTLP para o Loki com o `trace_id`/`span_id` do pedido — o Grafana salta do log ao trace.
-  Sem `OTEL_EXPORTER_OTLP_ENDPOINT` a API é no-op e só fica o stdout.
+  Sem `OTEL_EXPORTER_OTLP_ENDPOINT` a API é no-op e só fica o stdout. A exportação é **em lote**
+  (`BatchLogRecordProcessor`, #904): um pedido OTLP por lote — até 512 linhas ou 1 s, afinável pelas
+  variáveis padrão `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`
+  (2048; acima disso as linhas novas perdem-se no OTLP, não no stdout) e `OTEL_BLRP_EXPORT_TIMEOUT`. No
+  SIGTERM o lote pendente é despejado antes de o processo sair: o `process.exit(143)` do Next espera pelo
+  `sdk.shutdown()`, com tecto de 5 s (`server/observability/otel-lote.ts`).
 - **Métricas** RED por rota e tenant, sondas de Keycloak e Valkey e sinais de negócio em `/api/metrics`
   ([API §3.6](05-api.md#36-sondas)); **traces** OTLP com instrumentação Prisma. A imagem standalone
   liga o NodeSDK no arranque (linha `[instrumentation] OpenTelemetry activo` no log, #692); o job
