@@ -61,6 +61,10 @@ Manutenção legítima por SQL desliga o trigger explicitamente na sua transacç
 série por ordem de número, recalcula cada hash com o anterior e aponta `HASH_DIVERGENTE` (conteúdo ou hash
 alterado) ou `HASH_EM_FALTA` (hash apagado depois de a cadeia começar). Só lê; nunca repara.
 
+«Ordem de número» é a do **inteiro** (#721, spec 25 R4.3): `numero` é texto formatado e, acima de 999 999,
+`…/1000000` < `…/999999` em texto. A emissão (`length(numero) DESC, numero DESC`), o `selarDocumentoEmTx` e o
+verificador (`compararNumeroNaSerie`) usam a mesma regra — o formato é fixo por série (S4) e só o número varia.
+
 Corre todos os dias às 03:45 UTC pela rota `/api/cron/verificar-integridade-fiscal` (módulo `NUCLEO`: a
 integridade do que já foi emitido não depende de a facturação estar ligada hoje). Cada divergência sai no
 registo a nível `error` (`evento: 'fiscal.integridade.divergencia'`) e a corrida responde 500 — execução

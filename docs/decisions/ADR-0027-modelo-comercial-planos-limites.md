@@ -127,6 +127,13 @@ cliente, explícito, e segue o procedimento do ADR-0017. Um `cron` que apaga reg
 empresa é um incidente à espera de acontecer; o custo de guardar os dados de um tenant morto é
 irrisório ao pé disso.
 
+> **Adenda (#709, 2026-12-18).** «Os dados ficam» só vale se o Cliente lhes puder chegar. Em
+> `FECHADA` entra quem tem `assinatura:gerir` (#99), e é aí que vive a **exportação integral**
+> (`GET /api/conta/exportacao-integral`: um CSV por modelo com `tenantId`, num ZIP). Os Termos
+> (§3), que prometiam «pelo menos 60 dias», passaram a dizer os 30 dias de `LEITURA` deste
+> parágrafo e que a exportação continua depois de o acesso fechar — um teste prende o número
+> dos Termos a `LEITURA_DIAS`.
+
 **Alternativas consideradas:**
 
 | Opção | Prós | Contras |
