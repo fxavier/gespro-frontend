@@ -11,6 +11,9 @@
  *                                    Produção: mudar esta variável, não código
  *   OTEL_SERVICE_NAME             — nome do serviço (omissão: gespro-erp)
  *   OTEL_SAMPLE_RATE              — fracção de traces amostrados (0–1, omissão: 1)
+ *   OTEL_BLRP_*                   — lote de logs (#904): MAX_EXPORT_BATCH_SIZE (512),
+ *                                    SCHEDULE_DELAY (1000 ms), MAX_QUEUE_SIZE (2048),
+ *                                    EXPORT_TIMEOUT (30000 ms)
  *
  * Sondas de saúde (Keycloak, Valkey): arrancam quando o runtime é Node.js,
  * independentemente de OTEL_EXPORTER_OTLP_ENDPOINT estar definido ou não.

@@ -44,8 +44,9 @@ export async function registerNode(): Promise<void> {
     const { NodeSDK } = await import('@opentelemetry/sdk-node');
     const { OTLPTraceExporter } = await import('@opentelemetry/exporter-trace-otlp-http');
     const { OTLPLogExporter } = await import('@opentelemetry/exporter-logs-otlp-http');
-    // SimpleLogRecordProcessor vive em @opentelemetry/sdk-logs, não em sdk-node (B1c fix)
-    const { SimpleLogRecordProcessor } = await import('@opentelemetry/sdk-logs');
+    // BatchLogRecordProcessor vive em @opentelemetry/sdk-logs, não em sdk-node (B1c fix)
+    const { BatchLogRecordProcessor } = await import('@opentelemetry/sdk-logs');
+    const { opcoesLoteLogsDoAmbiente, despejarAntesDeSair } = await import('./server/observability/otel-lote');
     const { resourceFromAttributes } = await import('@opentelemetry/resources');
     const { ATTR_SERVICE_NAME } = await import('@opentelemetry/semantic-conventions');
     // TraceIdRatioBasedSampler: sampler correcto para amostragem por ratio (M3 fix).
@@ -74,11 +75,17 @@ export async function registerNode(): Promise<void> {
     const sdk = new NodeSDK({
       resource: resourceFromAttributes({ [ATTR_SERVICE_NAME]: serviceName }),
       traceExporter: new OTLPTraceExporter({ url: traceUrl }),
-      // Exportador de logs via OTLP: cada linha de log estruturado vai para Loki via colector.
-      // SimpleLogRecordProcessor é adequado para dev; em produção considerar Batch.
+      // Exportador de logs via OTLP para o Loki, em LOTE (#904): um pedido HTTP por
+      // lote (omissão: até 512 linhas ou 1 s), não um por linha. Afinável pelas variáveis
+      // padrão OTEL_BLRP_* (ver otel-lote.ts). O último lote sai no SIGTERM (abaixo).
       // OTel JS 3.x (#677): só a forma plural `logRecordProcessors`, e o processador
       // recebe opções `{ exporter }` em vez do exportador posicional.
-      logRecordProcessors: [new SimpleLogRecordProcessor({ exporter: new OTLPLogExporter({ url: logsUrl }) })],
+      logRecordProcessors: [
+        new BatchLogRecordProcessor({
+          exporter: new OTLPLogExporter({ url: logsUrl }),
+          ...opcoesLoteLogsDoAmbiente(),
+        }),
+      ],
       ...(prismaInstrumentation.length > 0 && { instrumentations: prismaInstrumentation }),
       // Amostragem configurável por TraceIdRatioBasedSampler (M3 fix:
       // decision:1 = RECORD_ONLY, não exportado; TraceIdRatioBasedSampler usa RECORD_AND_SAMPLED)
@@ -89,10 +96,9 @@ export async function registerNode(): Promise<void> {
 
     sdk.start();
 
-    // Shutdown gracioso ao terminar o processo
-    process.on('SIGTERM', () => {
-      sdk.shutdown().catch((e) => console.error('[instrumentation] OTel shutdown error:', e));
-    });
+    // Shutdown gracioso ao terminar o processo: despeja o lote de logs (e os spans)
+    // antes de o process.exit do Next fechar o processo (#904).
+    process.on('SIGTERM', despejarAntesDeSair(() => sdk.shutdown()));
 
     console.log(`[instrumentation] OpenTelemetry activo — endpoint: ${endpoint} · serviço: ${serviceName}`);
   } catch (e) {

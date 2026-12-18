@@ -315,7 +315,10 @@ describe('#533 — registerNode() mantém o comportamento (sondas sempre; OTel s
     }));
     vi.doMock('@opentelemetry/exporter-trace-otlp-http', () => ({ OTLPTraceExporter: class {} }));
     vi.doMock('@opentelemetry/exporter-logs-otlp-http', () => ({ OTLPLogExporter: class {} }));
-    vi.doMock('@opentelemetry/sdk-logs', () => ({ SimpleLogRecordProcessor: class {} }));
+    // #904: os logs passaram a sair em lote (BatchLogRecordProcessor); o duplo expõe a
+    // classe que o instrumentation-node.ts usa. Alteração de oráculo — o comportamento
+    // do lote e do despejo no SIGTERM prova-se em observability/__tests__/otel-logs-lote-904.test.ts.
+    vi.doMock('@opentelemetry/sdk-logs', () => ({ BatchLogRecordProcessor: class {} }));
     vi.doMock('@opentelemetry/resources', () => ({ resourceFromAttributes: () => ({}) }));
     vi.doMock('@opentelemetry/semantic-conventions', () => ({ ATTR_SERVICE_NAME: 'service.name' }));
     vi.doMock('@opentelemetry/sdk-trace', () => ({ TraceIdRatioBasedSampler: class {} }));
