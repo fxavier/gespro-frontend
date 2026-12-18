@@ -138,7 +138,8 @@ A anulação POS (acima) devolve pelos meios originais; a devolução, pelo que 
   que a factura não tem segue a regra em vigor. Não se reparte proporcionalmente o lançamento da factura: uma NC
   parcial de uma só família estornaria contas que essa família nunca creditou. As linhas anteriores foram
   preenchidas na migração pelo lançamento de emissão (`Fatura.lancamentoId`) quando este credita uma só conta 71x
-  e, havendo várias, pela regra em vigor; o resto, 711.
+  e, havendo várias, pela regra em vigor; o resto, 711. Com o #949 a coluna passou a obrigatória: os seeds gravam a
+  conta que o lançamento de emissão deles credita (711).
 - **Modo de integração diferido**: só o modo imediato é implementado.
 - **Vendas POS históricas sem documento**: lacuna aceite e documentada; a regularização por script é
   issue própria. O seed de demonstração não muda (as golden da DFC e da projecção dependem dele).
