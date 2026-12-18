@@ -2265,6 +2265,23 @@ export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): 
       data: { lancamentoId: lancamentoND.id },
     });
 
+    // #886 — a ficha do cliente vê o débito que origina o recebimento: entrada na emissão,
+    // como a factura (#134). AJUSTE: a ND acerta um documento, não é uma venda nova.
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+      tx,
+      {
+        clienteId: input.clienteId,
+        tipo: 'AJUSTE',
+        referencia: numero,
+        descricao: `Nota de débito ${numero} — ${input.motivo}`,
+        valor: subtotal.plus(ivaTotal),
+        moeda: input.moeda ?? 'MZN',
+        dataTransacao: input.dataEmissao,
+        status: 'PENDENTE',
+      },
+      ctx,
+    );
+
     // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
     const emitida = (await tx.notaDebito.findFirst({
       where: { id: nd.id },
@@ -2312,6 +2329,8 @@ export async function listarNotasDebito(filtro: FiltroNotaDebitoInput, ctx: Ctx)
  * #565 — liquidar a ND é receber o total dela, como o `registarPagamento` da factura:
  * D conta do meio / C 411, origem PAGAMENTO, ligado à ND; em numerário também entra na
  * sessão de caixa aberta do utilizador. Qualquer recusa desfaz tudo.
+ * #886 — sem recebimento parcial: a ND não tem `totalPago` e o que o cliente deve só terá
+ * dono com a `ContaReceber` (ADR-0039, questão em aberto 1). Liquidar é sempre pelo total.
  */
 export async function liquidarNotaDebito(
   input: LiquidarNotaDebitoInput,
@@ -2374,6 +2393,21 @@ export async function liquidarNotaDebito(
     // #619 — como a NC, a ND guarda o lançamento do recebimento (o detalhe liga-lhe). Uma só linha:
     // o #325 conta as escritas de LIQUIDADA pela fonte e separa as da ND por `notaDebito` na linha.
     const liquidada = await tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA', lancamentoLiquidacaoId: recebimento.id } });
+    // #886 — o recebimento é uma entrada nova no histórico; a da emissão não se altera.
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+      tx,
+      {
+        clienteId: nd.clienteId,
+        tipo: 'PAGAMENTO',
+        referencia: nd.numero,
+        descricao,
+        valor,
+        moeda: nd.moeda,
+        dataTransacao: input.dataPagamento,
+        status: 'CONCLUIDO',
+      },
+      ctx,
+    );
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nd, depois: liquidada },
