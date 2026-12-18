@@ -32,8 +32,28 @@ output "variaveis_railway" {
   value = {
     STORAGE_DRIVER        = "s3"
     S3_BUCKET             = module.storage.bucket_name
+    S3_PESSOAL_BUCKET     = module.storage_pessoal.bucket_name
     S3_REGION             = var.aws_region
     AWS_ACCESS_KEY_ID     = "terraform -chdir=infra/storage-prod output -raw app_access_key_id"
     AWS_SECRET_ACCESS_KEY = "terraform -chdir=infra/storage-prod output -raw app_secret_access_key"
+  }
+}
+
+output "s3_pessoal_bucket_name" {
+  description = "Nome do bucket dos documentos pessoais — valor de S3_PESSOAL_BUCKET no serviço `erp` (#834, ADR-0054 §2)"
+  value       = module.storage_pessoal.bucket_name
+}
+
+output "purga_role_arn" {
+  description = "ARN da role de emergência da purga (runbook purga-dados-pessoais §4). Quem a pode assumir é decisão [HUMANO]."
+  value       = aws_iam_role.purga.arn
+}
+
+output "trilho_s3" {
+  description = "Trilho CloudTrail com as escritas de objectos nos três buckets (ADR-0054 §3)"
+  value = {
+    nome          = aws_cloudtrail.dados_s3.name
+    bucket        = aws_s3_bucket.trilho.id
+    retencao_dias = var.retencao_trilho_dias
   }
 }

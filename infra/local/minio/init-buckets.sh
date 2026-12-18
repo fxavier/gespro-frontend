@@ -9,6 +9,8 @@ set -eu
 : "${MINIO_ROOT_USER:?MINIO_ROOT_USER em falta}"
 : "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD em falta}"
 : "${S3_BUCKET:=gespro-uploads}"
+# Documentos pessoais (colaborador, motorista) num bucket próprio (#834, ADR-0054 §2).
+: "${S3_PESSOAL_BUCKET:=gespro-pessoal}"
 
 echo "[minio-init] A aguardar o MinIO..."
 i=0
@@ -18,8 +20,10 @@ until mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSW
   sleep 2
 done
 
-mc mb --ignore-existing "local/${S3_BUCKET}"
-mc version enable "local/${S3_BUCKET}"
+for b in "${S3_BUCKET}" "${S3_PESSOAL_BUCKET}"; do
+  mc mb --ignore-existing "local/${b}"
+  mc version enable "local/${b}"
+done
 
-echo "[minio-init] OK — bucket '${S3_BUCKET}' criado, versionamento activo."
+echo "[minio-init] OK — buckets '${S3_BUCKET}' e '${S3_PESSOAL_BUCKET}' criados, versionamento activo."
 mc ls local

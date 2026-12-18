@@ -402,8 +402,11 @@ describe.skipIf(skip)('#708 — trilho de auditoria na mesma tx — DB efémera 
       for (const chave of ['salarioBase', 'subsidioAlimentacao', 'bancoNib', 'bancoTitular', 'niss', 'nuit', 'bi']) {
         expect(r.data[lado][chave], `${lado}.${chave}`).toBe('[REDACTED]');
       }
-      // O que não é PII continua legível.
-      expect(r.data[lado].nome).toBe('Colaborador 708');
+      // #834 / ADR-0054: nome e contactos do Colaborador também são redigidos; o código continua legível.
+      for (const chave of ['nome', 'email', 'telefone']) {
+        expect(r.data[lado][chave], `${lado}.${chave}`).toBe('[REDACTED]');
+      }
+      expect(r.data[lado].codigo).toBe(`COL-708-${TS}`);
     }
     const json = JSON.stringify(r.data);
     for (const segredo of [SALARIO_INICIAL, '61234', '73519', SUBSIDIO, NIB, NISS, BI_COLAB]) {
