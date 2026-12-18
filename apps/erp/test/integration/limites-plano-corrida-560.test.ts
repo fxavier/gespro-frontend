@@ -14,7 +14,9 @@
  *      identidade reactivada volta a ficar desligada).
  *
  * Keycloak e sessão dobrados como em `limites-plano-98.test.ts`; o Keycloak dobrado demora
- * um pouco a responder, como o real — é nessa janela que os pedidos se cruzam.
+ * um pouco a responder, como o real. Para a corrida não depender da sorte, um gatilho de teste
+ * atrasa cada escrita em `Localizacao`/`User` DOS TENANTS DESTE FICHEIRO: sem tranca, todas as
+ * contagens acontecem antes do primeiro commit; com tranca, a contagem seguinte espera por ele.
  *
  * Requer: Docker em execução + @testcontainers/postgresql
  */
@@ -76,10 +78,30 @@ describe.skipIf(skip)('#560 — limites do plano sob concorrência — DB eféme
     ({ runWithTenantContext: runCtx } = await import('@/server/db/tenant-extension'));
     ({ userAdminService: users } = await import('@/server/services/plataforma/user-admin.service'));
     ({ stockService: stock } = await import('@/server/services/inventario/stock.service'));
+    // O serviço importa `@/lib/auth` (dobrado) dinamicamente; cinco imports dinâmicos
+    // simultâneos do mesmo módulo dobrado dão ERR_MODULE_NOT_FOUND no Vitest. Aquece-se aqui.
+    await import('@/lib/auth');
+    await db.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION lp560_escrita_lenta() RETURNS trigger AS $$
+      BEGIN
+        IF NEW."tenantId" LIKE 'tenant-lp560-%' THEN PERFORM pg_sleep(0.2); END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql`);
+    for (const tabela of ['Localizacao', 'User']) {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS lp560_lenta ON "${tabela}"`);
+      await db.$executeRawUnsafe(
+        `CREATE TRIGGER lp560_lenta BEFORE INSERT OR UPDATE ON "${tabela}" FOR EACH ROW EXECUTE FUNCTION lp560_escrita_lenta()`,
+      );
+    }
   });
 
   afterAll(async () => {
-    if (db) await db.$disconnect();
+    if (!db) return;
+    for (const tabela of ['Localizacao', 'User']) {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS lp560_lenta ON "${tabela}"`);
+    }
+    await db.$executeRawUnsafe('DROP FUNCTION IF EXISTS lp560_escrita_lenta()');
+    await db.$disconnect();
   });
 
   beforeEach(() => {
