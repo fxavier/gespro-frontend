@@ -956,6 +956,10 @@ model LinhaFatura {
   ivaItem        Decimal @db.Decimal(18, 2)
   total          Decimal @db.Decimal(18, 2)
   ordemLinha     Int     @default(0)
+  /// #917 — código da conta 71x que a receita desta linha creditou na emissão (`emitirDocumentoEmTx`,
+  /// via `resolverContasVendas`). A NC sobre a factura estorna nela. Imutável (trigger do #571).
+  /// Nulo só em linhas escritas fora da emissão (seeds): a NC usa então a regra em vigor.
+  contaVendasCodigo String?
   createdAt      DateTime @default(now())
 
   fatura Fatura @relation(fields: [faturaId], references: [id])
@@ -1114,7 +1118,8 @@ model ContaNaturezaNotaDebito {
 /// Conta de vendas (grupo 71) por família de produtos, por tenant (#333, modelo PHC).
 /// Sem linha = a família credita 711 (`PGC_FATURACAO.RECEITA_VENDAS`): a omissão é a
 /// ausência de linha, nada se semeia. Escrita por `definirContaVendasCategoria`, lida por
-/// `resolverReceitasPorConta` na emissão de factura, venda POS e nota de crédito.
+/// `resolverContasVendas` na emissão de factura, venda POS e nota de crédito (esta só para o que a
+/// factura original não tem: o resto estorna na `LinhaFatura.contaVendasCodigo`, #917).
 model ContaVendasCategoria {
   id                 String   @id @default(cuid())
   tenantId           String
