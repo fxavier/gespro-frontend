@@ -65,6 +65,20 @@ o problema em vez de o proteger.
    **antes** da escrita, e remoção da identidade que este pedido criou quando a recusa é
    determinística. Numa falha **inesperada** a identidade fica — regra do ADR-0013 §3, e é
    deliberado: apagar por engano a identidade de um cliente real é pior do que deixar uma órfã.
+   - **Adenda (#581, 2026-12-18) — proposta, a aceitar por humano.** Com a recusa da #549, essa
+     órfã bloqueava o e-mail de quem a deixou para sempre. Passa a haver uma única identidade
+     preexistente que o registo aceita: a que uma tentativa anterior da **mesma**
+     `Idempotency-Key` com o **mesmo corpo** criou. O `sub` grava-se em
+     `ChaveIdempotencia.keycloakSubCriado` logo a seguir ao 201 (cobre o 5xx no passo 8 e o
+     processo morto a meio); a retoma `RETOMAVEL` aceita `criado: false` só se o `sub` devolvido
+     for esse e nenhum `User` o referir (se referir, o 5xx afinal comprometeu-se e a identidade
+     tem dono), e reescreve a mesma credencial. O fingerprint inclui a palavra-passe, portanto só
+     quem a deixou a reclama — a #549 continua fechada para qualquer outra chave, corpo ou `sub`.
+     Nessa retoma o captcha **não** se re-verifica (o token é de uso único e entra no
+     fingerprint); os limites por IP e por e-mail mantêm-se. O ecrã `/registo` guarda a chave e o
+     token depois de `ERRO_INTERNO` enquanto o corpo não mudar. Não se apaga a órfã no 5xx
+     (alternativa rejeitada: contraria o ADR-0013 §3). Órfã sem retoma possível:
+     [`runbooks/identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
 2-ter. **O realm tem de ter `verifyEmail: false`**, e não é detalhe de configuração — é
    condição de a decisão funcionar. Com `verifyEmail: true`, o Keycloak recusa o *direct grant*
    a qualquer conta por verificar **mesmo sem acções obrigatórias pendentes**, e o §2 não

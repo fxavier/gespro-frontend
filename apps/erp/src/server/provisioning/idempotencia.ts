@@ -27,7 +27,8 @@ export type EstadoChave = 'EM_CURSO' | 'CONCLUIDA' | 'FALHADA';
  * sempre — e o cliente recebia 409 permanente, sem forma de se registar com
  * aquela chave. A transacção de provisionamento é atómica, portanto uma
  * tentativa interrompida não deixou tenant nenhum: repetir é seguro. Se a
- * identidade no Keycloak já tinha sido criada, a repetição responde
+ * identidade no Keycloak já tinha sido criada, a retoma reclama-a pelo `sub`
+ * gravado na chave (#581); qualquer outra preexistente responde
  * `EMAIL_JA_REGISTADO` (#549).
  *
  * O valor é folgado face ao tempo real do provisionamento (~2 s) para nunca
@@ -43,8 +44,13 @@ export type ResultadoReserva =
   | { tipo: 'EM_CURSO' }
   /** Mesma chave, corpo diferente. */
   | { tipo: 'CONFLITO' }
-  /** Tentativa anterior falhou: pode repetir-se. */
-  | { tipo: 'RETOMAVEL' };
+  /**
+   * Tentativa anterior falhou (ou foi abandonada): pode repetir-se. `subCriado`
+   * é a identidade Keycloak que uma tentativa anterior desta MESMA chave e
+   * deste MESMO corpo criou (#581) — a única preexistente que a retoma pode
+   * reclamar.
+   */
+  | { tipo: 'RETOMAVEL'; subCriado?: string };
 
 export function fingerprintDe(corpo: unknown): string {
   return createHash('sha256').update(JSON.stringify(corpo)).digest('hex');
@@ -71,11 +77,13 @@ export async function reservarChave(
       fingerprint: true,
       estado: true,
       respostaJson: true,
+      keycloakSubCriado: true,
       updatedAt: true,
     },
   });
   if (!existente) return { tipo: 'NOVA' }; // apagada entretanto — tratar como nova
 
+  // Antes de tudo o resto: um corpo diferente nunca chega a ver o `sub` gravado.
   if (existente.endpoint !== endpoint || existente.fingerprint !== fingerprint) {
     return { tipo: 'CONFLITO' };
   }
@@ -84,18 +92,21 @@ export async function reservarChave(
     return { tipo: 'REPETIDA', resposta: existente.respostaJson };
   }
 
+  const subCriado = existente.keycloakSubCriado ?? undefined;
+
   if (existente.estado === 'FALHADA') {
     // Reabre para nova tentativa: a anterior não deixou tenant nenhum (a
-    // transacção de provisionamento é atómica). Depois de um 5xx que já criou
-    // a identidade, a repetição responde `EMAIL_JA_REGISTADO` (#549).
-    return reabrir(chave, 'FALHADA');
+    // transacção de provisionamento é atómica). Se a anterior já tinha criado
+    // a identidade, a retoma pode reclamá-la pelo `sub` gravado (#581); sem
+    // ele, a repetição responde `EMAIL_JA_REGISTADO` (#549).
+    return reabrir(chave, 'FALHADA', undefined, subCriado);
   }
 
   // EM_CURSO. Se está parado há tempo de mais, o processo que o reservou morreu
   // sem concluir nem falhar — reabrir, senão a chave fica presa para sempre.
   const limite = new Date(Date.now() - MINUTOS_ABANDONO * 60 * 1000);
   if (existente.updatedAt < limite) {
-    return reabrir(chave, 'EM_CURSO', limite);
+    return reabrir(chave, 'EM_CURSO', limite, subCriado);
   }
 
   return { tipo: 'EM_CURSO' };
@@ -110,7 +121,9 @@ async function reabrir(
   chave: string,
   estadoEsperado: EstadoChave,
   updatedAtAnteriorA?: Date,
+  subCriado?: string,
 ): Promise<ResultadoReserva> {
+  // `keycloakSubCriado` NÃO se limpa: é o que deixa a retoma reclamar a órfã.
   const { count } = await prismaBase.chaveIdempotencia.updateMany({
     where: {
       chave,
@@ -119,7 +132,23 @@ async function reabrir(
     },
     data: { estado: 'EM_CURSO', respostaJson: Prisma.DbNull },
   });
-  return count === 1 ? { tipo: 'RETOMAVEL' } : { tipo: 'EM_CURSO' };
+  if (count !== 1) return { tipo: 'EM_CURSO' };
+  return subCriado ? { tipo: 'RETOMAVEL', subCriado } : { tipo: 'RETOMAVEL' };
+}
+
+/**
+ * Grava na chave o `sub` da identidade que ESTE pedido acabou de criar no
+ * Keycloak (#581). Chamado logo a seguir ao 201, antes do provisionamento:
+ * assim tanto um 5xx no passo 8 como um processo que morra a meio deixam a
+ * órfã reclamável pela retoma da mesma chave com o mesmo corpo.
+ *
+ * Só escreve numa chave ainda `EM_CURSO` — a que este pedido detém.
+ */
+export async function registarSubCriado(chave: string, sub: string): Promise<void> {
+  await prismaBase.chaveIdempotencia.updateMany({
+    where: { chave, estado: 'EM_CURSO' },
+    data: { keycloakSubCriado: sub },
+  });
 }
 
 export async function concluirChave(

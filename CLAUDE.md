@@ -618,7 +618,10 @@ Quem recebe `criado: false` **recusa** com `EMAIL_JA_REGISTADO` antes de escreve
 `definirPalavraPasse`, e-mail de acções ou `User` a apontar para esse `sub`. «Não há `User` local com o e-mail» **não**
 é prova de posse — foi assim que o registo público escrevia a palavra-passe de um anónimo na conta do administrador.
 O `provisionarTenant` recebe o `keycloakSub` de quem o chama, e a compensação que apaga uma identidade criada a
-meio verifica antes que nenhum `User` a referencia. Consequência aceite: uma órfã bloqueia o e-mail (#581).
+meio verifica antes que nenhum `User` a referencia. Excepção única (#581): o registo público grava em
+`ChaveIdempotencia.keycloakSubCriado` o `sub` que criou, logo a seguir ao 201; a retoma da mesma chave com o mesmo corpo
+(fingerprint com a palavra-passe) reclama a órfã se o Keycloak devolver esse `sub` — e não re-verifica o captcha, que
+é de uso único. Fora disso a órfã bloqueia o e-mail: `docs/runbooks/identidade-orfa-registo.md`.
 
 **Notificações fora do `notificacao.service.criar()`** — quem escreve notificações dentro de uma
 `$transaction` não pode fazer I/O externo lá dentro: persiste com `createManyAndReturn`, guarda os

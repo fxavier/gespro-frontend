@@ -12,7 +12,13 @@ import {
 } from '@/server/services/plataforma/tenant-provisioning.service';
 import { criarSubscricaoTrial } from '@/server/services/plataforma/assinatura.service';
 import { definirPalavraPasse, eliminarUtilizador, garantirUtilizador } from '@/server/auth/keycloak';
-import { concluirChave, falharChave, fingerprintDe, reservarChave } from '@/server/provisioning/idempotencia';
+import {
+  concluirChave,
+  falharChave,
+  fingerprintDe,
+  registarSubCriado,
+  reservarChave,
+} from '@/server/provisioning/idempotencia';
 import { prismaBase } from '@/server/db/client';
 
 /**
@@ -223,6 +229,11 @@ export async function registarTenant(
     );
   }
 
+  // Retoma de uma tentativa (mesma chave, mesmo corpo) que já tinha criado a
+  // identidade no Keycloak e depois falhou ou foi abandonada (#581). É a única
+  // preexistente que este pedido pode reclamar no passo 7.
+  const subReclamavel = reserva.tipo === 'RETOMAVEL' ? reserva.subCriado : undefined;
+
   // 6. Limite por e-mail + captcha — OBRIGATORIAMENTE antes de qualquer toque
   //    no Keycloak: sem isto, a Admin API passa a ser a superfície exposta de
   //    um caminho anónimo.
@@ -234,7 +245,14 @@ export async function registarTenant(
     });
   }
 
-  const captcha = await verificarCaptcha(dados.captchaToken, contexto.ip);
+  // O captcha não se re-verifica na retoma que reclama uma órfã (#581): o
+  // `captchaToken` entra no fingerprint e o Turnstile é de uso único, logo a
+  // retoma com o corpo exacto falharia sempre. O mesmo corpo já passou o
+  // captcha quando criou a identidade — é o raciocínio da reentrega `REPETIDA`.
+  // Os limites por IP e por e-mail continuam acima.
+  const captcha = subReclamavel
+    ? ({ valido: true } as const)
+    : await verificarCaptcha(dados.captchaToken, contexto.ip);
   if (!captcha.valido) {
     if (captcha.motivo === 'captcha_indisponivel') {
       // Modo degradado (ADR-0016 §modo degradado): Turnstile inacessível →
@@ -270,6 +288,14 @@ export async function registarTenant(
   //    diz é o 201 do Keycloak (`criado`), não uma leitura prévia (TOCTOU,
   //    ADR-0031 §2-bis). Uma preexistente (órfã, administrador de plataforma,
   //    pedido concorrente) recusa-se com `EMAIL_JA_REGISTADO`, sem lhe tocar (#549).
+  //
+  //    Excepção única (#581): a órfã que uma tentativa anterior desta MESMA
+  //    chave com este MESMO corpo criou — o `sub` devolvido tem de ser igual ao
+  //    gravado na chave. O fingerprint inclui a palavra-passe, por isso só quem
+  //    a deixou a reclama, e a credencial reescrita é a mesma que já lá estava
+  //    (cobre a órfã que ficou sem ela se o processo morreu a meio).
+  //    `identidadeCriadaAqui` passa a significar «é deste pedido»: o apagamento
+  //    numa recusa determinística vale também para ela.
   let sub = '';
   let identidadeCriadaAqui = false;
   try {
@@ -280,7 +306,28 @@ export async function registarTenant(
       emailVerificado: false,
     });
     sub = identidade.sub;
-    identidadeCriadaAqui = identidade.criado;
+    // Se já houver `User` a apontar para o `sub`, a transacção do 5xx chegou a
+    // comprometer-se: a identidade tem dono e a credencial dele não se reescreve.
+    const reclamada =
+      !identidade.criado &&
+      subReclamavel !== undefined &&
+      identidade.sub === subReclamavel &&
+      !(await prismaBase.user.findFirst({
+        where: { keycloakSub: identidade.sub },
+        select: { id: true },
+      }));
+    identidadeCriadaAqui = identidade.criado || reclamada;
+    if (identidade.criado) {
+      // Antes de qualquer outro passo que possa falhar: daqui em diante, uma
+      // falha ou um processo morto deixam a órfã reclamável pela retoma.
+      await registarSubCriado(chave, sub);
+    }
+    if (reclamada) {
+      logger.info(
+        { sub, evento: 'registo.orfa_reclamada' },
+        '[registo] retoma idempotente reclama a identidade que a tentativa anterior criou (#581)',
+      );
+    }
     if (identidadeCriadaAqui) {
       await definirPalavraPasse(sub, dados.senha, { temporaria: false });
     }
@@ -336,6 +383,9 @@ export async function registarTenant(
     // Falha inesperada: não se sabe se a transacção chegou a comprometer-se.
     // Aqui NÃO se apaga a identidade — vale a regra do ADR-0013 §3 (órfã
     // detectável e reparável é melhor do que um tenant sem forma de entrar).
+    // O `sub` já está gravado na chave: repetir com a mesma chave e o mesmo
+    // corpo reclama-a (#581). Fora disso, runbook
+    // `docs/runbooks/identidade-orfa-registo.md`.
     logger.error(
       { err: { message: (e as Error)?.message, stack: (e as Error)?.stack } },
       '[registo] falha inesperada no provisionamento',

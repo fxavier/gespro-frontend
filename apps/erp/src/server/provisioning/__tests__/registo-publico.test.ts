@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   reservarChave: vi.fn(),
   concluirChave: vi.fn(),
   falharChave: vi.fn(),
+  registarSubCriado: vi.fn(),
   consumir: vi.fn(),
   garantirUtilizador: vi.fn(),
   definirPalavraPasse: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock('@/server/provisioning/idempotencia', async () => {
     reservarChave: mocks.reservarChave,
     concluirChave: mocks.concluirChave,
     falharChave: mocks.falharChave,
+    registarSubCriado: mocks.registarSubCriado,
   };
 });
 // `prismaBase` só é tocado pelo guarda-costas do apagamento (e nunca no
@@ -313,5 +315,104 @@ describe('falhas — nada de lixo meio-criado (tarefa 2.3)', () => {
     expect(r).toMatchObject({ ok: false, code: 'ERRO_INTERNO', estado: 500 });
     expect((r as { mensagem: string }).mensagem).not.toContain('ligação perdida');
     expect(mocks.eliminarUtilizador).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #581 — a órfã que um 5xx no passo 8 deixa no realm só pode ser reclamada por
+ * quem a deixou: a mesma `Idempotency-Key` com o mesmo corpo (o fingerprint
+ * inclui a palavra-passe), e só se o Keycloak devolver o `sub` gravado.
+ */
+describe('identidade órfã de um 5xx (#581)', () => {
+  it('grava o sub na chave logo a seguir ao 201 do Keycloak, antes do provisionamento', async () => {
+    await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(mocks.registarSubCriado).toHaveBeenCalledWith(CONTEXTO.idempotencyKey, 'kc-sub-ana');
+    expect(mocks.registarSubCriado.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.provisionarTenant.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('não grava sub nenhum quando a identidade era preexistente', async () => {
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-alheio', criado: false });
+    await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(mocks.registarSubCriado).not.toHaveBeenCalled();
+  });
+
+  it('retoma com o sub gravado igual ao devolvido: reclama a órfã e conclui o registo', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL', subCriado: 'kc-sub-ana' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-ana', criado: false });
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: true, repetido: false, sub: 'kc-sub-ana' });
+    // A credencial é a mesma (o fingerprint inclui-a) — reescrevê-la cobre a
+    // órfã que ficou sem credencial.
+    expect(mocks.definirPalavraPasse).toHaveBeenCalledWith('kc-sub-ana', SENHA, {
+      temporaria: false,
+    });
+    expect(mocks.provisionarTenant.mock.calls[0][0]).toMatchObject({ keycloakSub: 'kc-sub-ana' });
+    expect(mocks.concluirChave).toHaveBeenCalled();
+  });
+
+  it('retoma que reclama a órfã não volta a verificar o captcha (o token é de uso único)', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL', subCriado: 'kc-sub-ana' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-ana', criado: false });
+    mocks.verificarCaptcha.mockResolvedValue({ valido: false, motivo: 'captcha_invalido' });
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: true });
+    expect(mocks.verificarCaptcha).not.toHaveBeenCalled();
+  });
+
+  it('retoma sem sub gravado continua a verificar o captcha', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL' });
+    await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(mocks.verificarCaptcha).toHaveBeenCalled();
+  });
+
+  it('retoma sem sub gravado e identidade preexistente: EMAIL_JA_REGISTADO sem credencial', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-ana', criado: false });
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'EMAIL_JA_REGISTADO' });
+    expect(mocks.definirPalavraPasse).not.toHaveBeenCalled();
+    expect(mocks.provisionarTenant).not.toHaveBeenCalled();
+  });
+
+  it('retoma com sub gravado DIFERENTE do devolvido: EMAIL_JA_REGISTADO sem credencial (#549)', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL', subCriado: 'kc-sub-antigo' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-de-outra-pessoa', criado: false });
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'EMAIL_JA_REGISTADO', estado: 409 });
+    expect(mocks.definirPalavraPasse).not.toHaveBeenCalled();
+    expect(mocks.provisionarTenant).not.toHaveBeenCalled();
+    expect(mocks.eliminarUtilizador).not.toHaveBeenCalled();
+  });
+
+  it('a órfã já tem User local (o 5xx afinal comprometeu-se): não reclama nem reescreve a credencial', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL', subCriado: 'kc-sub-ana' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-ana', criado: false });
+    mocks.userFindFirst.mockResolvedValue({ id: 'user-ja-provisionado' });
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'EMAIL_JA_REGISTADO' });
+    expect(mocks.definirPalavraPasse).not.toHaveBeenCalled();
+    expect(mocks.provisionarTenant).not.toHaveBeenCalled();
+    expect(mocks.eliminarUtilizador).not.toHaveBeenCalled();
+  });
+
+  it('pedido NOVO (outra chave) com identidade preexistente nunca reclama', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'NOVA' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-ana', criado: false });
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'EMAIL_JA_REGISTADO' });
+    expect(mocks.definirPalavraPasse).not.toHaveBeenCalled();
+  });
+
+  it('recusa determinística depois de reclamar apaga a órfã (é deste pedido) se ninguém a referir', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL', subCriado: 'kc-sub-ana' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-ana', criado: false });
+    mocks.provisionarTenant.mockRejectedValue(
+      new BusinessRuleError('NUIT_JA_REGISTADO', 'Já existe uma conta com este NUIT.'),
+    );
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'NUIT_JA_REGISTADO' });
+    expect(mocks.eliminarUtilizador).toHaveBeenCalledWith('kc-sub-ana');
   });
 });
