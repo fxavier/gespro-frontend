@@ -100,6 +100,14 @@ cai em `diferencaNaoConciliada` atribuída ao banco. Mesmo sintoma da #66 — «
 mesma origem nossa. As duas perguntas devem ser feitas sobre as mesmas quatro linhas ao mesmo
 tempo.
 
+> **Adenda (2026-12, #66).** `saldoContabilAte` filtra agora por `FILTRO_LANCAMENTO_MAPA` (teste
+> `test/integration/saldo-contabil-estorno-66.test.ts`). A reconciliação já não o chamava: desde o
+> ADR-0038 usa o seu `saldoRazao` (dia civil de Maputo, filtro dos mapas) e recusa a conta PGC
+> partilhada por duas bancárias activas (`CONTA_PGC_PARTILHADA`), o que fecha o alias que contaminava.
+> A projecção **continua a não delegar**, já não por causa do filtro: agrega todas as contas num só
+> `groupBy` (§Decisão-5) e usa o predicado dos mapas (`FORA_DE_FECHO_E_ABERTURA`, fora o período 13),
+> enquanto `saldoContabilAte` é leitor de uma conta e mantém o período 13.
+
 **3. Quatro origens de compromisso, com precedência explícita.**
 
 | Origem | Modelo | Sinal | Data | Valor |
