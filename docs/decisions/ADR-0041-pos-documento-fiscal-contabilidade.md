@@ -129,6 +129,16 @@ A anulação POS (acima) devolve pelos meios originais; a devolução, pelo que 
   omissão 711 pela ausência de linha), um único resolvedor `resolverReceitasPorConta` usado pela factura, pela venda
   POS e pelo estorno da nota de crédito; ecrã `/contabilidade/configuracoes/contas-vendas-familia`. O nível artigo
   fica por pedir.
+  *Adenda (#917, 2026-12)*: a nota de crédito estorna a receita na conta que a **factura original** creditou, não
+  na que o mapeamento der no acto da NC (mudar a família de 712 para 713 entre os dois documentos deixava 712 com
+  saldo e 713 negativo). Cada linha de factura grava, na emissão, a sua conta (`LinhaFatura.contaVendasCodigo`,
+  protegida pelo trigger do #571); o resolvedor passa a `resolverContasVendas` (uma conta por linha) +
+  `agruparReceitasPorConta`. A NC usa, por produto, a conta gravada na factura (`contasVendasDaFatura`) — vale
+  para NC total e parcial; linhas sem produto ficam em 711 (a conta de qualquer linha sem produto) e um produto
+  que a factura não tem segue a regra em vigor. Não se reparte proporcionalmente o lançamento da factura: uma NC
+  parcial de uma só família estornaria contas que essa família nunca creditou. As linhas anteriores foram
+  preenchidas na migração pelo lançamento de emissão (`Fatura.lancamentoId`) quando este credita uma só conta 71x
+  e, havendo várias, pela regra em vigor; o resto, 711.
 - **Modo de integração diferido**: só o modo imediato é implementado.
 - **Vendas POS históricas sem documento**: lacuna aceite e documentada; a regularização por script é
   issue própria. O seed de demonstração não muda (as golden da DFC e da projecção dependem dele).

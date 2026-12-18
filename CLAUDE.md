@@ -284,8 +284,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - **O que (não) lança na contabilidade, do lado das vendas**: factura e nota de crédito
   lançam D 411 / C 71x / C 44331 (diário de vendas) — a receita reparte-se pela **conta de vendas da família** do
   produto de cada linha (#333, `ContaVendasCategoria`, ecrã `/contabilidade/configuracoes/contas-vendas-familia`;
-  sem conta ou sem produto, 711) por `resolverReceitasPorConta` (`conta-vendas.service`), o **único** resolvedor —
-  a emissão (`emitirDocumentoEmTx`, logo também POS e encomenda) e a NC chamam-no; não o dupliques; a **encomenda convertida em venda** emite documento como o POS
+  sem conta ou sem produto, 711) por `resolverContasVendas` (`conta-vendas.service`), o **único** resolvedor —
+  a emissão (`emitirDocumentoEmTx`, logo também POS e encomenda) e a NC chamam-no; não o dupliques. A emissão grava a
+  conta em cada `LinhaFatura.contaVendasCodigo` e a NC estorna cada produto **nessa** conta, não na do mapeamento de
+  hoje (#917, `contasVendasDaFatura`); a **encomenda convertida em venda** emite documento como o POS
   (`emitirDocumentoEmTx`, Factura-Recibo ou Factura, #563). A **nota de débito** credita a conta da sua **natureza**
   (ADR-0039 §1): `contaCreditoId` escolhida no acto ?? omissão do tenant (`ContaNaturezaNotaDebito`, ecrã
   `/contabilidade/configuracoes/naturezas-nota-debito`: 711 acerto de preço, 781 juros, 769 penalização; despesas

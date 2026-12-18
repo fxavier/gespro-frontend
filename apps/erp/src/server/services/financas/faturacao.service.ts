@@ -24,7 +24,12 @@ import {
 import { resolverContaMeioPagamento, resolverContasPagamentoPOS } from './meio-pagamento.service';
 import { SERIES_INICIAIS } from '@/server/provisioning/tenant-bootstrap';
 import { resolverContaNaturezaNotaDebito, validarContaParaNatureza } from './natureza-nota-debito.service';
-import { CONTA_VENDAS_OMISSAO, resolverReceitasPorConta } from './conta-vendas.service';
+import {
+  CONTA_VENDAS_OMISSAO,
+  agruparReceitasPorConta,
+  contasVendasDaFatura,
+  resolverContasVendas,
+} from './conta-vendas.service';
 import { registarMovimentoCaixa } from './caixa.service';
 import { ganchosFaturacao } from './ganchos.interface';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
@@ -201,13 +206,13 @@ export const PGC_FATURACAO = {
   /** 4.1.1 — Clientes c/c (natureza devedora) */
   CLIENTES_CC: '411',
   /** 7.1.1 — Vendas - Mercadorias (natureza credora em contas de rendimento). Omissão de
-   *  `resolverReceitasPorConta` quando a família do produto não tem conta de vendas (#333). */
+   *  `resolverContasVendas` quando a família do produto não tem conta de vendas (#333). */
   RECEITA_VENDAS: CONTA_VENDAS_OMISSAO,
   /** 4.4.3.3.1 — IVA liquidado - Operações gerais */
   IVA_LIQUIDADO: '44331',
 } as const;
 
-/** Receita repartida por conta de vendas (#333) — a saída de `resolverReceitasPorConta`. */
+/** Receita repartida por conta de vendas (#333) — a saída de `agruparReceitasPorConta`. */
 export type ReceitasPorConta = ReadonlyArray<{ contaCodigo: string; valor: Prisma.Decimal }>;
 
 /**
@@ -1141,8 +1146,10 @@ export async function emitirDocumentoEmTx(
   // O lançamento constrói-se aqui ainda sem id nem número só para saber as contas: período, contas e
   // diário lêem-se antes de a série ficar trancada (#754).
   // #333 — receita por conta de vendas da família de cada linha (omissão 711): a mesma regra
-  // para a factura, a Factura-Recibo/Factura do POS e a encomenda convertida.
-  const receitas = await resolverReceitasPorConta(tx, input.linhas, ctx);
+  // para a factura, a Factura-Recibo/Factura do POS e a encomenda convertida. A conta de cada
+  // linha fica gravada nela (#917): é a que a nota de crédito estorna, mude o mapeamento depois.
+  const contasVendas = await resolverContasVendas(tx, input.linhas, ctx);
+  const receitas = agruparReceitasPorConta(input.linhas, contasVendas);
   const construirLancamento = (doc: { id: string; numero: string }) => {
     const lancavel = { ...doc, ...totais, receitas, dataEmissao: input.dataEmissao };
     return pagamentos ? construirLancamentoVendaPOS(lancavel, pagamentos, contasMeio) : construirLancamentoFatura(lancavel);
@@ -1163,6 +1170,7 @@ export async function emitirDocumentoEmTx(
     ivaItem: new Prisma.Decimal(l.ivaItem),
     total: new Prisma.Decimal(l.total),
     motivoIsencao: motivoIsencaoDaLinha(l),
+    contaVendasCodigo: contasVendas[i],
     ordemLinha: l.ordemLinha ?? i,
   })));
   const moeda = input.moeda ?? 'MZN';
@@ -1642,6 +1650,22 @@ export async function emitirNotaCreditoEmTx(
     ),
   );
 
+  // #917 — estorna a receita de cada produto na conta de vendas que a factura original creditou
+  // (gravada na linha da factura), não na que o mapeamento família→conta der hoje; só o que a
+  // factura não tem (produto alheio, linha sem produto → 711) segue a regra em vigor (#333).
+  const contaNaFatura = input.linhas.some((l) => l.produtoId)
+    ? await contasVendasDaFatura(tx, input.faturaOriginalId, ctx)
+    : new Map<string, string>();
+  const contasNC = await resolverContasVendas(
+    tx,
+    input.linhas.map((l) => ({
+      produtoId: l.produtoId,
+      contaVendasCodigo: l.produtoId ? contaNaFatura.get(l.produtoId) : undefined,
+    })),
+    ctx,
+  );
+  const receitas = agruparReceitasPorConta(input.linhas, contasNC);
+
   // Wave 3: lançamento de estorno contabilístico na MESMA transacção.
   // Guarda lancamentoId — idem à factura: sem ligação o apuramento fica bloqueado.
   const lancamentoNC = await registarLancamentoContabilistico(
@@ -1653,8 +1677,7 @@ export async function emitirNotaCreditoEmTx(
       subtotal,
       ivaTotal,
       dataEmissao: input.dataEmissao,
-      // #333 — estorna a receita nas contas em que a regra a põe (a mesma da emissão).
-      receitas: await resolverReceitasPorConta(tx, input.linhas, ctx),
+      receitas,
     }),
     ctx,
   );
