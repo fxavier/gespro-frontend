@@ -235,6 +235,13 @@ async function criarExercicioComPeriodos(
   criadoPorId: string | null = null,
   autorId: string = criadoPorId ?? USER_ID_AUTOMATICO,
 ): Promise<{ id: string }> {
+  // #589: os `upsert` abaixo não são atómicos (SELECT, depois INSERT). Dois primeiros lançamentos
+  // concorrentes do mesmo tenant-ano liam ambos «não existe» e o segundo INSERT rebentava com
+  // P2002. A advisory por tenant+ano serializa as criações: quem espera lê, ao entrar, o que o
+  // primeiro gravou. Só se toma neste caminho — o normal (período já existe) não a paga.
+  const chave = `exercicio:${tenantId}:${ano}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${chave}::text))`;
+
   // Encadear ao exercício anterior (FK escalar, sem @relation)
   const anterior = await tx.exercicioContabil.findFirst({
     where: { tenantId, codigo: String(ano - 1) },
