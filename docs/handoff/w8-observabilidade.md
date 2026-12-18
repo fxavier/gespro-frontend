@@ -318,6 +318,10 @@ Os 10 alertas permanentes voltaram ao estado `inactive`.
 
 ### 8.1 SimpleLogRecordProcessor em produção
 
+> **Logs resolvido pelo #904**: os logs saem com `BatchLogRecordProcessor` (afinável por `OTEL_BLRP_*`)
+> e o SIGTERM despeja o último lote. Os spans já saem em lote pelo `NodeSDK` (com `traceExporter`
+> ele monta um `BatchSpanProcessor`).
+
 O exportador de traces usa `SimpleSpanProcessor` (síncrono) — adequado para dev.
 Em produção, mudar para `BatchSpanProcessor` em `instrumentation.ts` quando o Turbopack
 issue (§8.5) for resolvido.
