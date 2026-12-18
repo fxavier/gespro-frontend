@@ -22,6 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { PageHeader, StatusBadge, DetailShell } from '@/components/patterns';
+import { formatarMontante } from '@/lib/format-currency';
 import { PERM } from '../_components/acesso-documento';
 import { MarcarVencidaButton } from './_components/marcar-vencida-button';
 
@@ -29,7 +30,6 @@ interface Props {
   params: Promise<{ id: string }>;
 }
 
-const fmtMZN = new Intl.NumberFormat('pt-MZ', { style: 'currency', currency: 'MZN' });
 const n = (v: unknown) => Number((v as { toString(): string })?.toString() ?? '0');
 const fmtData = (d: Date | string) =>
   new Date(d).toLocaleDateString('pt-MZ', { day: '2-digit', month: 'long', year: 'numeric' });
@@ -61,6 +61,8 @@ export default async function FaturaDetalhePage({ params }: Props) {
   }
 
   const pendente = n(fatura.total) - n(fatura.totalPago);
+  // Na moeda da factura: uma factura antiga em USD não pode aparecer com «MT» (#827).
+  const fmtMoeda = (v: number) => formatarMontante(v, fatura.moeda);
   const podePagar =
     ESTADOS_FATURA_PAGAVEL.includes(fatura.status) && permissoes.has(PERM.faturaPagar);
   // Mesma regra que o serviço impõe: só a partir do dia de Maputo seguinte ao vencimento.
@@ -88,10 +90,10 @@ export default async function FaturaDetalhePage({ params }: Props) {
               <TableRow key={linha.id} className="h-10">
                 <TableCell className="font-medium">{linha.descricao}</TableCell>
                 <TableCell className="text-right tabular-nums">{n(linha.quantidade)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtMZN.format(n(linha.precoUnitario))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtMZN.format(n(linha.desconto))}</TableCell>
+                <TableCell className="text-right tabular-nums">{fmtMoeda(n(linha.precoUnitario))}</TableCell>
+                <TableCell className="text-right tabular-nums">{fmtMoeda(n(linha.desconto))}</TableCell>
                 <TableCell className="text-right tabular-nums text-muted-foreground">{(n(linha.taxaIva) * 100).toFixed(0)}%</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtMZN.format(n(linha.total))}</TableCell>
+                <TableCell className="text-right font-medium tabular-nums">{fmtMoeda(n(linha.total))}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -100,23 +102,23 @@ export default async function FaturaDetalhePage({ params }: Props) {
       <div className="border-t bg-muted/30 px-4 py-3 space-y-1">
         <div className="flex justify-end gap-8 text-sm">
           <span className="text-muted-foreground">Subtotal</span>
-          <span className="tabular-nums w-40 text-right">{fmtMZN.format(n(fatura.subtotal))}</span>
+          <span className="tabular-nums w-40 text-right">{fmtMoeda(n(fatura.subtotal))}</span>
         </div>
         <div className="flex justify-end gap-8 text-sm">
           <span className="text-muted-foreground">Desconto</span>
-          <span className="tabular-nums w-40 text-right">{fmtMZN.format(n(fatura.descontoTotal))}</span>
+          <span className="tabular-nums w-40 text-right">{fmtMoeda(n(fatura.descontoTotal))}</span>
         </div>
         <div className="flex justify-end gap-8 text-sm">
           <span className="text-muted-foreground">Base IVA</span>
-          <span className="tabular-nums w-40 text-right">{fmtMZN.format(n(fatura.baseIva))}</span>
+          <span className="tabular-nums w-40 text-right">{fmtMoeda(n(fatura.baseIva))}</span>
         </div>
         <div className="flex justify-end gap-8 text-sm">
           <span className="text-muted-foreground">IVA</span>
-          <span className="tabular-nums w-40 text-right">{fmtMZN.format(n(fatura.ivaTotal))}</span>
+          <span className="tabular-nums w-40 text-right">{fmtMoeda(n(fatura.ivaTotal))}</span>
         </div>
         <div className="flex justify-end gap-8 pt-1 border-t mt-1">
           <span className="font-semibold">Total</span>
-          <span className="tabular-nums w-40 text-right text-lg font-bold">{fmtMZN.format(n(fatura.total))}</span>
+          <span className="tabular-nums w-40 text-right text-lg font-bold">{fmtMoeda(n(fatura.total))}</span>
         </div>
       </div>
     </div>
@@ -149,17 +151,17 @@ export default async function FaturaDetalhePage({ params }: Props) {
     { label: 'Moeda', value: fatura.moeda },
     {
       label: 'Total',
-      value: <span className="font-semibold tabular-nums">{fmtMZN.format(n(fatura.total))}</span>,
+      value: <span className="font-semibold tabular-nums">{fmtMoeda(n(fatura.total))}</span>,
     },
     {
       label: 'Total Pago',
-      value: <span className="tabular-nums">{fmtMZN.format(n(fatura.totalPago))}</span>,
+      value: <span className="tabular-nums">{fmtMoeda(n(fatura.totalPago))}</span>,
     },
     {
       label: 'Pendente',
       value: (
         <span className={`tabular-nums font-medium ${pendente > 0 ? 'text-warning' : 'text-success'}`}>
-          {fmtMZN.format(pendente)}
+          {fmtMoeda(pendente)}
         </span>
       ),
     },
