@@ -379,6 +379,11 @@ guardámos, nunca pela metadata. Eventos (`processarEventoWebhook`, `assinatura.
   posterior ao evento (empates aplicam-se — `created` é ao segundo). Um evento **antigo** é registado
   (200) e ignorado; se o estado mudou entretanto, a decisão refaz-se contra o estado actual. Sem isto,
   um `subscription.updated (active)` atrasado reactivava uma subscrição já apagada.
+  Seguimento (#660): o contador de *dunning* (`invoice.payment_failed`) só conta dentro da mesma trava
+  e avança a marca (uma falha antiga não soma; um `invoice.paid` antigo não a apaga); um evento recente
+  recusado por transição inválida (ex.: `subscription.deleted` sobre FECHADA) avança a marca na mesma; e
+  na retentativa o *patch* e o aviso calculam-se a partir do estado relido (`invoice.paid` que encontra
+  LEITURA grava `dataAtivacao` e avisa «Subscrição reactivada»).
 
 | HTTP | Corpo | Quando |
 |---|---|---|
