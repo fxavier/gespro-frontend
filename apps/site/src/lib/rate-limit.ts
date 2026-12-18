@@ -54,9 +54,9 @@ function limparExpiradas(agora: number): void {
 }
 
 /**
- * Identificador do cliente a partir dos headers do proxy (#661).
+ * Identificador do cliente a partir dos headers do proxy (n.º 661).
  *
- * Mesma regra do ERP (`apps/erp/src/server/security/ip-cliente.ts`, #552):
+ * Mesma regra do ERP (`apps/erp/src/server/security/ip-cliente.ts`, n.º 552):
  * cada proxy ACRESCENTA ao fim do `X-Forwarded-For` o endereço de quem lhe
  * ligou; o que está à esquerda veio do cliente e é forjável. Lê-se pela
  * DIREITA, descontando os `TRUSTED_PROXY_HOPS` proxies nossos (omissão 1).

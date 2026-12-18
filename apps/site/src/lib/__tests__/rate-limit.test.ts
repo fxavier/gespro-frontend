@@ -37,7 +37,7 @@ describe("verificarLimite", () => {
 });
 
 describe("identificarCliente", () => {
-  // #661 — mesma regra do ERP (#552): cada proxy acrescenta ao FIM do
+  // n.º 661 — mesma regra do ERP (n.º 552): cada proxy acrescenta ao FIM do
   // X-Forwarded-For; o que está à esquerda vem do cliente e é forjável.
   afterEach(() => vi.unstubAllEnvs());
 
