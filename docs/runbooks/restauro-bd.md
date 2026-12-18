@@ -68,6 +68,8 @@ exemplo, restaurar para um instante anterior a uma migração destrutiva):
 8. Registar o ensaio/incidente em `docs/runbooks/ensaio-restauro.md`.
 9. **Repetir as eliminações de dados pessoais** posteriores ao instante restaurado: o restauro
    trouxe-as de volta ([purga-dados-pessoais](./purga-dados-pessoais.md) §5).
+   O mesmo para as empresas eliminadas a pedido do cliente
+   ([eliminacao-tenant](./eliminacao-tenant.md) §7).
 
 ## Cenários (ADR-0020 §4, tradução local)
 

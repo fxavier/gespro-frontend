@@ -80,6 +80,10 @@
     "privacidade": {
       "titulo": "Política de Privacidade",
       "descricao": "Como o GestPro trata dados pessoais, à luz do RGPD e da lei moçambicana."
+    },
+    "subprocessadores": {
+      "titulo": "Subprocessadores",
+      "descricao": "Os prestadores que tratam dados pessoais por conta do GestPro, com finalidade e país."
     }
   },
   "home": {

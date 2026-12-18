@@ -154,3 +154,14 @@ silenciosamente um tenant que foi suspenso por abuso.
   principal, não proíbe um adicional acima do Limite se algum dia os números o exigirem.
 - **Glossário**: `CONTEXT.md` ganhou os termos Plano, Assinatura, Limite do plano, Trial, Leitura e
   Excedido nesta mesma sessão.
+
+## Adenda — 2026-12-18 (#726): como se executa o «apagar a pedido» do §7
+
+O procedimento do §7 é o runbook [eliminacao-tenant](../runbooks/eliminacao-tenant.md), executado pela operação
+GestPro com `apps/erp/scripts/eliminar-tenant.ts` (serviço `eliminacao-tenant.service.ts`). Não há action nem
+ecrã: é irreversível e raro, e exige pedido escrito e uma segunda pessoa a autorizar, o que fica melhor fora da
+superfície da aplicação. O serviço recusa uma subscrição viva (`ASSINATURA_VIVA`) e um acesso aberto
+(`TENANT_COM_ACESSO_ABERTO`), apaga o tenant inteiro numa transacção (`apagarTenantEmTx`, o do expurgo #42),
+deixa uma linha em `AuditoriaPlataforma` com a referência do pedido e só depois elimina as identidades do Keycloak.
+Os ficheiros sob `tenant/<id>/` e as cópias de segurança são passos manuais do runbook. A Política de Privacidade
+(§7–§8) descreve este comportamento.

@@ -798,6 +798,13 @@ jobs:
           NODE_ENV: production
         run: pnpm exec turbo run build --filter=erp
 
+      # #61 / ADR-0053: o nonce da CSP é por pedido e não cabe em HTML prerendered — uma página
+      # estática sai com os scripts do Next sem nonce e, com CSP_ENFORCE=true, não hidrata (foi o
+      # ecrã de login). Lê o prerender-manifest do build acima e falha com qualquer página nele.
+      - name: Nenhuma página prerendered (CSP com nonce, #61)
+        working-directory: apps/erp
+        run: node scripts/verificar-rotas-estaticas-61.mjs
+
       # #713: os workers de CPU (PDF/XLSX) carregam-se a partir de uma cópia do standalone FORA
       # da árvore do repositório. Dentro dela o Node sobe até ao node_modules real e o worker
       # «funciona» por acidente; na imagem só há o que o standalone leva.
