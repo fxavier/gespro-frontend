@@ -269,7 +269,9 @@ describe.skipIf(skip)('#336 — hash de integridade encadeado por série — DB 
 
   it('(S) mudar a data de emissão (mesmo ano, mesma série) muda o hash', async () => {
     const base = await ensaiar();
-    const outraData = new Date(Date.UTC(DATA.getUTCFullYear(), DATA.getUTCMonth() === 0 ? 1 : 0, 15, 10));
+    // #731: uma data anterior à do último documento da série passou a ser recusada; outra hora do
+    // MESMO dia civil (10:00Z → 15:00Z = 17:00 de Maputo) muda a data serializada e é aceite.
+    const outraData = new Date(DATA.getTime() + 5 * 3_600_000);
     const outro = await ensaiar({ dataEmissao: outraData });
     expect(outro.serieDocumentoId).toBe(base.serieDocumentoId);
     expect(outro.numero).toBe(base.numero);

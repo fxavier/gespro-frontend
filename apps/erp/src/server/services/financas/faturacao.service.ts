@@ -484,7 +484,53 @@ export async function numerarDocumento(
   }
 
   const { id, numero, prefixo, ano, formatoNumero } = rows[0];
+  await exigirOrdemCronologicaNaSerie(tx, tipo, ctx, id, data);
   return { numero: formatarNumero(formatoNumero, { prefixo, ano, numero }), serieDocumentoId: id };
+}
+
+/** Séries de documento fiscal e a tabela onde vivem os seus documentos (#731). */
+const TABELA_DA_SERIE_FISCAL: Partial<Record<TipoSerieDocumento, 'Fatura' | 'NotaCredito' | 'NotaDebito'>> = {
+  FATURA: 'Fatura',
+  FATURA_RECIBO: 'Fatura',
+  NOTA_CREDITO: 'NotaCredito',
+  NOTA_DEBITO: 'NotaDebito',
+};
+
+const chaveDia = (d: Date) => {
+  const { ano, mes, dia } = diaCivilEmMaputo(d);
+  return ano * 10_000 + mes * 100 + dia;
+};
+
+/**
+ * #731 — dentro de uma série fiscal, o documento n+1 não pode ter data (dia civil de Maputo)
+ * anterior à do último documento da série: o hash encadeado (#336) segue a ordem dos números,
+ * e a das datas tem de lhe corresponder. Chamada com a série já trancada pela numeração
+ * (FOR UPDATE até ao commit), logo o «último» é estável; a recusa reverte a transacção e o
+ * número não se gasta. No mesmo dia, qualquer hora passa.
+ */
+async function exigirOrdemCronologicaNaSerie(
+  tx: Prisma.TransactionClient,
+  tipo: TipoSerieDocumento,
+  ctx: Ctx,
+  serieDocumentoId: string,
+  data: Date,
+): Promise<void> {
+  const tabela = TABELA_DA_SERIE_FISCAL[tipo];
+  if (!tabela) return;
+  // Nome da tabela vem só do mapa fechado acima, nunca do input.
+  const linhas = await tx.$queryRaw<Array<{ dataEmissao: Date; numero: string }>>`
+    SELECT "dataEmissao", numero FROM ${Prisma.raw(`"${tabela}"`)}
+    WHERE "tenantId" = ${ctx.tenantId} AND "serieDocumentoId" = ${serieDocumentoId}
+    ORDER BY "dataEmissao" DESC
+    LIMIT 1`;
+  const ultimo = linhas?.[0];
+  if (!(ultimo?.dataEmissao instanceof Date) || chaveDia(data) >= chaveDia(ultimo.dataEmissao)) return;
+  throw new BusinessRuleError(
+    'DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE',
+    `A data de emissão (${formatarData(data)}) é anterior à do documento ${ultimo.numero} ` +
+      `(${formatarData(ultimo.dataEmissao)}), o último desta série. Os documentos de uma série ` +
+      `seguem a ordem das datas: emita com data igual ou posterior a ${formatarData(ultimo.dataEmissao)}.`,
+  );
 }
 
 /**
