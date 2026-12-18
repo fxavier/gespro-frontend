@@ -145,9 +145,15 @@ horário pode variar alguns minutos; sem tranca para corridas sobrepostas (#572)
 
 - **Logs** JSON (pino) com `requestId`, `tenantId`, `userId`, rota, estado e duração; PII e segredos
   redigidos. `x-request-id` em todas as respostas do `withApi`; um 5xx leva o mesmo valor em
-  `error.traceId`.
+  `error.traceId`. Cada registo, **já redigido**, sai por dois caminhos (#693, ADR-0019 §1): o stdout
+  (que a plataforma recolhe e onde contam os filtros de métrica) e a API de logs do OpenTelemetry,
+  exportada por OTLP para o Loki com o `trace_id`/`span_id` do pedido — o Grafana salta do log ao trace.
+  Sem `OTEL_EXPORTER_OTLP_ENDPOINT` a API é no-op e só fica o stdout.
 - **Métricas** RED por rota e tenant, sondas de Keycloak e Valkey e sinais de negócio em `/api/metrics`
-  ([API §3.6](05-api.md#36-sondas)); **traces** OTLP com instrumentação Prisma.
+  ([API §3.6](05-api.md#36-sondas)); **traces** OTLP com instrumentação Prisma. A imagem standalone
+  liga o NodeSDK no arranque (linha `[instrumentation] OpenTelemetry activo` no log, #692); o job
+  «Docker image (build + smoke)» do CI prova-o contra um `otel-lgtm` real — span de `/api/ready` no
+  Tempo e linha do logger no Loki.
 - **Local**: `otel-lgtm` raspa `/api/metrics` (`infra/local/observabilidade/prometheus.yaml`), com
   painéis provisionados (`dashboards/01-visao-geral`, `02-latencia-por-rota`, `03-erros-por-tenant`,
   `04-sinais-negocio`) e alertas em `alerts/rules.yaml` + `alertmanager.yaml` → `webhook-receptor`.

@@ -1,4 +1,5 @@
 import 'server-only';
+import { logs, SeverityNumber, type AttributeValue, type Attributes } from '@opentelemetry/api';
 import { getRequestContext } from './context';
 
 /**
@@ -14,6 +15,12 @@ import { getRequestContext } from './context';
  * O mesmo redactor serve o trilho de auditoria (`server/db/auditoria-em-tx.ts`, ADR-0015 §3).
  *
  * Nunca logar bodies de request com PII; NUIT/BI mascarados por chave.
+ *
+ * Dois destinos para o MESMO registo já redactado (#693, ADR-0019 §1):
+ *   - stdout/stderr em JSON (CloudWatch/Railway e os filtros de métrica da adenda #576);
+ *   - a API de logs do OpenTelemetry, que o `LoggerProvider` do `instrumentation-node.ts`
+ *     exporta por OTLP (Loki). Sem SDK registado a API é no-op. O contexto activo vai
+ *     com o registo, por isso a linha leva o `traceId`/`spanId` do pedido.
  */
 
 // ---------------------------------------------------------------------------
@@ -96,6 +103,47 @@ function resolveLevel(): LogLevel {
 
 const configuredLevelNum = LEVEL_NUM[resolveLevel()];
 
+const SEVERIDADE_OTEL: Record<LogLevel, SeverityNumber> = {
+  debug: SeverityNumber.DEBUG,
+  info: SeverityNumber.INFO,
+  warn: SeverityNumber.WARN,
+  error: SeverityNumber.ERROR,
+};
+
+/** ProxyLogger da API: passa a delegar no SDK quando o `instrumentation-node.ts` o regista. */
+const otelLogger = logs.getLogger('gespro-erp');
+
+/** Atributos OTel só aceitam primitivos (e listas deles): o resto segue em JSON. */
+function paraAtributo(valor: unknown): AttributeValue | undefined {
+  if (valor === undefined || valor === null) return undefined;
+  if (typeof valor === 'string' || typeof valor === 'number' || typeof valor === 'boolean') return valor;
+  try {
+    return JSON.stringify(valor);
+  } catch {
+    return String(valor);
+  }
+}
+
+function emitirOtel(level: LogLevel, record: Record<string, unknown>): void {
+  try {
+    const attributes: Attributes = {};
+    for (const [chave, valor] of Object.entries(record)) {
+      if (chave === 'time' || chave === 'level' || chave === 'msg') continue;
+      const atributo = paraAtributo(valor);
+      if (atributo !== undefined) attributes[chave] = atributo;
+    }
+    otelLogger.emit({
+      timestamp: new Date(record.time as string),
+      severityNumber: SEVERIDADE_OTEL[level],
+      severityText: level,
+      body: record.msg as string,
+      attributes,
+    });
+  } catch {
+    // A telemetria nunca derruba quem regista; o stdout já tem a linha.
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Interface pública (pino-compatible subset)
 // ---------------------------------------------------------------------------
@@ -139,6 +187,9 @@ function writeLog(
   };
 
   const line = JSON.stringify(record) + '\n';
+
+  // Mesmo objecto, já redactado, para a API de logs do OTel (#693).
+  emitirOtel(level, record);
 
   // Erros e avisos → stderr; outros → stdout
   if (level === 'error' || level === 'warn') {
