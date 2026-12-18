@@ -20,6 +20,10 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## 🧾 Regularização das recepções parciais sem dívida (#618) — script entregue (2026-12-18)
+
+`apps/erp/scripts/regularizar-recepcoes-sem-divida.ts` (dry-run por omissão, `--aplicar` para escrever): cada recepção com aceite > 0 sem `ContaPagar` (recepções parciais anteriores ao #567) ganha a sua CP e o lançamento D 211 / D 44311 / C 421, na data da recepção, pelo mesmo núcleo do `registarRecebimento` (`reconhecerDividaDaRecepcaoEmTx`). Período fechado / IVA apurado / CP sem recepção no pedido ficam no relatório sem escrita. **Por fazer**: correr `--aplicar` nos tenants (na base local o dry-run não encontra nenhuma; não há produção).
+
 ## 🧾 Regularização das vendas de encomenda sem factura (#612) — script entregue (2026-10-21)
 
 `apps/erp/scripts/regularizar-vendas-encomenda.ts` (dry-run por omissão, `--aplicar` para escrever): as vendas
