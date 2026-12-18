@@ -24,12 +24,10 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Prisma } from '@prisma/client';
+import type { DbIntegracao } from './helpers/db';
+import { Prisma, type ClassePGC } from '@prisma/client';
 import { registarLancamentoReal } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -42,7 +40,7 @@ const CONTAS_IVA_FILTRO = [
 ];
 
 describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TS = Date.now();
   const TENANT_ID = `tenant-repro-${TS}`;
   const USER_ID   = `user-repro-${TS}`;
@@ -117,7 +115,7 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
       { codigo: '4435',  descricao: 'IVA — apuramento',                 natureza: 'DEVEDORA' },
       { codigo: '4437',  descricao: 'IVA a pagar ao Estado',            natureza: 'DEVEDORA' },
       { codigo: '4438',  descricao: 'IVA a recuperar do Estado',        natureza: 'DEVEDORA' },
-    ];
+    ] as const;
     for (const c of contasIva) {
       await db.contaPGC.create({
         data: {
@@ -125,7 +123,7 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
           codigo: c.codigo,
           nome: c.descricao,
           nivel: c.codigo.length,
-          classe: `CLASSE_${c.codigo[0]}`,
+          classe: `CLASSE_${c.codigo[0]}` as ClassePGC,
           natureza: c.natureza,
           // Regra do tenant-bootstrap (derivarTipoConta): classes 1–4 → tipo pela natureza.
           tipo: c.natureza === 'DEVEDORA' ? 'ATIVO' : 'PASSIVO',
@@ -225,7 +223,7 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
       // Passo 3 — re-agregar as partidas IVA do período fechado (mesmo algoritmo do serviço)
       // O serviço agrega ANTES de gravar o seu lançamento de apuramento (que salda 4433x/4432x);
       // esse lançamento é a saída do cálculo, não a entrada — fica de fora da re-agregação.
-      const FILTRO_LANCADO = { in: ['LANCADO', 'ESTORNADO'] };
+      const FILTRO_LANCADO: Prisma.EnumStatusLancamentoFilter<'Lancamento'> = { in: ['LANCADO', 'ESTORNADO'] };
       const agregados = await db.partidaLancamento.groupBy({
         by: ['contaId', 'tipo'],
         where: {
@@ -253,7 +251,7 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
         ]),
       );
 
-      const saldos = calcularSaldos(agregados, contasMap);
+      const saldos = calcularSaldos(agregados as Parameters<typeof calcularSaldos>[0], contasMap);
 
       // Crédito reportado de 4438 (períodos anteriores) — zero no setup deste teste
       const saldo4438 = await db.partidaLancamento.groupBy({
@@ -346,7 +344,7 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
       const periodoSete = await db.periodoContabil.create({
         data: {
           tenantId: TENANT_ID,
-          exercicioId: (await db.exercicioContabil.findFirst({ where: { tenantId: TENANT_ID } })).id,
+          exercicioId: (await db.exercicioContabil.findFirst({ where: { tenantId: TENANT_ID } }))!.id,
           ordem: 7,
           codigo: '2026-07',
           dataInicio: new Date('2026-06-30T22:00:00Z'),
@@ -386,7 +384,7 @@ describe.skipIf(skip)('Reprodutibilidade do apuramento IVA — DB efémera', () 
       await estornarApuramentoIva({ apuramentoId: apuramentoV1.id, motivo: 'Correcção de teste §7' }, CTX);
 
       // Verificar que v1 ficou ESTORNADO
-      const v1Apos = await db.apuramentoIva.findFirst({ where: { id: apuramentoV1.id } });
+      const v1Apos = (await db.apuramentoIva.findFirst({ where: { id: apuramentoV1.id } }))!;
       expect(v1Apos.estado).toBe('ESTORNADO');
 
       // Verificar que o lançamento de estorno ficou NO MESMO PERÍODO (não no período actual)

@@ -21,6 +21,7 @@
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { delegateDe, type DbIntegracao } from './helpers/db';
 import { Prisma } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -31,7 +32,6 @@ vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Rota = (req: NextRequest, segmento: { params: Promise<Record<string, string>> }) => Promise<Response>;
 interface EntradaManifesto { modelo: string; ficheiro: string; linhas: number; colunas: string[] }
 interface Manifesto { tenantId: string; geradoEm: string; modelos: EntradaManifesto[] }
@@ -65,13 +65,11 @@ function lerCsv(texto: string): string[][] {
   return regs;
 }
 
-const delegado = (db: AnyDb, modelo: string) => db[modelo.charAt(0).toLowerCase() + modelo.slice(1)];
-
-async function contar(db: AnyDb, modelo: string, tenantId: string): Promise<number> {
+async function contar(db: DbIntegracao, modelo: string, tenantId: string): Promise<number> {
   if (modelo === 'Tenant') return db.tenant.count({ where: { id: tenantId } });
   if (modelo === 'UserRole') return db.userRole.count({ where: { user: { tenantId } } });
   if (modelo === 'RolePermission') return db.rolePermission.count({ where: { role: { tenantId } } });
-  return delegado(db, modelo).count({ where: { tenantId } });
+  return delegateDe(db, modelo).count({ where: { tenantId } });
 }
 
 function sessao(tenantId: string, userId: string, acesso: string, permissions = ['assinatura:gerir', 'assinatura:ver']) {
@@ -81,7 +79,7 @@ function sessao(tenantId: string, userId: string, acesso: string, permissions = 
 }
 
 describe.skipIf(skip)('#709 — exportação integral do tenant (DB efémera)', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let GET: Rota;
   const TS = Date.now();
   let seq = 0;
@@ -92,7 +90,7 @@ describe.skipIf(skip)('#709 — exportação integral do tenant (DB efémera)', 
     const slug = `exp-${etiqueta}-${TS}-${seq}`;
     await db.tenant.create({ data: { id: tenantId, nome: `Tenant ${slug}`, slug, nuit: await nuitUnico(db) } });
     const { bootstrapContabilidade } = await import('@/server/provisioning/tenant-bootstrap');
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
     const role = await db.role.create({ data: { tenantId, nome: 'ADMIN' } });
     const perm = await db.permission.upsert({
       where: { code: 'assinatura:gerir' },

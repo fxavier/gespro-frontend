@@ -9,7 +9,7 @@ set -eu
 : "${MINIO_ROOT_USER:?MINIO_ROOT_USER em falta}"
 : "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD em falta}"
 : "${S3_BUCKET:=gespro-uploads}"
-# Documentos pessoais (colaborador, motorista) num bucket próprio (#834, ADR-0054 §2).
+# Documentos pessoais (colaborador, motorista) num bucket próprio (#834, ADR-0056 §2).
 : "${S3_PESSOAL_BUCKET:=gespro-pessoal}"
 
 echo "[minio-init] A aguardar o MinIO..."

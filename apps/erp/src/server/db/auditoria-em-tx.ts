@@ -37,7 +37,7 @@ const PRESERVAR_POR_ENTIDADE: Readonly<Record<string, ReadonlySet<string>>> = {
 };
 
 /**
- * Chaves redigidas SÓ nesta entidade (#834, ADR-0054 §1). `nome`, `email` e `telefone` são dados de
+ * Chaves redigidas SÓ nesta entidade (#834, ADR-0056 §1). `nome`, `email` e `telefone` são dados de
  * negócio num cliente ou fornecedor, e não podem entrar na lista global do logger. Na ficha do
  * colaborador são dados pessoais: o `AuditLog` é append-only, e o que lá ficasse em claro
  * sobreviveria a qualquer anonimização. O trilho guarda o `codigo` e o id, que bastam para saber

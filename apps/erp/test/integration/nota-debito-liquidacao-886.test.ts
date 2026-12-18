@@ -10,6 +10,8 @@
  *      referência = número da ND), como a factura faz na emissão.
  *   d. Liquidar a ND escreve uma entrada NOVA (PAGAMENTO, CONCLUIDO, pelo total); a da emissão
  *      não se altera (append-only).
+ *   e. (#936) Cancelar a ND escreve uma entrada NOVA (AJUSTE, CANCELADO, pelo total, mesma
+ *      referência) que neutraliza a PENDENTE da emissão; a da emissão não se altera.
  *
  * Recebimento parcial: decidido NÃO suportar (comentário na #886) — liquidar recebe sempre o total.
  *
@@ -210,5 +212,30 @@ describe.skipIf(skip)('#886 — liquidação da nota de débito: tranca e histó
     expect(h[1].status).toBe('CONCLUIDO');
     expect(dec(h[1].valor).toFixed(2)).toBe('116.00');
     expect(h[1].descricao).toBe(`Recebimento da nota de débito ${nd.numero}`);
+  });
+
+  it('e (#936): cancelar acrescenta AJUSTE/CANCELADO pelo total; a entrada da emissão fica como estava', async () => {
+    const nd = await emitirND();
+    const [daEmissao] = await historico(nd.numero);
+
+    await cancelar(nd.id);
+
+    const h = await historico(nd.numero);
+    expect(h).toHaveLength(2);
+    expect(h[0]).toEqual(daEmissao);
+    expect(h[1].tipo).toBe('AJUSTE');
+    expect(h[1].status).toBe('CANCELADO');
+    expect(dec(h[1].valor).toFixed(2)).toBe('116.00');
+    expect(h[1].descricao).toBe(`Cancelamento da nota de débito ${nd.numero} — Emitida por engano`);
+    expect(h[1].userId).toBe(USER);
+  });
+
+  it('e (#936): um cancelamento recusado não deixa entrada no histórico', async () => {
+    const nd = await emitirND();
+    await liquidar(nd.id);
+
+    await expect(cancelar(nd.id)).rejects.toMatchObject({ code: 'TRANSICAO_INVALIDA' });
+
+    expect((await historico(nd.numero)).filter((x: any) => x.status === 'CANCELADO')).toHaveLength(0);
   });
 });

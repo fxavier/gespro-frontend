@@ -18,6 +18,8 @@ const db = vi.hoisted(() => {
     // #708: o trilho de auditoria vai na mesma tx (`registarAuditoriaEmTx`): autor + createMany.
     user: { findFirst: vi.fn(async () => null) },
     auditLog: { createMany: vi.fn(async ({ data }: any) => ({ count: data.length })) },
+    // #936: o cancelamento da ND acrescenta uma entrada CANCELADO à ficha do cliente.
+    historicoTransacao: { create: vi.fn(async () => ({ id: 'hist-1' })) },
   };
   return d;
 });

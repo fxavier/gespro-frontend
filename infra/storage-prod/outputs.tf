@@ -40,7 +40,7 @@ output "variaveis_railway" {
 }
 
 output "s3_pessoal_bucket_name" {
-  description = "Nome do bucket dos documentos pessoais — valor de S3_PESSOAL_BUCKET no serviço `erp` (#834, ADR-0054 §2)"
+  description = "Nome do bucket dos documentos pessoais — valor de S3_PESSOAL_BUCKET no serviço `erp` (#834, ADR-0056 §2)"
   value       = module.storage_pessoal.bucket_name
 }
 
@@ -50,7 +50,7 @@ output "purga_role_arn" {
 }
 
 output "trilho_s3" {
-  description = "Trilho CloudTrail com as escritas de objectos nos três buckets (ADR-0054 §3)"
+  description = "Trilho CloudTrail com as escritas de objectos nos três buckets (ADR-0056 §3)"
   value = {
     nome          = aws_cloudtrail.dados_s3.name
     bucket        = aws_s3_bucket.trilho.id

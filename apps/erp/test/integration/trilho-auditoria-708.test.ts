@@ -402,7 +402,7 @@ describe.skipIf(skip)('#708 — trilho de auditoria na mesma tx — DB efémera 
       for (const chave of ['salarioBase', 'subsidioAlimentacao', 'bancoNib', 'bancoTitular', 'niss', 'nuit', 'bi']) {
         expect(r.data[lado][chave], `${lado}.${chave}`).toBe('[REDACTED]');
       }
-      // #834 / ADR-0054: nome e contactos do Colaborador também são redigidos; o código continua legível.
+      // #834 / ADR-0056: nome e contactos do Colaborador também são redigidos; o código continua legível.
       for (const chave of ['nome', 'email', 'telefone']) {
         expect(r.data[lado][chave], `${lado}.${chave}`).toBe('[REDACTED]');
       }

@@ -39,12 +39,13 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { Prisma } from '@prisma/client';
+import type { DbIntegracao } from './helpers/db';
+import { Prisma, type ExercicioContabil, type PartidaLancamento } from '@prisma/client';
+import type { BalanceteVerificacaoResult } from '@/server/services/financas/contabilidade.interface';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 
 type ResultadoEncerramento =
@@ -70,7 +71,7 @@ const inverter = (x: string) => {
 const AB_ESPERADO = ['111:DEBITO:700.00', '121:DEBITO:2000.00', '4411:CREDITO:100.00', '521:CREDITO:2000.00', '88:CREDITO:600.00'];
 
 describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-0035 §6/§7) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let enc: typeof import('@/server/services/financas/encerramento-exercicio.service');
@@ -97,7 +98,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
     const contas = await db.contaPGC.findMany({
       where: { tenantId, codigo: { in: [...CODIGOS] } },
@@ -112,7 +113,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
 
     const ctx = { tenantId, userId };
     await runCtx(ctx, () => contab.abrirExercicio({ ano: 2026 }, ctx));
-    const ex26 = await db.exercicioContabil.findFirst({ where: { tenantId, codigo: '2026' } });
+    const ex26 = (await db.exercicioContabil.findFirst({ where: { tenantId, codigo: '2026' } }))!;
     expect(ex26.anteriorId, 'pré-condição: 2026 é o primeiro exercício').toBeNull();
     return { ctx, conta, ex26 };
   }
@@ -120,7 +121,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   let doc = 0;
   async function lancar(ctx: Ctx, data: string, debito: string, credito: string, valor: string) {
     return runCtx(ctx, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -162,7 +163,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   }
 
   async function exercicio2027(t: Tenant) {
-    const ex = await db.exercicioContabil.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '2027' } });
+    const ex = (await db.exercicioContabil.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '2027' } }))!;
     expect(ex, 'pré-condição: o exercício 2027 existe').toBeTruthy();
     expect(ex.anteriorId, 'pré-condição: 2027 encadeia em 2026').toBe(t.ex26.id);
     return ex;
@@ -173,7 +174,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   }
 
   async function estadoExercicio(ctx: Ctx, exercicioId: string) {
-    return (await db.exercicioContabil.findFirst({ where: { id: exercicioId, tenantId: ctx.tenantId } })).estado;
+    return (await db.exercicioContabil.findFirst({ where: { id: exercicioId, tenantId: ctx.tenantId } }))!.estado;
   }
 
   async function encerrar(t: Tenant, exercicioId: string, estimativaImposto = '100'): Promise<ResultadoEncerramento> {
@@ -200,17 +201,17 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   /** AB efectivo: LANCADO, não estornado e não estorno. */
   async function abEfectivos(ctx: Ctx, exercicioId: string) {
     return (await lancamentosAB(ctx, exercicioId)).filter(
-      (l: AnyDb) => l.status === 'LANCADO' && l.lancamentoEstornoId === null,
+      (l) => l.status === 'LANCADO' && l.lancamentoEstornoId === null,
     );
   }
 
   /** Partidas agregadas por (conta, tipo), como `codigo:TIPO:valor`, ordenadas. */
-  async function partidasTexto(ctx: Ctx, partidas: AnyDb[]): Promise<string[]> {
+  async function partidasTexto(ctx: Ctx, partidas: PartidaLancamento[]): Promise<string[]> {
     const contas = await db.contaPGC.findMany({
       where: { tenantId: ctx.tenantId, id: { in: partidas.map((p) => p.contaId) } },
       select: { id: true, codigo: true },
     });
-    const codigo = new Map(contas.map((c: AnyDb) => [c.id, c.codigo]));
+    const codigo = new Map(contas.map((c) => [c.id, c.codigo]));
     const somas = new Map<string, Prisma.Decimal>();
     for (const p of partidas) {
       const k = `${codigo.get(p.contaId)}:${p.tipo}`;
@@ -220,7 +221,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   }
 
   /** O único AB efectivo de 2027, com a forma e os valores esperados. */
-  async function exigirAB(t: Tenant, ex27: AnyDb, esperado: string[] = AB_ESPERADO) {
+  async function exigirAB(t: Tenant, ex27: ExercicioContabil, esperado: string[] = AB_ESPERADO) {
     const efectivos = await abEfectivos(t.ctx, ex27.id);
     expect(efectivos, 'exactamente um AB efectivo em 2027').toHaveLength(1);
     const ab = efectivos[0];
@@ -231,8 +232,8 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
     expect(ab.documentoOrigemTipo).toBe('ExercicioContabil');
     expect(ab.documentoOrigemId, 'origem = o exercício 2026').toBe(t.ex26.id);
     expect(await partidasTexto(t.ctx, ab.partidas)).toEqual(esperado);
-    const d = ab.partidas.filter((p: AnyDb) => p.tipo === 'DEBITO').reduce((a: Prisma.Decimal, p: AnyDb) => a.plus(dec(p.valor)), dec(0));
-    const c = ab.partidas.filter((p: AnyDb) => p.tipo === 'CREDITO').reduce((a: Prisma.Decimal, p: AnyDb) => a.plus(dec(p.valor)), dec(0));
+    const d = ab.partidas.filter((p) => p.tipo === 'DEBITO').reduce((a: Prisma.Decimal, p) => a.plus(dec(p.valor)), dec(0));
+    const c = ab.partidas.filter((p) => p.tipo === 'CREDITO').reduce((a: Prisma.Decimal, p) => a.plus(dec(p.valor)), dec(0));
     expect(f2(d), 'AB equilibrado').toBe(f2(c));
     return ab;
   }
@@ -241,7 +242,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   async function cenarioT1() {
     const t = await novoTenant();
     await cenario2026(t);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     expect(await abEfectivos(t.ctx, ex27.id), 'pré-condição: sem AB enquanto 2026 está ABERTO').toHaveLength(0);
     await encerrar2026(t);
     const ab = await exigirAB(t, ex27);
@@ -278,7 +279,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
     await encerrar2026(t);
     expect(await db.exercicioContabil.count({ where: { tenantId: t.ctx.tenantId, codigo: '2027' } })).toBe(0);
 
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     await exigirAB(t, ex27);
 
     // abrirExercicio é idempotente: a segunda chamada não cria um segundo AB.
@@ -293,8 +294,8 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
     expect(await db.exercicioContabil.count({ where: { tenantId: t.ctx.tenantId, codigo: '2027' } })).toBe(0);
 
     const l = await lancar(t.ctx, '2027-01-15T10:00:00Z', '111', '711', '50');
-    const ex27 = await exercicio2027(t);
-    expect((l as AnyDb).periodoId, 'pré-condição: o lançamento cai em Janeiro de 2027').toBe((await periodo(t.ctx, ex27.id, 1)).id);
+    const ex27 = (await exercicio2027(t))!;
+    expect(l.periodoId, 'pré-condição: o lançamento cai em Janeiro de 2027').toBe((await periodo(t.ctx, ex27.id, 1))!.id);
     await exigirAB(t, ex27);
   }, 120_000);
 
@@ -304,12 +305,12 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
 
   it('T3: reabrir 2026 estorna o AB de 2027 no diário ABERTURA, período 1 de 2027; 2027 fica sem AB efectivo', async () => {
     const { t, ex27, ab } = await cenarioT1();
-    const p1 = await periodo(t.ctx, ex27.id, 1);
+    const p1 = (await periodo(t.ctx, ex27.id, 1))!;
 
     await enc.reabrirExercicio({ exercicioId: t.ex26.id, motivo: MOTIVO }, t.ctx);
 
     expect(await estadoExercicio(t.ctx, t.ex26.id)).toBe('ABERTO');
-    const original = await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } });
+    const original = (await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } }))!;
     expect(original.status, 'o AB de 2027 fica ESTORNADO').toBe('ESTORNADO');
 
     const estornos = await db.lancamento.findMany({
@@ -340,10 +341,10 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
     await enc.reabrirExercicio({ exercicioId: t.ex26.id, motivo: MOTIVO }, t.ctx);
 
     // Dezembro reaberto pelo serviço, ajustamento, IVA apurado, fechado outra vez.
-    const p12 = await periodo(t.ctx, t.ex26.id, 12);
+    const p12 = (await periodo(t.ctx, t.ex26.id, 12))!;
     await contab.reabrirPeriodo({ id: p12.id, motivo: 'Ajustamento de revisão em Dezembro' }, t.ctx);
     const ajuste = await lancar(t.ctx, '2026-12-10T10:00:00Z', '111', '711', '50');
-    expect((ajuste as AnyDb).periodoId, 'pré-condição: o ajustamento cai em Dezembro').toBe(p12.id);
+    expect(ajuste.periodoId, 'pré-condição: o ajustamento cai em Dezembro').toBe(p12.id);
     await iva.apurarIva({ periodoId: p12.id }, t.ctx);
     const fecho = await contab.fecharPeriodo({ id: p12.id }, t.ctx);
     expect('impedimentos' in fecho ? fecho.impedimentos : [], 'pré-condição: Dezembro fecha').toEqual([]);
@@ -359,7 +360,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
       '88:CREDITO:650.00',
     ]);
     expect(novo.id).not.toBe(ab.id);
-    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } })).status).toBe('ESTORNADO');
+    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } }))!.status).toBe('ESTORNADO');
     expect(await lancamentosAB(t.ctx, ex27.id), 'AB original + o seu estorno + AB novo').toHaveLength(3);
   }, 120_000);
 
@@ -380,7 +381,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   it('reabrir 2026 com um período de 2027 FECHADO lança EXERCICIO_SEGUINTE_COM_PERIODO_FECHADO e nada muda', async () => {
     const { t, ex27, ab } = await cenarioT1();
     await fecharMeses(t.ctx, ex27.id, [1, 2]);
-    const encAntes = await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex26.id } });
+    const encAntes = (await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex26.id } }))!;
     const lancamentosAntes = await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } });
 
     await expect(enc.reabrirExercicio({ exercicioId: t.ex26.id, motivo: MOTIVO }, t.ctx)).rejects.toMatchObject({
@@ -389,9 +390,9 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
     });
 
     expect(await estadoExercicio(t.ctx, t.ex26.id)).toBe('ENCERRADO_PROVISORIO');
-    expect((await periodo(t.ctx, t.ex26.id, 13)).estado).toBe('FECHADO');
-    expect((await db.encerramentoExercicio.findFirst({ where: { id: encAntes.id, tenantId: t.ctx.tenantId } })).anuladoEm).toBeNull();
-    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await periodo(t.ctx, t.ex26.id, 13))!.estado).toBe('FECHADO');
+    expect((await db.encerramentoExercicio.findFirst({ where: { id: encAntes.id, tenantId: t.ctx.tenantId } }))!.anuladoEm).toBeNull();
+    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } }))!.status).toBe('LANCADO');
     expect(await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } }), 'nenhum lançamento novo').toBe(lancamentosAntes);
     expect(await db.reaberturaExercicio.count({ where: { tenantId: t.ctx.tenantId } })).toBe(0);
   }, 120_000);
@@ -399,7 +400,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   it('encerrar 2026 com 2027 existente e o seu período 1 FECHADO devolve ABERTURA_SEGUINTE_FECHADA, sem escritas', async () => {
     const t = await novoTenant();
     await cenario2026(t);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     await fecharMeses(t.ctx, ex27.id, [1]);
     const lancamentosAntes = await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } });
 
@@ -408,7 +409,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
     expect(r.ok).toBe(false);
     expect('impedimentos' in r ? r.impedimentos : []).toEqual(['ABERTURA_SEGUINTE_FECHADA']);
     expect(await estadoExercicio(t.ctx, t.ex26.id)).toBe('ABERTO');
-    expect((await periodo(t.ctx, t.ex26.id, 13)).estado).toBe('ABERTO');
+    expect((await periodo(t.ctx, t.ex26.id, 13))!.estado).toBe('ABERTO');
     expect(await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } }), 'nenhum lançamento novo').toBe(lancamentosAntes);
     expect(await db.encerramentoExercicio.count({ where: { tenantId: t.ctx.tenantId } })).toBe(0);
   }, 120_000);
@@ -427,7 +428,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
       ).rejects.toMatchObject({ name: 'BusinessRuleError', code: 'LANCAMENTO_DE_ABERTURA' });
     }
 
-    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } }))!.status).toBe('LANCADO');
     expect(await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } }), 'nenhum lançamento novo').toBe(lancamentosAntes);
     await exigirAB(t, ex27);
   }, 120_000);
@@ -454,7 +455,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   it('encerrar 2027 com 2026 encerrado antes do #363 (sem AB em 2027) devolve só ABERTURA_EM_FALTA', async () => {
     const t = await novoTenant();
     await cenario2026(t);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     // Um encerramento feito antes desta funcionalidade: 2026 ENCERRADO_PROVISORIO e 2027 sem AB.
     await db.exercicioContabil.update({ where: { id: t.ex26.id }, data: { estado: 'ENCERRADO_PROVISORIO' } });
     expect(await abEfectivos(t.ctx, ex27.id), 'pré-condição: 2027 sem AB').toHaveLength(0);
@@ -480,7 +481,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
       runCtx(t.ctx, () =>
         contab.gerarBalanceteVerificacao({ exercicioId: ex27.id, periodoInicial: 1, periodoFinal, incluir13: false }, t.ctx),
       );
-    const linha = (r: AnyDb, codigo: string) => r.linhas.find((l: AnyDb) => l.conta?.codigo === codigo);
+    const linha = (r: BalanceteVerificacaoResult, codigo: string) => r.linhas.find((l) => l.conta?.codigo === codigo);
 
     const ano = await bv(12);
     expect(ano.temAberturaImplicita, 'com AB não há abertura implícita').toBe(false);
@@ -507,7 +508,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
   it('ano a zero: 2026 sem movimento encerra sem AB em 2027, e encerrar 2027 não reporta ABERTURA_EM_FALTA', async () => {
     const t = await novoTenant();
     await fecharMeses(t.ctx, t.ex26.id, MESES);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
 
     const r26 = await encerrar(t, t.ex26.id, '0');
     expect('impedimentos' in r26 ? r26.impedimentos : [], 'pré-condição: o ano a zero encerra (P1)').toEqual([]);
@@ -525,8 +526,8 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
 
   it('criar 2025 depois não re-encadeia 2026: o AB manual do primeiro exercício continua a contar e o encerramento não o recusa', async () => {
     const t = await novoTenant();
-    const diarioAB = await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'ABERTURA' } });
-    const ex26 = await db.exercicioContabil.findFirst({ where: { id: t.ex26.id, tenantId: t.ctx.tenantId } });
+    const diarioAB = (await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'ABERTURA' } }))!;
+    const ex26 = (await db.exercicioContabil.findFirst({ where: { id: t.ex26.id, tenantId: t.ctx.tenantId } }))!;
 
     // Saldos iniciais de quem migra: AB manual no primeiro exercício, pelo serviço real, confirmado.
     const manual = await runCtx(t.ctx, () =>
@@ -545,14 +546,14 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
       ),
     );
     await runCtx(t.ctx, () => contab.confirmarLancamento(manual.id, t.ctx));
-    expect((await db.lancamento.findFirst({ where: { id: manual.id, tenantId: t.ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await db.lancamento.findFirst({ where: { id: manual.id, tenantId: t.ctx.tenantId } }))!.status).toBe('LANCADO');
 
     // Um lançamento datado de 2025 cria 2025 pela rede de segurança.
     await lancar(t.ctx, '2025-06-15T10:00:00Z', '111', '711', '10');
     const ex25 = await db.exercicioContabil.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '2025' } });
     expect(ex25, 'pré-condição: 2025 criado').toBeTruthy();
 
-    const depois = await db.exercicioContabil.findFirst({ where: { id: t.ex26.id, tenantId: t.ctx.tenantId } });
+    const depois = (await db.exercicioContabil.findFirst({ where: { id: t.ex26.id, tenantId: t.ctx.tenantId } }))!;
     expect(depois.anteriorId, '2026 não é re-encadeado em 2025').toBeNull();
 
     const balancete = await runCtx(t.ctx, () =>
@@ -565,7 +566,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
         t.ctx,
       ),
     );
-    const c = (codigo: string) => balancete.contas.find((l: AnyDb) => l.conta.codigo === codigo);
+    const c = (codigo: string) => balancete.contas.find((l) => l.conta.codigo === codigo);
     expect(f2(c('111')?.debitos), 'o AB manual de 2026 continua no balancete por datas').toBe('500.00');
     expect(f2(c('521')?.creditos)).toBe('500.00');
 
@@ -578,7 +579,7 @@ describe.skipIf(skip)('Abertura automática do exercício seguinte (#363, ADR-00
 
   it('um lançamento manual com documentoOrigemTipo ExercicioContabil é recusado com DOCUMENTO_ORIGEM_RESERVADO', async () => {
     const t = await novoTenant();
-    const diario = await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'OPERACOES' } });
+    const diario = (await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'OPERACOES' } }))!;
     const { CriarLancamentoSchema } = await import('@/lib/validations/contabilidade');
 
     // O schema da action deixa passar o campo: a recusa tem de estar no serviço.

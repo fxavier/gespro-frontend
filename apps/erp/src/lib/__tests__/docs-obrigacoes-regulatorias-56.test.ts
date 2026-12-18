@@ -1,6 +1,6 @@
 /**
  * Oráculo da issue #56 — as obrigações da GestPro como fornecedor regulado (Decreto 59/2023
- * alterado pelo 44/2025; Lei 13/2026) ficam escritas no repositório: a decisão (ADR-0054), o
+ * alterado pelo 44/2025; Lei 13/2026) ficam escritas no repositório: a decisão (ADR-0055), o
  * reflexo no modelo comercial (ADR-0052), o procedimento de notificação de incidentes (runbook)
  * e o inventário do que a Lei 13/2026 exige e ainda não existe.
  *
@@ -15,10 +15,10 @@ import { fileURLToPath } from 'node:url';
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const ler = (rel: string) => readFileSync(path.join(RAIZ, rel), 'utf8');
 
-const ADR = 'docs/decisions/ADR-0054-obrigacoes-regulatorias-fornecedor.md';
+const ADR = 'docs/decisions/ADR-0055-obrigacoes-regulatorias-fornecedor.md';
 const RUNBOOK = 'docs/runbooks/notificacao-incidente-seguranca.md';
 
-describe('#56 — ADR-0054', () => {
+describe('#56 — ADR-0055', () => {
   it('existe, está Proposto e cita os diplomas certos', () => {
     expect(existsSync(path.join(RAIZ, ADR))).toBe(true);
     const t = ler(ADR);
@@ -52,15 +52,15 @@ describe('#56 — ADR-0054', () => {
 });
 
 describe('#56 — índice e modelo comercial', () => {
-  it('o índice lista o 0054 e avança o próximo número livre', () => {
+  it('o índice lista o 0055 e avança o próximo número livre', () => {
     const t = ler('docs/decisions/README.md');
-    expect(t).toContain('./ADR-0054-obrigacoes-regulatorias-fornecedor.md');
-    expect(t).toMatch(/próximo número livre é \*\*0055\*\*/);
+    expect(t).toContain('./ADR-0055-obrigacoes-regulatorias-fornecedor.md');
+    expect(t).toMatch(/próximo número livre é \*\*0057\*\*/);
   });
 
-  it('o modelo comercial (ADR-0052) remete para a taxa do ADR-0054', () => {
+  it('o modelo comercial (ADR-0052) remete para a taxa do ADR-0055', () => {
     const t = ler('docs/decisions/ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md');
-    expect(t).toContain('ADR-0054');
+    expect(t).toContain('ADR-0055');
     expect(t).toMatch(/1 ?%/);
   });
 });
@@ -74,7 +74,7 @@ describe('#56 — runbook de notificação de incidentes', () => {
     expect(t).toMatch(/Autoridade Reguladora/);
     expect(t).toMatch(/Tenant/);
     expect(t).toMatch(/prazo/i);
-    expect(t).toContain('ADR-0054');
+    expect(t).toContain('ADR-0055');
   });
 
   it('a entrada da documentação aponta para o runbook', () => {

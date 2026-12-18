@@ -2490,6 +2490,22 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
       // #619 — como a NC, guarda o estorno; ND legada sem lançamento fica com a coluna a null.
       data: { status: 'CANCELADA', motivoCancelamento: motivo, ...(lancamentoEstornoId ? { lancamentoEstornoId } : {}) },
     });
+    // #936 — a entrada PENDENTE da emissão (#886) não se altera (append-only): o cancelamento
+    // acrescenta outra, CANCELADO, com a mesma referência, que a neutraliza na ficha do cliente.
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+      tx,
+      {
+        clienteId: nd.clienteId,
+        tipo: 'AJUSTE',
+        referencia: nd.numero,
+        descricao: `Cancelamento da nota de débito ${nd.numero} — ${motivo}`,
+        valor: nd.total,
+        moeda: nd.moeda,
+        dataTransacao: new Date(),
+        status: 'CANCELADO',
+      },
+      ctx,
+    );
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nd, depois: cancelada },
