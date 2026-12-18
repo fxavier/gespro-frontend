@@ -11,7 +11,8 @@
  *   - `src/server/safe-action.ts` e `src/lib/api/with-api.ts` — todas as Server Actions e Route
  *     Handlers (crons incluídos);
  *   - `src/server/services/comercial/index.ts` — a composição do comercial;
- *   - os scripts que escrevem pelos serviços (`scripts/regularizar-vendas-encomenda.ts`);
+ *   - os scripts que escrevem pelos serviços (`scripts/regularizar-vendas-encomenda.ts`,
+ *     `scripts/regularizar-vendas-pos.ts`);
  *   - os `setupFiles` das duas configs do vitest.
  * Um ponto de entrada novo que se esqueça disto falha alto (`GANCHOS_FINANCAS_NAO_REGISTADOS`).
  *

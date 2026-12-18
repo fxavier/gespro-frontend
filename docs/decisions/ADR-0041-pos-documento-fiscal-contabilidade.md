@@ -142,6 +142,19 @@ acrescentaria receita e IVA a períodos passados, com numeração fora de ordem.
 mantém-se aqui (os números saem da série do ano, depois dos já emitidos) e foi aceite pelo humano para este
 caso; não decide o #335.
 
+**Adenda (2026-12-18 — #335, #753, opção recomendada nas issues).** As vendas POS históricas regularizam-se por
+script (`scripts/regularizar-vendas-pos.ts`, dry-run por omissão, `--aplicar` para escrever): vendas `origem POS`
+`CONCLUIDA`/`FATURADA` sem `faturaId`, por venda numa só transacção, pela mesma emissão do POS de hoje
+(`emitirDocumentoEmTx` + `construirLancamentoVendaPOS`): Factura-Recibo se paga, Factura se tem parte a crédito,
+contra o Consumidor Final se não tem cliente. Data do documento e do lançamento = **`Venda.dataVenda`**, nunca
+re-datada. A objecção acima resolve-se pelas recusas do núcleo, que bloqueiam a venda (nada escrito, motivo no
+relatório, saída 2): período fechado (`PERIODO_FECHADO`), IVA já apurado (`PERIODO_IVA_APURADO` — o IVA declarado
+não muda) e documento posterior na série (`DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE`, #731 — a numeração nunca
+fica fora de ordem). Caixa, stock, estado da venda e comissões não se tocam. Bloqueadas também, para decisão
+manual: venda com documento vivo já apontado a ela, com devolução, ou com algum lançamento de origem nela. As
+bloqueadas ficam registadas no relatório e são a excepção aceite pela #753. O seed de demonstração continua a
+gerar vendas POS sem documento (golden da DFC/projecção); no `demo` local todas saem bloqueadas pelo #731.
+
 ## Consequências
 
 - O apuramento do IVA passa a ver as vendas POS no razão **e** nos documentos (base 44331 coerente).

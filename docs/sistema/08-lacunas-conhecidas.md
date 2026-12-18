@@ -30,7 +30,6 @@ escritor foram fechadas pelas ondas de 2026-10-08 a 2026-10-11 (PR #450 a #521) 
 |---|---|---|
 | **Horas extra não descontam o almoço**: `horasExtras = max(0, (saída − entrada) − 8)`; `saidaAlmoco`/`retornoAlmoco` gravam-se mas não entram no cálculo — e as horas extra somam à folha. Um dia de 8 h com 1 h de almoço gera 1 h extra paga | `rh.service.ts` (registo de assiduidade) → `payroll.service.ts` (`_sum.horasExtras`) | achado do manual (2026-10-07), confirmado |
 | **Custo das vendas não lançado**: a baixa de stock da venda não gera D 61 / C 32 — a DRE não mostra margem | venda/POS → contabilidade | ADR-0042 **Proposto** (sistema de inventário à espera de confirmação legal); [#332](https://github.com/fxavier/gespro-frontend/issues/332) |
-| **Vendas POS anteriores ao ADR-0041 sem documento nem lançamento** — decisão fiscal/legal; o precedente do #612 não se aplica (aqui não há lançamento nenhum) | dados existentes | [#335](https://github.com/fxavier/gespro-frontend/issues/335) |
 | **Inventário físico aceita `localizacaoEncontradaId` sem verificar o tenant** (referência para localização de outro tenant) | `inventario-fisico.service.ts` `registarContagem` | #659 (auditoria 2026-10-22) |
 | **Produção não aprovisionada**: ADR-0050 Proposto; projecto Railway, PITR, segredos, domínios, storage e primeiro deploy por fazer | [Operação](06-operacao.md#antes-do-primeiro-cliente--humano) | ADR-0050 [HUMANO] 1–10 |
 | **Sem alerta de aplicação em produção**: `/api/ready` a 503, login em baixo e cron falhado/não corrido não chegam a ninguém no Railway; monitor externo + heartbeats por escolher | `docs/runbooks/deploy-railway.md` §Alertas | #576 parcial; ADR-0050 D5 |
@@ -48,6 +47,7 @@ escritor foram fechadas pelas ondas de 2026-10-08 a 2026-10-11 (PR #450 a #521) 
 | `docker compose --profile full` usa `minio/minio`/`minio/mc`, que saíram do Docker Hub (o CI já usa `pgsty/minio` por digest) | `docker-compose.yml` | #662 |
 | Regularização das vendas de encomenda sem factura: script entregue, `--aplicar` por correr nos tenants | `apps/erp/scripts/regularizar-vendas-encomenda.ts` | #612 |
 | Regularização das recepções parciais anteriores ao #567 (stock sem dívida): script entregue, `--aplicar` por correr nos tenants | `apps/erp/scripts/regularizar-recepcoes-sem-divida.ts` | #618 |
+| Regularização das vendas POS anteriores ao ADR-0041 (sem documento nem lançamento): script entregue, `--aplicar` por correr nos tenants; as bloqueadas (período fechado, IVA apurado, #731) ficam como excepções registadas | `apps/erp/scripts/regularizar-vendas-pos.ts` | #335, #753 |
 | DFC mostra «Mapeamento por validar» até ao parecer contabilístico [HUMANO] | `/contabilidade/dfc` | #153 |
 | Conta de vendas por artigo/família (modelo PHC) | faturação | [#333](https://github.com/fxavier/gespro-frontend/issues/333) |
 | Integração contabilística do POS em modo diferido, por configuração do tenant | POS | [#334](https://github.com/fxavier/gespro-frontend/issues/334) |
