@@ -54,6 +54,7 @@ const CAMPO_DO_ERRO: Partial<Record<string, keyof Valores>> = {
   SESSAO_CAIXA_NECESSARIA: 'formaPagamento',
   CONTA_BANCARIA_OBRIGATORIA: 'contaBancariaId',
   CONTA_BANCARIA_INATIVA: 'contaBancariaId',
+  MOEDA_NAO_SUPORTADA: 'contaBancariaId',
   CONTA_BANCARIA_INCOMPATIVEL: 'contaBancariaId',
   CONTA_CONTABIL_BANCARIA_EM_FALTA: 'contaBancariaId',
 };

@@ -495,7 +495,8 @@ num estado usa `FOR SHARE`).
 
 **Ordem global de trancas (#835)** — uma só, para todas as transacções; salta-se o que não se usa, nunca se volta atrás:
 
-1. o documento de origem: `Devolucao`, `Encomenda`, `PedidoCompra`, `OrdemProducao`, `ContagemStock`, `FolhaPagamento`, `ContaPagar`;
+1. o documento de origem: `Devolucao`, `Encomenda`, `PedidoCompra`, `OrdemProducao`, `ContagemStock`, `FolhaPagamento`, `ContaPagar`
+   (quem escreve uma linha filha tranca primeiro o documento: o ajuste de um `Payroll` tranca a sua folha, #590);
 2. `Venda → Comissao → Fatura`/notas (`trancarComissoesDaVendaEmTx`, `trancarOrigemDaDevolucaoEmTx`);
 3. a advisory `modulos` partilhada (ADR-0051), se a tx vai reservar stock;
 4. `SaldoStock`, todos de uma vez por `trancarSaldosStock` (ordena por produto, variante, localização; aceita ids de reservas);
