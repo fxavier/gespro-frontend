@@ -116,7 +116,7 @@ serviço no [runbook de deploy §Variáveis](../runbooks/deploy-railway.md#vari�
 | Segurança | `TRUSTED_PROXY_HOPS=1`, `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (**obrigatórios**: sem eles o processo responde 500 a tudo, #552), `METRICS_SECRET`, `CRON_SECRET`, `EMAIL_VERIFY_SECRET`. `CSP_ENFORCE=true` (CSP estrita em vez de *report-only*; declarado no IaC e na pilha local desde o #739 — violações em `/api/csp-report`, log `csp.violacao`, métrica `csp_violacoes_total`) |
 | Anti-abuso | `CAPTCHA_PROVIDER=turnstile`, `CAPTCHA_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (**build-time**: mudá-la exige rebuild) |
 | E-mail | `EMAIL_PROVIDER=smtp`, `SMTP_*` (partilhadas com o Keycloak; STARTTLS 587) |
-| Documentos | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_PESSOAL_BUCKET` (ADR-0054), `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
+| Documentos | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_PESSOAL_BUCKET` (ADR-0056), `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
 | Faturação | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (Price IDs na tabela `Plano` ou `STRIPE_PRICE_<CODIGO>_<CICLO>`, ADR-0049). Com chave live (`sk_live_`/`rk_live_`) a cobrança só abre com `COBRANCA_AUTORIZADA=true` — acto humano, depois de o ADR-0021 passar a Aceite (#704); sem ela, `COBRANCA_NAO_AUTORIZADA` (503) |
 | Telemetria | `OTEL_SERVICE_NAME=gespro-erp`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (sem endpoint, o SDK OTLP não arranca — destino por decidir, D4). Opcionais: `OTEL_BLRP_*` afinam o lote de logs (#904, omissões do SDK) |
 

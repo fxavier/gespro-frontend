@@ -59,11 +59,11 @@ variable "app_prefixos" {
 }
 
 # ------------------------------------------------------------------------------
-# Dados pessoais (#834, ADR-0054)
+# Dados pessoais (#834, ADR-0056)
 # ------------------------------------------------------------------------------
 
 variable "retencao_versoes_pessoais_dias" {
-  description = "Dias até expirar uma versão apagada ou substituída no bucket dos documentos pessoais (ADR-0054 §2). O tempo de desfazer um engano; não um arquivo."
+  description = "Dias até expirar uma versão apagada ou substituída no bucket dos documentos pessoais (ADR-0056 §2). O tempo de desfazer um engano; não um arquivo."
   type        = number
   default     = 30
 
@@ -74,7 +74,7 @@ variable "retencao_versoes_pessoais_dias" {
 }
 
 variable "retencao_trilho_dias" {
-  description = "Dias que os registos do trilho CloudTrail de escritas nos buckets ficam guardados (ADR-0054 §3)."
+  description = "Dias que os registos do trilho CloudTrail de escritas nos buckets ficam guardados (ADR-0056 §3)."
   type        = number
   default     = 1827
 

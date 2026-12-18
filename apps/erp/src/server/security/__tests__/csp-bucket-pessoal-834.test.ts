@@ -1,5 +1,5 @@
 /**
- * Oráculo #834 (ADR-0054) — com o bucket pessoal (`S3_PESSOAL_BUCKET`), o browser envia documentos
+ * Oráculo #834 (ADR-0056) — com o bucket pessoal (`S3_PESSOAL_BUCKET`), o browser envia documentos
  * para DOIS buckets e a CSP tem de aceitar as duas origens — e só essas.
  *
  * Escrito pelo verificador, não pelo autor da implementação (doutrina

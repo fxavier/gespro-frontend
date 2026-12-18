@@ -54,7 +54,7 @@ x-erp-ambiente: &erp-ambiente
   # pé e o bucket criado; mudar para s3 será só trocar estas variáveis.
   STORAGE_DRIVER: local
   S3_BUCKET: ${S3_BUCKET:-gespro-uploads}
-  # Documentos pessoais (colaborador, motorista) — bucket próprio (#834, ADR-0054 §2).
+  # Documentos pessoais (colaborador, motorista) — bucket próprio (#834, ADR-0056 §2).
   S3_PESSOAL_BUCKET: ${S3_PESSOAL_BUCKET:-gespro-pessoal}
   S3_REGION: local
   S3_ENDPOINT: http://minio:9000

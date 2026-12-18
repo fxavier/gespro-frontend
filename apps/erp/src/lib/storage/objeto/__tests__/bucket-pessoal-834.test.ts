@@ -1,5 +1,5 @@
 /**
- * Oráculo #834 (ADR-0054) — os documentos pessoais (colaborador, motorista) vão para um bucket
+ * Oráculo #834 (ADR-0056) — os documentos pessoais (colaborador, motorista) vão para um bucket
  * próprio, `S3_PESSOAL_BUCKET`, separado do bucket geral (`S3_BUCKET`).
  *
  * Escrito pelo verificador, não pelo autor da implementação (doutrina

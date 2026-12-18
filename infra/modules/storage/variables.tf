@@ -9,7 +9,7 @@ variable "environment" {
 }
 
 variable "nome" {
-  description = "Parte do meio do nome do bucket: `<project>-<nome>-<environment>`. `uploads` é o bucket geral; `pessoal` o dos documentos pessoais (#834, ADR-0054 §2)."
+  description = "Parte do meio do nome do bucket: `<project>-<nome>-<environment>`. `uploads` é o bucket geral; `pessoal` o dos documentos pessoais (#834, ADR-0056 §2)."
   type        = string
   default     = "uploads"
 

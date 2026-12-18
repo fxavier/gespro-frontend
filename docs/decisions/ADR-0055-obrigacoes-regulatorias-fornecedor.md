@@ -1,4 +1,4 @@
-# ADR-0054 — Obrigações regulatórias da GestPro como fornecedor: licenciamento e cibersegurança
+# ADR-0055 — Obrigações regulatórias da GestPro como fornecedor: licenciamento e cibersegurança
 
 - **Estado**: Proposto — **requer confirmação jurídica antes de aceite** (articulado no Boletim da
   República, ver §1)

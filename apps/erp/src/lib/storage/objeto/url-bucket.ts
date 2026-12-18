@@ -17,7 +17,7 @@ export function urlDoBucket(b: string, region: string): string {
 }
 
 /**
- * Bucket de uma key `tenant/{tenantId}/{recurso}/…` (#834, ADR-0054 §2): os recursos de
+ * Bucket de uma key `tenant/{tenantId}/{recurso}/…` (#834, ADR-0056 §2): os recursos de
  * `RECURSOS_PESSOAIS` vão para `S3_PESSOAL_BUCKET`; o resto, e tudo quando essa variável falta
  * (dev — em produção o arranque exige-a), para `S3_BUCKET`. `undefined` se não houver bucket.
  */
