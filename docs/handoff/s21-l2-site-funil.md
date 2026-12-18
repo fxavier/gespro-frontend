@@ -155,6 +155,10 @@ site não pode depender disso.
    **não traz `funcionalidades`** (a lista «Inclui» desapareceria) e traz `suporte` como texto.
    É uma decisão de contrato entre a spec 18 e a 19, não desta lane. Fica nomeada para os tickets
    do ADR-0027 (#31–#39).
+   **Resolvido** (#59): o envelope é aceite desde o #527, que trouxe também `funcionalidades` do
+   catálogo do ERP (tabela `Plano`, ADR-0049); o #59 fez a queda para a demonstração deixar rasto
+   no servidor (`[planos] catálogo de demonstração em uso…`, com estado HTTP, caminho do payload
+   inválido ou erro de rede).
 5. **Tema escuro falha o contraste AA em todas as páginas** (`.bg-primary.text-accao-texto` e o
    logótipo do cabeçalho). **Verificado como pré-existente**: com as minhas alterações guardadas em
    *stash* e um build limpo do `ws-21`, `Termos (tema escuro)` falha na mesma. Já corrigido em

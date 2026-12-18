@@ -305,6 +305,7 @@ const APROVADO: Record<string, string> = {
   'plataforma:actualizarDadosEmpresa': 'core_tenancy:configurar',
   'plataforma:criarUtilizador': 'admin:gerir_utilizadores',
   'plataforma:reporPalavraPasse': 'admin:gerir_utilizadores',
+  'plataforma:reenviarConvite': 'admin:gerir_utilizadores',
   'plataforma:actualizarUtilizador': 'admin:gerir_utilizadores',
   'plataforma:desactivarUtilizador': 'admin:gerir_utilizadores',
   'plataforma:reactivarUtilizador': 'admin:gerir_utilizadores',

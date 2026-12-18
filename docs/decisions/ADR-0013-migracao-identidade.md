@@ -237,3 +237,25 @@ portanto o papel é atribuído à partida em vez de viajar dentro de um convite.
 - **Ponto de não retorno**: depois de removidas as tabelas e a coluna `passwordHash`, voltar atrás é
   reverter a migração e a *branch*. Por isso o gate desta migração é mais exigente do que o habitual —
   E2E verdes **contra um Keycloak real**, não contra um duplo.
+
+## Adenda (2026-12-18, #583) — reenviar o convite
+
+O ponto 5-bis faz do `execute-actions-email` o convite, e o `criarUtilizador` dispara-o **depois** de
+gravar o `User`, sem o tratar como fatal. Faltava a volta para quando esse envio falha: voltar a submeter
+dá `EMAIL_JA_REGISTADO` (#549), o reenvio da verificação exige a sessão do próprio convidado e a reposição
+de palavra-passe (#800) só manda `UPDATE_PASSWORD`. Decisão: **«Reenviar convite» na ficha do utilizador**
+(`userAdminService.reenviarConvite`, action `reenviarConvite`), que volta a disparar o mesmo e-mail de
+acções. Regras:
+
+- Só com o convite **pendente**, isto é, com `VERIFY_EMAIL` ou `UPDATE_PASSWORD` por cumprir na identidade.
+  Essa verdade continua no Keycloak e lê-se por `GET /users/{sub}` (`obterIdentidade`) na ficha e de novo
+  no reenvio; não se guarda cópia local (`primeiroAcessoEm` mede outra coisa, como diz o 5-bis).
+  Convite cumprido → `CONVITE_NAO_PENDENTE`; utilizador inactivo → `UTILIZADOR_INACTIVO`.
+- Mesmas guardas do convite: `admin:gerir_utilizadores`, alvo do próprio tenant (outro tenant → 404),
+  alvo dominado (#706), e-mail do actor confirmado (ADR-0031).
+- **Conta para o limite de convites**: consome o mesmo balde `<tenant>::convite` do `inviteLimiter`
+  (ADR-0014), depois das recusas e antes do envio.
+- Envio recusado pelo Keycloak → `ENVIO_CONVITE_FALHOU`, sem trilho; com sucesso, uma linha
+  `User/UPDATE/REENVIAR_CONVITE` no `AuditLog` (como o #737/#800).
+
+Oráculo: `apps/erp/test/integration/reenviar-convite-583.test.ts`.

@@ -43,6 +43,9 @@ Princípio: **o Keycloak responde «quem és»; o Postgres responde «o que pode
 - Primeiro acesso: registo self-service com entrada imediata e e-mail por confirmar
   ([ADR-0031](../decisions/ADR-0031-entrada-imediata-registo-publico.md)); convite por e-mail; ou
   palavra-passe atribuída com troca obrigatória ([ADR-0030](../decisions/ADR-0030-palavra-passe-inicial-atribuida.md)).
+  Se o e-mail do convite falhar, **Reenviar convite** na ficha do utilizador volta a enviá-lo enquanto a
+  identidade tiver `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir; conta para o limite de convites (#583,
+  adenda ao ADR-0013).
   Recuperação de palavra-passe self-service (`/auth/recuperar`) leva o browser ao domínio público do
   Keycloak.
 - E-mail por confirmar bloqueia **emitir documentos fiscais e convidar colegas**
