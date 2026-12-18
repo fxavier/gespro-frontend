@@ -376,6 +376,28 @@ describe.skipIf(skip)('Venda POS paga → Factura-Recibo + lançamento atómicos
     expect(fatura.nuitCliente).toBe('400000306');
   });
 
+  it('#897 — linha em meio cêntimo (1,5 × 10,01 = 15,015) emite a Factura-Recibo com o total do terminal ao cêntimo', async () => {
+    const itens = [{ produtoId, nomeProduto: 'Artigo 10,01', quantidade: 1.5, precoUnitario: 10.01, desconto: 0, taxaIva: 0.16 }];
+    const { calcularTotaisVendaPOS } = await import('@/lib/vendas-totais');
+    const calc = calcularTotaisVendaPOS(itens);
+    // 15,015 → 15,02 (meio para cima) · IVA 2,4032 → 2,40 · total 17,42
+    expect(calc.total.toFixed(2)).toBe('17.42');
+    const pagamentos = [{ tipo: 'DINHEIRO', valor: 17.42 }];
+
+    const venda = await vender(itens, pagamentos);
+
+    expect(dec(venda.total).equals(calc.total)).toBe(true);
+    const { fatura } = await esperarFacturaReciboDe(venda, pagamentos);
+    expect(dec(fatura.total).equals(calc.total)).toBe(true);
+    expect(fatura.linhas).toHaveLength(1);
+    const [l] = fatura.linhas;
+    expect(dec(l.subtotal).toFixed(2)).toBe('15.02');
+    expect(dec(l.ivaItem).toFixed(2)).toBe('2.40');
+    expect(dec(l.total).toFixed(2)).toBe('17.42');
+    // Na factura o desconto é um valor e nunca é negativo.
+    expect(dec(l.desconto).isNegative()).toBe(false);
+  });
+
   it('Σ pagamentos ≠ total → PAGAMENTOS_NAO_BATEM_TOTAL e nada é gravado (nem número gasto)', async () => {
     const antes = await contagens();
 

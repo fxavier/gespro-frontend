@@ -313,7 +313,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - **Venda POS — armadilhas (ADR-0041)**:
   - Σ pagamentos = total ao cêntimo, verificado no início de `vendaService.criar` (`PAGAMENTOS_NAO_BATEM_TOTAL`);
     o total vem de `calcularTotaisVendaPOS` (`lib/vendas-totais.ts`), o **mesmo** que o terminal usa — não recalcules
-    noutro sítio, senão o terminal manda um total que o servidor recusa.
+    noutro sítio, senão o terminal manda um total que o servidor recusa. A linha passa ao documento com o
+    desconto em **valor** por `descontoEmValor` (mesmo módulo), nunca `q·p − subtotal` arredondado à mão: em meio
+    cêntimo (1,5 × 10,01 = 15,015 → 15,02) o resíduo −0,005 arredondava a −0,01 e o núcleo recusava com
+    `TOTAIS_NAO_BATEM` (#897).
   - O **Consumidor Final** (`CLIENTE_CONSUMIDOR_FINAL`, `CF-000000`) é cliente técnico de cada tenant (bootstrap +
     migração): venda sem cliente factura contra ele; `cliente.service` recusa editá-lo/desactivá-lo
     (`CLIENTE_TECNICO_PROTEGIDO`) e o crédito recusa-o (`CLIENTE_OBRIGATORIO_CREDITO`).
