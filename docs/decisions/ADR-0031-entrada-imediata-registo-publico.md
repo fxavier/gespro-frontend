@@ -75,8 +75,11 @@ o problema em vez de o proteger.
      tem dono), e reescreve a mesma credencial. O fingerprint inclui a palavra-passe, portanto só
      quem a deixou a reclama — a #549 continua fechada para qualquer outra chave, corpo ou `sub`.
      Nessa retoma o captcha **não** se re-verifica (o token é de uso único e entra no
-     fingerprint); os limites por IP e por e-mail mantêm-se. O ecrã `/registo` guarda a chave e o
-     token depois de `ERRO_INTERNO` enquanto o corpo não mudar. Não se apaga a órfã no 5xx
+     fingerprint); os limites por IP e por e-mail mantêm-se. Se, com o captcha dispensado, o
+     Keycloak criar uma identidade nova (a órfã já foi apagada), ela é desfeita e o pedido sai
+     `CAPTCHA_INVALIDO`; apagar a identidade gravada limpa a coluna. O 5xx do passo 8 sai com
+     `retomavel: true`, e só então o ecrã `/registo` guarda a tentativa: voltar a submeter
+     sem mudar nenhum campo (o token do captcha não conta) reenvia o corpo e a chave originais. Não se apaga a órfã no 5xx
      (alternativa rejeitada: contraria o ADR-0013 §3). Órfã sem retoma possível:
      [`runbooks/identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
 2-ter. **O realm tem de ter `verifyEmail: false`**, e não é detalhe de configuração — é

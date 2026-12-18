@@ -88,20 +88,26 @@ export function RegistoForm({
   // publicado, `IDEMPOTENCY_KEY_REUTILIZADA`.
   const chaveRef = useRef<string>(novaChave());
   const captchaRef = useRef<ManipuladorTurnstile | null>(null);
-  // Corpo da tentativa que acabou em `ERRO_INTERNO` (#581), ou `null`. Só uma
-  // nova submissão com o corpo EXACTO reutiliza a chave — é a retoma que
-  // reclama a identidade órfã. Com qualquer campo mudado a chave renova-se
-  // antes de sair, que é o que o servidor exigiria de qualquer forma.
-  const corpoRetomavelRef = useRef<string | null>(null);
+  // Última tentativa enviada, e a que o servidor declarou `retomavel` (#581):
+  // a falha deixou uma identidade que só a MESMA chave com o MESMO corpo
+  // reclama. Se a pessoa voltar a submeter sem mudar nenhum campo (o token do
+  // captcha não conta — é de uso único e o widget renova-o), reenvia-se o corpo
+  // ORIGINAL, token incluído, com a chave original. Com algum campo mudado, é
+  // uma tentativa nova, com chave nova.
+  const ultimaRef = useRef<{ chave: string; dados: RegistoTenantInput } | null>(null);
+  const retomaRef = useRef<{ chave: string; dados: RegistoTenantInput } | null>(null);
 
   const [estado, submeter, aSubmeter] = useActionState<EstadoRegisto, RegistoTenantInput>(
     (_anterior, dados) => {
-      const corpo = JSON.stringify(dados);
-      if (corpoRetomavelRef.current !== null && corpoRetomavelRef.current !== corpo) {
-        chaveRef.current = novaChave();
-      }
-      corpoRetomavelRef.current = corpo;
-      return registarTenantPublico({ dados, idempotencyKey: chaveRef.current, utm });
+      const retoma = retomaRef.current;
+      retomaRef.current = null;
+      const semToken = (d: RegistoTenantInput) => JSON.stringify({ ...d, captchaToken: '' });
+      const envio =
+        retoma && semToken(retoma.dados) === semToken(dados)
+          ? retoma
+          : { chave: chaveRef.current, dados };
+      ultimaRef.current = envio;
+      return registarTenantPublico({ dados: envio.dados, idempotencyKey: envio.chave, utm });
     },
     { fase: 'inicial' },
   );
@@ -129,14 +135,11 @@ export function RegistoForm({
   useEffect(() => {
     if (estado.fase !== 'erro') return;
 
-    // Depois de um `ERRO_INTERNO` a chave e o token FICAM: voltar a submeter sem
-    // mudar nada é a retoma idempotente que reclama a identidade que a tentativa
-    // falhada deixou no Keycloak (#581) — com chave nova, a mesma pessoa via
-    // «este endereço já está associado a uma conta». Se mudar algum campo, a
-    // chave renova-se na submissão (ver `corpoRetomavelRef`).
-    if (estado.code === 'ERRO_INTERNO') return;
+    // Falha retomável (#581): guarda-se a tentativa — voltar a submeter sem
+    // mudar nada reclama a identidade que ela deixou no Keycloak; com chave
+    // nova, a mesma pessoa via «este endereço já está associado a uma conta».
+    retomaRef.current = estado.retomavel ? ultimaRef.current : null;
 
-    corpoRetomavelRef.current = null;
     chaveRef.current = novaChave();
     if (temCaptcha) {
       form.setValue('captchaToken', '', { shouldValidate: false });

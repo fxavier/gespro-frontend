@@ -23,8 +23,8 @@ Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 ## 🔑 Registo público — órfã de um 5xx reclamável pela retoma idempotente (#581) — entregue (2026-12-18)
 
 `ChaveIdempotencia.keycloakSubCriado` guarda o `sub` criado pelo pedido; a retoma da mesma chave com o mesmo corpo
-reclama-o (adenda ao ADR-0031 §2-bis, proposta). O `/registo` mantém a chave depois de `ERRO_INTERNO` se o corpo não
-mudar. Runbook novo: [`runbooks/identidade-orfa-registo.md`](runbooks/identidade-orfa-registo.md). **Humano**: aceitar a
+reclama-o (adenda ao ADR-0031 §2-bis, proposta). O 5xx do provisionamento sai `retomavel: true` e o `/registo` reenvia
+a tentativa original se nenhum campo mudar. Runbook novo: [`runbooks/identidade-orfa-registo.md`](runbooks/identidade-orfa-registo.md). **Humano**: aceitar a
 adenda; smoke contra Turnstile real (a retoma não re-verifica o captcha).
 
 ## 🧾 Regularização das vendas POS anteriores ao ADR-0041 (#335, #753) — script entregue (2026-12-18)

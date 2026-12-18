@@ -18,6 +18,7 @@ vi.mock('@/server/db/client', () => ({
 
 import {
   concluirChave,
+  esquecerSubCriado,
   falharChave,
   fingerprintDe,
   registarSubCriado,
@@ -188,11 +189,18 @@ describe('conclusão e falha', () => {
 
 /** #581 — o `sub` criado por um pedido fica na chave para a retoma o reclamar. */
 describe('sub criado pela chave (#581)', () => {
-  it('registarSubCriado grava o sub só na chave ainda EM_CURSO', async () => {
+  it('registarSubCriado grava o sub qualquer que seja o estado (pedido lento com chave reaberta)', async () => {
     await registarSubCriado('k1', 'kc-sub-1');
     const args = mocks.updateMany.mock.calls[0][0];
-    expect(args.where).toEqual({ chave: 'k1', estado: 'EM_CURSO' });
+    expect(args.where).toEqual({ chave: 'k1' });
     expect(args.data).toEqual({ keycloakSubCriado: 'kc-sub-1' });
+  });
+
+  it('esquecerSubCriado limpa o sub da chave', async () => {
+    await esquecerSubCriado('k1');
+    const args = mocks.updateMany.mock.calls[0][0];
+    expect(args.where).toEqual({ chave: 'k1' });
+    expect(args.data).toEqual({ keycloakSubCriado: null });
   });
 
   it('a retoma de uma chave FALHADA devolve o sub gravado e não o apaga ao reabrir', async () => {

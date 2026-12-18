@@ -142,12 +142,26 @@ async function reabrir(
  * assim tanto um 5xx no passo 8 como um processo que morra a meio deixam a
  * órfã reclamável pela retoma da mesma chave com o mesmo corpo.
  *
- * Só escreve numa chave ainda `EM_CURSO` — a que este pedido detém.
+ * Escreve sem olhar ao `estado`: um pedido lento pode ver a sua chave reaberta
+ * (abandono) ou falhada por uma retoma concorrente, e a identidade que criou
+ * continua a ser reclamável. O fingerprint é imutável por chave, logo quem
+ * escreve aqui tem sempre o mesmo corpo.
  */
 export async function registarSubCriado(chave: string, sub: string): Promise<void> {
   await prismaBase.chaveIdempotencia.updateMany({
-    where: { chave, estado: 'EM_CURSO' },
+    where: { chave },
     data: { keycloakSubCriado: sub },
+  });
+}
+
+/**
+ * A identidade gravada foi apagada: a chave deixa de ter órfã para reclamar,
+ * e a retoma seguinte volta a passar pelo captcha (#581).
+ */
+export async function esquecerSubCriado(chave: string): Promise<void> {
+  await prismaBase.chaveIdempotencia.updateMany({
+    where: { chave },
+    data: { keycloakSubCriado: null },
   });
 }
 

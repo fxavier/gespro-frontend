@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   concluirChave: vi.fn(),
   falharChave: vi.fn(),
   registarSubCriado: vi.fn(),
+  esquecerSubCriado: vi.fn(),
   consumir: vi.fn(),
   garantirUtilizador: vi.fn(),
   definirPalavraPasse: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock('@/server/provisioning/idempotencia', async () => {
     concluirChave: mocks.concluirChave,
     falharChave: mocks.falharChave,
     registarSubCriado: mocks.registarSubCriado,
+    esquecerSubCriado: mocks.esquecerSubCriado,
   };
 });
 // `prismaBase` só é tocado pelo guarda-costas do apagamento (e nunca no
@@ -395,6 +397,41 @@ describe('identidade órfã de um 5xx (#581)', () => {
     expect(mocks.definirPalavraPasse).not.toHaveBeenCalled();
     expect(mocks.provisionarTenant).not.toHaveBeenCalled();
     expect(mocks.eliminarUtilizador).not.toHaveBeenCalled();
+  });
+
+  it('o 5xx do provisionamento diz a quem chama que a falha é retomável', async () => {
+    mocks.provisionarTenant.mockRejectedValue(new Error('ligação perdida'));
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'ERRO_INTERNO', retomavel: true });
+  });
+
+  it('o 5xx do Keycloak (sem órfã) não é retomável', async () => {
+    mocks.definirPalavraPasse.mockRejectedValue(new Error('HTTP 503'));
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'ERRO_INTERNO' });
+    expect((r as { retomavel?: boolean }).retomavel).toBeUndefined();
+  });
+
+  it('apagar a identidade deste pedido esquece o sub na chave (a retoma volta ao captcha)', async () => {
+    mocks.provisionarTenant.mockRejectedValue(
+      new BusinessRuleError('NUIT_JA_REGISTADO', 'Já existe uma conta com este NUIT.'),
+    );
+    await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(mocks.eliminarUtilizador).toHaveBeenCalledWith('kc-sub-ana');
+    expect(mocks.esquecerSubCriado).toHaveBeenCalledWith(CONTEXTO.idempotencyKey);
+  });
+
+  it('captcha dispensado mas a órfã já não existe: a identidade nova é desfeita, sem credencial nem Postgres', async () => {
+    mocks.reservarChave.mockResolvedValue({ tipo: 'RETOMAVEL', subCriado: 'kc-sub-apagado' });
+    mocks.garantirUtilizador.mockResolvedValue({ sub: 'kc-sub-novo', criado: true });
+    const r = await registarTenant(CORPO_VALIDO, CONTEXTO);
+    expect(r).toMatchObject({ ok: false, code: 'CAPTCHA_INVALIDO', estado: 403 });
+    expect(mocks.definirPalavraPasse).not.toHaveBeenCalled();
+    expect(mocks.provisionarTenant).not.toHaveBeenCalled();
+    expect(mocks.registarSubCriado).not.toHaveBeenCalled();
+    expect(mocks.eliminarUtilizador).toHaveBeenCalledWith('kc-sub-novo');
+    expect(mocks.esquecerSubCriado).toHaveBeenCalledWith(CONTEXTO.idempotencyKey);
+    expect(mocks.falharChave).toHaveBeenCalled();
   });
 
   it('pedido NOVO (outra chave) com identidade preexistente nunca reclama', async () => {

@@ -24,7 +24,8 @@ Keycloak. Repetir o registo com **a mesma `Idempotency-Key` e o mesmo corpo** (o
 palavra-passe) reclama a órfã e conclui o registo, sem segunda identidade.
 
 - **No ecrã `/registo`**: depois de «Não foi possível concluir o registo», carregar outra vez em
-  «Criar conta e entrar» **sem mudar nenhum campo** é exactamente essa retoma. Mudar um campo gera chave
+  «Criar conta e entrar» **sem mudar nenhum campo** é exactamente essa retoma (o ecrã reenvia o
+  corpo e a chave originais; o captcha pode pedir-se de novo, não conta). Mudar um campo gera chave
   nova — e aí a recusa `EMAIL_JA_REGISTADO` volta.
 - **Pela API** (`POST /api/publico/registo`): reenviar o mesmo corpo com o mesmo cabeçalho
   `Idempotency-Key`. O captcha não é re-verificado nessa retoma (o token é de uso único).
