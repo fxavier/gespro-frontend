@@ -168,7 +168,7 @@ A série **não se escolhe** nos formulários: cada documento é numerado na sé
 <!-- captura: 06-faturacao-caixa-tesouraria/faturas-lista.png | /faturacao -->
 ![Lista de faturas](img/06-faturacao-caixa-tesouraria/faturas-lista.png)
 
-Em **Faturação › Ver todas as faturas**, clique numa linha (ou **⋯ › Ver detalhe**). O detalhe mostra **Número**, **Cliente**, **Data de Emissão**, **Vencimento**, **Moeda**, **Total**, **Total Pago** e **Pendente**; o separador **Linhas** tem cada linha e **Subtotal**, **Desconto**, **Base IVA**, **IVA**, **Total**; o separador **Detalhes** tem as observações e o **Hash de integridade** (as faturas emitidas antes de o sistema o gravar não o têm, e o campo não aparece).
+Em **Faturação › Ver todas as faturas**, clique numa linha (ou **⋯ › Ver detalhe**). O detalhe mostra **Número**, **Cliente**, **Data de Emissão**, **Vencimento**, **Moeda**, **Total**, **Total Pago** e **Pendente**; o separador **Linhas** tem cada linha e **Subtotal**, **Desconto**, **Base IVA**, **IVA**, **Total**; o separador **Detalhes** tem as observações e o **Hash de integridade** (as faturas emitidas antes de o sistema o gravar não o têm, e o campo não aparece). Os valores aparecem na moeda da factura: uma factura antiga em USD ou EUR mostra «US$» ou «€», nunca «MT».
 
 <!-- captura: 06-faturacao-caixa-tesouraria/fatura-detalhe.png | /faturacao >primeiro -->
 ![Detalhe de uma fatura](img/06-faturacao-caixa-tesouraria/fatura-detalhe.png)

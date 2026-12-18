@@ -22,7 +22,7 @@ import { PageHeader, StatusBadge } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
 import { formatMZN } from '@/lib/format-currency';
 import { diaIsoMaputo, formatarData } from '@/lib/format-date';
-import { FORMAS_PAGAMENTO, type FormaPagamento } from '@/lib/meios-pagamento';
+import { FORMAS_PAGAMENTO, contaBancariaEmMoedaSuportada, type FormaPagamento } from '@/lib/meios-pagamento';
 import { PagarFolhaForm } from './_components/pagar-folha-form';
 
 const LISTA = '/rh/payroll';
@@ -112,7 +112,7 @@ export default async function PagarFolhaPage({ params }: { params: Promise<{ id:
         periodo={periodo}
         formasPermitidas={formasPermitidas}
         contasBancarias={contasBancarias
-          .filter((c) => c.ativo)
+          .filter((c) => c.ativo && contaBancariaEmMoedaSuportada(c))
           .map((c) => ({ id: c.id, label: `${c.banco} — ${c.numeroConta}`, tipoConta: c.tipoConta }))}
         sessaoCaixa={sessaoCaixa ? { numero: String(sessaoCaixa.numero) } : null}
         hoje={diaIsoMaputo()}
