@@ -1,4 +1,4 @@
-# ADR-0054 — Dados pessoais: ex-colaboradores, bucket próprio e purga em produção
+# ADR-0056 — Dados pessoais: ex-colaboradores, bucket próprio e purga em produção
 
 - **Estado**: Proposto (as três escolhas foram tomadas pela recomendação da issue, por instrução do
   responsável; o prazo do §1 espera parecer jurídico)

@@ -14,9 +14,20 @@
  * Requer Docker. Com `SKIP_INTEGRATION=true` todos os casos saltam.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { delegateDe, type DbIntegracao } from './helpers/db';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
+
+/** O `antes` do trilho de plataforma de um tenant apagado (Json na base). */
+type AntesTenant = { id: string; linhas: Record<string, number> };
+
+/** O que o teste de diagnóstico lê de um erro do Prisma (forma livre: é isso que ele investiga). */
+type ErroPrisma = {
+  name?: string;
+  code?: string;
+  meta?: { code?: string; driverAdapterError?: { cause?: { originalCode?: string; kind?: string } } };
+};
 
 if (process.env.INTEGRATION_DB_URL) {
   process.env.DATABASE_URL = process.env.INTEGRATION_DB_URL;
@@ -74,10 +85,8 @@ const SENHA = 'Expurgo-42-Segura!';
 const OITO_DIAS = 8 * 24 * 60 * 60 * 1000;
 let seq = 0;
 
-type AnyDb = any;
-
 describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgres real', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let registarTenant: typeof import('@/server/provisioning/registo-publico').registarTenant;
@@ -138,7 +147,7 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
     );
     expect(r.ok, `registo: ${JSON.stringify(r)}`).toBe(true);
 
-    const admin = await db.user.findFirst({ where: { email }, select: { id: true, tenantId: true } });
+    const admin = (await db.user.findFirst({ where: { email }, select: { id: true, tenantId: true } }))!;
     expect(admin, 'o registo cria o utilizador').toBeTruthy();
     const tenantId = admin.tenantId as string;
     const ctx = { tenantId, userId: admin.id as string };
@@ -149,7 +158,7 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
     const sub2 = `kc-42-op-${TS}-${seq}`;
     kc.identidades.set(email2, { sub: sub2 });
     const op = await db.user.create({ data: { tenantId, email: email2, nome: nome2, keycloakSub: sub2 } });
-    const papel = await db.role.findFirst({ where: { tenantId }, select: { id: true } });
+    const papel = (await db.role.findFirst({ where: { tenantId }, select: { id: true } }))!;
     await db.userRole.create({ data: { userId: op.id, roleId: papel.id } });
 
     await db.auditLog.create({
@@ -168,7 +177,7 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
       ['622', '111', '300'],
     ] as const) {
       await runCtx(ctx, () =>
-        db.$transaction((tx: AnyDb) =>
+        db.$transaction((tx) =>
           contab.registarLancamentoContabilistico(
             tx,
             {
@@ -193,16 +202,16 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
       await db.tenant.update({ where: { id: tenantId }, data: { createdAt: new Date(Date.now() - OITO_DIAS) } });
     }
 
-    const t = await db.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } });
+    const t = (await db.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } }))!;
     const us = await db.user.findMany({ where: { tenantId }, select: { id: true, keycloakSub: true, email: true, nome: true } });
-    const roles = (await db.role.findMany({ where: { tenantId }, select: { id: true } })).map((x: AnyDb) => x.id);
+    const roles = (await db.role.findMany({ where: { tenantId }, select: { id: true } })).map((x) => x.id);
     return {
       tenantId,
       slug: t.slug,
-      emails: us.map((u: AnyDb) => u.email),
-      nomes: us.map((u: AnyDb) => u.nome),
-      subs: us.map((u: AnyDb) => u.keycloakSub),
-      users: us.map((u: AnyDb) => u.id),
+      emails: us.map((u) => u.email),
+      nomes: us.map((u) => u.nome),
+      subs: us.map((u) => u.keycloakSub),
+      users: us.map((u) => u.id),
       roles,
     };
   }
@@ -211,7 +220,7 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
   async function contagens(c: Pick<Cenario, 'tenantId' | 'users' | 'roles'>) {
     const n: Record<string, number> = {};
     for (const m of modelos) {
-      const k = await db[m.nome.charAt(0).toLowerCase() + m.nome.slice(1)].count({ where: { tenantId: c.tenantId } });
+      const k = await delegateDe(db, m.nome).count({ where: { tenantId: c.tenantId } });
       if (k > 0) n[m.tabela] = k;
     }
     const ur = await db.userRole.count({ where: { userId: { in: c.users } } });
@@ -232,7 +241,7 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
       },
       select: { id: true },
     });
-    return ts.map((t: AnyDb) => t.id).sort();
+    return ts.map((t) => t.id).sort();
   }
 
   const auditoriaDe = (slug: string) =>
@@ -280,9 +289,9 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
     expect(linhas).toHaveLength(1);
     const [a] = linhas;
     expect(a).toMatchObject({ acao: 'APAGAR', entidade: 'Tenant', codigo: alvo.slug, keycloakSub: 'sistema:expurgo' });
-    expect(a.antes.id).toBe(alvo.tenantId);
-    expect(a.antes.linhas.Tenant).toBe(1);
-    expect(a.antes.linhas, 'linhas apagadas por tabela = as que o tenant tinha').toEqual(antesAlvo);
+    expect((a.antes as AntesTenant).id).toBe(alvo.tenantId);
+    expect((a.antes as AntesTenant).linhas.Tenant).toBe(1);
+    expect((a.antes as AntesTenant).linhas, 'linhas apagadas por tabela = as que o tenant tinha').toEqual(antesAlvo);
     const json = JSON.stringify(a);
     for (const e of alvo.emails) expect(json, 'e-mail no trilho').not.toContain(e);
     for (const n of alvo.nomes) expect(json, 'nome no trilho').not.toContain(n);
@@ -361,11 +370,12 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
 
     // O utilizador entra logo a seguir à leitura dos candidatos (fora da tx do expurgo).
     const original = db.tenant.findMany.bind(db.tenant);
-    const espia = vi.spyOn(db.tenant, 'findMany').mockImplementationOnce(async (args: AnyDb) => {
+    // O `findMany` devolve uma `PrismaPromise`; a espia devolve uma `Promise` — o serviço só a espera.
+    const espia = vi.spyOn(db.tenant, 'findMany').mockImplementationOnce((async (args: Parameters<typeof original>[0]) => {
       const res = await original(args);
       await db.user.update({ where: { id: alvo.users[0] }, data: { primeiroAcessoEm: new Date() } });
       return res;
-    });
+    }) as unknown as typeof original);
     try {
       const r = await expurgar();
       expect(espia, 'a espia apanhou a leitura dos candidatos').toHaveBeenCalled();
@@ -383,22 +393,22 @@ describe.skipIf(skip)('#42 — expurgo de tenants não verificados contra Postgr
 
   it('forma real do 23503 vinda de $executeRawUnsafe (diagnóstico para violacaoDeFk)', async () => {
     const t = await tenantRegistado();
-    let capturado: AnyDb = null;
+    let capturado = null as ErroPrisma | null;
     await db
-      .$transaction(async (tx: AnyDb) => {
+      .$transaction(async (tx) => {
         try {
           await tx.$executeRawUnsafe(`DELETE FROM "ExercicioContabil" WHERE "tenantId" = $1`, t.tenantId);
         } catch (e) {
-          capturado = e;
+          capturado = e as ErroPrisma;
         }
         throw new Error('rollback');
       })
       .catch(() => {});
     expect(capturado, 'apagar o exercício com períodos tem de violar FK').toBeTruthy();
     const forma = {
-      name: capturado.name,
-      code: capturado.code,
-      meta: capturado.meta,
+      name: capturado!.name,
+      code: capturado!.code,
+      meta: capturado!.meta,
     };
     console.log('[#42] forma do 23503:', JSON.stringify(forma));
     const causa = forma.meta?.driverAdapterError?.cause;

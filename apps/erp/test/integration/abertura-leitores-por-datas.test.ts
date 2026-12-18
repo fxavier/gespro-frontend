@@ -39,13 +39,13 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { Prisma } from '@prisma/client';
 import { lancarManualConfirmado } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 
 const dec = (v: unknown) => new Prisma.Decimal(String(v ?? 0));
@@ -59,7 +59,7 @@ const inicioDia = (d: string) => new Date(`${d}T00:00:00.000+02:00`);
 const fimDia = (d: string) => new Date(`${d}T23:59:59.999+02:00`);
 
 describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#363) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let val: typeof import('@/lib/validations/contabilidade');
@@ -93,7 +93,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
     const contas = await db.contaPGC.findMany({
       where: { tenantId, codigo: { in: [...CODIGOS] } },
@@ -111,8 +111,8 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     await runCtx(ctx, () => contab.abrirExercicio({ ano: 2026 }, ctx));
     await runCtx(ctx, () => contab.abrirExercicio({ ano: 2027 }, ctx));
     const exs = await db.exercicioContabil.findMany({ where: { tenantId }, select: { id: true, codigo: true, anteriorId: true } });
-    const ex26 = exs.find((e: any) => e.codigo === '2026');
-    const ex27 = exs.find((e: any) => e.codigo === '2027');
+    const ex26 = (exs.find((e: any) => e.codigo === '2026'))!;
+    const ex27 = (exs.find((e: any) => e.codigo === '2027'))!;
     expect(ex26.anteriorId, 'pré-condição: 2026 é o primeiro exercício').toBeNull();
     expect(ex27.anteriorId, 'pré-condição: 2027 encadeia em 2026').toBe(ex26.id);
     return { ctx, conta, ex26: ex26.id, ex27: ex27.id };
@@ -121,7 +121,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
   let doc = 0;
   async function lancar(t: Tenant, data: string, partidas: Array<[Codigo, 'DEBITO' | 'CREDITO', string]>) {
     return comCtx(t, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -154,16 +154,16 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     partidas: Array<[Codigo, 'DEBITO' | 'CREDITO', string]>,
     { automatica = true }: { automatica?: boolean } = {},
   ) {
-    const diario = await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'ABERTURA' } });
-    const ex = await db.exercicioContabil.findFirst({ where: { id: t.ex27, tenantId: t.ctx.tenantId } });
-    const p1 = await db.periodoContabil.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex27, ordem: 1 } });
+    const diario = (await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'ABERTURA' } }))!;
+    const ex = (await db.exercicioContabil.findFirst({ where: { id: t.ex27, tenantId: t.ctx.tenantId } }))!;
+    const p1 = (await db.periodoContabil.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex27, ordem: 1 } }))!;
     const debitos = partidas.filter((p) => p[1] === 'DEBITO').reduce((a, p) => a.plus(dec(p[2])), dec(0));
     const creditos = partidas.filter((p) => p[1] === 'CREDITO').reduce((a, p) => a.plus(dec(p[2])), dec(0));
     expect(f2(debitos), 'pré-condição: o AB do teste está equilibrado').toBe(f2(creditos));
     let abId: string;
     if (automatica) {
       const ab = await comCtx<{ id: string }>(t, () =>
-        db.$transaction((tx: AnyDb) =>
+        db.$transaction((tx) =>
           contab.criarLancamentoAberturaEmTx(
             tx,
             {
@@ -178,7 +178,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
       );
       abId = ab.id;
     } else {
-      const operacoes = await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'OPERACOES' } });
+      const operacoes = (await db.diario.findFirst({ where: { tenantId: t.ctx.tenantId, tipo: 'OPERACOES' } }))!;
       const ab = await lancarManualConfirmado(t.ctx, {
         data: ex.dataInicio,
         diarioId: operacoes.id,
@@ -247,12 +247,12 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     // O AB automático estorna-se pelo caminho dele (o genérico recusa-o com LANCAMENTO_DE_ABERTURA):
     // o espelho fica no MESMO diário ABERTURA, período 1, com a data do original.
     await comCtx(B, () =>
-      db.$transaction((tx: AnyDb) => contab.estornarLancamentoAberturaEmTx(tx, { lancamentoId: B.abId!, motivo: 'AB refeito' }, B.ctx)),
+      db.$transaction((tx) => contab.estornarLancamentoAberturaEmTx(tx, { lancamentoId: B.abId!, motivo: 'AB refeito' }, B.ctx)),
     );
-    const estornoB = await db.lancamento.findFirst({
+    const estornoB = (await db.lancamento.findFirst({
       where: { tenantId: B.ctx.tenantId, lancamentoEstornoId: B.abId },
       include: { diario: true, periodo: true },
-    });
+    }))!;
     expect(estornoB.diario.tipo, 'pré-condição: o estorno do AB fica no diário ABERTURA').toBe('ABERTURA');
     expect(estornoB.periodo.codigo).toBe('2027-01');
 
@@ -303,8 +303,8 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
 
   it('2. gerarDFC de 2027: variação de caixa = 600 (o AB não é fluxo de caixa)', async () => {
     const { gerarDFC } = await import('@/server/services/financas/dfc.service');
-    const p01 = await db.periodoContabil.findFirst({ where: { tenantId: A.ctx.tenantId, codigo: '2027-01' } });
-    const p12 = await db.periodoContabil.findFirst({ where: { tenantId: A.ctx.tenantId, codigo: '2027-12' } });
+    const p01 = (await db.periodoContabil.findFirst({ where: { tenantId: A.ctx.tenantId, codigo: '2027-01' } }))!;
+    const p12 = (await db.periodoContabil.findFirst({ where: { tenantId: A.ctx.tenantId, codigo: '2027-12' } }))!;
     const r: any = await comCtx(A, () => gerarDFC({ periodoInicioId: p01.id, periodoFimId: p12.id }, A.ctx));
     expect('atual' in r, `a DFC sai sem impedimentos (${JSON.stringify(r.impedimentos ?? [])})`).toBe(true);
     expect(f2(r.atual.caixaInicial), 'caixa inicial = 111 + 121 no fecho de 2026').toBe('2700.00');
@@ -397,8 +397,8 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
 
   it('7. apurarIva 2027-01 e 2027-02: o crédito reportado vem do razão real, não do AB', async () => {
     const { apurarIva } = await import('@/server/services/financas/apuramento-iva.service');
-    const p01 = await db.periodoContabil.findFirst({ where: { tenantId: IVA.ctx.tenantId, codigo: '2027-01' } });
-    const p02 = await db.periodoContabil.findFirst({ where: { tenantId: IVA.ctx.tenantId, codigo: '2027-02' } });
+    const p01 = (await db.periodoContabil.findFirst({ where: { tenantId: IVA.ctx.tenantId, codigo: '2027-01' } }))!;
+    const p02 = (await db.periodoContabil.findFirst({ where: { tenantId: IVA.ctx.tenantId, codigo: '2027-02' } }))!;
 
     // 2027-01: liquidado 160, crédito de 2026 = 300 ⇒ a recuperar 140 (4438 fica com 140).
     const a1: any = await comCtx(IVA, () => apurarIva({ periodoId: p01.id }, IVA.ctx));
@@ -454,7 +454,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     await lancar(LEG, '2026-02-10T10:00:00Z', [['111', 'DEBITO', '1000'], ['521', 'CREDITO', '1000']]);
     // Dados legados: AB manual LANCADO no diário ABERTURA de 2027 (que tem anterior), sem origem.
     await inserirAbertura(LEG, [['111', 'DEBITO', '500'], ['521', 'CREDITO', '500']], { automatica: false });
-    const ab = await db.lancamento.findFirst({ where: { id: LEG.abId, tenantId: LEG.ctx.tenantId } });
+    const ab = (await db.lancamento.findFirst({ where: { id: LEG.abId, tenantId: LEG.ctx.tenantId } }))!;
     expect(ab.documentoOrigemTipo, 'pré-condição: AB sem origem').toBeNull();
 
     const filtro = val.FiltroBalanceteSchema.parse({ dataInicio: '2027-01-01', dataFim: '2027-12-31', comSaldoAnterior: true });
@@ -470,7 +470,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
   // -------------------------------------------------------------------------
 
   it('8d. AB automático estornado: gerarBalancete e razaoConta por datas não contam o AB nem o estorno dele', async () => {
-    const estorno = await db.lancamento.findFirst({ where: { tenantId: B.ctx.tenantId, lancamentoEstornoId: B.abId } });
+    const estorno = (await db.lancamento.findFirst({ where: { tenantId: B.ctx.tenantId, lancamentoEstornoId: B.abId } }))!;
     expect(estorno, 'pré-condição: o AB de B tem estorno').toBeTruthy();
 
     const filtro = val.FiltroBalanceteSchema.parse({ dataInicio: '2027-01-01', dataFim: '2027-12-31', comSaldoAnterior: true });
@@ -493,10 +493,10 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
 
   it('8e. AB automático estornado: projetarMovimentosContabilisticos não projecta a partida do banco do AB nem a do estorno', async () => {
     const imp = await import('@/server/services/reconciliacao/importacao.service');
-    const estorno = await db.lancamento.findFirst({
+    const estorno = (await db.lancamento.findFirst({
       where: { tenantId: B.ctx.tenantId, lancamentoEstornoId: B.abId },
       include: { partidas: true },
-    });
+    }))!;
     const estorno121 = estorno?.partidas.find((p: any) => p.contaId === B.conta['121']);
     expect(B.abPartida121, 'pré-condição: o AB tem partida no 121').toBeTruthy();
     expect(estorno121, 'pré-condição: o estorno do AB tem partida no 121').toBeTruthy();
@@ -508,7 +508,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     });
     const partidas = movs.map((m: any) => m.partidaId);
     expect(partidas, 'a partida do AB não é movimento').not.toContain(B.abPartida121);
-    expect(partidas, 'a partida do estorno do AB não é movimento').not.toContain(estorno121.id);
+    expect(partidas, 'a partida do estorno do AB não é movimento').not.toContain(estorno121!.id);
     expect(movs.map((m: any) => m.lancamentoId)).not.toContain(estorno.id);
     expect(movs, 'L2, L3 e M2').toHaveLength(3);
   });
@@ -518,7 +518,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
   // -------------------------------------------------------------------------
 
   async function manual(diarioTipo: 'ABERTURA' | 'ENCERRAMENTO', data: string) {
-    const diario = await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: diarioTipo } });
+    const diario = (await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: diarioTipo } }))!;
     const input = val.CriarLancamentoSchema.parse({
       data,
       diarioId: diario.id,
@@ -555,7 +555,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
     const l: any = await manual('ABERTURA', '2026-01-02T10:00:00Z');
     expect(l.status).toBe('RASCUNHO');
     expect(l.diario.tipo).toBe('ABERTURA');
-    const gravado = await db.lancamento.findFirst({ where: { id: l.id, tenantId: MAN.ctx.tenantId }, include: { periodo: true } });
+    const gravado = (await db.lancamento.findFirst({ where: { id: l.id, tenantId: MAN.ctx.tenantId }, include: { periodo: true } }))!;
     expect(gravado.periodo.exercicioId, 'no exercício 2026, o primeiro').toBe(MAN.ex26);
   });
 
@@ -571,8 +571,8 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
    * é escrita directa.
    */
   async function inserirRascunho(diarioTipo: 'ABERTURA' | 'ENCERRAMENTO', periodoCodigo: string) {
-    const diario = await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: diarioTipo } });
-    const periodo = await db.periodoContabil.findFirst({ where: { tenantId: MAN.ctx.tenantId, codigo: periodoCodigo } });
+    const diario = (await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: diarioTipo } }))!;
+    const periodo = (await db.periodoContabil.findFirst({ where: { tenantId: MAN.ctx.tenantId, codigo: periodoCodigo } }))!;
     const criar = (diarioId: string) =>
       comCtx(MAN, () =>
         contab.criarLancamento(
@@ -594,7 +594,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
       const code = (e as { code?: string }).code;
       if (code !== 'DIARIO_DE_ENCERRAMENTO' && code !== 'ABERTURA_AUTOMATICA') throw e;
     }
-    const operacoes = await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: 'OPERACOES' } });
+    const operacoes = (await db.diario.findFirst({ where: { tenantId: MAN.ctx.tenantId, tipo: 'OPERACOES' } }))!;
     const l = await criar(operacoes.id);
     // gate-periodo: excepção — rascunho legado num diário reservado (anterior à guarda); nenhum escritor o põe lá.
     await db.lancamento.update({ where: { id: l.id }, data: { diarioId: diario.id } });
@@ -602,7 +602,7 @@ describe.skipIf(skip)('Leitores por datas imunes ao lançamento de abertura (#36
   }
 
   const estadoDe = async (id: string) =>
-    (await db.lancamento.findFirst({ where: { id, tenantId: MAN.ctx.tenantId }, select: { status: true } })).status;
+    (await db.lancamento.findFirst({ where: { id, tenantId: MAN.ctx.tenantId }, select: { status: true } }))!.status;
 
   it('10a. confirmarLancamento de um RASCUNHO no diário de ENCERRAMENTO → DIARIO_DE_ENCERRAMENTO, fica RASCUNHO', async () => {
     const id = await inserirRascunho('ENCERRAMENTO', '2026-06');

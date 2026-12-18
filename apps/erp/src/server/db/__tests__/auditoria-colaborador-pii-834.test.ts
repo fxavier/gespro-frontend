@@ -1,5 +1,5 @@
 /**
- * Oráculo #834 (ADR-0054) — o trilho de auditoria do `Colaborador` deixa de guardar dados pessoais
+ * Oráculo #834 (ADR-0056) — o trilho de auditoria do `Colaborador` deixa de guardar dados pessoais
  * em claro.
  *
  * Escrito pelo verificador, não pelo autor da implementação (doutrina

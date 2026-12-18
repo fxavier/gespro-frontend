@@ -11,7 +11,7 @@
 #       * Object Lock com retenção por omissão (conservação de documentos fiscais)
 #       * Replicação para um bucket réplica noutra região (`aws.replica`)
 #
-# Instanciado duas vezes em prod (#834, ADR-0054 §2): `nome = "uploads"` é o
+# Instanciado duas vezes em prod (#834, ADR-0056 §2): `nome = "uploads"` é o
 # bucket geral (`S3_BUCKET`); `nome = "pessoal"` é o dos documentos pessoais
 # (`S3_PESSOAL_BUCKET` — colaborador, motorista), sem Object Lock nem réplica.
 #
@@ -41,7 +41,7 @@ locals {
   # (A regra de ciclo de vida nunca apaga uma versão ainda bloqueada; o ano extra é
   # para não a apagar no próprio dia em que o bloqueio caduca.)
   # Sem Object Lock: `var.noncurrent_dias_sem_lock` (90 por omissão; 30 no bucket dos
-  # documentos pessoais de prod, #834 / ADR-0054 §2).
+  # documentos pessoais de prod, #834 / ADR-0056 §2).
   noncurrent_days = local.object_lock ? ceil((var.object_lock_retencao_anos + 1) * 365.25) : var.noncurrent_dias_sem_lock
 }
 
@@ -143,7 +143,7 @@ resource "aws_s3_bucket_public_access_block" "uploads" {
 # Modo GOVERNANCE (omissão), não COMPLIANCE:
 #   - O bucket foi misto: até ao #834 guardava também documentos pessoais de
 #     colaboradores, cuja remoção o ADR-0017 quer efectiva (protecção de dados).
-#     Em prod eles vão agora para o bucket `pessoal` (ADR-0054 §2); o GOVERNANCE
+#     Em prod eles vão agora para o bucket `pessoal` (ADR-0056 §2); o GOVERNANCE
 #     fica para um ficheiro pessoal carregado por engano num recurso fiscal.
 #     Em GOVERNANCE, um pedido de apagamento legítimo ou um ficheiro carregado por
 #     engano com dados que não deviam estar lá pode ser purgado por uma role de

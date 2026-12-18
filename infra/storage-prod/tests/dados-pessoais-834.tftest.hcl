@@ -1,5 +1,5 @@
 # ==============================================================================
-# storage-prod — dados pessoais (#834, ADR-0054 §2 e §3). Offline:
+# storage-prod — dados pessoais (#834, ADR-0056 §2 e §3). Offline:
 #
 #   terraform -chdir=infra/storage-prod init -backend=false
 #   terraform -chdir=infra/storage-prod test
