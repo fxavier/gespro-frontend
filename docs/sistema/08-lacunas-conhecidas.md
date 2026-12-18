@@ -47,6 +47,7 @@ escritor foram fechadas pelas ondas de 2026-10-08 a 2026-10-11 (PR #450 a #521) 
 | Webhook Stripe: contador de *dunning* fora da trava e *patch* desactualizado na retentativa (seguimento do #561) | `assinatura.service.ts` | #660 |
 | Site de marketing ainda usa o **primeiro** `x-forwarded-for` no limitador (o ERP lê pela direita desde o #552) | `apps/site/src/lib/rate-limit.ts` | #661 |
 | Regularização das vendas de encomenda sem factura: script entregue, `--aplicar` por correr nos tenants | `apps/erp/scripts/regularizar-vendas-encomenda.ts` | #612 |
+| Regularização das recepções parciais anteriores ao #567 (stock sem dívida): script entregue, `--aplicar` por correr nos tenants | `apps/erp/scripts/regularizar-recepcoes-sem-divida.ts` | #618 |
 | DFC mostra «Mapeamento por validar» até ao parecer contabilístico [HUMANO] | `/contabilidade/dfc` | #153 |
 | Conta de vendas por artigo/família (modelo PHC) | faturação | [#333](https://github.com/fxavier/gespro-frontend/issues/333) |
 | Integração contabilística do POS em modo diferido, por configuração do tenant | POS | [#334](https://github.com/fxavier/gespro-frontend/issues/334) |

@@ -12,6 +12,7 @@ import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
 import { entradaStock, trancarSaldosStock } from '@/server/services/inventario/stock.service';
 import { proximoNumeroSerie } from '@/server/services/financas/faturacao.service';
+import { exigirPeriodoSemIvaApurado } from '@/server/services/financas/contabilidade.service';
 import { lancarReconhecimentoDivida } from './conta-pagar.service';
 import type {
   IComprasService,
@@ -142,6 +143,137 @@ function valorDaRecepcao<
   const baseIva = depois.base.sub(antes.base);
   const valorIva = depois.iva.sub(antes.iva);
   return { baseIva, valorIva, valorOriginal: baseIva.add(valorIva) };
+}
+
+type ItemPedidoParaValor = {
+  id: string;
+  quantidade: unknown;
+  quantidadeRecebida: unknown;
+  precoUnitario: unknown;
+  desconto: unknown;
+  taxaIva: unknown;
+};
+
+/** #567/#618: valor (telescópico) de uma recepção, dados os itens com o acumulado ANTES dela. */
+export function valorDaRecepcaoNoPedido(itens: ItemPedidoParaValor[], aceitePorItem: Map<string, Prisma.Decimal>) {
+  const itensComAceite = itens.filter((i) => aceitePorItem.get(i.id)?.greaterThan(0));
+  if (itensComAceite.length === 0) return null;
+  return { ...valorDaRecepcao(itens, aceitePorItem), itensComAceite };
+}
+
+/**
+ * #567: a dívida de UMA recepção — uma ContaPagar (FK única `recebimentoCompraId`) e o lançamento
+ * D 211 base / D 44311 IVA / C 421 total, na data da recepção. Valor pelo arredondamento
+ * telescópico ao nível do pedido: acumulado depois − acumulado antes, ambos a partir de
+ * `quantidadeRecebida` (que soma o ACEITE) — a recepção que completa o pedido fecha exactamente
+ * em `valorSubtotal − valorDesconto` e `valorIva`. `pedido.itens[].quantidadeRecebida` tem de ser
+ * o acumulado ANTES desta recepção.
+ *
+ * Partilhada pelo `registarRecebimento` e pela regularização das recepções anteriores ao #567
+ * (#618), que passa `exigirIvaPorApurar` para não escrever num período com IVA apurado.
+ * Devolve null quando não há dívida (aceite a valor zero): sem CP, sem lançamento, sem número.
+ */
+export async function reconhecerDividaDaRecepcaoEmTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    pedido: {
+      id: string;
+      numero: string;
+      fornecedorId: string;
+      prazoEntregaDias: number;
+      itens: ItemPedidoParaValor[];
+    };
+    recebimento: { id: string; data: Date };
+    aceitePorItem: Map<string, Prisma.Decimal>;
+    exigirIvaPorApurar?: boolean;
+  },
+  ctx: Ctx,
+): Promise<{ contaPagarId: string; numero: string; lancamentoId: string } | null> {
+  const { pedido, recebimento, aceitePorItem } = params;
+  const valor = valorDaRecepcaoNoPedido(pedido.itens, aceitePorItem);
+  // Aceite a valor zero (preço 0, desconto a 100 %, delta que arredonda a 0,00): o stock entrou,
+  // mas não há dívida — sem CP, sem lançamento, sem número consumido.
+  if (!valor || valor.valorOriginal.isZero()) return null;
+  const { baseIva, valorIva, valorOriginal, itensComAceite } = valor;
+  // Taxa comum dos itens aceites nesta recepção; mistas → null (o valorIva é a soma das linhas).
+  const taxas = [...new Set(itensComAceite.map((i) => new Prisma.Decimal(String(i.taxaIva)).toFixed(6)))];
+  const taxaIva = taxas.length === 1 ? new Prisma.Decimal(taxas[0]) : null;
+
+  const dataRecepcao = recebimento.data;
+  const numCP = await proximoNumeroSerie(tx, 'CONTA_PAGAR', ctx, dataRecepcao);
+  const descricaoCP = `Recepção de mercadoria do pedido ${pedido.numero}`;
+  const fornecedorCP = await tx.fornecedor.findUnique({
+    where: { id: pedido.fornecedorId },
+    select: { nuit: true },
+  });
+
+  // Bloco fiscal de dedução a null: sem o documento do fornecedor (que costuma chegar depois
+  // da mercadoria) não há direito à dedução (ADR-0034 §1, DOCUMENTO_FORNECEDOR_INCOMPLETO).
+  // A guia da recepção (`numeroDocumento` da recepção) não é a factura e não vai para aqui.
+  const contaCriada = await tx.contaPagar.create({
+    data: {
+      tenantId: ctx.tenantId,
+      numero: numCP,
+      fornecedorId: pedido.fornecedorId,
+      pedidoCompraId: pedido.id,
+      recebimentoCompraId: recebimento.id,
+      descricao: descricaoCP,
+      valorOriginal,
+      valorPago: 0,
+      valorRestante: valorOriginal,
+      dataEmissao: dataRecepcao,
+      dataVencimento: new Date(dataRecepcao.getTime() + pedido.prazoEntregaDias * 86_400_000),
+      status: 'ABERTA',
+      nuitFornecedor: fornecedorCP?.nuit ?? null,
+      baseIva,
+      taxaIva,
+      valorIva,
+      tipoAquisicao: null,
+      numeroDocumento: null,
+      dataDocumento: null,
+    },
+  });
+
+  // #618: a regularização não escreve num período com IVA apurado (a série já está trancada pela
+  // numeração acima, como no `registarRecebimento`; o período fechado recusa-o o lançamento).
+  if (params.exigirIvaPorApurar) {
+    await exigirPeriodoSemIvaApurado(tx, dataRecepcao, ctx.tenantId, undefined, { fechadoContaComoApurado: false });
+  }
+
+  // Lançamento de reconhecimento: D 211 Mercadorias / C 421 Fornecedores c/c
+  // Conta de débito: PGC_COMPRAS.MERCADORIAS ('211') — padrão do produto
+  // para recepção de mercadoria, sem configuração de tenant (ver PGC_PAYROLL).
+  //
+  // Sem IVA dedutível: a factura do fornecedor costuma chegar depois da
+  // mercadoria; sem `numeroDocumento` não há direito à dedução (ADR-0034 §1).
+  //
+  // LACUNA DECLARADA: não existe um caminho para completar o bloco fiscal
+  // (preencher tipoAquisicao, numeroDocumento e reclassificar o IVA para 4432x)
+  // quando a factura chegar. O ADR-0034 §1 antecipa que um modelo FaturaFornecedor
+  // separado seria o desenho correcto e foi adiado por proporção. Até lá,
+  // o bloco fiscal (nuitFornecedor, baseIva, valorIva, taxaIva) está gravado
+  // na ContaPagar, mas o direito à dedução não é registado neste fluxo.
+  // D 211 (compras — mercadorias) pela base sem IVA; o IVA fica em 44311 (IVA suportado —
+  // inventários), que o apuramento não lê: só passa a 4432x dedutível quando o documento do
+  // fornecedor for registado (follow-up do bloco fiscal / FaturaFornecedor, ADR-0034 §1).
+  const lancamentoId = await lancarReconhecimentoDivida(
+    tx,
+    {
+      contaPagarId: contaCriada.id,
+      numero: numCP,
+      descricao: descricaoCP,
+      contaCodigo: PGC_COMPRAS.MERCADORIAS,
+      valorOriginal,
+      tipoAquisicao: null,
+      baseIva,
+      valorIva,
+      contaIvaSuportado: PGC_COMPRAS.IVA_SUPORTADO_INVENTARIOS,
+      dataLancamento: dataRecepcao,
+    },
+    ctx,
+  );
+  await tx.contaPagar.update({ where: { id: contaCriada.id, tenantId: ctx.tenantId }, data: { lancamentoId } });
+  return { contaPagarId: contaCriada.id, numero: numCP, lancamentoId };
 }
 
 /** Valida transição de estado; lança BusinessRuleError se inválida. */
@@ -1428,95 +1560,14 @@ export const comprasService: IComprasService = {
 
       await tx.pedidoCompra.update({ where: { id: input.pedidoCompraId }, data: { status: novoStatus } });
 
-      // #567: CADA recepção com aceite > 0 reconhece a sua dívida — uma ContaPagar por recepção
-      // (FK única `recebimentoCompraId`) e o lançamento D 211 base / D 44311 IVA / C 421 total.
-      // Valor pelo arredondamento telescópico ao nível do pedido: acumulado depois − acumulado
-      // antes, ambos a partir de `quantidadeRecebida` (que soma o ACEITE, ver acima) — a recepção
-      // que completa o pedido fecha exactamente em `valorSubtotal − valorDesconto` e `valorIva`.
+      // #567: CADA recepção com aceite > 0 reconhece a sua dívida (ver `reconhecerDividaDaRecepcaoEmTx`).
+      // `quantidadeRecebida` dos itens lidos acima é o acumulado ANTES desta recepção.
       const aceitePorItem = new Map<string, Prisma.Decimal>();
       for (const i of input.itens) {
         const q = new Prisma.Decimal(String(i.quantidadeAceita));
         aceitePorItem.set(i.itemPedidoCompraId, (aceitePorItem.get(i.itemPedidoCompraId) ?? new Prisma.Decimal(0)).add(q));
       }
-      const itensComAceite = pedido.itens.filter((i: any) => aceitePorItem.get(i.id)?.greaterThan(0));
-      const valor = itensComAceite.length === 0 ? null : valorDaRecepcao(pedido.itens, aceitePorItem);
-      // Aceite a valor zero (preço 0, desconto a 100 %, delta que arredonda a 0,00): o stock entrou
-      // acima, mas não há dívida — sem CP, sem lançamento, sem número consumido.
-      if (valor && !valor.valorOriginal.isZero()) {
-        const { baseIva, valorIva, valorOriginal } = valor;
-        // Taxa comum dos itens aceites nesta recepção; mistas → null (o valorIva é a soma das linhas).
-        const taxas = [...new Set(itensComAceite.map((i: any) => new Prisma.Decimal(String(i.taxaIva)).toFixed(6)))];
-        const taxaIva = taxas.length === 1 ? new Prisma.Decimal(taxas[0]) : null;
-
-        const dataRecepcao = recebimento.data;
-        const numCP = await proximoNumeroSerie(tx, 'CONTA_PAGAR', ctx, dataRecepcao);
-        const descricaoCP = `Recepção de mercadoria do pedido ${pedido.numero}`;
-        const fornecedorCP = await tx.fornecedor.findUnique({
-          where: { id: pedido.fornecedorId },
-          select: { nuit: true },
-        });
-
-        // Bloco fiscal de dedução a null: sem o documento do fornecedor (que costuma chegar depois
-        // da mercadoria) não há direito à dedução (ADR-0034 §1, DOCUMENTO_FORNECEDOR_INCOMPLETO).
-        // A guia da recepção (`input.numeroDocumento`) não é a factura e não vai para aqui.
-        const contaCriada = await tx.contaPagar.create({
-          data: {
-            tenantId: ctx.tenantId,
-            numero: numCP,
-            fornecedorId: pedido.fornecedorId,
-            pedidoCompraId: input.pedidoCompraId,
-            recebimentoCompraId: recebimento.id,
-            descricao: descricaoCP,
-            valorOriginal,
-            valorPago: 0,
-            valorRestante: valorOriginal,
-            dataEmissao: dataRecepcao,
-            dataVencimento: new Date(dataRecepcao.getTime() + pedido.prazoEntregaDias * 86_400_000),
-            status: 'ABERTA',
-            nuitFornecedor: fornecedorCP?.nuit ?? null,
-            baseIva,
-            taxaIva,
-            valorIva,
-            tipoAquisicao: null,
-            numeroDocumento: null,
-            dataDocumento: null,
-          },
-        });
-
-        // Lançamento de reconhecimento: D 211 Mercadorias / C 421 Fornecedores c/c
-        // Conta de débito: PGC_COMPRAS.MERCADORIAS ('211') — padrão do produto
-        // para recepção de mercadoria, sem configuração de tenant (ver PGC_PAYROLL).
-        //
-        // Sem IVA dedutível: a factura do fornecedor costuma chegar depois da
-        // mercadoria; sem `numeroDocumento` não há direito à dedução (ADR-0034 §1).
-        //
-        // LACUNA DECLARADA: não existe um caminho para completar o bloco fiscal
-        // (preencher tipoAquisicao, numeroDocumento e reclassificar o IVA para 4432x)
-        // quando a factura chegar. O ADR-0034 §1 antecipa que um modelo FaturaFornecedor
-        // separado seria o desenho correcto e foi adiado por proporção. Até lá,
-        // o bloco fiscal (nuitFornecedor, baseIva, valorIva, taxaIva) está gravado
-        // na ContaPagar, mas o direito à dedução não é registado neste fluxo.
-        // D 211 (compras — mercadorias) pela base sem IVA; o IVA fica em 44311 (IVA suportado —
-        // inventários), que o apuramento não lê: só passa a 4432x dedutível quando o documento do
-        // fornecedor for registado (follow-up do bloco fiscal / FaturaFornecedor, ADR-0034 §1).
-        const lancamentoId = await lancarReconhecimentoDivida(
-          tx,
-          {
-            contaPagarId: contaCriada.id,
-            numero: numCP,
-            descricao: descricaoCP,
-            contaCodigo: PGC_COMPRAS.MERCADORIAS,
-            valorOriginal,
-            tipoAquisicao: null,
-            baseIva,
-            valorIva,
-            contaIvaSuportado: PGC_COMPRAS.IVA_SUPORTADO_INVENTARIOS,
-            dataLancamento: dataRecepcao,
-          },
-          ctx,
-        );
-        await tx.contaPagar.update({ where: { id: contaCriada.id, tenantId: ctx.tenantId }, data: { lancamentoId } });
-      }
+      await reconhecerDividaDaRecepcaoEmTx(tx, { pedido, recebimento, aceitePorItem }, ctx);
 
       return toRecebimentoDto(recebimento);
     }) as Promise<RecebimentoCompraDto>;

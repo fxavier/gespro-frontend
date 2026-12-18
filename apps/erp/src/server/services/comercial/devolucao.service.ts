@@ -216,15 +216,22 @@ async function lerLinhasFacturadas(
       produtoId: { not: null },
       notaCredito: { faturaOriginalId: faturaId, status: { not: 'CANCELADA' } },
     },
-    select: { produtoId: true, quantidade: true, subtotal: true },
+    select: { produtoId: true, quantidade: true, subtotal: true, precoUnitario: true, desconto: true },
   });
-  // O creditado abate-se ao grupo com a mesma chave (produto, preço líquido = subtotal ÷ quantidade:
-  // serve as NC de devolução e as de anulação POS). O que não cair em grupo nenhum (NC manual com
+  // O creditado abate-se ao grupo com a mesma chave (produto, preço líquido). Sem desconto, a chave
+  // é o `precoUnitario` — a NC de devolução grava aí o preço do grupo, e o seu subtotal ÷ quantidade
+  // arredondado pode afastar-se dele com quantidades decimais (#592: 30,03 × 0,1 ÷ 3 = 1,00 → 10,00,
+  // não 10,01). Se essa chave não casar, ou com desconto, vale subtotal ÷ quantidade, que é exacto
+  // para a anulação POS (copia as linhas da factura). O que não cair em grupo nenhum (NC manual com
   // outro preço) abate-se, pela ordem da factura, aos grupos do produto.
   const porAbater = new Map<string, Prisma.Decimal>();
   for (const c of creditadas) {
     let resto = c.quantidade;
-    const g = c.quantidade.isZero() ? undefined : grupos.get(`${c.produtoId}|${r2(c.subtotal.div(c.quantidade)).toFixed(2)}`);
+    const chave = (preco: Prisma.Decimal) => `${c.produtoId}|${r2(preco).toFixed(2)}`;
+    const g = c.quantidade.isZero()
+      ? undefined
+      : ((c.desconto.isZero() ? grupos.get(chave(c.precoUnitario)) : undefined) ??
+        grupos.get(chave(c.subtotal.div(c.quantidade))));
     if (g) {
       const abatido = Prisma.Decimal.min(resto, g.devolvivel);
       g.devolvivel = g.devolvivel.minus(abatido);
