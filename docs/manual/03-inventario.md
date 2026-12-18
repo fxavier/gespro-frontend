@@ -383,6 +383,7 @@ O filtro inclui também **Rascunho**, mas as contagens abertas no ecrã começam
 | Série activa para tipo "CONTAGEM_STOCK" no ano … não encontrada. Crie a série … primeiro. | Falta a série das contagens do ano | Peça a quem gere as séries (Administrador ou Financeiro) que a crie |
 | Existem N item(s) PENDENTE(s) sem justificativa. Registe contagem ou justifique antes de reconciliar. | Itens por contar | Conte ou justifique cada um |
 | Item …: discrepância de X% acima do limiar de 5%. A reconciliação requer aprovação de um utilizador com permissão para aprovar discrepâncias. | Diferença acima de 5 % (ou saldo 0) sem permissão de aprovar | Confirme; peça ao Administrador ou Gestor que reconcilie, ou justifique o item |
+| Não é possível reconciliar: a quantidade contada fica abaixo do stock reservado (… contado X, reservado Y). Liberte as reservas em excesso … | Contou-se menos do que está reservado para encomendas ou ordens de produção; a reconciliação não altera nada | Cancele ou ajuste as encomendas/ordens que detêm as reservas desse produto e reconcilie de novo (ou justifique o item) |
 | Justificativa deve ter pelo menos 5 caracteres · Indique a quantidade contada | Justificação curta; ✓ sem quantidade | Corrija |
 | Contagem "…" não está em estado EM_CONTAGEM. · Este item já foi ajustado na reconciliação. | Contagem já reconciliada, concluída ou cancelada; item já acertado | Abra nova contagem, se preciso |
 | Transição inválida (activo): de "…" para "…". | Mudança de estado não permitida ([Estados](#activo)) | Use os botões do detalhe |

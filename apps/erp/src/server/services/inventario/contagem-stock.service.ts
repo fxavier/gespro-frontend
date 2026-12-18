@@ -279,6 +279,95 @@ export async function justificar(
  */
 export const LIMIAR_DISCREPANCIA_PCT = 5;
 
+/**
+ * #616: a baixa directa não toca no reservado (#556), logo um ajuste negativo que deixaria o
+ * saldo abaixo do reservado falharia com «Stock insuficiente» sem explicar porquê. Antes de
+ * qualquer escrita (e depois de trancar os saldos), recolhe TODOS os itens nessa situação e
+ * recusa com `CONTAGEM_ABAIXO_DO_RESERVADO`, a dizer que reservas têm de ser libertadas.
+ */
+async function recusarContagemAbaixoDoReservado(
+  tx: TxClient,
+  itens: Array<{ produtoId: string; localizacaoId: string; diferenca: { toString(): string } | null }>,
+  ctx: Ctx,
+): Promise<void> {
+  const negativos = itens.filter((i) => new Prisma.Decimal(i.diferenca!.toString()).isNegative());
+  if (negativos.length === 0) return;
+
+  const saldos = await tx.saldoStock.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      varianteProdutoId: '',
+      OR: negativos.map((i) => ({ produtoId: i.produtoId, localizacaoId: i.localizacaoId })),
+    },
+    select: { produtoId: true, localizacaoId: true, saldo: true, saldoReservado: true },
+  });
+  const chave = (p: string, l: string) => `${p}|${l}`;
+  const porChave = new Map(saldos.map((s) => [chave(s.produtoId, s.localizacaoId), s]));
+
+  const emFalta = negativos.flatMap((i) => {
+    const s = porChave.get(chave(i.produtoId, i.localizacaoId));
+    if (!s) return [];
+    const saldo = new Prisma.Decimal(s.saldo.toString());
+    const reservado = new Prisma.Decimal(s.saldoReservado.toString());
+    const contado = saldo.plus(new Prisma.Decimal(i.diferenca!.toString()));
+    return contado.lessThan(reservado) ? [{ ...i, contado, reservado }] : [];
+  });
+  if (emFalta.length === 0) return;
+
+  const [produtos, localizacoes, reservas] = await Promise.all([
+    tx.produto.findMany({
+      where: { tenantId: ctx.tenantId, id: { in: emFalta.map((i) => i.produtoId) } },
+      select: { id: true, nome: true },
+    }),
+    tx.localizacao.findMany({
+      where: { tenantId: ctx.tenantId, id: { in: emFalta.map((i) => i.localizacaoId) } },
+      select: { id: true, nome: true },
+    }),
+    tx.reservaStock.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        status: 'ATIVA',
+        varianteProdutoId: null,
+        OR: emFalta.map((i) => ({ produtoId: i.produtoId, localizacaoId: i.localizacaoId })),
+      },
+      select: {
+        id: true, produtoId: true, localizacaoId: true, quantidade: true,
+        documentoReferenciaTipo: true, documentoReferenciaId: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ]);
+  const nomeProduto = new Map(produtos.map((p) => [p.id, p.nome]));
+  const nomeLocalizacao = new Map(localizacoes.map((l) => [l.id, l.nome]));
+
+  const detalhe = emFalta.map((i) => ({
+    produtoId: i.produtoId,
+    localizacaoId: i.localizacaoId,
+    contado: i.contado.toString(),
+    reservado: i.reservado.toString(),
+    reservas: reservas
+      .filter((r) => r.produtoId === i.produtoId && r.localizacaoId === i.localizacaoId)
+      .map((r) => ({
+        id: r.id,
+        quantidade: r.quantidade.toString(),
+        documentoReferenciaTipo: r.documentoReferenciaTipo,
+        documentoReferenciaId: r.documentoReferenciaId,
+      })),
+  }));
+  const linhas = emFalta
+    .map(
+      (i) =>
+        `${nomeProduto.get(i.produtoId) ?? i.produtoId} em ${nomeLocalizacao.get(i.localizacaoId) ?? i.localizacaoId}: contado ${i.contado}, reservado ${i.reservado}`,
+    )
+    .join('; ');
+  throw new BusinessRuleError(
+    'CONTAGEM_ABAIXO_DO_RESERVADO',
+    `Não é possível reconciliar: a quantidade contada fica abaixo do stock reservado (${linhas}). ` +
+      'Liberte as reservas em excesso — cancele ou ajuste as encomendas e ordens de produção que as detêm — e volte a reconciliar.',
+    { itens: detalhe },
+  );
+}
+
 export async function reconciliar(
   contagemId: string,
   opcoes: {
@@ -378,6 +467,7 @@ export async function reconciliar(
 
     // ── 4. Ajustes de stock por item ──────────────────────────────────────────
     await trancarSaldosStock(tx, itensParaAjuste, ctx);
+    await recusarContagemAbaixoDoReservado(tx, itensParaAjuste, ctx);
     for (const item of itensParaAjuste) {
       const dif = new Prisma.Decimal(item.diferenca!.toString());
       const qtdAbs = dif.abs().toNumber();
