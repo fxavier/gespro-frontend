@@ -4,6 +4,7 @@ import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import {
   garantirUtilizador,
   dispararEmailAccoes,
+  obterIdentidade,
   definirActivo,
   definirPalavraPasse,
   dispararRecuperacaoPalavraPasse,
@@ -238,7 +239,7 @@ async function contarAdminsAtivos(
  * primeiro `User` directamente em Postgres, não por este serviço.
  */
 async function exigirEmailConfirmadoParaGerirUtilizadores(
-  acto: 'criar' | 'reactivar',
+  acto: 'criar' | 'reactivar' | 'reenviar',
 ): Promise<void> {
   // `await import` e não import estático — ver o comentário gémeo em
   // `financas/faturacao.service.ts`: `@/lib/auth` arrasta o next-auth inteiro e
@@ -248,7 +249,12 @@ async function exigirEmailConfirmadoParaGerirUtilizadores(
   const sessao = await auth();
   if (sessao?.user?.emailVerificado === true) return;
 
-  const verbo = acto === 'criar' ? 'criar utilizadores' : 'reactivar utilizadores';
+  const verbo =
+    acto === 'criar'
+      ? 'criar utilizadores'
+      : acto === 'reactivar'
+        ? 'reactivar utilizadores'
+        : 'reenviar convites';
   throw new BusinessRuleError(
     'EMAIL_POR_CONFIRMAR_UTILIZADORES',
     `Para ${verbo} é preciso confirmar o endereço de e-mail da conta — é o que impede ` +
@@ -341,6 +347,15 @@ async function permissoesDosPapeis(roleIds: string[], ctx: Ctx): Promise<string[
     include: { permission: true },
   });
   return rps.map((rp) => rp.permission.code);
+}
+
+/**
+ * Convite por cumprir (#583): a identidade ainda tem `VERIFY_EMAIL` ou
+ * `UPDATE_PASSWORD` pendente. Sem identidade no realm não há convite a reenviar.
+ */
+function conviteEstaPendente(identidade: { requiredActions?: string[] } | null): boolean {
+  const accoes = identidade?.requiredActions ?? [];
+  return accoes.includes('VERIFY_EMAIL') || accoes.includes('UPDATE_PASSWORD');
 }
 
 async function findUser(userId: string, ctx: Ctx): Promise<PrismaUserWithRoles> {
@@ -567,7 +582,8 @@ export const userAdminService: IUserAdminService = {
 
     // 3. No modo convite, o e-mail de acções é o que dá entrada no produto.
     //    Falha não é fatal, mas voltar a submeter já é recusado (#549): o
-    //    utilizador existe. No modo palavra-passe não há e-mail nenhum a depender.
+    //    utilizador existe — reenvia-se pelo `reenviarConvite` (#583), no
+    //    detalhe do utilizador. No modo palavra-passe não há e-mail nenhum a depender.
     if (!porPalavraPasse) await dispararEmailAccoes(keycloakSub);
 
     // A palavra-passe sai daqui UMA vez, ao lado do utilizador e fora dele:
@@ -618,6 +634,85 @@ export const userAdminService: IUserAdminService = {
           operacao: 'REPOR_PALAVRA_PASSE',
           antes: retrato,
           depois: { ...retrato, ligacaoDeReposicaoEnviada: true },
+        },
+        ctx,
+      ),
+    );
+  },
+
+  /**
+   * O convite ainda está por cumprir? (#583) — lê as acções obrigatórias da
+   * identidade no Keycloak, que é quem as guarda. Só serve a apresentação (o
+   * botão «Reenviar convite»): `null` quando o realm não responde, e quem
+   * decide continua a ser `reenviarConvite`, que volta a ler.
+   */
+  async convitePendente(userId: string, ctx: Ctx): Promise<boolean | null> {
+    const user = await findUser(userId, ctx);
+    try {
+      return conviteEstaPendente(await obterIdentidade(user.keycloakSub));
+    } catch (e) {
+      logger.warn({ err: (e as Error)?.message, userId }, '[utilizadores] estado do convite ilegível');
+      return null;
+    }
+  },
+
+  /**
+   * Reenvia o convite (#583): o mesmo e-mail de acções do passo 3 de
+   * `criarUtilizador`, para quando esse envio falhou (não é fatal) e o
+   * convidado ficou sem forma de entrar — submeter de novo dá
+   * `EMAIL_JA_REGISTADO` e o reenvio da verificação exige a sessão dele.
+   *
+   * Só enquanto o convite estiver pendente (`VERIFY_EMAIL` ou `UPDATE_PASSWORD`
+   * por cumprir na identidade) e contando para o limite de convites — o MESMO
+   * balde do convite novo (ADR-0014): reenviar não é uma porta lateral para
+   * mandar mais e-mails do que convidar deixaria.
+   */
+  async reenviarConvite(userId: string, ctx: Ctx): Promise<void> {
+    const user = await findUser(userId, ctx); // 404 fora do tenant
+    await exigirAlvoDominado(user, ctx); // #706
+    await exigirEmailConfirmadoParaGerirUtilizadores('reenviar'); // ADR-0031, como convidar
+
+    if (!user.ativo) {
+      throw new BusinessRuleError(
+        'UTILIZADOR_INACTIVO',
+        'O utilizador está inactivo. Reactive-o antes de lhe reenviar o convite.',
+      );
+    }
+    if (!conviteEstaPendente(await obterIdentidade(user.keycloakSub))) {
+      throw new BusinessRuleError(
+        'CONVITE_NAO_PENDENTE',
+        'Este utilizador já aceitou o convite. Se não consegue entrar, reponha a palavra-passe.',
+      );
+    }
+
+    // Depois das recusas (não se gasta quota num pedido que não passa), antes do envio.
+    const rl = await inviteLimiter.consume(`${ctx.tenantId}::convite`);
+    if (rl.limited) {
+      throw new BusinessRuleError(
+        'DEMASIADOS_CONVITES',
+        `Demasiados convites enviados. Tente novamente dentro de ${Math.ceil(rl.retryAfterSec / 60)} minutos.`,
+      );
+    }
+
+    if (!(await dispararEmailAccoes(user.keycloakSub))) {
+      throw new BusinessRuleError(
+        'ENVIO_CONVITE_FALHOU',
+        'Não foi possível enviar o convite. Tente novamente dentro de alguns minutos.',
+      );
+    }
+
+    // Só o Keycloak agiu — o trilho vai numa tx própria, depois de o envio passar (como #737/#800).
+    const retrato = retratoUtilizador(user);
+    await prismaBase.$transaction((tx) =>
+      registarAuditoriaEmTx(
+        tx,
+        {
+          entidade: 'User',
+          entidadeId: user.id,
+          accao: 'UPDATE',
+          operacao: 'REENVIAR_CONVITE',
+          antes: retrato,
+          depois: { ...retrato, conviteReenviado: true },
         },
         ctx,
       ),

@@ -71,6 +71,19 @@ export default async function ConfiguracoesContabilidadePage() {
         </p>
       </div>
       <div className="rounded-lg border p-4 text-sm">
+        <p className="font-medium">Contas de vendas por família</p>
+        <p className="mt-1 text-muted-foreground">
+          Conta do grupo 71 que a receita de cada família de produtos credita na factura, na venda POS e na
+          nota de crédito (sem conta, 711).{' '}
+          <Link
+            href="/contabilidade/configuracoes/contas-vendas-familia"
+            className="text-primary underline-offset-4 hover:underline"
+          >
+            Configurar contas de vendas por família
+          </Link>
+        </p>
+      </div>
+      <div className="rounded-lg border p-4 text-sm">
         <p className="font-medium">Naturezas de nota de débito</p>
         <p className="mt-1 text-muted-foreground">
           Conta que cada nota de débito credita, por natureza (acerto de preço, juros de mora, despesas

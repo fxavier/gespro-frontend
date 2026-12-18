@@ -35,10 +35,17 @@ Princípio: **o Keycloak responde «quem és»; o Postgres responde «o que pode
   Produção importa uma variante **sem** os utilizadores de demonstração (ADR-0050 §3, #572).
 - **Uma Identidade pertence a exactamente um tenant**; o e-mail é único em todo o sistema. Uma identidade
   preexistente no realm **nunca se reaproveita**: `garantirUtilizador` devolve `criado: false` e quem o
-  recebe recusa com `EMAIL_JA_REGISTADO` antes de escrever o que quer que seja (#549).
+  recebe recusa com `EMAIL_JA_REGISTADO` antes de escrever o que quer que seja (#549). Excepção única
+  (#581): no registo público, a retoma de uma `Idempotency-Key` com o **mesmo corpo** (fingerprint com a
+  palavra-passe) reclama a identidade que a tentativa anterior criou, se o `sub` devolvido for o gravado
+  em `ChaveIdempotencia.keycloakSubCriado`. Órfã sem retoma possível: runbook
+  [`identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
 - Primeiro acesso: registo self-service com entrada imediata e e-mail por confirmar
   ([ADR-0031](../decisions/ADR-0031-entrada-imediata-registo-publico.md)); convite por e-mail; ou
   palavra-passe atribuída com troca obrigatória ([ADR-0030](../decisions/ADR-0030-palavra-passe-inicial-atribuida.md)).
+  Se o e-mail do convite falhar, **Reenviar convite** na ficha do utilizador volta a enviá-lo enquanto a
+  identidade tiver `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir; conta para o limite de convites (#583,
+  adenda ao ADR-0013).
   Recuperação de palavra-passe self-service (`/auth/recuperar`) leva o browser ao domínio público do
   Keycloak.
 - E-mail por confirmar bloqueia **emitir documentos fiscais e convidar colegas**

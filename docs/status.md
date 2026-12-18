@@ -1,5 +1,13 @@
 # Estado do Programa de Modernização — GestPro ERP
 
+## 🛡️ CI do `main` protegido (#573) — entregue (2026-12-18)
+
+Os **12** jobs do `ci.yml` passaram a checks obrigatórios do `main` (eram 5: faltavam a11y, SCA, cobertura, site,
+build, imagem e Terraform); lista e regras no cabeçalho do `ci.yml`. O `main` está verde desde 2026-12-12 (corridas
+`49024881047`, `49099498065`, `49102642228` seguidas; idem em 2026-12-18). As corridas «cancelled» do `main` são a
+`concurrency` (um merge novo cancela a corrida do anterior), não falhas. **Humano**: decidir se liga `enforce_admins`
+e `strict` (hoje desligados — ver cabeçalho do `ci.yml`).
+
 ## 🧩 Módulos por tenant (ADR-0051 · spec 26) — Fase 1 entregue em PRs (2026-11-30)
 
 Grafo `.claude/grafos/26-modulos-por-tenant.md`, fecho em [`handoff/26-modulos-fecho.md`](handoff/26-modulos-fecho.md).
@@ -23,6 +31,20 @@ Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 ## 🔒 Limites do plano sob concorrência (#560) — entregue (2026-12-18)
 
 Os limites de utilizadores e armazéns (ADR-0027, #98) contavam fora de qualquer transacção: 5 pedidos simultâneos com 1 lugar livre criavam 5. Agora a contagem que decide corre na tx da escrita, depois de `pg_advisory_xact_lock` por tenant e recurso (`exigirLugarNoPlanoEmTx`); nos utilizadores, a recusa dentro da tx compensa o Keycloak (identidade criada apagada, reactivada desligada). ADR-0027 ganha o §3-bis (a corrida deixa de ser aceite). Oráculo: `test/integration/limites-plano-corrida-560.test.ts`.
+
+## 🔑 Registo público — órfã de um 5xx reclamável pela retoma idempotente (#581) — entregue (2026-12-18)
+
+`ChaveIdempotencia.keycloakSubCriado` guarda o `sub` criado pelo pedido; a retoma da mesma chave com o mesmo corpo
+reclama-o (adenda ao ADR-0031 §2-bis, proposta). O 5xx do provisionamento sai `retomavel: true` e o `/registo` reenvia
+a tentativa original se nenhum campo mudar. Runbook novo: [`runbooks/identidade-orfa-registo.md`](runbooks/identidade-orfa-registo.md). **Humano**: aceitar a
+adenda; smoke contra Turnstile real (a retoma não re-verifica o captcha).
+
+## ✉️ Reenviar o convite (#583) — entregue (2026-12-18)
+
+«Reenviar convite» na ficha do utilizador (`userAdminService.reenviarConvite`): volta a disparar o e-mail de acções
+do Keycloak quando o do convite falhou. Só com `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir (lido no Keycloak por
+`obterIdentidade`), mesmas guardas do convite e o mesmo balde do limitador de convites; trilho `REENVIAR_CONVITE`.
+Adenda ao ADR-0013; oráculo `test/integration/reenviar-convite-583.test.ts`.
 
 ## 📜 ADR-0031 §2-quater e ADR-0013 §2 — identidade preexistente recusada (#582) — docs (2026-12-18)
 
@@ -55,7 +77,9 @@ ao site e ao ecrã de facturação (#527/#532). ADR em
 (**Proposto** — marcá-lo `Aceite` é um acto humano); documentação alinhada no #536.
 
 **Seguimento**: #533 (middleware → `src/proxy.ts`, convenção do Next 16), #534 (avisos do formulário de planos,
-Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos).
+Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos),
+#59 (o site desembrulha `{ data }` antes de validar e regista no servidor cada queda para o catálogo de demonstração,
+com o motivo — o desencontro de forma que pôs preços de demonstração no ar vivia em silêncio).
 
 ## 📚 Documentação do sistema e manual de utilizador (2026-09-24)
 

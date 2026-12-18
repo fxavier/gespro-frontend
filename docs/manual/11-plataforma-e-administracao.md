@@ -60,7 +60,7 @@ O objectivo é **governar a conta**: cada pessoa com o acesso de que precisa e n
 | Plataforma & Analytics › Analytics | `/analytics` | Indicadores de todos os módulos | `analytics:ver` |
 | Plataforma & Analytics › Core Tenancy | `/core-tenancy` | «Administração da Plataforma»: resumo e entrada para dados da empresa, utilizadores, papéis, auditoria | `core_tenancy:ver` |
 | Dados da empresa | `/definicoes/empresa` | Nome, NUIT, regime de IVA, morada e contactos do emitente. Sem entrada no menu: abre-se pelo cartão **Dados da Empresa** › **Editar Dados da Empresa** | `core_tenancy:configurar` (só ADMIN) |
-| Gerir Utilizadores | `/core-tenancy/utilizadores` | Lista; **Novo Utilizador** (`…/novo`); ficha `…/[id]` com **Repor palavra-passe**; `…/[id]/editar` para nome, estado e papéis | `admin:ver_utilizadores` (não OPERADOR); gerir: `admin:gerir_utilizadores` (ADMIN, GESTOR) |
+| Gerir Utilizadores | `/core-tenancy/utilizadores` | Lista; **Novo Utilizador** (`…/novo`); ficha `…/[id]` com **Repor palavra-passe** e, com o convite por aceitar, **Reenviar convite**; `…/[id]/editar` para nome, estado e papéis | `admin:ver_utilizadores` (não OPERADOR); gerir: `admin:gerir_utilizadores` (ADMIN, GESTOR) |
 | Gerir Papéis | `/core-tenancy/roles` | «Papéis e Permissões»; **Novo Papel** (`…/novo`); ficha `…/[id]`; `…/[id]/editar` | Gerir: `admin:gerir_roles` (ADMIN, GESTOR) |
 | Ver Auditoria | `/core-tenancy/auditoria` | Registo de Auditoria | `admin:ver_auditoria` (não OPERADOR) |
 | Plataforma & Analytics › Subscrição | `/definicoes/faturacao` | Estado, planos, pagamento, cancelamento | `assinatura:ver` (todos); gerir: `assinatura:gerir` (ADMIN, GESTOR) |
@@ -134,6 +134,16 @@ Em **Core Tenancy › Gerir Utilizadores**, use **Pesquisar por nome ou email…
 
 **Resultado:** com convite, «Utilizador criado. O convite seguiu por e-mail.» e volta à lista. Com palavra-passe, abre **Utilizador criado** com **E-mail** e **Palavra-passe provisória**: **Copiar** ou anote e entregue ao próprio — **esta palavra-passe não volta a ser mostrada** (se sair sem a guardar, terá de a repor na ficha) — e clique **Já anotei — concluir**. A pessoa entra como em [Primeiros passos](00-primeiros-passos.md).
 
+### Como reenviar o convite a um utilizador
+
+Se a pessoa convidada não recebeu o e-mail do convite (veja também o spam), reenvie-o da ficha.
+
+**Antes de começar:** `admin:gerir_utilizadores` (ADMIN, GESTOR) e o seu próprio e-mail **confirmado**. O botão só aparece enquanto o convite estiver por aceitar e o utilizador estiver activo.
+
+1. Na ficha do utilizador, **Reenviar convite** › na janela **Reenviar o convite a …?**, **Reenviar convite**.
+
+**Resultado:** «Reenviámos o convite para …». O reenvio conta para o limite de convites da empresa (20 por hora); acima dele aparece «Demasiados convites enviados…». Se a pessoa já aceitou o convite, a mensagem diz para repor a palavra-passe.
+
 ### Como repor a palavra-passe de um utilizador
 
 Quem se esqueceu pode recuperá-la sozinho com **Esqueceu-se da palavra-passe?** no ecrã de entrada ([Primeiros passos](00-primeiros-passos.md#como-recuperar-a-palavra-passe)); a reposição pelo administrador não depende de e-mail.
@@ -146,7 +156,7 @@ Quem se esqueceu pode recuperá-la sozinho com **Esqueceu-se da palavra-passe?**
 <!-- captura: 11-plataforma-e-administracao/utilizador-detalhe.png | /core-tenancy/utilizadores >primeiro -->
 ![Ficha do utilizador](img/11-plataforma-e-administracao/utilizador-detalhe.png)
 
-**Resultado:** a antiga deixa de funcionar de imediato; a nova é provisória (troca obrigatória no próximo acesso) e não volta a ser mostrada. Repor não conclui um convite: quem foi criado por convite e não o concluiu vê ao entrar «O seu convite ainda não foi concluído…» e tem de usar a mensagem recebida.
+**Resultado:** a antiga deixa de funcionar de imediato; a nova é provisória (troca obrigatória no próximo acesso) e não volta a ser mostrada. Repor não conclui um convite: quem foi criado por convite e não o concluiu vê ao entrar «O seu convite ainda não foi concluído…» e tem de usar a mensagem recebida — se ela não chegou, [reenvie o convite](#como-reenviar-o-convite-a-um-utilizador).
 
 ### Como alterar, desactivar ou reactivar um utilizador
 
