@@ -56,6 +56,9 @@ const nextConfig: NextConfig = {
   // @vercel/nft os inclui no output standalone e que não são tree-shaken
   // quando carregados dinamicamente em instrumentation.ts.
   serverExternalPackages: [
+    // A API é um singleton global: o logger (#693) e o SDK têm de ver o mesmo
+    // `LoggerProvider`. Externa, há uma só cópia carregada do node_modules.
+    '@opentelemetry/api',
     '@opentelemetry/sdk-node',
     '@opentelemetry/exporter-trace-otlp-http',
     '@opentelemetry/exporter-logs-otlp-http',

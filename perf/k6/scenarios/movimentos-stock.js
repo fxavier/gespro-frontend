@@ -7,9 +7,12 @@
  *
  * SLO provisório: leitura de página p95 < 800 ms.
  *
- * NOTA (achado): a página parseia o filtro `tipo` do URL mas não o passa ao
- * serviço (src/app/(dashboard)/inventario/movimentacoes/page.tsx) — o filtro
- * é inofensivo no servidor. Documentado no handoff; não corrigido aqui.
+ * O filtro `tipo` chega ao serviço (o achado da fase A, «parseia mas não
+ * passa», já não é verdade) e o cursor é um movimento qualquer — muitas vezes
+ * não `SAIDA`: o serviço ancora a página no `createdAt` do cursor (#712), por
+ * isso a página funda rende as `SAIDA` abaixo dele. #694: a verificação
+ * «página funda rendeu linhas», que dava 0 %, passa em `main` (provado com o
+ * cursor de `SAIDA` e de `ENTRADA`, a profundidades de 2 % a 100 %).
  */
 import http from 'k6/http';
 import { check, sleep } from 'k6';
