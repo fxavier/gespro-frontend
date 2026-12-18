@@ -15,6 +15,7 @@ import { gerarPalavraPasseInicial } from '@/server/auth/palavra-passe';
 import { NotFoundError, BusinessRuleError } from '@/lib/errors';
 import { inviteLimiter } from '@/server/security/rate-limiter';
 import { paginate } from '@/server/db/paginate';
+import { carregarAuth } from '@/lib/auth-tardio';
 import { CONTAR_ACTIVOS, exigirLugarNoPlano, exigirLugarNoPlanoEmTx } from '@/server/billing/limites-plano';
 import type { Ctx } from '@/server/services/types';
 import type {
@@ -241,11 +242,11 @@ async function contarAdminsAtivos(
 async function exigirEmailConfirmadoParaGerirUtilizadores(
   acto: 'criar' | 'reactivar' | 'reenviar',
 ): Promise<void> {
-  // `await import` e não import estático — ver o comentário gémeo em
+  // Import tardio (`carregarAuth`) e não estático — ver o comentário gémeo em
   // `financas/faturacao.service.ts`: `@/lib/auth` arrasta o next-auth inteiro e
   // este serviço é importado por todas as páginas de core-tenancy, incluindo as
-  // de leitura.
-  const { auth } = await import('@/lib/auth');
+  // de leitura. Um só `import()` partilhado: ver `lib/auth-tardio.ts` (#933).
+  const { auth } = await carregarAuth();
   const sessao = await auth();
   if (sessao?.user?.emailVerificado === true) return;
 
