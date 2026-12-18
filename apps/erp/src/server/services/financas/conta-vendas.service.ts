@@ -10,9 +10,12 @@ import type { Ctx } from '../types';
 // Estado lido por um predicado de decisão (a conta 71x que a receita de cada linha
 // credita), com escritor em produção (`definirContaVendasCategoria`, ecrã
 // /contabilidade/configuracoes/contas-vendas-familia). A omissão é a AUSÊNCIA de
-// linha: a família credita 711. Quem lê é `resolverReceitasPorConta`, o único
-// resolvedor — chamado pela emissão de factura/venda POS (`emitirDocumentoEmTx`) e
-// pela nota de crédito (`emitirNotaCreditoEmTx`). Não o dupliques.
+// linha: a família credita 711. Quem lê é `resolverContasVendas`, o único
+// resolvedor — chamado pela emissão de factura/venda POS (`emitirDocumentoEmTx`), que
+// grava a conta de cada linha em `LinhaFatura.contaVendasCodigo`, e pela nota de crédito
+// (`emitirNotaCreditoEmTx`), que estorna cada produto na conta gravada na factura
+// original (`contasVendasDaFatura`, #917) e só resolve pela regra o que a factura não tem.
+// Não o dupliques.
 // ---------------------------------------------------------------------------
 
 /** 7.1.1 — Vendas: Mercadorias. A conta de uma família sem configuração (e de linhas sem produto). */
@@ -130,17 +133,19 @@ export async function definirContaVendasCategoria(
 }
 
 /**
- * Reparte o subtotal (base sem IVA) das linhas de um documento pelas contas de vendas:
- * `produtoId` → família → conta configurada; sem produto ou sem configuração → 711.
- * Σ valores = Σ subtotais das linhas. Uma entrada por conta, pela ordem da primeira linha
- * que a usa. Lê na transacção do chamador; sem produtos nas linhas não toca na base.
+ * A conta de vendas de cada linha de um documento (uma por linha, pela mesma ordem):
+ * `contaVendasCodigo` já fixado na linha (a NC herda-o da factura original, #917) → esse;
+ * senão `produtoId` → família → conta configurada; sem produto ou sem configuração → 711.
+ * Lê na transacção do chamador; sem produtos por resolver não toca na base.
  */
-export async function resolverReceitasPorConta(
+export async function resolverContasVendas(
   tx: Prisma.TransactionClient,
-  linhas: ReadonlyArray<{ produtoId?: string | null; subtotal: Prisma.Decimal.Value }>,
+  linhas: ReadonlyArray<{ produtoId?: string | null; contaVendasCodigo?: string | null }>,
   ctx: Ctx,
-): Promise<Array<{ contaCodigo: string; valor: Prisma.Decimal }>> {
-  const produtoIds = [...new Set(linhas.map((l) => l.produtoId).filter((id): id is string => !!id))];
+): Promise<string[]> {
+  const produtoIds = [
+    ...new Set(linhas.filter((l) => !l.contaVendasCodigo).map((l) => l.produtoId).filter((id): id is string => !!id)),
+  ];
   const contaPorProduto = new Map<string, string>();
 
   if (produtoIds.length) {
@@ -170,10 +175,42 @@ export async function resolverReceitasPorConta(
     }
   }
 
+  return linhas.map(
+    (l) => l.contaVendasCodigo || (l.produtoId && contaPorProduto.get(l.produtoId)) || CONTA_VENDAS_OMISSAO,
+  );
+}
+
+/**
+ * #917 — a conta de vendas que a factura creditou, por produto, tal como ficou gravada nas
+ * linhas na emissão (`LinhaFatura.contaVendasCodigo`). A NC sobre essa factura estorna a receita
+ * de cada produto nessa conta, não na que o mapeamento der no acto da NC. Produtos que a factura
+ * não tem (ou linhas sem conta gravada) ficam de fora — seguem a regra em vigor.
+ */
+export async function contasVendasDaFatura(
+  tx: Prisma.TransactionClient,
+  faturaId: string,
+  ctx: Ctx,
+): Promise<Map<string, string>> {
+  const linhas = await tx.linhaFatura.findMany({
+    where: { tenantId: ctx.tenantId, faturaId, produtoId: { not: null }, contaVendasCodigo: { not: null } },
+    select: { produtoId: true, contaVendasCodigo: true },
+  });
+  return new Map(linhas.map((l) => [l.produtoId!, l.contaVendasCodigo!]));
+}
+
+/**
+ * Reparte o subtotal (base sem IVA) das linhas pelas contas de `contas` (uma por linha, a saída
+ * de `resolverContasVendas`). Σ valores = Σ subtotais. Uma entrada por conta, pela ordem da
+ * primeira linha que a usa.
+ */
+export function agruparReceitasPorConta(
+  linhas: ReadonlyArray<{ subtotal: Prisma.Decimal.Value }>,
+  contas: readonly string[],
+): Array<{ contaCodigo: string; valor: Prisma.Decimal }> {
   const porConta = new Map<string, Prisma.Decimal>();
-  for (const l of linhas) {
-    const codigo = (l.produtoId && contaPorProduto.get(l.produtoId)) || CONTA_VENDAS_OMISSAO;
+  linhas.forEach((l, i) => {
+    const codigo = contas[i];
     porConta.set(codigo, (porConta.get(codigo) ?? new Prisma.Decimal(0)).plus(new Prisma.Decimal(l.subtotal)));
-  }
+  });
   return [...porConta].map(([contaCodigo, valor]) => ({ contaCodigo, valor }));
 }

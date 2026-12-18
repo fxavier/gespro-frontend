@@ -92,8 +92,25 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
     return id;
   }
 
-  /** Valores pessoais irrepetíveis: cada um procura-se na base inteira. */
-  function pessoa() {
+  /**
+   * Número em [inteiro, inteiro + 1) com seis casas e a última ≠ 0 (#905): o texto é sempre `i.dddddd`,
+   * o mesmo que a coluna Decimal(9,6) guarda. `Number('7.707000')` dava `7.707` — e um sentinela de cinco
+   * caracteres aparecia dentro de qualquer montante alheio (`17.707`).
+   */
+  const seisCasas = (inteiro: number) => Number(`${inteiro}.${String(randomInt(1e5)).padStart(5, '0')}${randomInt(1, 10)}`);
+
+  /**
+   * Valores pessoais irrepetíveis: cada um procura-se na base inteira. Os ficheiros da suite correm em série
+   * sobre a mesma base, logo só conta o que já lá estiver: uma pessoa cujos valores já apareçam em algum lado
+   * é refeita (#905). O varrimento depois da eliminação continua a ser o da base inteira.
+   */
+  async function pessoa() {
+    for (;;) {
+      const p = valoresPessoais();
+      if (Object.keys(await ondeAparecem(sentinelas(p))).length === 0) return p;
+    }
+  }
+  function valoresPessoais() {
     const n = String(randomInt(1e7, 1e8));
     return {
       nome: `Zulmira Nome${n}`,
@@ -105,15 +122,15 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
       observacoes: `observ${n} tem dois filhos`,
       fonte: `fonte${n} prima do director`,
       pretensaoSalarial: Number(`${n}.37`),
-      notaTriagem: Number(`7.${n.slice(0, 6)}`),
+      notaTriagem: seisCasas(7),
       notas: `notas${n} estava nervosa`,
       motivo: `motivo${n} saúde`,
       parecer: `parecer${n} gagueja`,
       entrevistador: `entrevistador${n}`,
-      avaliacao: Number(`6.${n.slice(0, 6)}`),
+      avaliacao: seisCasas(6),
     };
   }
-  type Pessoa = ReturnType<typeof pessoa>;
+  type Pessoa = ReturnType<typeof valoresPessoais>;
   const sentinelas = (p: Pessoa) => Object.values(p).map(String);
 
   /** Candidato pelas actions, com tudo preenchido. `cvUrl` opcional. */
@@ -189,9 +206,9 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
 
   describe('o que sai e o que fica', () => {
     it('nenhum valor pessoal sobra em nenhuma tabela, AuditLog incluído; contagens e vizinhos intactos', async () => {
-      const p = pessoa();
-      const antigo = pessoa(); // valores anteriores à edição: também não podem ficar num trilho
-      const outro = pessoa();
+      const p = await pessoa();
+      const antigo = await pessoa(); // valores anteriores à edição: também não podem ficar num trilho
+      const outro = await pessoa();
       const cv = armazem.guardar(`tenant/${A}/candidato/x${randomInt(1e9)}/cv.pdf`);
       const id = await candidato(antigo, `gestpro-storage:${cv}`);
       const { nome, email, telefone, bi, nuit, linkedinUrl, observacoes } = p;
@@ -240,7 +257,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
     });
 
     it('o trilho tem um registo, com autor, e só contagens', async () => {
-      const p = pessoa();
+      const p = await pessoa();
       const id = await candidato(p);
       await ok('registarEntrevistaAction', entrevista(await candidatura(id, p), p));
       await candidatura(id, p);
@@ -258,7 +275,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
     });
 
     it('candidato admitido: a ficha do colaborador e a ligação ficam iguais', async () => {
-      const p = pessoa();
+      const p = await pessoa();
       const id = await candidato(p);
       const vagaId = await novaVaga();
       const c = await candidatura(id, p, vagaId);
@@ -283,7 +300,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
     });
 
     it('o mesmo email volta a candidatar-se à mesma vaga, como pessoa nova', async () => {
-      const p = pessoa();
+      const p = await pessoa();
       const vaga = await novaVaga();
       const velho = await candidato(p);
       await candidatura(velho, p, vaga);
@@ -304,7 +321,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
 
     /** Elimina um candidato cujo CV é `key` e devolve o destino declarado. */
     async function destino(cvUrl: string): Promise<string> {
-      const id = await candidato(pessoa(), cvUrl);
+      const id = await candidato(await pessoa(), cvUrl);
       const { cv } = await ok('anonimizarCandidatoAction', { candidatoId: id });
       expect((await lerCandidato(id)).cvUrl).toBeNull();
       expect((await trilho(id))[0].data.after.cv).toBe(cv);
@@ -359,7 +376,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
 
     it('CV que outro candidato também referencia → fica; sai com o último candidato', async () => {
       const key = armazem.guardar(`tenant/${A}/candidato/outro/${uuid()}-cv.pdf`);
-      const dono = await candidato(pessoa(), `gestpro-storage:${key}`);
+      const dono = await candidato(await pessoa(), `gestpro-storage:${key}`);
       expect(await destino(`gestpro-storage:${key}`)).toBe('NAO_APAGADO');
       expect(armazem.tem(key)).toBe(true);
       expect((await lerCandidato(dono)).cvUrl).toBe(`gestpro-storage:${key}`);
@@ -376,14 +393,14 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
       const doc = { tipo: 'CURRICULUM', nome: 'cv.pdf', url: ref, storageKey: key };
       await db.documentoColaborador.create({ data: { ...doc, tenantId: B, colaboradorId: emB } });
       await db.documentoColaborador.create({ data: { ...doc, tenantId: A, colaboradorId: emA, deletedAt: new Date() } });
-      const { nome, email, telefone } = pessoa();
+      const { nome, email, telefone } = await pessoa();
       await db.candidato.create({ data: { tenantId: B, nome, email, telefone, cvUrl: ref } });
       expect(await destino(ref)).toBe('APAGADO');
       expect(armazem.tem(key)).toBe(false);
     });
 
     it('armazenamento em baixo: nada é eliminado, o log não leva a chave, e repetir resulta', async () => {
-      const p = pessoa();
+      const p = await pessoa();
       const key = armazem.guardar(`tenant/${A}/candidato/x/${uuid()}-cv-${p.nuit}.pdf`);
       const id = await candidato(p, `gestpro-storage:${key}`);
       const c = await candidatura(id, p);
@@ -413,7 +430,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
     });
 
     it('CV trocado entre o armazenamento e a base → CANDIDATO_ALTERADO, nada eliminado; repetir apaga o novo', async () => {
-      const p = pessoa();
+      const p = await pessoa();
       const velho = armazem.guardar(`tenant/${A}/candidato/x/${uuid()}-v1.pdf`);
       const novo = armazem.guardar(`tenant/${A}/candidato/x/${uuid()}-v2.pdf`);
       const id = await candidato(p, `gestpro-storage:${velho}`);
@@ -439,7 +456,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
       ['conta fechada por pagar', { acesso: 'pagamento' }, 'ACESSO_LEITURA'],
       ['outro tenant', { tenantId: B }, 'NAO_ENCONTRADO'],
     ])('%s → recusa; dados e CV ficam', async (_caso, over, esperado) => {
-      const p = pessoa();
+      const p = await pessoa();
       const key = armazem.guardar(`tenant/${A}/candidato/x/${randomInt(1e9)}.pdf`);
       const id = await candidato(p, `gestpro-storage:${key}`);
       const antes = await lerCandidato(id);
@@ -482,7 +499,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
 
   describe('depois de eliminado, nada volta a pôr lá dados', () => {
     it('editar, candidatar, entrevistar, mover no quadro, admitir e repetir → CANDIDATO_ANONIMIZADO', async () => {
-      const p = pessoa();
+      const p = await pessoa();
       const id = await candidato(p);
       const c = await candidatura(id, p);
       const contratada = await candidatura(id, p);
@@ -491,7 +508,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
       await ok('anonimizarCandidatoAction', { candidatoId: id });
       const linha = await lerCandidato(id);
 
-      const q = pessoa();
+      const q = await pessoa();
       const recusas: [string, unknown][] = [
         ['actualizarCandidatoAction', { id, data: { nome: q.nome, observacoes: q.observacoes } }],
         ['candidatarAction', { candidatoId: id, vagaId: await novaVaga(), fonte: q.fonte }],
@@ -516,7 +533,7 @@ describe.skipIf(skip)('Eliminar os dados de um candidato (#750) — DB efémera'
     const valor = (r: PromiseSettledResult<Resultado>) => (r.status === 'fulfilled' ? r.value : { ok: false, error: r.reason });
 
     async function emCurso() {
-      const p = pessoa();
+      const p = await pessoa();
       const id = await candidato(p);
       return { p, id, c: await candidatura(id, p) };
     }
