@@ -58,6 +58,7 @@ export const ROTAS_COM_PAGINA: readonly string[] = [
   '/contabilidade/centros-custo',
   '/contabilidade/centros-custo/novo',
   '/contabilidade/configuracoes',
+  '/contabilidade/configuracoes/contas-vendas-familia',
   '/contabilidade/configuracoes/meios-pagamento-pos',
   '/contabilidade/configuracoes/naturezas-nota-debito',
   '/contabilidade/contas-bancarias',

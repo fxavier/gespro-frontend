@@ -23,6 +23,7 @@ import {
 import { resolverContaMeioPagamento, resolverContasPagamentoPOS } from './meio-pagamento.service';
 import { SERIES_INICIAIS } from '@/server/provisioning/tenant-bootstrap';
 import { resolverContaNaturezaNotaDebito, validarContaParaNatureza } from './natureza-nota-debito.service';
+import { CONTA_VENDAS_OMISSAO, resolverReceitasPorConta } from './conta-vendas.service';
 import { registarMovimentoCaixa } from './caixa.service';
 import { ganchosFaturacao } from './ganchos.interface';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
@@ -198,11 +199,36 @@ function calcularTotaisLinhas(linhas: EmitirFaturaInput['linhas']) {
 export const PGC_FATURACAO = {
   /** 4.1.1 — Clientes c/c (natureza devedora) */
   CLIENTES_CC: '411',
-  /** 7.1.1 — Vendas - Mercadorias (natureza credora em contas de rendimento) */
-  RECEITA_VENDAS: '711',
+  /** 7.1.1 — Vendas - Mercadorias (natureza credora em contas de rendimento). Omissão de
+   *  `resolverReceitasPorConta` quando a família do produto não tem conta de vendas (#333). */
+  RECEITA_VENDAS: CONTA_VENDAS_OMISSAO,
   /** 4.4.3.3.1 — IVA liquidado - Operações gerais */
   IVA_LIQUIDADO: '44331',
 } as const;
+
+/** Receita repartida por conta de vendas (#333) — a saída de `resolverReceitasPorConta`. */
+export type ReceitasPorConta = ReadonlyArray<{ contaCodigo: string; valor: Prisma.Decimal }>;
+
+/**
+ * Partidas da receita de um documento: uma por conta de `receitas` (valores a zero de fora);
+ * sem `receitas`, uma só em 711 pelo subtotal (o comportamento anterior ao #333).
+ * Invariante: Σ partidas = subtotal — senão o lançamento não fecha.
+ */
+function partidasReceita(
+  doc: { subtotal: Prisma.Decimal; receitas?: ReceitasPorConta },
+  tipo: 'DEBITO' | 'CREDITO',
+  historico: string,
+): RegistarLancamentoContabilisticoInput['partidas'] {
+  const naoNulas = (doc.receitas ?? []).filter((r) => !r.valor.isZero());
+  if (!naoNulas.length) {
+    return [{ contaCodigo: PGC_FATURACAO.RECEITA_VENDAS, tipo, valor: doc.subtotal.toFixed(2), historico }];
+  }
+  const soma = naoNulas.reduce((a, r) => a.plus(r.valor), new Prisma.Decimal(0));
+  if (!soma.equals(doc.subtotal)) {
+    throw new Error(`Receita repartida (${soma.toFixed(2)}) ≠ subtotal do documento (${doc.subtotal.toFixed(2)}).`);
+  }
+  return naoNulas.map((r) => ({ contaCodigo: r.contaCodigo, tipo, valor: r.valor.toFixed(2), historico }));
+}
 
 /**
  * Constrói o input de lançamento contabilístico para uma fatura emitida.
@@ -216,6 +242,8 @@ export function construirLancamentoFatura(fatura: {
   subtotal: Prisma.Decimal;
   ivaTotal: Prisma.Decimal;
   dataEmissao: Date;
+  /** Receita por conta de vendas (#333); sem ela, tudo a 711. */
+  receitas?: ReceitasPorConta;
 }): RegistarLancamentoContabilisticoInput {
   const partidas: RegistarLancamentoContabilisticoInput['partidas'] = [
     {
@@ -224,12 +252,7 @@ export function construirLancamentoFatura(fatura: {
       valor: fatura.total.toFixed(2),
       historico: `Fatura ${fatura.numero} — clientes a receber`,
     },
-    {
-      contaCodigo: PGC_FATURACAO.RECEITA_VENDAS,
-      tipo: 'CREDITO',
-      valor: fatura.subtotal.toFixed(2),
-      historico: `Fatura ${fatura.numero} — receita de vendas`,
-    },
+    ...partidasReceita(fatura, 'CREDITO', `Fatura ${fatura.numero} — receita de vendas`),
   ];
 
   if (fatura.ivaTotal.greaterThan(0)) {
@@ -263,14 +286,11 @@ export function construirLancamentoNotaCredito(nc: {
   subtotal: Prisma.Decimal;
   ivaTotal: Prisma.Decimal;
   dataEmissao: Date;
+  /** Receita estornada por conta de vendas (#333); sem ela, tudo a 711. */
+  receitas?: ReceitasPorConta;
 }): RegistarLancamentoContabilisticoInput {
   const partidas: RegistarLancamentoContabilisticoInput['partidas'] = [
-    {
-      contaCodigo: PGC_FATURACAO.RECEITA_VENDAS,
-      tipo: 'DEBITO',
-      valor: nc.subtotal.toFixed(2),
-      historico: `NC ${nc.numero} — estorno receita`,
-    },
+    ...partidasReceita(nc, 'DEBITO', `NC ${nc.numero} — estorno receita`),
     {
       contaCodigo: PGC_FATURACAO.CLIENTES_CC,
       tipo: 'CREDITO',
@@ -314,7 +334,8 @@ export const CONTA_MEIO_PAGAMENTO_POS: Record<MetodoPagamentoTipo, string> = {
 /**
  * Lançamento do documento da venda POS (ADR-0041 §3, §4). Pure function.
  * Uma partida a débito por linha de pagamento, na conta do meio (`contas` sobrepõe-se
- * à omissão meio a meio); C 711 = subtotal; C 44331 = IVA (se > 0).
+ * à omissão meio a meio); C 71x = subtotal, por conta de vendas da família (#333, omissão 711);
+ * C 44331 = IVA (se > 0).
  * Invariante: Σ débitos = Σ créditos = total — senão PAGAMENTOS_NAO_BATEM_TOTAL.
  */
 export function construirLancamentoVendaPOS(
@@ -325,6 +346,8 @@ export function construirLancamentoVendaPOS(
     subtotal: Prisma.Decimal;
     ivaTotal: Prisma.Decimal;
     dataEmissao: Date;
+    /** Receita por conta de vendas (#333); sem ela, tudo a 711. */
+    receitas?: ReceitasPorConta;
   },
   pagamentos: ReadonlyArray<{ tipo: MetodoPagamentoTipo; valor: Prisma.Decimal }>,
   contas: Partial<Record<MetodoPagamentoTipo, string>> = {},
@@ -343,12 +366,7 @@ export function construirLancamentoVendaPOS(
     valor: p.valor.toFixed(2),
     historico: `${doc.numero} — recebimento (${p.tipo})`,
   }));
-  partidas.push({
-    contaCodigo: PGC_FATURACAO.RECEITA_VENDAS,
-    tipo: 'CREDITO',
-    valor: doc.subtotal.toFixed(2),
-    historico: `${doc.numero} — receita de vendas`,
-  });
+  partidas.push(...partidasReceita(doc, 'CREDITO', `${doc.numero} — receita de vendas`));
   if (doc.ivaTotal.greaterThan(0)) {
     partidas.push({
       contaCodigo: PGC_FATURACAO.IVA_LIQUIDADO,
@@ -1119,8 +1137,11 @@ export async function emitirDocumentoEmTx(
   await exigirPeriodoSemIvaApurado(tx, input.dataEmissao, ctx.tenantId, undefined, SO_APURAMENTO);
   // O lançamento constrói-se aqui ainda sem id nem número só para saber as contas: período, contas e
   // diário lêem-se antes de a série ficar trancada (#754).
+  // #333 — receita por conta de vendas da família de cada linha (omissão 711): a mesma regra
+  // para a factura, a Factura-Recibo/Factura do POS e a encomenda convertida.
+  const receitas = await resolverReceitasPorConta(tx, input.linhas, ctx);
   const construirLancamento = (doc: { id: string; numero: string }) => {
-    const lancavel = { ...doc, ...totais, dataEmissao: input.dataEmissao };
+    const lancavel = { ...doc, ...totais, receitas, dataEmissao: input.dataEmissao };
     return pagamentos ? construirLancamentoVendaPOS(lancavel, pagamentos, contasMeio) : construirLancamentoFatura(lancavel);
   };
   const preparado = await prepararLancamentoEmTx(tx, construirLancamento({ id: '', numero: '' }), ctx);
@@ -1628,6 +1649,8 @@ export async function emitirNotaCreditoEmTx(
       subtotal,
       ivaTotal,
       dataEmissao: input.dataEmissao,
+      // #333 — estorna a receita nas contas em que a regra a põe (a mesma da emissão).
+      receitas: await resolverReceitasPorConta(tx, input.linhas, ctx),
     }),
     ctx,
   );

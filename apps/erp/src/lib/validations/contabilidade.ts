@@ -397,6 +397,24 @@ export const ProcurarContasNaturezaNotaDebitoSchema = z.object({
 
 export type ProcurarContasNaturezaNotaDebitoInput = z.infer<typeof ProcurarContasNaturezaNotaDebitoSchema>;
 
+// ---------------------------------------------------------------------------
+// Conta de vendas por família de produtos (#333)
+// ---------------------------------------------------------------------------
+
+/** `contaId: null` retira a conta: a família volta a creditar 711. */
+export const DefinirContaVendasCategoriaSchema = z.object({
+  categoriaProdutoId: idEntidade('Família inválida'),
+  contaId: idEntidade('ID de conta inválido').nullable(),
+});
+
+export type DefinirContaVendasCategoriaInput = z.infer<typeof DefinirContaVendasCategoriaSchema>;
+
+export const ProcurarContasVendasSchema = z.object({
+  q: z.string().trim().max(100).default(''),
+});
+
+export type ProcurarContasVendasInput = z.infer<typeof ProcurarContasVendasSchema>;
+
 /** Modo por datas: filtra pelo campo `data` do lançamento. */
 export const FiltroRazaoDatasSchema = z.object({
   contaId: idEntidade('ID de conta inválido'),
