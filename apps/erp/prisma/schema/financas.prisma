@@ -922,6 +922,7 @@ model Fatura {
   observacoes      String?
   qrCode           String?      // código QR para validação fiscal
   hashValidacao    String?      // hash fiscal
+  nuitEmitente     String?      // #937 — NUIT do emitente congelado na emissão (entra no hash)
   caminhoArquivoPdf String?
   lancamentoId     String?      // FK Lancamento gerado na emissão (escalar)
   emitidoPorId     String       // FK User (escalar)
@@ -986,6 +987,7 @@ model NotaCredito {
   observacoes      String?
   motivoCancelamento String?         // ADR-0039 §3 — nunca por cima de observacoes
   hashValidacao    String?           // #571 — hash de integridade encadeado por série (como a Fatura)
+  nuitEmitente     String?           // #937 — NUIT do emitente congelado na emissão (entra no hash)
   lancamentoId     String?           // FK Lancamento de estorno (escalar)
   // #148 — cancelar estorna o lançamento da NC; liquidar é total, por devolução ou compensação.
   lancamentoEstornoId    String?            // FK Lancamento que estornou o da NC (escalar)
@@ -1056,6 +1058,7 @@ model NotaDebito {
   observacoes        String?
   motivoCancelamento String?          // ADR-0039 §3 — nunca por cima de observacoes
   hashValidacao      String?          // #571 — hash de integridade encadeado por série
+  nuitEmitente       String?          // #937 — NUIT do emitente congelado na emissão (entra no hash)
   lancamentoId       String?          // FK Lancamento (escalar)
   /// #619 — paridade com a NC: o estorno do lançamento da emissão (cancelamento) e o
   /// lançamento do recebimento (liquidação), ambos FK Lancamento escalares.

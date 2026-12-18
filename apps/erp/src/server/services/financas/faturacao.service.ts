@@ -1041,7 +1041,7 @@ async function calcularHashIntegridade(
   serieDocumentoId: string,
   documento: FaturaInput,
   nuitAdquirente: string | null,
-): Promise<string> {
+): Promise<{ hashValidacao: string; nuitEmitente: string }> {
   const [emitente, anterior] = await Promise.all([
     // `$queryRaw` (e não `tx.tenant`): os duplos de tx dos testes unitários só expõem os
     // delegados que a emissão já usava.
@@ -1054,13 +1054,14 @@ async function calcularHashIntegridade(
       ORDER BY length(numero) DESC, numero DESC
       LIMIT 1`,
   ]);
-  const serializacao = serializarDocumentoParaHash(documento, {
-    nuitEmitente: emitente[0]?.nuit ?? '',
-    nuitAdquirente,
-  });
-  return createHash('sha256')
+  // #937 — o NUIT do emitente que entra no hash é o que fica congelado no documento
+  // (`Fatura.nuitEmitente`); o verificador relê-o de lá, nunca do `Tenant`.
+  const nuitEmitente = emitente[0]?.nuit ?? '';
+  const serializacao = serializarDocumentoParaHash(documento, { nuitEmitente, nuitAdquirente });
+  const hashValidacao = createHash('sha256')
     .update(serializacao + (anterior?.[0]?.hashValidacao ?? ''))
     .digest('hex');
+  return { hashValidacao, nuitEmitente };
 }
 
 /**
@@ -1177,7 +1178,7 @@ export async function emitirDocumentoEmTx(
 
   // #336 — hash de integridade encadeado por série. A série já está trancada por
   // `numerarDocumento` (FOR UPDATE até ao commit), logo o «último» lido aqui é estável.
-  const hashValidacao = await calcularHashIntegridade(tx, ctx, serieDocumentoId, {
+  const { hashValidacao, nuitEmitente } = await calcularHashIntegridade(tx, ctx, serieDocumentoId, {
     numero,
     serieTipo: tipoSerie,
     moeda,
@@ -1193,6 +1194,7 @@ export async function emitirDocumentoEmTx(
       serieDocumentoId,
       numero,
       hashValidacao,
+      nuitEmitente,
       qrCode: null,
       clienteId: input.clienteId,
       // NUIT congelado na emissão: o mapa de IVA reproduz-se mesmo que o cliente mude (§8).

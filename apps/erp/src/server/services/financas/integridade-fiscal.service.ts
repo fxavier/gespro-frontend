@@ -87,8 +87,10 @@ export async function selarDocumentoEmTx(
   tabela: 'NotaCredito' | 'NotaDebito',
   doc: Omit<DocumentoParaHash, 'serieTipo'> & { id: string; serieDocumentoId: string },
 ): Promise<string> {
+  // #937 — o NUIT do emitente é o congelado no documento (preenchido na inserção pelo trigger
+  // `*_nuit_emitente`), o mesmo que o verificador relê; nunca o `Tenant.nuit` vivo.
   const [contexto] = await tx.$queryRaw<Array<{ nuit: string | null; tipo: string; anterior: string | null }>>`
-    SELECT t.nuit,
+    SELECT (SELECT e."nuitEmitente" FROM ${SQL_TABELA[tabela]} e WHERE e.id = ${doc.id} AND e."tenantId" = t.id) AS nuit,
            s.tipo::text AS tipo,
            (SELECT d."hashValidacao" FROM ${SQL_TABELA[tabela]} d
              WHERE d."tenantId" = ${ctx.tenantId}
@@ -129,7 +131,7 @@ export interface RelatorioIntegridade {
 
 type ClienteLeitura = Pick<
   Prisma.TransactionClient,
-  'fatura' | 'notaCredito' | 'notaDebito' | 'serieDocumento' | 'tenant'
+  'fatura' | 'notaCredito' | 'notaDebito' | 'serieDocumento'
 >;
 
 const SELECT_LINHA = {
@@ -150,6 +152,8 @@ const ORDEM_DOCS = [{ serieDocumentoId: 'asc' as const }, { numero: 'asc' as con
 
 interface DocumentoLido extends Omit<DocumentoParaHash, 'serieTipo'> {
   id: string;
+  /** #937 — NUIT do emitente congelado na emissão; é o que entrou no hash. */
+  nuitEmitente: string | null;
   serieDocumentoId: string;
   hashValidacao: string | null;
   linhas: Array<LinhaDocumentoInput & { ordemLinha: number }>;
@@ -187,7 +191,6 @@ function verificarSerie(
   tipo: TabelaDocumentoFiscal,
   docs: DocumentoLido[],
   serieTipo: string,
-  nuitEmitente: string,
   relatorio: RelatorioIntegridade,
 ): void {
   let anterior: string | null = null;
@@ -203,7 +206,7 @@ function verificarSerie(
     relatorio.documentosVerificados++;
     let bate = false;
     for (const linhas of ordensDasLinhas(doc.linhas)) {
-      if (hashDocumento({ ...doc, linhas, serieTipo }, nuitEmitente, anterior) === doc.hashValidacao) {
+      if (hashDocumento({ ...doc, linhas, serieTipo }, doc.nuitEmitente ?? '', anterior) === doc.hashValidacao) {
         bate = true;
         break;
       }
@@ -242,15 +245,14 @@ export async function verificarIntegridadeFiscal(
   tenantId: string,
   db: ClienteLeitura = prismaBase,
 ): Promise<RelatorioIntegridade> {
-  const [tenant, series, faturas, notasCredito, notasDebito] = await Promise.all([
-    db.tenant.findUnique({ where: { id: tenantId }, select: { nuit: true } }),
+  const [series, faturas, notasCredito, notasDebito] = await Promise.all([
     db.serieDocumento.findMany({ where: { tenantId }, select: { id: true, tipo: true } }),
     db.fatura.findMany({
       where: { tenantId },
       orderBy: ORDEM_DOCS,
       select: {
         id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
-        subtotal: true, ivaTotal: true, total: true, nuitCliente: true, hashValidacao: true,
+        subtotal: true, ivaTotal: true, total: true, nuitCliente: true, nuitEmitente: true, hashValidacao: true,
         linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
       },
     }),
@@ -259,7 +261,7 @@ export async function verificarIntegridadeFiscal(
       orderBy: ORDEM_DOCS,
       select: {
         id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
-        subtotal: true, ivaTotal: true, total: true, motivo: true, hashValidacao: true,
+        subtotal: true, ivaTotal: true, total: true, motivo: true, nuitEmitente: true, hashValidacao: true,
         faturaOriginal: { select: { numero: true, nuitCliente: true } },
         linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
       },
@@ -269,13 +271,12 @@ export async function verificarIntegridadeFiscal(
       orderBy: ORDEM_DOCS,
       select: {
         id: true, serieDocumentoId: true, numero: true, moeda: true, dataEmissao: true,
-        subtotal: true, ivaTotal: true, total: true, motivo: true, nuitCliente: true, hashValidacao: true,
+        subtotal: true, ivaTotal: true, total: true, motivo: true, nuitCliente: true, nuitEmitente: true, hashValidacao: true,
         faturaReferencia: { select: { numero: true } },
         linhas: { select: SELECT_LINHA, orderBy: ORDEM_LINHAS },
       },
     }),
   ]);
-  const nuitEmitente = tenant?.nuit ?? '';
   const tipoDaSerie = new Map(series.map((s) => [s.id, s.tipo as string]));
   const relatorio: RelatorioIntegridade = { documentosVerificados: 0, semHash: 0, divergencias: [] };
 
@@ -300,7 +301,7 @@ export async function verificarIntegridadeFiscal(
   ];
   for (const [tipo, docs] of lidos) {
     for (const [serieId, daSerie] of porSerie(docs)) {
-      verificarSerie(tipo, daSerie, tipoDaSerie.get(serieId) ?? '', nuitEmitente, relatorio);
+      verificarSerie(tipo, daSerie, tipoDaSerie.get(serieId) ?? '', relatorio);
     }
   }
   return relatorio;
