@@ -15,6 +15,7 @@ import { seedOperacoes } from './operacoes';
 import { seedRecrutamento } from './recrutamento';
 import { seedDemoVendas } from './demo-vendas';
 import { seedDemoContabilidade } from './demo-contabilidade';
+import { seedDemoOperacoes } from './demo-operacoes';
 import { seedDemoFinancasExtra } from './demo-financas-extra';
 import { seedDemoPessoasProjetos, seedDemoChecklistsViaturas } from './demo-pessoas-projetos';
 import { seedDemoCompras } from './demo-compras';
@@ -130,6 +131,8 @@ async function main() {
   //           factura contra ele. Depois do funil, para não lhe mudar a escolha de clientes.
   await bootstrapConsumidorFinal(prisma, tenant.id);
 
+  // 5-quinquies. Operações, serviços e notificações de demonstração (frota, transporte, tickets).
+  await seedDemoOperacoes(prisma, tenant.id);
   await seedDemoFinancasExtra(prisma, tenant.id);
   await seedDemoChecklistsViaturas(prisma, tenant.id); // inspecções das viaturas do seedOperacoes
 
