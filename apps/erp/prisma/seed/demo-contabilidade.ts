@@ -82,8 +82,22 @@ export async function seedDemoContabilidade(
       })
     ).map((p) => p.faturaId),
   );
+  // Abatido por nota de crédito liquidada por COMPENSACAO: entra no `totalPago` sem dinheiro
+  // nenhum, logo sem recebimento (o seed comercial compensa NC sobre facturas do funil).
+  const compensado = new Map<string, Prisma.Decimal>();
+  for (const nc of await prisma.notaCredito.findMany({
+    where: { tenantId, status: 'LIQUIDADA', formaLiquidacao: 'COMPENSACAO' },
+    select: { faturaOriginalId: true, total: true },
+  })) {
+    compensado.set(nc.faturaOriginalId, (compensado.get(nc.faturaOriginalId) ?? new Prisma.Decimal(0)).plus(nc.total));
+  }
   for (const f of faturas) {
-    if (f.lancamentoId) emitida.add(f.id);
+    // Emitida pelo serviço (`lancamentoId` gravado na emissão): o dinheiro dela também passou pela
+    // aplicação — Factura-Recibo no próprio lançamento, `registarPagamento` com o seu —, nada a lançar.
+    if (f.lancamentoId) {
+      emitida.add(f.id);
+      recebida.add(f.id);
+    }
     if (diferidas.has(f.id)) {
       emitida.add(f.id);
       recebida.add(f.id);
@@ -122,7 +136,7 @@ export async function seedDemoContabilidade(
       // C 411). Basta UM recebimento já lançado para saltar: se o `totalPago` exceder os
       // recebimentos lançados (pagamentos parciais pela UI sobre um seed antigo), a
       // diferença fica por lançar — não se tenta reconciliar o resto aqui.
-      const pago = new Prisma.Decimal(f.totalPago);
+      const pago = new Prisma.Decimal(f.totalPago).minus(compensado.get(f.id) ?? 0);
       if (pago.greaterThan(0) && !recebida.has(f.id)) {
         await prisma.$transaction(async (tx) => {
           await registarLancamentoContabilistico(
