@@ -416,6 +416,7 @@ alertar no fim da tolerância.
 sh infra/railway/keycloak/ensaio-local.sh     # imagem + realm + borda, contra Postgres 18 efémero
 sh infra/railway/cron/verificar-horarios.sh    # ROTAS_CRON = infra/local/cron/crontab
 sh infra/railway/keycloak-borda/verificar-borda.sh  # lista fechada da borda (#738), upstream falso, segundos
+node infra/railway/verificar-variaveis.mjs     # process.env do ERP ⊆ env do serviço erp no IaC (#572)
 ```
 
 O ensaio constrói as duas imagens, arranca-as numa rede descartável e falha se: o arranque aceitar
@@ -463,7 +464,4 @@ utilizador (`GET /admin/realms/gespro/users` tem de ser `[]`); a conta de servi�
 - **Ambientes antigos do Railway só têm IPv6 na rede privada** (os criados depois de 2025-10-16
   têm IPv4 e IPv6). O ERP escuta em `0.0.0.0` (`HOSTNAME` do `Dockerfile` da raiz) e o Keycloak
   também: num projecto novo, como este, não importa.
-- **Sem 409 para corridas sobrepostas** (#572, `pg_try_advisory_lock` no `withCron`): o Railway não
-  sobrepõe corridas do mesmo cron, mas uma retentativa do `curl` após um 5xx pode apanhar a
-  anterior a meio se o servidor ainda a estiver a processar.
 - **A hora de um cron pode variar alguns minutos** (documentação do Railway).
