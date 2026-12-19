@@ -11,8 +11,8 @@ segredos em falta), #576 (alertas).
 
 ## Topologia
 
-Um projecto, um ambiente `production`, região **`europe-west4-drams3a`** (EU West, Amesterdão) em
-todos os serviços e bases.
+Um projecto, dois ambientes com a mesma topologia — `staging` e `production` (§Ambientes) —, região
+**`europe-west4-drams3a`** (EU West, Amesterdão) em todos os serviços e bases.
 
 | Serviço | O que é | Domínio público | Na rede privada | Definido em |
 |---|---|---|---|---|
@@ -23,6 +23,7 @@ todos os serviços e bases.
 | `keycloak-borda` | Caddy: só deixa passar a descoberta OIDC, as `certs`, `login-actions/*` do realm `gespro` e `/resources/*` (#738) | `auth.<domínio>` | — | `servicos.ts` |
 | `valkey` | Valkey 8.1, contadores do rate limiting | **nenhum**, sem proxy TCP | `valkey.railway.internal:6379` | `servicos.ts` |
 | `cron-<rota>` (×6) | uma chamada a `/api/cron/<rota>` no seu horário, e termina | — | — | `servicos.ts` |
+| `copia-bd` | cron diário: `pg_dump` cifrado de `erp-db` e `keycloak-db` para o S3 de cópias, fora do Railway (#716) | — | — | `servicos.ts` (`copiaLogica`) |
 
 Documentos (anexos, PDF fiscais) **não** ficam no Railway: os buckets do Railway não têm
 versionamento nem Object Lock, e os documentos fiscais exigem-nos. Vão para o S3 externo criado pelo
@@ -45,7 +46,7 @@ substituto é um ficheiro de projecto, `.railway/railway.ts`, avaliado pela CLI
 `partial`), e o que ele omitir é apagado no `apply`.
 
 `infra/railway/servicos.ts` é um **módulo** desse ficheiro: exporta `servicosDeApoio()` (Keycloak,
-base, borda, Valkey + as variáveis que o ERP tem de receber, `envErp`) e `agendador()` (os seis
+base, borda, Valkey + as variáveis que o ERP tem de receber, `envErp`) e `agendador()` (os sete
 crons, que precisam do serviço do ERP para lhe ler o domínio privado). O
 [`.railway/railway.ts`](../../.railway/railway.ts) da raiz junta-os ao ERP e à sua base (`erp-db`).
 
@@ -71,11 +72,44 @@ Segredos **nunca** no ficheiro: ou variáveis **partilhadas** do ambiente (`ctx.
 para `${{shared.X}}` — referencia, não cria), ou `preserve()` («mantém o valor que já lá está»),
 postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variáveis partilhadas.
 
+## Ambientes: staging e promoção a produção (#760)
+
+ADR-0022 §1: nada chega a produção sem ter passado por um ambiente igual. O `.railway/railway.ts`
+declara os dois em `AMBIENTES`; a única diferença é o ramo e os domínios:
+
+| Ambiente | Constrói de | Domínios | Deploy |
+|---|---|---|---|
+| `staging` | `main` | `app.staging.<domínio>`, `auth.staging.<domínio>` | automático, a cada merge com checks verdes |
+| `production` | `producao` | `app.<domínio>`, `auth.<domínio>` | só quando o `producao` avança — pela workflow abaixo |
+
+Um ambiente que não esteja em `AMBIENTES` (ex.: ambientes de PR) faz o plano falhar em vez de herdar
+os domínios de outro.
+
+**Promover** — depois de o staging servir o commit e do smoke autenticado lá (§Verificação em
+produção, passos 1–3, contra `staging`) — **[HUMANO]**: Actions → *Promover a produção* → SHA completo.
+A workflow recusa um SHA fora do `main`, um staging que sirva outra versão (`/api/health` →
+`version`) ou que não esteja pronto (`/api/ready`), e avança o `producao` só por fast-forward.
+Voltar atrás é um deploy anterior no painel (§Migrações), não um `force` no ramo.
+
+**[HUMANO], uma vez:**
+
+1. Criar o ambiente `staging` no projecto (Project → Environments → *New*, vazio — o `apply` cria
+   os serviços) e repetir nele os passos 2, 5, 6 e 7 do primeiro deploy, com **segredos próprios**
+   (`openssl rand` novos, chaves Stripe e Turnstile de teste, um bucket S3 que não seja o de
+   produção). Nunca copiar os segredos de produção.
+2. `git push origin <sha do main>:refs/heads/producao` — cria o ramo (a workflow só o avança).
+3. Proteger o `producao` (Settings → Rules): só a workflow escreve nele; sem *force push* nem
+   apagamento. O `GITHUB_TOKEN` da workflow tem de poder passar a regra (lista de excepções).
+4. Settings → Environments → `producao` → *Required reviewers*: a promoção pede aprovação.
+5. No primeiro deploy do `production` a partir do `producao`, confirmar que o Railway aceita os
+   checks do commit (já correram no `main`; o `checkSuites` olha para o SHA, não para o ramo).
+
 ## Primeiro deploy — por esta ordem
 
 1. **[HUMANO] Conta e projecto.** Plano **Pro** (monitores e PITR com retenção útil). Criar o
    projecto `gespro`, ambiente `production`, ligar o repositório `fxavier/gespro-frontend` (GitHub
-   App do Railway). `railway login && railway link` na raiz.
+   App do Railway). `railway login && railway link` na raiz. O ambiente `staging` faz-se primeiro,
+   pelos mesmos passos (§Ambientes); o `plan`/`apply` corre no ambiente ligado (`railway environment`).
 2. **[HUMANO] Variáveis partilhadas do ambiente** (Project → Settings → Shared Variables), todas
    **seladas** (*sealed*):
 
@@ -88,7 +122,7 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
    Os valores não podem ter quebras de linha. Qualquer outro carácter é seguro (o `arranque.sh` do
    Keycloak escapa-os).
 3. **`railway config plan`** na raiz — rever: cria `keycloak-db`, `keycloak`, `keycloak-borda`,
-   `valkey`, seis `cron-*` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
+   `valkey`, sete `cron-*`, `copia-bd` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
    plano, que o Railway aceita o `dockerfilePath` do `keycloak` relativo à *Root Directory* `infra`
    (`railway/keycloak/Dockerfile`); se não, passar a `infra/railway/keycloak/Dockerfile`.
 4. **`railway config apply`.**
@@ -98,12 +132,18 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
      realm `master` — apagado no passo 9.
    - `erp`: `AUTH_SECRET`, `METRICS_SECRET`, `EMAIL_VERIFY_SECRET` (`openssl rand -hex 32`),
      `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CAPTCHA_SECRET_KEY`,
-     `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`,
+     `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `S3_BUCKET`, `S3_PESSOAL_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`,
      `AWS_SECRET_ACCESS_KEY`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` — origem
      em §Variáveis do ERP. A `NEXT_PUBLIC_TURNSTILE_SITE_KEY` entra no **build** (é `ARG` do
      `Dockerfile`): mudá-la exige um redeploy com build, não basta reiniciar.
    - `cron-*`: `CRON_HEARTBEAT_URL` — a URL de batimento de cada rota no monitor externo
      (§Alertas). Vazia, o cron corre na mesma e não avisa ninguém.
+   - `copia-bd` (#716): `COPIAS_S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`,
+     `AWS_SECRET_ACCESS_KEY` (output `variaveis_railway_copia_bd` do Terraform `storage-prod`);
+     `AGE_RECIPIENT` — a chave **pública** de um par gerado fora do Railway (`age-keygen`), cuja
+     privada fica num cofre da equipa e **nunca** no Railway (sem ela não há restauro: guardar duas
+     cópias); `COPIAS_HEARTBEAT_URL` (§Alertas). Procedimento: [restauro-bd](./restauro-bd.md)
+     §Cópia lógica fora do Railway.
 6. **[HUMANO] PITR nas duas bases**: `erp-db` e `keycloak-db` → separador **Backups** → *Enable
    PITR*. Cria um bucket `Postgres-PITR` por base, arquiva WAL continuamente (pgBackRest), base
    completa semanal + diferencial diária, ~4 semanas de janela. Confirmar que o seletor de data
@@ -200,10 +240,12 @@ As restantes (nó do ERP; aqui só para a lista do #572 ficar num sítio):
 | `SITE_URL` | URL do site de marketing |
 | `EMAIL_PROVIDER` | `smtp`; `SMTP_*` → shared |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | painel Stripe (o Price ID vem da tabela `Plano`, ADR-0049) |
+| `COBRANCA_AUTORIZADA` | **não definir** enquanto o ADR-0021 estiver Proposto: com chave `sk_live_` e sem `true`, o Stripe recusa tudo com `COBRANCA_NAO_AUTORIZADA` (#704). Pô-la a `true` é acto humano, depois do parecer fiscal |
 | `CAPTCHA_PROVIDER`, `CAPTCHA_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | `turnstile` + chaves do painel Cloudflare (sem elas o registo público é recusado) |
 | `AUTH_SESSION_MAX_AGE`, `KEYCLOAK_SSO_MAX_SECONDS` | `900`, `43200` |
 | `STORAGE_DRIVER` | `s3` |
 | `S3_BUCKET`, `S3_REGION` | outputs do Terraform de storage (bucket S3 na UE com Object Lock) |
+| `S3_PESSOAL_BUCKET` | output `s3_pessoal_bucket_name` (documentos pessoais, sem Object Lock — ADR-0056; o arranque em produção exige-a) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | utilizador IAM do Terraform de storage, só com acesso a esse bucket; selados. Sem `S3_ENDPOINT` nem `S3_FORCE_PATH_STYLE` (é S3 real) |
 | `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | destino OTLP, quando houver (ADR-0019); sem endpoint o SDK não arranca |
 | `APP_VERSION` | o SHA do commit (`RAILWAY_GIT_COMMIT_SHA`) |
@@ -370,10 +412,12 @@ canal — escolha e conta são **[HUMANO]**):
    alerta a ≤ 6 min do início do 503 (critério da #576: ≤ 10 min).
 2. **HTTP** `https://auth.<domínio>/realms/gespro/.well-known/openid-configuration`, idem — é o
    SLO de login do ADR-0012 (Consequências).
-3. **Seis heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h (o
+3. **Sete heartbeats**, um por `cron-<rota>`, período 24 h, tolerância 1 h (o
    `cron-despachar-notificacoes` corre a cada 15 min: período 15 min, tolerância 30 min); a URL de cada um vai
    para o `CRON_HEARTBEAT_URL` desse cron. O `chamar.sh` só bate depois de um 2xx — portanto falta
    de batimento = a corrida falhou **ou** não correu.
+4. **Um heartbeat da `copia-bd`**, período 24 h, tolerância 2 h, no `COPIAS_HEARTBEAT_URL`: só bate
+   depois das duas cópias escritas.
 
 Montar — **[HUMANO]**:
 
@@ -383,13 +427,13 @@ Montar — **[HUMANO]**:
    `Crashed`) e alertas.
 3. **Monitores** (Observability) em `erp`, `keycloak`, `erp-db`, `keycloak-db`: RAM > 85 %,
    disco das bases > 80 %, CPU > 90 % sustentado.
-4. Monitor externo: os 2 HTTP + 5 heartbeats acima, ligados ao mesmo canal.
+4. Monitor externo: os 2 HTTP + 8 heartbeats acima, ligados ao mesmo canal.
 
 ### Alerta sintético (critério da #576) — [HUMANO]
 
 `/api/ready` a 503 durante 5 min tem de chegar ao canal em ≤ 10 min.
 
-1. Anotar **T0** e tornar a BD inacessível ao ERP sem o matar — num ambiente de ensaio, não em
+1. Anotar **T0** e tornar a BD inacessível ao ERP sem o matar — no `staging`, não em
    `production`: parar o serviço `erp-db` desse ambiente (ou, para só ensaiar a entrega, apontar
    temporariamente o monitor de `/api/ready` a uma URL que devolva 503).
 2. `curl -s -o /dev/null -w '%{http_code}\n' https://<host>/api/ready` → `503`; `/api/health` →
@@ -414,6 +458,8 @@ alertar no fim da tolerância.
 sh infra/railway/keycloak/ensaio-local.sh     # imagem + realm + borda, contra Postgres 18 efémero
 sh infra/railway/cron/verificar-horarios.sh    # ROTAS_CRON = infra/local/cron/crontab
 sh infra/railway/keycloak-borda/verificar-borda.sh  # lista fechada da borda (#738), upstream falso, segundos
+sh infra/railway/copia-bd/ensaio-local.sh      # cópia lógica → MinIO com Object Lock → restauro (#716)
+node infra/railway/verificar-variaveis.mjs     # process.env do ERP ⊆ env do serviço erp no IaC (#572)
 ```
 
 O ensaio constrói as duas imagens, arranca-as numa rede descartável e falha se: o arranque aceitar
@@ -461,7 +507,4 @@ utilizador (`GET /admin/realms/gespro/users` tem de ser `[]`); a conta de servi�
 - **Ambientes antigos do Railway só têm IPv6 na rede privada** (os criados depois de 2025-10-16
   têm IPv4 e IPv6). O ERP escuta em `0.0.0.0` (`HOSTNAME` do `Dockerfile` da raiz) e o Keycloak
   também: num projecto novo, como este, não importa.
-- **Sem 409 para corridas sobrepostas** (#572, `pg_try_advisory_lock` no `withCron`): o Railway não
-  sobrepõe corridas do mesmo cron, mas uma retentativa do `curl` após um 5xx pode apanhar a
-  anterior a meio se o servidor ainda a estiver a processar.
 - **A hora de um cron pode variar alguns minutos** (documentação do Railway).

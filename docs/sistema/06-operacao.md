@@ -94,7 +94,7 @@ docker compose --profile full up -d --build   # segredos por .env na raiz (ver .
 | `db` + `db-init` | `postgres:17-alpine` | :5432 | Bases `gespro` e `keycloak`; `archive_mode=on` (WAL arquivado) |
 | `keycloak` | `quay.io/keycloak/keycloak:26.7.0` | http://localhost:8081 | Realm `gespro` de `infra/keycloak/` |
 | `valkey` | `valkey/valkey:8-alpine` | — | Rate-limit partilhado |
-| `minio` + `minio-init` | `minio/minio`, `minio/mc` | consola :9001 | Documentos (API S3) |
+| `minio` + `minio-init` | `cgr.dev/chainguard/minio` (os dois, fixada por digest, #662) | consola :9001 | Documentos (API S3) |
 | `otel-lgtm` | `grafana/otel-lgtm:0.31.0` | Grafana :3002, OTLP 4317/4318 | Logs, métricas, traces, alertas |
 | `mailpit` | `axllent/mailpit:v1.30.7` | http://localhost:8025 | SMTP de teste |
 | `cron` | `alpine:3.22` | — | Chama `/api/cron/*` com `CRON_SECRET` (`infra/local/cron/crontab`) |
@@ -116,9 +116,9 @@ serviço no [runbook de deploy §Variáveis](../runbooks/deploy-railway.md#vari�
 | Segurança | `TRUSTED_PROXY_HOPS=1`, `RATE_LIMIT_DRIVER=valkey` + `VALKEY_URL` (**obrigatórios**: sem eles o processo responde 500 a tudo, #552), `METRICS_SECRET`, `CRON_SECRET`, `EMAIL_VERIFY_SECRET`. `CSP_ENFORCE=true` (CSP estrita em vez de *report-only*; declarado no IaC e na pilha local desde o #739 — violações em `/api/csp-report`, log `csp.violacao`, métrica `csp_violacoes_total`) |
 | Anti-abuso | `CAPTCHA_PROVIDER=turnstile`, `CAPTCHA_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (**build-time**: mudá-la exige rebuild) |
 | E-mail | `EMAIL_PROVIDER=smtp`, `SMTP_*` (partilhadas com o Keycloak; STARTTLS 587) |
-| Documentos | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
-| Faturação | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (Price IDs na tabela `Plano` ou `STRIPE_PRICE_<CODIGO>_<CICLO>`, ADR-0049) |
-| Telemetria | `OTEL_SERVICE_NAME=gespro-erp`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (sem endpoint, o SDK OTLP não arranca — destino por decidir, D4) |
+| Documentos | `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_PESSOAL_BUCKET` (ADR-0056), `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
+| Faturação | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (Price IDs na tabela `Plano` ou `STRIPE_PRICE_<CODIGO>_<CICLO>`, ADR-0049). Com chave live (`sk_live_`/`rk_live_`) a cobrança só abre com `COBRANCA_AUTORIZADA=true` — acto humano, depois de o ADR-0021 passar a Aceite (#704); sem ela, `COBRANCA_NAO_AUTORIZADA` (503) |
+| Telemetria | `OTEL_SERVICE_NAME=gespro-erp`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (sem endpoint, o SDK OTLP não arranca — destino por decidir, D4). Opcionais: `OTEL_BLRP_*` afinam o lote de logs (#904, omissões do SDK) |
 
 A validação de `process.env` no arranque (falhar cedo com a lista do que falta) continua por fazer (#572).
 
@@ -145,9 +145,20 @@ horário pode variar alguns minutos; sem tranca para corridas sobrepostas (#572)
 
 - **Logs** JSON (pino) com `requestId`, `tenantId`, `userId`, rota, estado e duração; PII e segredos
   redigidos. `x-request-id` em todas as respostas do `withApi`; um 5xx leva o mesmo valor em
-  `error.traceId`.
+  `error.traceId`. Cada registo, **já redigido**, sai por dois caminhos (#693, ADR-0019 §1): o stdout
+  (que a plataforma recolhe e onde contam os filtros de métrica) e a API de logs do OpenTelemetry,
+  exportada por OTLP para o Loki com o `trace_id`/`span_id` do pedido — o Grafana salta do log ao trace.
+  Sem `OTEL_EXPORTER_OTLP_ENDPOINT` a API é no-op e só fica o stdout. A exportação é **em lote**
+  (`BatchLogRecordProcessor`, #904): um pedido OTLP por lote — até 512 linhas ou 1 s, afinável pelas
+  variáveis padrão `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BLRP_SCHEDULE_DELAY`, `OTEL_BLRP_MAX_QUEUE_SIZE`
+  (2048; acima disso as linhas novas perdem-se no OTLP, não no stdout) e `OTEL_BLRP_EXPORT_TIMEOUT`. No
+  SIGTERM o lote pendente é despejado antes de o processo sair: o `process.exit(143)` do Next espera pelo
+  `sdk.shutdown()`, com tecto de 5 s (`server/observability/otel-lote.ts`).
 - **Métricas** RED por rota e tenant, sondas de Keycloak e Valkey e sinais de negócio em `/api/metrics`
-  ([API §3.6](05-api.md#36-sondas)); **traces** OTLP com instrumentação Prisma.
+  ([API §3.6](05-api.md#36-sondas)); **traces** OTLP com instrumentação Prisma. A imagem standalone
+  liga o NodeSDK no arranque (linha `[instrumentation] OpenTelemetry activo` no log, #692); o job
+  «Docker image (build + smoke)» do CI prova-o contra um `otel-lgtm` real — span de `/api/ready` no
+  Tempo e linha do logger no Loki.
 - **Local**: `otel-lgtm` raspa `/api/metrics` (`infra/local/observabilidade/prometheus.yaml`), com
   painéis provisionados (`dashboards/01-visao-geral`, `02-latencia-por-rota`, `03-erros-por-tenant`,
   `04-sinais-negocio`) e alertas em `alerts/rules.yaml` + `alertmanager.yaml` → `webhook-receptor`.
@@ -208,7 +219,9 @@ em baixo — não coberto»).
 | [alertas-producao](../runbooks/alertas-producao.md) | Alarmes CloudWatch + SNS do alvo AWS (arquivado; nunca exercido) |
 | [restauro-bd](../runbooks/restauro-bd.md) | Restaurar a base do ERP (local e PITR) |
 | [restauro-keycloak](../runbooks/restauro-keycloak.md) | Restaurar a identidade |
+| [identidade-orfa-registo](../runbooks/identidade-orfa-registo.md) | Registo falhado deixou identidade no Keycloak e o e-mail ficou bloqueado (#581) |
 | [purga-dados-pessoais](../runbooks/purga-dados-pessoais.md) | Pedido de eliminação do titular: o que a aplicação apaga, o que fica retido, purga sob Object Lock |
+| [eliminacao-tenant](../runbooks/eliminacao-tenant.md) | Pedido do cliente para eliminar a empresa inteira: pré-condições, simulação, `scripts/eliminar-tenant.ts`, ficheiros, o que fica retido |
 | [ensaio-restauro](../runbooks/ensaio-restauro.md) | Registo dos ensaios cronometrados |
 
 ## Infraestrutura como código
@@ -235,7 +248,7 @@ Providers: `aws ~> 5.80` nos módulos; os stacks commitam `.terraform.lock.hcl` 
 | `gates` | `pnpm gates` — os cinco gates de arquitectura ([Desenvolvimento](07-desenvolvimento.md#verificação)) |
 | `sca` | `pnpm audit --prod --audit-level=high` (#761; correcções por override limitado à major em `pnpm-workspace.yaml`, excepções só por GHSA em `auditConfig.ignoreGhsas`) |
 | `test` | Migrações + seed + Vitest com cobertura |
-| `integration` | Testcontainers contra Postgres real (status check obrigatório; MinIO por `pgsty/minio` fixado por digest, #614) |
+| `integration` | Testcontainers contra Postgres real (status check obrigatório; MinIO por `cgr.dev/chainguard/minio` fixado por digest — a mesma referência do compose, #614/#662) |
 | `e2e` | Playwright contra o **standalone do `next build`** (`apps/erp/scripts/ci-standalone.sh`), com Postgres + Keycloak do `docker compose` (#763). Três corridas: smoke `e2e/*.smoke.ts` (retries 0: cabeçalhos do proxy em produção, `/novo` por navegação client-side, POS e emissão de factura), a suite inteira, e o `07-sessao` com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`. Instáveis (passaram só à 2.ª tentativa) no resumo do job, sem bloquear |
 | `a11y` | Playwright + axe do ERP, contra o mesmo standalone (#763); o do site corre no job `site` |
 | `site` | Build e testes de `apps/site` |
@@ -258,4 +271,6 @@ Do ADR-0050 e do runbook, por esta ordem:
 6. Webhook de projecto, monitores, monitor externo + 5 heartbeats (D5); ensaio sintético do alerta (≤ 10 min).
 7. Ensaio de restauro cronometrado das duas bases para o mesmo instante.
 8. Parecer jurídico sobre residência dos dados na UE (D1, com o #55); fiscalidade da subscrição (ADR-0021); `Price` USD no Stripe e smoke em test-mode.
-9. Correr `apps/erp/scripts/regularizar-vendas-encomenda.ts --aplicar` nos tenants (#612).
+9. Correr `apps/erp/scripts/regularizar-vendas-encomenda.ts --aplicar` nos tenants (#612). Desde o #731, uma venda cuja data é anterior à da última factura (ou factura-recibo) da série desse ano sai `BLOQUEADA` com `DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE` — correr antes de emitir documentos novos nesse ano, ou decidir essas vendas à mão.
+10. Correr `apps/erp/scripts/regularizar-recepcoes-sem-divida.ts` nos tenants (#618), de `apps/erp/`: `npx tsx -C react-server scripts/regularizar-recepcoes-sem-divida.ts` (dry-run, omissão; `--tenant <slug>` para um só) e depois `--aplicar`. Cria a conta a pagar e o lançamento D 211 / D 44311 / C 421 de cada recepção parcial anterior ao #567 que meteu stock sem dívida, na data da recepção e pelo telescópio do pedido. Fica no relatório, sem escrita: período fechado (`PERIODO_FECHADO`), IVA apurado (`PERIODO_IVA_APURADO`) e pedido com conta a pagar sem recepção fora do regime antigo completo (`PEDIDO_COM_CONTA_PAGAR_SEM_RECEPCAO`, decisão manual). Idempotente; sai com código 2 se houver bloqueadas.
+11. Correr `apps/erp/scripts/regularizar-vendas-pos.ts` nos tenants (#335, #753), de `apps/erp/`: `npx tsx -C react-server scripts/regularizar-vendas-pos.ts` (dry-run, omissão; `--tenant <slug>` para um só) e depois `--aplicar`. Cada venda POS `CONCLUIDA`/`FATURADA` sem documento (anteriores ao ADR-0041) ganha a Factura-Recibo (ou Factura, se tem parte a crédito; sem cliente, ao Consumidor Final) e o lançamento D meio de pagamento / C 711 / C 44331, ambos com a data da venda; caixa e stock não se tocam. Fica no relatório, sem escrita e sem re-datar: período fechado (`PERIODO_FECHADO`), IVA apurado (`PERIODO_IVA_APURADO`), venda anterior ao último documento da série desse ano (`DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE`, #731 — por isso correr **antes** de emitir documentos novos nesse ano), e para decisão manual `VENDA_JA_COM_DOCUMENTO`, `VENDA_COM_DEVOLUCAO`, `VENDA_COM_LANCAMENTO`. As bloqueadas são as excepções aceites da #753: guardar o relatório. Idempotente; sai com código 2 se houver bloqueadas. Os tenants `perf-*` (dados sintéticos, ADR-0018) não se regularizam — usar `--tenant`.

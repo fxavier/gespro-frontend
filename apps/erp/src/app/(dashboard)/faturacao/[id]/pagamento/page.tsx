@@ -20,7 +20,7 @@ import { obterSessaoAtual } from '@/server/services/financas/caixa.service';
 import { PageHeader, StatusBadge } from '@/components/patterns';
 import { formatMZN } from '@/lib/format-currency';
 import { diaIsoMaputo, formatarData } from '@/lib/format-date';
-import { FORMAS_PAGAMENTO, type FormaPagamento } from '@/lib/meios-pagamento';
+import { FORMAS_PAGAMENTO, contaBancariaEmMoedaSuportada, type FormaPagamento } from '@/lib/meios-pagamento';
 import { PERM, acessoDocumento } from '../../_components/acesso-documento';
 import { SemPermissao } from '@/components/patterns/sem-permissao';
 import { RegistarPagamentoFaturaForm } from './_components/registar-pagamento-fatura-form';
@@ -104,7 +104,7 @@ export default async function RegistarPagamentoFaturaPage({ params }: { params: 
         pendente={pendente.toString()}
         formasPermitidas={formasPermitidas}
         contasBancarias={contasBancarias
-          .filter((c) => c.ativo)
+          .filter((c) => c.ativo && contaBancariaEmMoedaSuportada(c))
           .map((c) => ({ id: c.id, label: `${c.banco} — ${c.numeroConta}`, tipoConta: c.tipoConta }))}
         sessaoCaixa={sessaoCaixa ? { numero: String(sessaoCaixa.numero) } : null}
         hoje={diaIsoMaputo()}

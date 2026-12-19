@@ -184,7 +184,7 @@ export function BeneficioForm({ beneficioId, defaultValues }: BeneficioFormProps
 
   return (
     <form onSubmit={onSubmit}>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

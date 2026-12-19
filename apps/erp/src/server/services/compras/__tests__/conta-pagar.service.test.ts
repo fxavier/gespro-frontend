@@ -64,6 +64,8 @@ const CONTA_BANCARIA_ID = '1c7d9a5e-2f4b-4c1e-9a0b-3d5e6f7a8b9c';
 const contaPGCBancoMock = { id: 'pgc-123', tenantId: 'tenant-test', codigo: '123', ativo: true, aceitaLancamento: true };
 const contaBancariaMock = {
   id: CONTA_BANCARIA_ID, tenantId: 'tenant-test', tipoConta: 'CORRENTE', ativo: true,
+  // #827: a coluna existe sempre na linha real (NOT NULL, omissão MZN) e passou a ser lida.
+  moeda: 'MZN', banco: 'BCI', numeroConta: '0001',
   contaContabilId: contaPGCBancoMock.id, contaContabil: contaPGCBancoMock,
 };
 function meioBancario() {

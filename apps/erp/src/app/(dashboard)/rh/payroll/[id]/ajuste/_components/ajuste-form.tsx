@@ -95,7 +95,7 @@ export function AjusteForm({ payrollId, cancelHref }: AjusteFormProps) {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <form onSubmit={onSubmit}>
         <FormPage
           actions={

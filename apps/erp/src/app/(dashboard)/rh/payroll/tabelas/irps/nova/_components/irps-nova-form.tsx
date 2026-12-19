@@ -2,7 +2,10 @@
 
 /**
  * Formulário de nova vigência IRPS — CLIENT COMPONENT.
- * D3: só tabela geral (numeroDependentes = 0).
+ * #710: uma tabela por coluna de dependentes (0 = tabela geral, obrigatória).
+ *   As linhas vivem num array plano com `numeroDependentes`; o ecrã agrupa-as
+ *   por coluna e a `ordem` é a posição dentro da coluna. Uma vigência nova fecha
+ *   TODAS as colunas — por isso a página pré-preenche todas as vigentes.
  * D4: pré-preenchido com os escalões da vigência em vigor.
  * D2: taxas em % → fracção antes de chamar a action.
  * D6: parseDecimalPt — parser estrito (sem separador de milhares, sem negativos).
@@ -56,6 +59,7 @@ const EscalaoFormSchema = z.object({
   parcelaAbater: z
     .number(erroDeTipo(undefined, 'Obrigatório'))
     .min(0, 'Não pode ser negativo'),
+  numeroDependentes: z.number().int().min(0),
 });
 
 // mes é lido do DOM via FormData no onSubmit; não entra no FormSchema.
@@ -73,8 +77,11 @@ const FormSchema = z
     // Valida limites por linha: igual ao refine do servidor, mas com
     // mensagens por campo para feedback imediato.
     // D6: parseDecimalPt — sem separador de milhares, sem negativos.
+    // #710: «último» é o último da sua coluna.
     data.escaloes.forEach((e, i) => {
-      const isLast = i === data.escaloes.length - 1;
+      const isLast = !data.escaloes.some(
+        (o, j) => j > i && o.numeroDependentes === e.numeroDependentes,
+      );
       const s = e.limiteSuperior.trim();
       const ls = s === '' ? null : parseDecimalPt(s); // null se vazio ou inválido
       const li = e.limiteInferior;
@@ -106,6 +113,14 @@ const FormSchema = z
         }
       }
     });
+    // #710: com colunas por dependentes, a fonte legal é obrigatória
+    if (data.escaloes.some((e) => e.numeroDependentes > 0) && !data.descricao?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Indique a fonte legal (diploma do Boletim da República) das tabelas por dependentes',
+        path: ['descricao'],
+      });
+    }
   });
 type FormValues = z.infer<typeof FormSchema>;
 
@@ -133,6 +148,24 @@ export interface EscalaoInicial {
   limiteSuperior: string | null;
   taxa: string;             // fracção, ex.: '0.1'
   parcelaAbater: string;
+  numeroDependentes: number;
+}
+
+/** «1 dependente» / «n dependentes». */
+function nDep(n: number): string {
+  return `${n} ${n === 1 ? 'dependente' : 'dependentes'}`;
+}
+
+/** Título de uma coluna de dependentes. */
+function tituloColuna(n: number): string {
+  if (n === 0) return 'Tabela geral (sem dependentes)';
+  return `Com ${nDep(n)}`;
+}
+
+/** Rótulo acessível de um campo; a coluna 0 mantém os rótulos de sempre. */
+function rotulo(n: number, posicao: number, campo: string): string {
+  if (n === 0) return `Escalão ${posicao} ${campo}`;
+  return `${nDep(n)} — escalão ${posicao} ${campo}`;
 }
 
 export interface IRPSNovaFormProps {
@@ -159,13 +192,15 @@ export function IRPSNovaForm({ escaloesIniciais, defaultMes, defaultAno }: IRPSN
           limiteSuperior: e.limiteSuperior ?? '',
           taxaPct: fraccaoParaPercentagem(Number(e.taxa)),
           parcelaAbater: Number(e.parcelaAbater),
+          numeroDependentes: e.numeroDependentes,
         }))
-      : [{ limiteInferior: 0, limiteSuperior: '', taxaPct: 0, parcelaAbater: 0 }];
+      : [{ limiteInferior: 0, limiteSuperior: '', taxaPct: 0, parcelaAbater: 0, numeroDependentes: 0 }];
 
   const {
     register,
     handleSubmit,
     control,
+    getValues,
     formState: { errors, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(FormSchema),
@@ -176,7 +211,27 @@ export function IRPSNovaForm({ escaloesIniciais, defaultMes, defaultAno }: IRPSN
     },
   });
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'escaloes' });
+  const { fields, append, insert, remove } = useFieldArray({ control, name: 'escaloes' });
+
+  // Colunas presentes, por ordem; índices (no array plano) das linhas de cada uma
+  const colunas = [...new Set(fields.map((f) => f.numeroDependentes))].sort((a, b) => a - b);
+  const proximaColuna = Math.max(...colunas) + 1;
+  const indicesDe = (n: number) =>
+    fields.flatMap((f, i) => (f.numeroDependentes === n ? [i] : []));
+
+  /** Acrescenta um escalão no fim da coluna (a seguir à sua última linha). */
+  const adicionarEscalao = (n: number) => {
+    const linha = { limiteInferior: 0, limiteSuperior: '', taxaPct: 0, parcelaAbater: 0, numeroDependentes: n };
+    const idx = indicesDe(n);
+    if (idx.length === 0) append(linha);
+    else insert(idx[idx.length - 1] + 1, linha);
+  };
+
+  /** Nova coluna (a seguir à maior), começando por uma cópia da tabela geral. */
+  const adicionarColuna = () => {
+    const geral = getValues('escaloes').filter((e) => e.numeroDependentes === 0);
+    append(geral.map((e) => ({ ...e, numeroDependentes: proximaColuna })));
+  };
 
   const isDirtyOuMes = isDirty || mesAlterado;
 
@@ -194,16 +249,20 @@ export function IRPSNovaForm({ escaloesIniciais, defaultMes, defaultAno }: IRPSN
     setServerError(null);
     setServerFormErrors([]);
     startTransition(async () => {
-      const escaloes = values.escaloes.map((e, i) => {
+      // #710: a ordem é a posição dentro da coluna
+      const vistos = new Map<number, number>();
+      const escaloes = values.escaloes.map((e) => {
+        const ordem = (vistos.get(e.numeroDependentes) ?? 0) + 1;
+        vistos.set(e.numeroDependentes, ordem);
         // D6: trim antes do teste !== '' para tratar espaços como vazio
         const lsTrimmed = e.limiteSuperior.trim();
         return {
-          ordem: i + 1,
+          ordem,
           limiteInferior: e.limiteInferior,
           limiteSuperior: lsTrimmed !== '' ? parseDecimalPt(lsTrimmed) : null,
           taxa: percentagemParaFraccao(e.taxaPct),
           parcelaAbater: e.parcelaAbater,
-          numeroDependentes: 0,
+          numeroDependentes: e.numeroDependentes,
         };
       });
 
@@ -307,7 +366,7 @@ export function IRPSNovaForm({ escaloesIniciais, defaultMes, defaultAno }: IRPSN
               <Label htmlFor="descricao">Descrição</Label>
               <Input
                 id="descricao"
-                placeholder="Decreto/diploma de origem (opcional)"
+                placeholder="Diploma de origem (obrigatório com tabelas por dependentes)"
                 {...register('descricao')}
               />
               {errors.descricao && (
@@ -317,118 +376,162 @@ export function IRPSNovaForm({ escaloesIniciais, defaultMes, defaultAno }: IRPSN
           </div>
         </FormSection>
 
-        <FormSection
-          title="Escalões IRPS"
-          description="Tabela geral (sem dependentes). O último escalão deve ter Até vazio."
-        >
-          <div className="space-y-2">
-            {/* cabeçalho */}
-            <div className="grid grid-cols-[1fr_1fr_1fr_1fr_2rem] gap-2 text-xs font-medium text-muted-foreground px-1">
-              <span>De (MZN)</span>
-              <span>Até (MZN, vazio = último)</span>
-              <span>Taxa (%)</span>
-              <span>Parcela a abater</span>
-              <span />
-            </div>
+        {colunas.map((n) => {
+          const indices = indicesDe(n);
+          return (
+            <FormSection
+              key={n}
+              title={n === 0 ? 'Escalões IRPS' : `Escalões IRPS — ${tituloColuna(n)}`}
+              description={
+                n === 0
+                  ? 'Tabela geral (sem dependentes). O último escalão deve ter Até vazio.'
+                  : `Aplica-se a quem tem ${nDep(n)} (e a quem tem mais, se não houver coluna maior). O último escalão deve ter Até vazio.`
+              }
+            >
+              <div className="space-y-2" data-coluna-dependentes={n}>
+                {/* cabeçalho */}
+                <div className="grid grid-cols-[1fr_1fr_1fr_1fr_2rem] gap-2 text-xs font-medium text-muted-foreground px-1">
+                  <span>De (MZN)</span>
+                  <span>Até (MZN, vazio = último)</span>
+                  <span>Taxa (%)</span>
+                  <span>Parcela a abater</span>
+                  <span />
+                </div>
 
-            {fields.map((field, index) => (
-              <div
-                key={field.id}
-                data-escalao-linha
-                className="grid grid-cols-[1fr_1fr_1fr_1fr_2rem] gap-2 items-start"
-              >
-                <div>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    aria-label={`Escalão ${index + 1} limite inferior`}
-                    {...register(`escaloes.${index}.limiteInferior`, { valueAsNumber: true })}
-                  />
-                  {errors.escaloes?.[index]?.limiteInferior && (
-                    <p className="text-xs text-destructive mt-1">
-                      {errors.escaloes[index].limiteInferior?.message}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  {/* type="text" inputMode="decimal" evita reset para 0 ao perder foco */}
-                  <Input
-                    type="text"
-                    inputMode="decimal"
-                    aria-label={`Escalão ${index + 1} limite superior`}
-                    placeholder="—"
-                    {...register(`escaloes.${index}.limiteSuperior`)}
-                  />
-                  {errors.escaloes?.[index]?.limiteSuperior && (
-                    <p className="text-xs text-destructive mt-1">
-                      {errors.escaloes[index].limiteSuperior?.message}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step={0.001}
-                    aria-label={`Escalão ${index + 1} taxa`}
-                    {...register(`escaloes.${index}.taxaPct`, { valueAsNumber: true })}
-                  />
-                  {errors.escaloes?.[index]?.taxaPct && (
-                    <p className="text-xs text-destructive mt-1">
-                      {errors.escaloes[index].taxaPct?.message}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    aria-label={`Escalão ${index + 1} parcela a abater`}
-                    {...register(`escaloes.${index}.parcelaAbater`, { valueAsNumber: true })}
-                  />
-                  {errors.escaloes?.[index]?.parcelaAbater && (
-                    <p className="text-xs text-destructive mt-1">
-                      {errors.escaloes[index].parcelaAbater?.message}
-                    </p>
-                  )}
-                </div>
-                <div className="pt-1">
-                  {fields.length > 1 && (
+                {indices.map((index, posicao) => {
+                  const field = fields[index];
+                  const p = posicao + 1;
+                  return (
+                    <div
+                      key={field.id}
+                      data-escalao-linha
+                      className="grid grid-cols-[1fr_1fr_1fr_1fr_2rem] gap-2 items-start"
+                    >
+                      <div>
+                        <Input
+                          type="number"
+                          min={0}
+                          step={0.01}
+                          aria-label={rotulo(n, p, 'limite inferior')}
+                          {...register(`escaloes.${index}.limiteInferior`, { valueAsNumber: true })}
+                        />
+                        {errors.escaloes?.[index]?.limiteInferior && (
+                          <p className="text-xs text-destructive mt-1">
+                            {errors.escaloes[index].limiteInferior?.message}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        {/* type="text" inputMode="decimal" evita reset para 0 ao perder foco */}
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          aria-label={rotulo(n, p, 'limite superior')}
+                          placeholder="—"
+                          {...register(`escaloes.${index}.limiteSuperior`)}
+                        />
+                        {errors.escaloes?.[index]?.limiteSuperior && (
+                          <p className="text-xs text-destructive mt-1">
+                            {errors.escaloes[index].limiteSuperior?.message}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={0.001}
+                          aria-label={rotulo(n, p, 'taxa')}
+                          {...register(`escaloes.${index}.taxaPct`, { valueAsNumber: true })}
+                        />
+                        {errors.escaloes?.[index]?.taxaPct && (
+                          <p className="text-xs text-destructive mt-1">
+                            {errors.escaloes[index].taxaPct?.message}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <Input
+                          type="number"
+                          min={0}
+                          step={0.01}
+                          aria-label={rotulo(n, p, 'parcela a abater')}
+                          {...register(`escaloes.${index}.parcelaAbater`, { valueAsNumber: true })}
+                        />
+                        {errors.escaloes?.[index]?.parcelaAbater && (
+                          <p className="text-xs text-destructive mt-1">
+                            {errors.escaloes[index].parcelaAbater?.message}
+                          </p>
+                        )}
+                      </div>
+                      <div className="pt-1">
+                        {indices.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive"
+                            onClick={() => remove(index)}
+                            aria-label={
+                              n === 0
+                                ? `Remover escalão ${p}`
+                                : `Remover escalão ${p} da tabela de ${nDep(n)}`
+                            }
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {n === 0 && typeof errors.escaloes?.message === 'string' && (
+                  <p className="text-sm text-destructive">{errors.escaloes.message}</p>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => adicionarEscalao(n)}
+                    aria-label={
+                      n === 0 ? 'Adicionar escalão' : `Adicionar escalão à tabela de ${nDep(n)}`
+                    }
+                  >
+                    <Plus className="h-4 w-4 mr-2" />
+                    Adicionar escalão
+                  </Button>
+                  {n > 0 && n === colunas[colunas.length - 1] && (
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive hover:text-destructive"
-                      onClick={() => remove(index)}
-                      aria-label={`Remover escalão ${index + 1}`}
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => remove(indices)}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Remover tabela de {nDep(n)}
                     </Button>
                   )}
                 </div>
               </div>
-            ))}
+            </FormSection>
+          );
+        })}
 
-            {typeof errors.escaloes?.message === 'string' && (
-              <p className="text-sm text-destructive">{errors.escaloes.message}</p>
-            )}
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                append({ limiteInferior: 0, limiteSuperior: '', taxaPct: 0, parcelaAbater: 0 })
-              }
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Adicionar escalão
-            </Button>
-          </div>
-        </FormSection>
+        <div className="flex flex-col gap-1">
+          <Button type="button" variant="outline" className="self-start" onClick={adicionarColuna}>
+            <Plus className="h-4 w-4 mr-2" />
+            Adicionar tabela para {nDep(proximaColuna)}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Começa como cópia da tabela geral. Só carregue tabelas por dependentes validadas no
+            Boletim da República e indique o diploma em Descrição.
+          </p>
+        </div>
       </FormPage>
     </form>
   );

@@ -1,6 +1,6 @@
 # ADR-0031 — Entrada imediata: o registo público volta a ter palavra-passe
 
-**Estado:** Proposto
+**Estado:** Aceite (2026-12-19), com as adendas #581 e #914
 **Data:** 2026-09-15
 **Substitui:** ADR-0013 §4 e §5 (o registo público deixa de criar identidades sem credencial e
 de depender do e-mail de acções para dar entrada no produto)
@@ -65,6 +65,42 @@ o problema em vez de o proteger.
    **antes** da escrita, e remoção da identidade que este pedido criou quando a recusa é
    determinística. Numa falha **inesperada** a identidade fica — regra do ADR-0013 §3, e é
    deliberado: apagar por engano a identidade de um cliente real é pior do que deixar uma órfã.
+   - **Adenda (#581, 2026-12-18) — aceite em 2026-12-19.** Com a recusa da #549, essa
+     órfã bloqueava o e-mail de quem a deixou para sempre. Passa a haver uma única identidade
+     preexistente que o registo aceita: a que uma tentativa anterior da **mesma**
+     `Idempotency-Key` com o **mesmo corpo** criou. O `sub` grava-se em
+     `ChaveIdempotencia.keycloakSubCriado` logo a seguir ao 201 (cobre o 5xx no passo 8 e o
+     processo morto a meio); a retoma `RETOMAVEL` aceita `criado: false` só se o `sub` devolvido
+     for esse e nenhum `User` o referir (se referir, o 5xx afinal comprometeu-se e a identidade
+     tem dono), e reescreve a mesma credencial. O fingerprint inclui a palavra-passe, portanto só
+     quem a deixou a reclama — a #549 continua fechada para qualquer outra chave, corpo ou `sub`.
+     Nessa retoma o captcha **não** se re-verifica (o token é de uso único e entra no
+     fingerprint); os limites por IP e por e-mail mantêm-se. Se, com o captcha dispensado, o
+     Keycloak criar uma identidade nova (a órfã já foi apagada), ela é desfeita e o pedido sai
+     `CAPTCHA_INVALIDO`; apagar a identidade gravada limpa a coluna. O 5xx do passo 8 sai com
+     `retomavel: true`, e só então o ecrã `/registo` guarda a tentativa: voltar a submeter
+     sem mudar nenhum campo (o token do captcha não conta) reenvia o corpo e a chave originais. Não se apaga a órfã no 5xx
+     (alternativa rejeitada: contraria o ADR-0013 §3). Órfã sem retoma possível:
+     [`runbooks/identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
+   - **Adenda (#914, 2026-12-18) — aceite em 2026-12-19.** A retoma abriu uma corrida
+     entre pedidos da **mesma** chave: um pedido lento grava o `sub` e pára (> 10 min, a chave
+     passa a abandonada); a retoma reabre-a, reclama a identidade, recebe uma recusa
+     determinística e apaga-a — «nenhum `User` a referencia» é verdade enquanto o lento não
+     compromete; o lento compromete a seguir um tenant cujo `User` aponta para uma identidade que
+     já não existe. Regra: **as duas decisões — comprometer sobre um `sub` e apagá-lo — tomam-se
+     sob a mesma tranca, a linha da `ChaveIdempotencia` (`FOR UPDATE`)**. A transacção do
+     `provisionarTenant` toma-a como primeira instrução (`verificarNaTx` →
+     `exigirSubDaChaveNaTx`) e só segue se a chave ainda guardar o seu `sub`; senão reverte e o
+     pedido sai `REGISTO_RETOMADO` (409) sem tocar na chave nem na identidade. A compensação
+     (`libertarSubCriado`) toma a mesma tranca, lê `User` depois dela e, se ninguém a referencia,
+     **limpa `keycloakSubCriado` antes** de apagar no Keycloak (se o apagamento falhar, repõe-no:
+     a órfã continua reclamável). Ou o outro já comprometeu e há `User` (não se apaga), ou a chave
+     já não lhe guarda o `sub` (não compromete). `falharChave` deixa de rebaixar uma chave
+     `CONCLUIDA`. Ordem de trancas no registo: chave → `Tenant`/`User`/…. Alternativa rejeitada:
+     *advisory lock* pela chave à volta do pedido inteiro — teria de atravessar as chamadas ao
+     Keycloak (ligação presa ou tranca de sessão num *pool*), e a linha da chave já é o objecto
+     disputado. Prova: `test/integration/registo-orfa-corrida-914.test.ts` (os dois
+     intercalamentos, deterministas).
 2-ter. **O realm tem de ter `verifyEmail: false`**, e não é detalhe de configuração — é
    condição de a decisão funcionar. Com `verifyEmail: true`, o Keycloak recusa o *direct grant*
    a qualquer conta por verificar **mesmo sem acções obrigatórias pendentes**, e o §2 não
@@ -76,6 +112,28 @@ o problema em vez de o proteger.
    `requiredActions` e não neste interruptor. O que muda é o sítio da regra: a exigência de
    e-mail confirmado sai do **login** — onde este ADR a recusa — e passa para os travões do §5,
    onde ela morde nos actos que importam.
+2-quater. **Identidade preexistente é recusada, nunca reaproveitada** (adenda de 2026-12, #549,
+   PR #578 e #579). O §2-bis pedia uma «verificação de existência antes da escrita»; uma leitura
+   prévia não chega, porque entre ela e a escrita há corrida (TOCTOU), e «não há `User` local com
+   este e-mail» **não** prova posse da identidade — foi assim que o registo público escrevia a
+   palavra-passe de um anónimo na conta do administrador de plataforma, que não tem `User` local.
+   A regra que vale é esta:
+   - `garantirUtilizador` devolve `{ sub, criado }`, e quem diz `criado: true` é o 201 do Keycloak,
+     não uma leitura. Uma identidade que já existia — órfã de um registo falhado, administrador de
+     plataforma, pedido concorrente — volta com `criado: false`.
+   - Com `criado: false`, o chamador recusa com `EMAIL_JA_REGISTADO` (409) **antes** de escrever o
+     que quer que seja: nada de `definirPalavraPasse`, nada de e-mail de acções, nenhum `User` a
+     apontar para esse `sub`. Vale no registo público (`registarTenant`) **e** no
+     `criarUtilizador` da gestão de utilizadores do tenant. O registo deixa no log só o `sub`
+     (`registo.identidade_preexistente`), nunca o e-mail.
+   - O `provisionarTenant` deixou de procurar ou criar a identidade: recebe o `keycloakSub` de quem
+     o chama — a identidade que esse pedido acabou de criar — e grava exactamente esse `sub` no
+     `User` do administrador.
+   - A compensação que apaga uma identidade criada a meio só a apaga se foi este pedido que a criou
+     e se nenhum `User` a referencia.
+   Consequência aceite: uma identidade órfã (ADR-0013 §2/§3) passa a **bloquear** esse e-mail — o
+   registo recusa-o até alguém a apagar no Keycloak — salvo a retoma idempotente do pedido que a
+   criou, que a reclama (#581, adenda ao §2-bis).
 3. A lógica pública — captcha, limitação, Zod, idempotência, Keycloak, transacção — vive numa
    **única** função partilhada (`registarTenant`). O Route Handler `POST /api/publico/registo`
    passa a adaptador HTTP, com os códigos de erro publicados inalterados. Isto não é arrumação:

@@ -71,7 +71,7 @@ beforeEach(() => {
     fatura: { findMany: mocks.faturaFindMany },
     notaCredito: { findMany: mocks.notaCreditoFindMany },
     notaDebito: { findMany: mocks.notaDebitoFindMany },
-    $queryRaw: mocks.queryRaw,
+    $queryRaw: queryRawSemPendentesPOS,
   };
   mocks.transaction.mockImplementation((cb: (t: unknown) => unknown) => cb(tx));
   mocks.queryRaw.mockResolvedValue([PERIODO]);
@@ -146,3 +146,11 @@ describe('#144 — PRORATA_NAO_SUPORTADO no apuramento', () => {
     expect(e.message).not.toMatch(/4434[123]/);
   });
 });
+
+// ADR-0057 (#334): o apuramento passou a perguntar pelas vendas POS por integrar
+// (`faturasPOSPorIntegrarEmTx`). Este duplo responde «nenhuma» a essa consulta e
+// deixa a sequência de `mocks.queryRaw` dos casos acima intacta.
+function queryRawSemPendentesPOS(sql: unknown, ...valores: unknown[]) {
+  if (Array.isArray(sql) && sql.join('').includes('PartidaVendaPOSDiferida')) return Promise.resolve([]);
+  return mocks.queryRaw(sql, ...valores);
+}

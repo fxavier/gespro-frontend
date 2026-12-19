@@ -165,6 +165,11 @@ escolha errada é um erro contabilístico que o sistema não consegue detectar.
 1. **`ContaReceber`** — fora deste ADR por decisão explícita. Enquanto não existir, `LIQUIDADA` é uma
    transição de estado sem contrapartida financeira, e o sistema não sabe dizer o que os clientes
    devem. Merece ADR próprio.
+   *Nota (#886):* desde o #565 liquidar regista o recebimento (D conta do meio / C 411), mas sempre
+   pelo **total** — não há recebimento parcial nem estado `PARCIALMENTE_LIQUIDADA`. A ND não tem
+   `totalPago`, e o saldo em dívida por documento é precisamente o que a `ContaReceber` virá a
+   resolver; o parcial fica para esse ADR. A ND escreve no histórico do cliente na emissão
+   (`AJUSTE`, `PENDENTE`) e na liquidação (`PAGAMENTO`, `CONCLUIDO`), como a factura.
 2. **Conta de juros obtidos** — `78x` é o enquadramento habitual no PGC-NIRF; o código exacto fica por
    confirmar contra o plano semeado em `prisma/seed/` antes do nó Contabilizacao.
 3. **ND de fornecedor sobre conta a pagar já paga** — permitir, e com que estado inicial? A proposta é

@@ -10,7 +10,7 @@ o histórico).
 - **Ficheiro**: `ADR-<NNNN>-<slug>.md` (quatro dígitos, zero-padded). Os ADRs 0001–0004 usam o
   prefixo curto `<NNNN>-<slug>.md` por razões históricas; do 0006 em diante a convenção é
   `ADR-<NNNN>-<slug>.md`.
-- **Numeração**: sequencial e **única**. O próximo número livre é **0053**.
+- **Numeração**: sequencial e **única**. O próximo número livre é **0059**.
 - **Estado**: `Proposto` → `Aceite` → (`Substituído por ADR-XXXX` | `Descontinuado`).
 - **Citação**: use sempre o identificador canónico da coluna «ADR» deste índice. Para os três
   documentos que colidem no número 0005, o identificador canónico é `ADR-0005-a`, `-b` ou `-c`
@@ -46,7 +46,7 @@ o histórico).
 | ADR | Título | Estado | Depende de |
 |---|---|---|---|
 | [0010](./ADR-0010-keycloak-fornecedor-identidade.md) | Keycloak como fornecedor de identidade | Proposto | — |
-| [0011](./ADR-0011-fronteira-autorizacao.md) | Fronteira de autorização: Keycloak autentica, a BD autoriza | Proposto | 0010 |
+| [0011](./ADR-0011-fronteira-autorizacao.md) | Fronteira de autorização: Keycloak autentica, a BD autoriza | Aceite | 0010 |
 | [0012](./ADR-0012-alojamento-keycloak.md) | Alojamento e operação do Keycloak | Proposto³ ⁴ | 0010 |
 | [0013](./ADR-0013-migracao-identidade.md) | Migração da identidade e provisionamento de tenants | Proposto⁷ | 0010, 0011, 0012 |
 
@@ -58,15 +58,19 @@ o histórico).
 | [0015](./ADR-0015-auditoria-documentos-financeiros.md) | Trilho de auditoria dos documentos financeiros | Proposto | 0011 (correlação) |
 | [0016](./ADR-0016-anti-abuso-registo.md) | Protecção anti-abuso do registo público | Proposto | 0014 |
 | [0021](./ADR-0021-fiscalidade-subscricao-saas.md) | Fiscalidade moçambicana da subscrição SaaS | **Proposto — requer parecer externo** | 0009 |
+| [0053](./ADR-0053-csp-nonce-sem-paginas-estaticas.md) | **CSP com nonce por pedido: nenhuma página HTML do ERP é estática** | Proposto | 0016, 0018, 0050 |
+| [0056](./ADR-0056-retencao-dados-pessoais.md) | **Dados pessoais: ex-colaboradores, bucket próprio e purga em produção** | Proposto — prazo do §1 requer parecer | 0015, 0017, 0020, 0050 |
 | [0027](./ADR-0027-modelo-comercial-planos-limites.md) | Modelo comercial: planos, limites e ciclo de vida do acesso | Proposto¹⁰ | 0009, 0011, 0017, 0021 |
 | [0032](./ADR-0032-aplicacao-da-leitura.md) | **Como a Leitura é aplicada** | Proposto | 0027 (§6, §7), 0011 (§3), 0022 (§6), 0026 (§2) |
 | [0028](./ADR-0028-ecra-de-entrada-templates-do-tema.md) | O ecrã de entrada: templates próprios no tema do Keycloak | Proposto⁵ | substitui 0012 §8 (tecto) |
 | [0029](./ADR-0029-login-no-erp-direct-grant.md) | **O início de sessão volta ao ERP (Direct Access Grant)** | Proposto⁶ | substitui 0012 §8 e 0028 §2 |
 | [0030](./ADR-0030-palavra-passe-inicial-atribuida.md) | **A palavra-passe inicial é atribuída pelo ERP** | Proposto | substitui 0029 §5; revê 0013 §5-bis |
-| [0031](./ADR-0031-entrada-imediata-registo-publico.md) | **Entrada imediata: o registo público volta a ter palavra-passe** | Proposto | substitui 0013 §4 e §5; 0027, 0029, 0030 |
-| [0049](./ADR-0049-catalogo-planos-administrador-plataforma.md) | **Catálogo de planos na base de dados e administrador de plataforma** | Proposto | emenda 0027 (fonte do catálogo); concretiza 0011 §5; 0009, 0029, 0032 |
+| [0031](./ADR-0031-entrada-imediata-registo-publico.md) | **Entrada imediata: o registo público volta a ter palavra-passe** | Aceite | substitui 0013 §4 e §5; 0027, 0029, 0030 |
+| [0049](./ADR-0049-catalogo-planos-administrador-plataforma.md) | **Catálogo de planos na base de dados e administrador de plataforma** | Aceite | emenda 0027 (fonte do catálogo); concretiza 0011 §5; 0009, 0029, 0032 |
 | [0051](./ADR-0051-modulos-por-tenant.md) | **Módulos por tenant: direito, ligação e estado efectivo** | Aceite | emenda 0049 §2 e 0027 §1; concretiza 0011; 0009, 0014, 0024, 0032, 0033, 0034, 0041 |
 | [0052](./ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) | **Modelo comercial: quatro planos, plano Custom e preços na plataforma** | Aceite | reabre 0049 §4 e 0051 §7; mantém 0009 (USD); 0021, 0027 |
+| [0058](./ADR-0058-fronteira-gestpro-tenant.md) | **A fronteira GestPro ↔ Tenant: o contrato, nunca o conteúdo; acesso de suporte autorizado pelo cliente** | Proposto — nível 2 do §4 requer parecer (#55) | concretiza 0011 §5 e 0049 §5; 0009, 0015, 0027, 0052 |
+| [0055](./ADR-0055-obrigacoes-regulatorias-fornecedor.md) | **Obrigações regulatórias da GestPro como fornecedor: licenciamento (taxa de 1 %) e cibersegurança** | **Proposto — requer confirmação jurídica** | 0052, 0021; cruza 0019, 0050 |
 
 **Operação e capacidade**
 
@@ -106,7 +110,7 @@ o histórico).
 | ADR | Título | Estado | Depende de |
 |---|---|---|---|
 | [0033](./ADR-0033-exercicio-contabilistico.md) | **Exercício contabilístico: abertura, períodos e trancamento** | Proposto | 0015, 0011 (§3, D9), 0032 (§2) |
-| [0034](./ADR-0034-apuramento-iva.md) | **Apuramento periódico do IVA** | Proposto⁸ | 0033, 0015; cruza 0021 |
+| [0034](./ADR-0034-apuramento-iva.md) | **Apuramento periódico do IVA** | Aceite⁸ | 0033, 0015; cruza 0021 |
 | [0035](./ADR-0035-encerramento-exercicio.md) | **Encerramento do exercício contabilístico** | Proposto | 0033, 0034, 0017, 0005-a |
 
 **Fluxo de caixa**
@@ -118,8 +122,10 @@ o histórico).
 | [0038](./ADR-0038-reconciliacao-bancaria-automatica.md) | **Reconciliação bancária automática** | Proposto | 0033, 0015, 0011; cruza 0018, 0036 |
 | [0039](./ADR-0039-nota-debito-contabilidade.md) | **Nota de débito em contabilidade e finanças** | Proposto | 0033, 0034, 0015; cruza 0036 |
 | [0040](./ADR-0040-balancete-verificacao-phc.md) | **Balancete de verificação no modelo PHC: período, acumulado e abertura implícita** | Proposto | 0033, 0018; cruza 0035, 0037 |
-| [0041](./ADR-0041-pos-documento-fiscal-contabilidade.md) | **Venda POS emite documento fiscal e lança na contabilidade** | Proposto | 0033, 0034; cruza 0037, 0039 |
+| [0041](./ADR-0041-pos-documento-fiscal-contabilidade.md) | **Venda POS emite documento fiscal e lança na contabilidade** | Aceite | 0033, 0034; cruza 0037, 0039 |
 | [0042](./ADR-0042-custo-das-vendas-inventario.md) | **Custo das vendas: inventário periódico primeiro, permanente depois** | Proposto | 0033, 0041; cruza 0034, 0035, 0037 |
+| [0054](./ADR-0054-integridade-documentos-fiscais.md) | **Integridade dos documentos fiscais: cadeia de hash em FT, FR, NC e ND, trigger e verificador** | Aceite (§5 espera parecer legal) | 0041, 0039, 0015; cruza 0050 |
+| [0057](./ADR-0057-pos-integracao-contabilistica-diferida.md) | **Venda POS: integração contabilística diferida, por sessão POS** | Aceite | 0041, 0033, 0034; cruza 0054, 0035, 0037 |
 
 > O 0036 olha para a frente (o que está prestes a mover-se) e o 0037 para trás (o que se moveu, e
 > porquê). Partilham `prisma/schema/financas.prisma` e a FK `CompromissoTesouraria.rubricaId`, por
@@ -178,7 +184,8 @@ identificados no documento de arquitectura, são trabalho de correcção sem dec
 - Os seis achados menores da revisão da spec 19 (campo `erro` do webhook nunca escrito, tarefa
   agendada fora do `withApi`, token de handoff em claro, login ambíguo cross-tenant — este último
   resolvido por construção pelo ADR-0010).
-- Activação da CSP em modo estrito, que já foi decidida no seu momento e só falta executar.
+- Activação da CSP em modo estrito — executada no #739; o mecanismo para as páginas que não podiam
+  levar nonce (todas dinâmicas) ficou no [ADR-0053](./ADR-0053-csp-nonce-sem-paginas-estaticas.md).
 - Migração dos formulários do módulo transporte para o padrão da casa.
 - Unificação dos schemas Zod locais da spec 11.
 - Registo de documentos de colaborador (consequência do ADR-0017).
@@ -245,3 +252,9 @@ em diante é estritamente única.
 O [ADR-0023](./ADR-0023-governacao-documentacao.md) formaliza esta decisão e acrescenta o teste
 automático que impede a repetição — a colisão aconteceu porque a numeração dependia de as pessoas
 consultarem este índice, e agora não depende.
+
+Em 2026-12-18 três PRs em paralelo deram o 0054 a decisões distintas; o 0054 ficou com o primeiro
+(#923, integridade fiscal). O **0055** foi, durante algumas horas, um segundo 0054 (PR #930, #56) e o
+**0056** um terceiro (PR #931, #834); foram renumerados enquanto todos eram `Proposto` e recentes — não
+é o caso do 0005. Desde então
+`apps/erp/src/lib/__tests__/docs-adr-numeracao-unica.test.ts` recusa dois ficheiros com o mesmo número.

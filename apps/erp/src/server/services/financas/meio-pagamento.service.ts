@@ -20,10 +20,24 @@ import {
   METODOS_POS_CONFIGURAVEIS,
   TIPOS_CONTA_POR_FORMA,
   TIPOS_CONTA_POR_METODO_POS,
+  contaBancariaEmMoedaSuportada,
   eMetodoPOSConfiguravel,
   type FormaPagamento,
   type MetodoPOSConfiguravel,
 } from '@/lib/meios-pagamento';
+
+/**
+ * #827: o dinheiro que entra ou sai por uma conta bancária é lançado nela em MZN, sem câmbio.
+ * Uma conta noutra moeda (anterior à #827) nunca é destino de um recebimento ou pagamento.
+ */
+export function exigirContaBancariaEmMZN(conta: { moeda: string; banco: string; numeroConta: string }): void {
+  if (!contaBancariaEmMoedaSuportada(conta)) {
+    throw new BusinessRuleError(
+      'MOEDA_NAO_SUPORTADA',
+      `A conta ${conta.banco} — ${conta.numeroConta} está em ${conta.moeda}: só se recebe e paga por contas em meticais (MZN), porque ainda não há câmbio.`,
+    );
+  }
+}
 
 export interface ResolucaoMeioPagamento {
   contaCodigo: string;
@@ -91,6 +105,7 @@ export async function resolverContaMeioPagamento(
       'A conta bancária indicada está inactiva e não pode ser utilizada.',
     );
   }
+  exigirContaBancariaEmMZN(conta);
 
   // Verificar compatibilidade do tipo de conta com a forma de pagamento
   const tiposAceites = TIPOS_CONTA_POR_FORMA[forma];
@@ -165,7 +180,7 @@ export async function definirContaMeioPagamentoPOS(
 
   const conta = await prisma.contaBancaria.findFirst({
     where: { id: input.contaBancariaId, tenantId: ctx.tenantId },
-    select: { id: true, tipoConta: true, ativo: true },
+    select: { id: true, tipoConta: true, ativo: true, moeda: true, banco: true, numeroConta: true },
   });
   if (!conta) throw new NotFoundError('Conta bancária não encontrada');
   if (!conta.ativo) {
@@ -174,6 +189,7 @@ export async function definirContaMeioPagamentoPOS(
       'A conta bancária indicada está inactiva e não pode ser utilizada.',
     );
   }
+  exigirContaBancariaEmMZN(conta);
   if (!TIPOS_CONTA_POR_METODO_POS[input.metodo].includes(conta.tipoConta)) {
     throw new BusinessRuleError(
       'CONTA_BANCARIA_INCOMPATIVEL',
@@ -203,6 +219,7 @@ async function lerConfiguracoes(client: Prisma.TransactionClient | typeof prisma
           banco: true,
           numeroConta: true,
           ativo: true,
+          moeda: true,
           contaContabil: { select: { codigo: true } },
         },
       })
@@ -247,6 +264,9 @@ export async function resolverContasPagamentoPOS(
         `A conta bancária configurada para ${c.metodo} não tem conta contabilística associada.`,
       );
     }
+    // Uma configuração anterior à #827 pode apontar para uma conta noutra moeda: recusar a venda
+    // é melhor do que debitar meticais nessa conta.
+    if (c.conta) exigirContaBancariaEmMZN(c.conta);
     contas[c.metodo] = codigo;
   }
   return contas;

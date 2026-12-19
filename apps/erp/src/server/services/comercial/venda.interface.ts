@@ -269,6 +269,8 @@ export interface SessaoPOSRow {
   /** Decimal serializado (string) */
   totalVendas: string;
   numeroPedidos: number;
+  /** Modo de integração contabilística fixado na abertura (ADR-0057 §6). */
+  integracao: 'IMEDIATA' | 'POR_SESSAO';
   createdAt: Date;
   updatedAt: Date;
 }

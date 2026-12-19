@@ -57,3 +57,44 @@ variable "app_prefixos" {
     error_message = "app_prefixos: prefixos não vazios, terminados em / e sem wildcard (um prefixo vazio daria o bucket inteiro)."
   }
 }
+
+# ------------------------------------------------------------------------------
+# Dados pessoais (#834, ADR-0056)
+# ------------------------------------------------------------------------------
+
+variable "retencao_versoes_pessoais_dias" {
+  description = "Dias até expirar uma versão apagada ou substituída no bucket dos documentos pessoais (ADR-0056 §2). O tempo de desfazer um engano; não um arquivo."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.retencao_versoes_pessoais_dias >= 1 && var.retencao_versoes_pessoais_dias <= 90
+    error_message = "retencao_versoes_pessoais_dias entre 1 e 90: acima disso o bucket pessoal volta a ser um arquivo."
+  }
+}
+
+variable "retencao_trilho_dias" {
+  description = "Dias que os registos do trilho CloudTrail de escritas nos buckets ficam guardados (ADR-0056 §3)."
+  type        = number
+  default     = 1827
+
+  validation {
+    condition     = var.retencao_trilho_dias >= 365
+    error_message = "retencao_trilho_dias: pelo menos um ano — é a prova das purgas."
+  }
+}
+
+# ------------------------------------------------------------------------------
+# Cópias lógicas das bases (#716)
+# ------------------------------------------------------------------------------
+
+variable "retencao_copias_bd_dias" {
+  description = "Dias de Object Lock e de vida de cada cópia lógica das bases (ADR-0020 §2: 35)."
+  type        = number
+  default     = 35
+
+  validation {
+    condition     = var.retencao_copias_bd_dias >= 35 && floor(var.retencao_copias_bd_dias) == var.retencao_copias_bd_dias
+    error_message = "retencao_copias_bd_dias: inteiro, pelo menos 35 (ADR-0020 §2)."
+  }
+}

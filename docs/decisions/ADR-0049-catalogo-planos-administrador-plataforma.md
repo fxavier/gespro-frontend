@@ -1,6 +1,6 @@
 # ADR-0049 — Catálogo de planos na base de dados e administrador de plataforma
 
-- **Estado**: Proposto
+- **Estado**: Aceite (2026-12-19)
 - **Data**: 2026-10-13
 - **Contexto**: Issue #523 — o administrador geral do sistema (não um tenant) tem de poder criar, editar,
   arquivar e, quando possível, apagar planos de subscrição, e acrescentar itens a cada plano
@@ -203,9 +203,17 @@ O ADR-0009 mantém-se: **o Stripe é a fonte de verdade do valor cobrado**. O qu
   - Consequência: quem precisar das duas coisas usa uma **segunda Identidade** por sub-endereçamento
     (`nome+plataforma@…`), como o ADR-0011 §5 já faz para o suporte.
   - A frase «tem as duas coisas, separadas» do ponto anterior fica emendada por esta adenda.
-- **A área é `/plataforma/*`**, com layout próprio (sem a barra lateral de módulos do tenant). O
-  `middleware.ts` recusa `/plataforma/*` a quem não tenha `plataformaAdmin`; os layouts do `(dashboard)`
-  mandam para `/plataforma` uma sessão sem `tenantId`.
+- **A área é `/plataforma/*`**, com layout próprio (sem a barra lateral de módulos do tenant). Quem
+  recusa a área é a guarda de servidor `exigirPlataformaAdmin()` (`src/server/auth/plataforma-admin.ts`),
+  chamada pelo layout `src/app/(plataforma)/plataforma/layout.tsx` e repetida nas páginas com dados (`planos/*` e
+  `tenants`; a de início é estática), porque o layout não corre num pedido RSC que o declare presente (#717): sem
+  `plataformaAdmin`, ou com `tenantId` (adenda #549), responde 404. O proxy (`src/proxy.ts`, convenção do
+  Next 16 — não há `middleware.ts`) **não** olha para o papel: decide só pelo `tenantId`, e manda para
+  `/plataforma` uma sessão sem `tenantId` que peça uma rota de tenant; a mesma regra repete-se em páginas e
+  layouts do `(dashboard)` por `exigirSessaoDeTenant()`. Contrato fixado pelo oráculo
+  `src/server/__tests__/middleware-plataforma-525.test.ts` e pela guarda em
+  `src/server/__tests__/plataforma-admin-guarda-525.test.ts`. *(Corrigido pela #584: a redacção original atribuía a recusa a um
+  `middleware.ts` que nunca a fez.)*
 - **O papel não dá acesso a dados de nenhum tenant.** As acções de plataforma correm **sem contexto de
   tenant** (`runWithTenantContext` não é chamado) e só tocam no `Plano`. A listagem «quantas assinaturas
   usam este plano» é um `COUNT` agregado — nunca uma lista de clientes. Ler, editar ou suspender tenants

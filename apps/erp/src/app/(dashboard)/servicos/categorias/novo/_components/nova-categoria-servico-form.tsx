@@ -40,6 +40,7 @@ export function NovaCategoriaServicoForm({ categoria }: Props = {}) {
   const {
     register,
     handleSubmit,
+    control,
     setValue,
     watch,
     formState: { errors, isDirty },
@@ -81,7 +82,7 @@ export function NovaCategoriaServicoForm({ categoria }: Props = {}) {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

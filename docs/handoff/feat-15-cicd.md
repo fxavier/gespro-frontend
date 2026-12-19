@@ -49,21 +49,11 @@ build       — next build  [sem DB — app dinâmica, sem SSG]
 
 ## Branch protection requerida
 
-Configurar em **Settings → Branches → Branch protection rules → main**:
-
-```
-Required status checks before merging:
-  [x] lint-type
-  [x] gates
-  [x] test
-  [x] integration
-  [x] e2e
-  [x] a11y
-  [x] build
-
-[x] Require branches to be up to date before merging
-[x] Do not allow bypassing the above settings
-```
+Aplicada ao `main` (#573, 2026-12-18) — a fonte de verdade é o cabeçalho de `.github/workflows/ci.yml`, que lista os
+**12** checks obrigatórios pelo nome de cada job. Confirmar com
+`gh api repos/fxavier/gespro-frontend/branches/main/protection --jq '.required_status_checks.contexts'`.
+`strict: false` (o push ao `main` valida o resultado do merge) e sem `enforce_admins`. O check «Vercel» não é
+obrigatório.
 
 Segredos a configurar em **Settings → Secrets and variables → Actions**:
 - `AUTH_SECRET` — string aleatória >= 32 chars (NextAuth)
@@ -218,4 +208,4 @@ EXIT CODE: 0
 - O job `e2e` usa `pnpm dev` (Next.js dev server) via `webServer` do Playwright. Para maior fidelidade com produção, considerar `next build && next start` (mais lento mas mais representativo).
 - Falta `pnpm audit` / scan de dependências (coordenar com spec 17 — segurança).
 - Falta `prisma migrate diff` para verificar drift de migrations (verificação de sanidade).
-- Branch protection não pode ser configurada automaticamente via YAML — requer configuração manual no GitHub UI (descrita acima).
+- Branch protection não pode ser configurada via YAML — aplica-se pela API (`gh api …/branches/main/protection`, ver acima).

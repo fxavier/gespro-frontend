@@ -76,10 +76,13 @@ com uma sessão fresca; depois de qualquer corrida, `git checkout -- apps/erp/pl
 O ficheiro versionado tem uma sessão expirada — um script ad-hoc com esse `storageState` cai no login;
 corre `npx playwright test --project=setup` primeiro, **numa invocação à parte** — juntar ficheiros a um
 comando com `--project=setup` corre só o setup («No tests found»).
-Para correr os E2E contra outro servidor (ex.: worktree na 3109, ou um `next start`) o `BASE_URL` sozinho não chega:
-o `webServer.url` está fixo em `:3000` e o `reuseExistingServer` só olha para essa porta. Com `E2E_SERVIDOR_EXTERNO=1`
-o `playwright.config.ts` não tem `webServer` — `E2E_SERVIDOR_EXTERNO=1 BASE_URL=http://localhost:3109 npx playwright
-test --project=e2e …` (o projecto `e2e` corre o `setup` como dependência); sem servidor à escuta, falha logo.
+Para correr os E2E contra outro servidor (ex.: worktree na 3109, ou um `next start`) não é preciso config temporário:
+`E2E_SERVIDOR_EXTERNO=1 BASE_URL=http://localhost:3109 npx playwright test --project=e2e …`. Com a bandeira, o
+`playwright.config.ts` fica sem `webServer` e corre contra o `BASE_URL` (por omissão `:3000`); sem servidor à escuta,
+falha logo em vez de arrancar um `pnpm dev`. O `BASE_URL` sozinho não chega: o `webServer.url` está fixo em `:3000` e o
+`reuseExistingServer` só olha para essa porta. O projecto `e2e` (e o `a11y`) corre o `setup` como dependência, contra o
+mesmo `BASE_URL`. O `AUTH_SESSION_MAX_AGE=8`, o `RATE_LIMIT_REGISTO_DESLIGADO=1` e o `CSP_ENFORCE=true` só os põe o
+`webServer`, quando é o Playwright a arrancar o servidor: um servidor externo tem de os receber no próprio arranque.
 `E2E_RELATORIO=<pasta>` muda a pasta do relatório (HTML + `results.json`; por omissão `playwright-report`). O `next dev` gera `apps/erp/AGENTS.md` e `apps/erp/CLAUDE.md`
 não versionados — não os commites. Relatório HTML com trace
 de cada passo: `npx playwright show-report` (em `apps/erp/playwright-report/`). Os E2E que concluem vendas
@@ -103,10 +106,13 @@ cabeçalhos/HSTS do proxy, CSP sem `'unsafe-eval'`), a suite inteira com `AUTH_S
 e, com o servidor rearrancado com `AUTH_SESSION_MAX_AGE=8`, só o `07-sessao`. Caso novo só-de-produção entra num
 `*.smoke.ts`: clica só depois de hidratado (antes disso o `<a>` faz navegação completa, que nunca é interceptada).
 **Nunca `networkidle`** (o ESLint recusa-o em `e2e/`): em `next start` o router faz prefetch de segmentos — também
-de pais sem `page.tsx` (#695) — e esse 404 fica pendurado no browser (#594). Usa `esperarPaginaPronta(page)`
-(`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI é **temporário**: o passo
-`scripts/e2e-flaky.mjs` lista os que só passaram à segunda no resumo do job e como `::warning::`, sem bloquear —
-um teste nessa lista é instável, não verde; corrige-o antes do follow-up do #763 que põe retries a 0.
+de pais sem `page.tsx` — e esse 404 fica pendurado no browser (#594). As migalhas já não ligam a pais sem página
+(#695: `lib/migalhas.ts` consulta `lib/rotas-com-pagina.ts`, **gerado** — página nova ou apagada ⇒
+`node scripts/gerar-rotas-com-pagina.mjs` em `apps/erp`, senão o `migalhas-695.test.ts` falha). Usa `esperarPaginaPronta(page)`
+(`e2e/helpers/pagina-pronta.ts`): rede quieta sem contar o prefetch do router + controlos hidratados. O `retries: 1` dos E2E em CI **não deixa passar
+nada** (#763): o passo `scripts/e2e-flaky.mjs` falha o job se algum teste só passou à segunda, com o erro da primeira
+tentativa no resumo. A causa habitual é agir antes de `esperarPaginaPronta`: clicar numa linha antes da hidratação
+perde o clique, e logo a seguir a um `goto` o mesmo campo/texto pode estar no DOM **duas vezes** (o modo estrito acusa).
 
 ```bash
 # Desempenho (ADR-0018) — cenários k6, planos de execução e a linha de base
@@ -130,8 +136,7 @@ O `e2e:funil` espera `NEXT_PUBLIC_APP_URL=http://localhost:3000`; um `.env` com 
 
 `pnpm check` **não** apanha: (1) erros de runtime RSC (ver "Fronteira Servidor↔Cliente"); (2) erros que **só o build de produção** revela; (3) formulários que se recusam a submeter — o `zodResolver` rejeita e, se o campo não renderizar o seu erro, não acontece nada visível. Para UI, confirma sempre com um **smoke autenticado** (`pnpm dev` + login) ou `pnpm e2e`; antes de entregar algo que toque em build/deploy, corre também `pnpm build` (ver "Build de produção" nas regras invioláveis).
 
-Na suite E2E completa local (`workers: 1`, `timeout: 30_000`, contra `pnpm dev`) cai muitas vezes **um** teste por corrida, e nem sempre o mesmo: com o `pnpm dev` a compilar rotas à medida, uma rota fria estoura o tecto (é por isso que o CI corre contra o standalone). Antes de culpar uma alteração, corre o ficheiro sozinho. `e2e/07-sessao.spec.ts` precisa de `AUTH_SESSION_MAX_AGE=8` no servidor **e** no processo do Playwright: o `webServer` põe-no quando é ele a arrancar o servidor; um servidor reutilizado (`reuseExistingServer`) com 15 min faz o spec saltar. `e2e/21-nc-proforma-cotacao.spec.ts:84`
-(cancelar NC, `waitForURL` estoura) falha também no `main` desde 2026-10 — por investigar, não é regressão de quem o vê.
+Na suite E2E completa local (`workers: 1`, `timeout: 30_000`, contra `pnpm dev`) cai muitas vezes **um** teste por corrida, e nem sempre o mesmo: com o `pnpm dev` a compilar rotas à medida, uma rota fria estoura o tecto (é por isso que o CI corre contra o standalone). Antes de culpar uma alteração, corre o ficheiro sozinho. `e2e/07-sessao.spec.ts` precisa de `AUTH_SESSION_MAX_AGE=8` no servidor **e** no processo do Playwright: o `webServer` põe-no quando é ele a arrancar o servidor; um servidor reutilizado (`reuseExistingServer`) com 15 min faz o spec saltar.
 
 **Goldens da spec 22 e do ADR-0040** (projecção, DFC, balancete de verificação, sentinela, impedimentos) vivem em
 `test/integration/financas-golden/` e correm na suite de integração (job `integration` do CI), não no `pnpm check`
@@ -264,7 +269,7 @@ do browser não conseguem ler de custom properties — alterar os dois em conjun
 - `src/server/db/tenant-extension.ts` — isolamento multi-tenant via `AsyncLocalStorage`. `TENANT_MODELS`/`SOFT_DELETE_MODELS` são **derivados do `Prisma.dmmf`** (qualquer modelo com `tenantId`/`deletedAt`) — adicionar um módulo novo **não** toca neste ficheiro. `runWithTenantContext({tenantId,userId}, fn)` estabelece o contexto.
 - `src/server/services/<modulo>/*.service.ts` — lógica de domínio pura, `import 'server-only'`, recebe `Ctx {tenantId,userId}`. Regras lançam `BusinessRuleError` (código estável). Máquinas de estado: mapa `TRANSICOES_*` + `transitar()`.
 - `src/server/safe-action.ts` (`createSafeAction`) e `src/lib/api/with-api.ts` (`withApi`) — pipelines de sessão→permissão→Zod→contexto de tenant→handler→`ActionResult<T>`/envelope.
-- `src/server/actions/<modulo>.actions.ts` — `'use server'`, uma action por mutação de UI, cada uma com `permission` (do catálogo em `prisma/seed/rbac.ts`) e `revalidate`.
+- `src/server/actions/<modulo>.actions.ts` — `'use server'`, uma action por mutação de UI, cada uma com `permission` (do catálogo em `prisma/seed/rbac.ts`) e `revalidate`. Em `revalidate.paths` só caminhos concretos, nunca `/x/[id]` — o `revalidatePath` sem `type` não casaria o padrão; o `createSafeAction` recusa-o ao construir a action (#68). Detalhe = listagem + tag.
 
 ### Fluxo de dados
 - **Leitura de página**: Server Component chama o serviço directamente dentro de `runWithTenantContext` (tenantId da sessão via `auth()`). Nunca faz fetch à própria API nem lê `src/data`.
@@ -279,15 +284,22 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - **D/finanças expõe também (ADR-0041)**: `emitirDocumentoEmTx` (núcleo da emissão, na tx do chamador; `FATURA_RECIBO` nasce `PAGA`) e `construirLancamentoVendaPOS` (D meio de pagamento / C 711 / C 44331) — chamados pelo `faturacaoService` injectado, nunca por import do módulo.
 - Fluxos ligados: venda/POS→stock+caixa+documento+contabilidade · recepção→stock+conta a pagar · factura→contabilidade · produção→consumo/entrada de stock.
 - **O que (não) lança na contabilidade, do lado das vendas**: factura e nota de crédito
-  lançam D 411 / C 711 / C 44331 (diário de vendas); a **encomenda convertida em venda** emite documento como o POS
+  lançam D 411 / C 71x / C 44331 (diário de vendas) — a receita reparte-se pela **conta de vendas da família** do
+  produto de cada linha (#333, `ContaVendasCategoria`, ecrã `/contabilidade/configuracoes/contas-vendas-familia`;
+  sem conta ou sem produto, 711) por `resolverContasVendas` (`conta-vendas.service`), o **único** resolvedor —
+  a emissão (`emitirDocumentoEmTx`, logo também POS e encomenda) e a NC chamam-no; não o dupliques. A emissão grava a
+  conta em cada `LinhaFatura.contaVendasCodigo` e a NC estorna cada produto **nessa** conta, não na do mapeamento de
+  hoje (#917, `contasVendasDaFatura`). A coluna é `NOT NULL` (#949): quem escreve `LinhaFatura` fora da emissão (seeds)
+  grava a conta que o lançamento dessa factura credita (711 nos seeds); a **encomenda convertida em venda** emite documento como o POS
   (`emitirDocumentoEmTx`, Factura-Recibo ou Factura, #563). A **nota de débito** credita a conta da sua **natureza**
   (ADR-0039 §1): `contaCreditoId` escolhida no acto ?? omissão do tenant (`ContaNaturezaNotaDebito`, ecrã
   `/contabilidade/configuracoes/naturezas-nota-debito`: 711 acerto de preço, 781 juros, 769 penalização; despesas
-  repercutidas — classe 6 — e outro não têm omissão → `CONTA_CREDITO_OBRIGATORIA`). A validação da conta é
+  repercutidas — classe 6 — e outro não têm omissão → `CONTA_CREDITO_OBRIGATORIA`). Liquida-se sempre pelo **total** (sem parcial, #886)
+  e escreve no histórico do cliente na emissão (`AJUSTE`) e na liquidação (`PAGAMENTO`), como a factura. A validação da conta é
   `validarContaParaNatureza`, partilhada com o ecrã — não a dupliques. A **venda POS** (ADR-0041) emite, na mesma tx, Factura-Recibo
   (paga, série `FATURA_RECIBO`, nasce `PAGA`) ou Factura (parte a `CREDITO`: `EMITIDA`/`PARCIALMENTE_PAGA`, a venda nasce `FATURADA`) e
   lança D meio de pagamento (111 dinheiro · 411 crédito · conta do meio em `/contabilidade/configuracoes/meios-pagamento-pos`,
-  omissão 121) / C 711 / C 44331; só o `DINHEIRO` entra na caixa. O **recebimento de facturas**
+  omissão 121) / C 71x (conta de vendas da família, omissão 711) / C 44331; só o `DINHEIRO` entra na caixa. O **recebimento de facturas**
   (`registarPagamento`, ecrã `/faturacao/[id]/pagamento`) lança D conta do meio / C 411 (origem `PAGAMENTO`,
   `documentoOrigemTipo 'Fatura'`, meio por `resolverContaMeioPagamento`; numerário também `RECEBIMENTO` na caixa) —
   logo uma factura tem **vários** lançamentos com o seu id como origem: o da emissão lê-se por `Fatura.lancamentoId`,
@@ -306,7 +318,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - **Venda POS — armadilhas (ADR-0041)**:
   - Σ pagamentos = total ao cêntimo, verificado no início de `vendaService.criar` (`PAGAMENTOS_NAO_BATEM_TOTAL`);
     o total vem de `calcularTotaisVendaPOS` (`lib/vendas-totais.ts`), o **mesmo** que o terminal usa — não recalcules
-    noutro sítio, senão o terminal manda um total que o servidor recusa.
+    noutro sítio, senão o terminal manda um total que o servidor recusa. A linha passa ao documento com o
+    desconto em **valor** por `descontoEmValor` (mesmo módulo), nunca `q·p − subtotal` arredondado à mão: em meio
+    cêntimo (1,5 × 10,01 = 15,015 → 15,02) o resíduo −0,005 arredondava a −0,01 e o núcleo recusava com
+    `TOTAIS_NAO_BATEM` (#897).
   - O **Consumidor Final** (`CLIENTE_CONSUMIDOR_FINAL`, `CF-000000`) é cliente técnico de cada tenant (bootstrap +
     migração): venda sem cliente factura contra ele; `cliente.service` recusa editá-lo/desactivá-lo
     (`CLIENTE_TECNICO_PROTEGIDO`) e o crédito recusa-o (`CLIENTE_OBRIGATORIO_CREDITO`).
@@ -315,10 +330,22 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   - `emitirDocumentoEmTx`, `emitirNotaCreditoEmTx` e `liquidarNotaCreditoEmTx` (e `devolverNotaCreditoPelosMeiosOriginaisEmTx`)
     são os **núcleos** em tx: não verificam o e-mail. O travão `exigirEmailConfirmadoParaEmitir` fica com o chamador que
     tem sessão, **antes** da tx (abertura da sessão POS, `vendaService.anular`, `devolucaoService.processar`, `trocaService.criar`, os wrappers públicos).
+  - **Integração diferida (ADR-0057)**: `ConfiguracaoFiscal.integracaoVendasPOS` (`IMEDIATA` por omissão, ecrã
+    `/contabilidade/configuracoes/integracao-pos`) fixa-se na abertura em `SessaoPOS.integracao` — mudar a configuração
+    só vale para as sessões seguintes. Numa sessão `POR_SESSAO` o documento sai igual, mas `emitirDocumentoEmTx`
+    (`lancamento: 'DIFERIDO'`) grava `PartidaVendaPOSDiferida` em vez do lançamento e `Fatura.lancamentoId` fica nulo.
+    **Fechar a sessão POS é integrá-la** (`integrarSessaoPOSEmTx`, em `sessaoPOSService.fechar`, `fecharSessoesPOSDoCaixaEmTx`
+    e nas órfãs do `abrir`): um lançamento por período (`documentoOrigemTipo 'SessaoPOS'`, data do último documento),
+    N facturas → 1 `lancamentoId`, `IntegracaoSessaoPOS` única por (sessão, período); não se estorna à mão
+    (`LANCAMENTO_DE_INTEGRACAO_POS`). Trancas `SessaoPOS → Fatura (ORDER BY id) → período`, sempre antes da
+    `SessaoCaixa`; anulação/devolução/troca nunca trancam a `SessaoPOS`. Quem precisa das partidas **do documento** lê
+    `PartidaVendaPOSDiferida` primeiro (`debitosCongeladosDaFaturaEmTx`), nunca o `lancamentoId` (é o agregado). Só a emissão
+    se adia: NC, liquidação e recebimentos lançam no acto. Factura sem lançamento **com** partidas diferidas é
+    `VENDAS_POS_POR_INTEGRAR` (fecho e apuramento, com as sessões no detalhe); sem elas continua `DOCUMENTO_SEM_LANCAMENTO`.
 
 ### Camadas transversais (envelopam, não alteram contratos)
 - **Observabilidade** (`src/server/observability/*`, `src/instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
-- **Segurança** (`src/proxy.ts`, `src/lib/security/headers.ts`, `src/lib/api/cors.ts`) — CSP com nonce por pedido (report-only por omissão; `CSP_ENFORCE=true` em prod só após smoke), HSTS/X-Frame/nosniff/Referrer/Permissions; CORS por allowlist (`ALLOWED_ORIGINS`), **nunca wildcard**; rate-limit em reset/convite/exports. `src/proxy.ts` (convenção `proxy` do Next 16, runtime Node — um só ficheiro, em `src/`, que o `next dev` e o `next build` encontram; o `config` não declara `runtime`) é o **único** dono dos headers de segurança e dos paths públicos.
+- **Segurança** (`src/proxy.ts`, `src/lib/security/headers.ts`, `src/lib/api/cors.ts`) — CSP com nonce por pedido (report-only por omissão; `CSP_ENFORCE=true` em prod desde o #739). O nonce não cabe em HTML prerendered: **nenhuma página do ERP é estática** (o layout raiz lê `headers()`; nada de `force-static`/`revalidate`/`generateStaticParams`) — o job `build` do CI falha com uma página no `prerender-manifest.json` (ADR-0053, #61), HSTS/X-Frame/nosniff/Referrer/Permissions; CORS por allowlist (`ALLOWED_ORIGINS`), **nunca wildcard**; rate-limit em reset/convite/exports. `src/proxy.ts` (convenção `proxy` do Next 16, runtime Node — um só ficheiro, em `src/`, que o `next dev` e o `next build` encontram; o `config` não declara `runtime`) é o **único** dono dos headers de segurança e dos paths públicos.
 - **Documentos/exportação** (`src/lib/documents/*`, `src/lib/reporting/*`) — PDF fiscal via `@react-pdf/renderer` (**só runtime Node**, nunca no cliente) que **reflecte** o documento emitido (append-only, nunca recalcula); export CSV/XLSX com `Decimal`→string lossless. Servidos por Route Handlers (`withApi`), nunca Server Actions.
   O layout do `@react-pdf` é **CPU síncrona** (~3,7 ms por linha de tabela): em processo, um balancete de 3000 linhas
   parava a instância 11 s. Relatórios (balancete, balanço, DRE, DFC) renderizam por `renderPdfIsolado`
@@ -328,7 +355,10 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   documento novo sob o worker só pode ter componentes-função sem hooks e, como prop-função, o `render` de numeração
   de páginas que devolve texto. O worker é lançado por `process.getBuiltinModule` (um `new Worker` importado faz o
   Turbopack tentar empacotar o projecto inteiro e o `next build` falha) e entra no standalone por
-  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se. Paginação por N
+  `outputFileTracingIncludes`; os pacotes que importa têm de ser externos. Tecto de linhas mantém-se.
+  Medido com `perf/k6/scenarios/pos-venda-com-pdf.js` (`perf/README.md`): um PDF de 3000 linhas ao lado do POS
+  não mexe no p95 (−6 %/+8 %); PDF atrás de PDF dobra-o, por contenção do anfitrião e não do event loop (um
+  processo à parte faz o mesmo) — com 1 vCPU por réplica o worker deixa de ter núcleo próprio. Paginação por N
   linhas fixas só bate com «Página x de N» se nenhuma célula partir linha (`maxLines: 1, textOverflow: 'ellipsis'`).
   A sessão (`auth()`) **não** traz nome nem email do utilizador: para «emitido por», lê o `User` pelo `ctx.userId`.
 - **Notificações** (`src/server/services/plataforma/notificacao.service.ts`, `src/server/email/*`) — padrão "persistir-depois-enviar": grava `Notificacao` (estado `PENDENTE`) dentro da tx, envia email como efeito colateral **fora** da tx; porta `EmailProvider` (smtp/noop).
@@ -361,10 +391,18 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - Definições de colunas com funções (`render`/`rowHref`) vivem sempre num módulo `'use client'` (funções não atravessam a fronteira RSC).
 - `dynamic(..., { ssr: false })` só dentro de um Client Component, nunca num Server Component.
 - `page.tsx` de listagem/detalhe é **sempre** Server Component (interactividade em componentes-folha).
+- Um provider **não muda o valor do contexto durante a hidratação** (#909). Uma mudança de contexto marca todas as
+  fronteiras `<Suspense>` ainda desidratadas por baixo (o React não sabe que consumidores lá estão), e as que ainda
+  esperam revelação passam a render no cliente. Foi o `SessionProvider`, que arrancava sem sessão e pedia
+  `/api/auth/session` ao montar: o conteúdo do `loading.tsx` ficava duas vezes no DOM (a cópia do servidor no
+  `<div hidden id="S:n">` do streaming, a do cliente no `<main>`) e o modo estrito do Playwright falhava — só no CI,
+  onde a resposta cai dentro da janela. Os providers arrancam com o valor do servidor (o root layout passa o `auth()`
+  ao `Providers`) e nunca escrevem estado de contexto ao montar; um pedido que tenha de acontecer (renovar o cookie)
+  corre num efeito que não toca no contexto.
 
 **Multi-tenancy** — `tenantId` **nunca** vem do cliente; vem do contexto. A extensão injecta em `create`/`findMany`/etc., mas **`findUnique`/`update`/`delete`/`upsert` NÃO são scoped** → os serviços filtram por `tenantId` explicitamente; cross-tenant devolve `NotFoundError` (404), nunca 403. Dentro de `prismaBase.$transaction` (client cru) inclui sempre `tenantId` nas escritas.
 
-**Dinheiro e documentos** — dinheiro sempre `Prisma.Decimal` (nunca `Float`); serializa `Decimal`→`string` ao passar SC→CC (`.toString()`, que é a convenção da casa — perde zeros à direita, não perde valor). O **retorno das Server Actions já vai serializado**: o `createSafeAction` passa tudo por `serializarDecimais` e o tipo é `ActionResult<Serializado<T>>` — sem isso, uma mutação que devolva a entidade gravada rebenta no cliente **depois** do commit, e o utilizador vê um erro sobre um registo que existe. Documentos transaccionais (facturas emitidas, lançamentos) são **append-only** — correcções por estorno/nota de crédito, nunca UPDATE de valores.
+**Dinheiro e documentos** — dinheiro sempre `Prisma.Decimal` (nunca `Float`); serializa `Decimal`→`string` ao passar SC→CC (`.toString()`, que é a convenção da casa — perde zeros à direita, não perde valor). O **retorno das Server Actions já vai serializado**: o `createSafeAction` passa tudo por `serializarDecimais` e o tipo é `ActionResult<Serializado<T>>` — sem isso, uma mutação que devolva a entidade gravada rebenta no cliente **depois** do commit, e o utilizador vê um erro sobre um registo que existe. Documentos transaccionais (facturas emitidas, lançamentos) são **append-only** — correcções por estorno/nota de crédito, nunca UPDATE de valores. Desde o #571 (ADR-0054) é a base que o impõe: um trigger recusa (`DOCUMENTO_FISCAL_IMUTAVEL`) o UPDATE de número, série, data, NUIT e valores de `Fatura`, `NotaCredito`, `NotaDebito` e das suas linhas — um teste ou seed que simule um documento antigo mexendo nesses campos tem de desligar o trigger na sua tx. FT, FR, NC e ND gravam `hashValidacao` encadeado por série; o cron `verificar-integridade-fiscal` recalcula a cadeia.
 
 **Datas na UI** — formata **sempre** por `src/lib/format-date.ts` (fuso fixo `Africa/Maputo`), nunca `toLocaleString`/`toLocaleDateString` directos. O servidor corre em UTC e o browser no fuso do utilizador: horas diferentes dos dois lados ⇒ falha de hidratação ⇒ o React descarta a árvore e leva com ela os handlers — tipicamente o clique nas linhas da tabela deixa de navegar, **sem erro visível**. Mesmo princípio de `formatMZN` em `format-currency.ts`.
 
@@ -416,12 +454,21 @@ renderizar noutro ramo (conta já cancelada, já liquidada), o formulário é de
 `state` de `useActionState` nunca corre: sem toast, sem redirecção. Padrão da casa (`EstornarForm`,
 `RegistarPagamentoForm`): `useTransition`, chamar a action, `router.push` de imediato.
 
+**`UnsavedChangesGuard` desarma-se sozinho na submissão (#977)** — o guarda é um `beforeunload`; o `router.push` passa
+a carregamento completo (MPA) sempre que o pedido RSC falha, e aí o browser perguntaria «sair da página?» por um registo
+**já gravado** — o Playwright dispensa o diálogo, a navegação é cancelada e o formulário fica parado até o `waitForURL`
+estourar (#973: era a instabilidade do `e2e/21-nc-proforma-cotacao`). O guarda lê o react-hook-form — do contexto
+quando está **dentro** de `<Form>`, ou de `control={form.control}` quando está fora — e desarma durante e depois de uma
+submissão válida, até o utilizador voltar a editar. Basta `isDirty`; fora de `<Form>` passa o `control`. Sem RHF,
+desarma à mão (`isDirty && !aGravar`). O `unsaved-changes-guard-977.test.ts` recusa um chamador sem nenhum dos três.
+Prova: `e2e/75-emissao-navegacao-completa-973.spec.ts`, que faz o RSC falhar de propósito.
+
 **Server Action que redirecciona, chamada pelo `handleSubmit`** — o `handleSubmit` do
 react-hook-form corre a validação do cliente e chama o callback **fora de uma transição**. Um
 `redirect()` dentro de uma action invocada assim **não é aplicado**: o servidor devolve
 `x-action-redirect`, o router até vai buscar o destino, e nunca fixa a navegação — a escrita
 acontece e o utilizador fica no formulário a achar que falhou. Envolve sempre em
-`startTransition(() => submeter(dados))`. O React avisa na consola do browser
+`startTransition(() => submeter(dados))` — para o dispatch do `useActionState` o `gate-transicao` (#895) recusa a forma errada. O React avisa na consola do browser
 («…called outside of a transition») e mais em lado nenhum: `pnpm check` e os E2E que não leem a
 consola passam na mesma. Aconteceu em `/registo` e passou despercebido a uma spec inteira.
 
@@ -495,7 +542,8 @@ num estado usa `FOR SHARE`).
 
 **Ordem global de trancas (#835)** — uma só, para todas as transacções; salta-se o que não se usa, nunca se volta atrás:
 
-1. o documento de origem: `Devolucao`, `Encomenda`, `PedidoCompra`, `OrdemProducao`, `ContagemStock`, `FolhaPagamento`, `ContaPagar`;
+1. o documento de origem: `Devolucao`, `Encomenda`, `PedidoCompra`, `OrdemProducao`, `ContagemStock`, `FolhaPagamento`, `ContaPagar`
+   (quem escreve uma linha filha tranca primeiro o documento: o ajuste de um `Payroll` tranca a sua folha, #590);
 2. `Venda → Comissao → Fatura`/notas (`trancarComissoesDaVendaEmTx`, `trancarOrigemDaDevolucaoEmTx`);
 3. a advisory `modulos` partilhada (ADR-0051), se a tx vai reservar stock;
 4. `SaldoStock`, todos de uma vez por `trancarSaldosStock` (ordena por produto, variante, localização; aceita ids de reservas);
@@ -615,7 +663,10 @@ Quem recebe `criado: false` **recusa** com `EMAIL_JA_REGISTADO` antes de escreve
 `definirPalavraPasse`, e-mail de acções ou `User` a apontar para esse `sub`. «Não há `User` local com o e-mail» **não**
 é prova de posse — foi assim que o registo público escrevia a palavra-passe de um anónimo na conta do administrador.
 O `provisionarTenant` recebe o `keycloakSub` de quem o chama, e a compensação que apaga uma identidade criada a
-meio verifica antes que nenhum `User` a referencia. Consequência aceite: uma órfã bloqueia o e-mail (#581).
+meio verifica antes que nenhum `User` a referencia. Excepção única (#581): o registo público grava em
+`ChaveIdempotencia.keycloakSubCriado` o `sub` que criou, logo a seguir ao 201; a retoma da mesma chave com o mesmo corpo
+(fingerprint com a palavra-passe) reclama a órfã se o Keycloak devolver esse `sub` — e não re-verifica o captcha, que
+é de uso único. Fora disso a órfã bloqueia o e-mail: `docs/runbooks/identidade-orfa-registo.md`.
 
 **Notificações fora do `notificacao.service.criar()`** — quem escreve notificações dentro de uma
 `$transaction` não pode fazer I/O externo lá dentro: persiste com `createManyAndReturn`, guarda os
@@ -657,7 +708,7 @@ montava um tenant fictício em toda a app — **não há `useAuth()`**: a sessã
 devolver uma página, confirma que ela chega ao servidor antes de corrigir um sintoma nela. Os tipos de contabilidade
 reais estão nos `*.interface.ts` dos serviços.
 
-**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — dezasseis, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/`, `prisma/` **e** os testes — em `test/` qualquer escrita, em `src/**/__tests__` só pelos clientes reais; os testes semeiam por `test/integration/helpers/lancamento-real.ts` e a excepção leva `// gate-periodo: excepção — <motivo>`, #762), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717), ou uma migração (a partir de 2026-12-09) com DDL sem `SET lock_timeout = '5s';` no topo (`gate-lock-timeout`, #734), ou um `take: 1000` (ou mais) numa `page.tsx` — KPIs fazem-se no serviço com `count`/`aggregate`/`groupBy` sobre o `where` da listagem (`gate-take-1000`, #705), ou um serviço que importe de outro domínio algo que não seja o `index.ts`, um `*.interface.ts` ou um dos quatro pontos de entrada da lista branca — `stock`, `caixa`, `faturacao`, `contabilidade.service` (`gate-dominios`, ADR-0024 §1; `import type` conta; as violações antigas estão em `EXCECOES` com o motivo, e uma excepção que deixou de existir também falha), ou um modelo com dinheiro (`Decimal` de escala 2) fora de `AUDIT_MODELS` sem excepção com motivo em `EXCECOES` (`gate-auditoria`, ADR-0015 §2, #708), ou uma relação `@relation(fields: [fk])` sem `@@index`/`@@unique` que comece pela FK nem excepção com motivo em `EXCECOES`, ou uma excepção morta (`gate-indices-fk`, #711 — o `include` do Prisma filtra só pela FK, e o índice `(tenantId, fk)` não serve), ou uma `@relation` (ou campo inverso) entre ficheiros de schema de domínios diferentes, fora da fundação `tenant`/`auth` e das excepções em `EXCECOES`, ou uma excepção morta (`gate-relation-dominios`, #745), ou um ficheiro de `src/app/(dashboard)` ou `src/components` que importe `@/server/db/client` (`import type` conta; tipos vêm de `@prisma/client`) ou uma action que abra `.$transaction(` — a leitura vai para um `listar*`/`obter*`/`kpis*` do serviço e a tx abre-se numa função do serviço (`gate-camadas`, #746; testes ficam de fora, excepções em `EXCECOES` com motivo), ou se o número de `as unknown as` + `as never` em `src` fora de testes for diferente do `TECTO` escrito no gate (`gate-casts`, #748: acima, deriva o tipo — `Prisma.XGetPayload<{ include: typeof INCLUDE_X }>`, enums do `@prisma/client`; abaixo, baixa o `TECTO` no mesmo PR; o `tx` do `prisma` e o do `prismaBase` têm o mesmo tipo, `TxClient`, e não precisam de cast), ou uma migração posterior a `20261210130000` com DDL que parte a versão ainda a servir durante o deploy — `DROP COLUMN`, `RENAME COLUMN`, `RENAME TO` de tabela, `SET NOT NULL`, `ALTER COLUMN … TYPE`, `ADD COLUMN … NOT NULL` sem `DEFAULT`, `DROP TABLE`, `ALTER TYPE … RENAME VALUE/TO` — sem `-- contract: #<PR do expand>` (`gate-migracoes`, #759; expand/contract e reversão no `docs/runbooks/deploy-railway.md`). Manter a zero.
+**Gates de CI** (`pnpm gates`, `apps/erp/scripts/gate-*.mjs`) — dezassete, e falham o merge se houver: `Dialog` fora de `AlertDialog`, `'use client'` em `page.tsx` de listagem/detalhe, imports de `@/data/` em `src/app`, Server Actions que não declarem o que fazem em Leitura, ou escrita directa em `Lancamento`/`PartidaLancamento` fora do `contabilidade.service.ts` (`gate-periodo`, que varre `src/`, `prisma/` **e** os testes — em `test/` qualquer escrita, em `src/**/__tests__` só pelos clientes reais; os testes semeiam por `test/integration/helpers/lancamento-real.ts` e a excepção leva `// gate-periodo: excepção — <motivo>`, #762), ou furos aos módulos (`gate-modulos`: permissão/rota/cron sem módulo, leitura directa das permissões da sessão, action sem `permission` nem `modulo`, pré-condição sem acção de encerramento), ou uma `page.tsx` do dashboard fora de `PERMISSAO_POR_ROTA` sem excepção declarada (`gate-rotas`, #717), ou uma migração (a partir de 2026-12-09) com DDL sem `SET lock_timeout = '5s';` no topo (`gate-lock-timeout`, #734), ou um `take: 1000` (ou mais) numa `page.tsx` — KPIs fazem-se no serviço com `count`/`aggregate`/`groupBy` sobre o `where` da listagem (`gate-take-1000`, #705), ou um serviço que importe de outro domínio algo que não seja o `index.ts`, um `*.interface.ts` ou um dos quatro pontos de entrada da lista branca — `stock`, `caixa`, `faturacao`, `contabilidade.service` (`gate-dominios`, ADR-0024 §1; `import type` conta; as violações antigas estão em `EXCECOES` com o motivo, e uma excepção que deixou de existir também falha), ou um modelo com dinheiro (`Decimal` de escala 2) fora de `AUDIT_MODELS` sem excepção com motivo em `EXCECOES` (`gate-auditoria`, ADR-0015 §2, #708), ou uma relação `@relation(fields: [fk])` sem `@@index`/`@@unique` que comece pela FK nem excepção com motivo em `EXCECOES`, ou uma excepção morta (`gate-indices-fk`, #711 — o `include` do Prisma filtra só pela FK, e o índice `(tenantId, fk)` não serve), ou uma `@relation` (ou campo inverso) entre ficheiros de schema de domínios diferentes, fora da fundação `tenant`/`auth` e das excepções em `EXCECOES`, ou uma excepção morta (`gate-relation-dominios`, #745), ou um ficheiro de `src/app/(dashboard)` ou `src/components` que importe `@/server/db/client` (`import type` conta; tipos vêm de `@prisma/client`) ou uma action que abra `.$transaction(` — a leitura vai para um `listar*`/`obter*`/`kpis*` do serviço e a tx abre-se numa função do serviço (`gate-camadas`, #746; testes ficam de fora, excepções em `EXCECOES` com motivo), ou se o número de `as unknown as` + `as never` em `src` fora de testes for diferente do `TECTO` escrito no gate (`gate-casts`, #748: acima, deriva o tipo — `Prisma.XGetPayload<{ include: typeof INCLUDE_X }>`, enums do `@prisma/client`; abaixo, baixa o `TECTO` no mesmo PR; o `tx` do `prisma` e o do `prismaBase` têm o mesmo tipo, `TxClient`, e não precisam de cast), ou uma migração posterior a `20261210130000` com DDL que parte a versão ainda a servir durante o deploy — `DROP COLUMN`, `RENAME COLUMN`, `RENAME TO` de tabela, `SET NOT NULL`, `ALTER COLUMN … TYPE`, `ADD COLUMN … NOT NULL` sem `DEFAULT`, `DROP TABLE`, `ALTER TYPE … RENAME VALUE/TO` — sem `-- contract: #<PR do expand>` (`gate-migracoes`, #759; expand/contract e reversão no `docs/runbooks/deploy-railway.md`), ou um dispatch do `useActionState` (2.º elemento desestruturado, qualquer nome; também `useFormState`) chamado fora da função passada a `startTransition`/`React.startTransition`/2.º elemento do `useTransition()`, ou entregue a quem o chama fora de uma — `handleSubmit(dispatch)`, `onClick={dispatch}`; `action={dispatch}` passa, é o React que transita (`gate-transicao`, #895; ver «Server Action que redirecciona, chamada pelo `handleSubmit`»). Manter a zero.
 
 **Tecto de avisos de lint (ADR-0024 §4)** — o `lint` do ERP corre `eslint . --max-warnings <N>` (`apps/erp/package.json`; o `pnpm check` e o CI usam esse script): o tecto **só desce** — quem corrige avisos baixa o N no mesmo PR, e subi-lo nunca é a correcção.
 
@@ -683,7 +734,7 @@ Disciplinas transversais, adaptadas dos padrões de [mattpocock/skills](https://
 
 ## Referência
 
-Especificações e histórico do programa: `.kiro/specs/` — backend Waves 0–3 e UI Waves 0–2 em `{01,02,03}-*`; funcionalidades em falta em `04-09` (reconciliações, payroll, recrutamento, benefícios); funcionalidades + produção em `10-17` (encomendas/devoluções, projetos, relatórios/PDF, notificações, observabilidade, CI/CD, infra, segurança). Decisões de arquitectura: `docs/decisions/` — índice canónico e próximo número livre em `docs/decisions/README.md` (**três ADRs da Wave 5 colidem no nº 0005**; por decisão do ADR-0023 **não são renumerados** e citam-se como `ADR-0005-a/-b/-c`). Wave 8 (prontidão para produção): ADR-0010 a 0025, com plano de execução em `docs/handoff/execucao-paralela-w8.md`. Ciclo contabilístico e fiscal: ADR-0033 (exercício/períodos), 0034 (apuramento do IVA) e 0035 (encerramento) — **os três estão `Proposto`**, o 0034 à espera de confirmação legal (issue #64); marcá-los `Aceite` é um acto humano. Contratos de domínio, mapa entidades↔conflitos e handoffs por spec: `docs/handoff/`. Estado operacional (fonte de verdade do que está feito e da dívida): `docs/status.md`.
+Especificações e histórico do programa: `.kiro/specs/` — backend Waves 0–3 e UI Waves 0–2 em `{01,02,03}-*`; funcionalidades em falta em `04-09` (reconciliações, payroll, recrutamento, benefícios); funcionalidades + produção em `10-17` (encomendas/devoluções, projetos, relatórios/PDF, notificações, observabilidade, CI/CD, infra, segurança). Decisões de arquitectura: `docs/decisions/` — índice canónico e próximo número livre em `docs/decisions/README.md` (**três ADRs da Wave 5 colidem no nº 0005**; por decisão do ADR-0023 **não são renumerados** e citam-se como `ADR-0005-a/-b/-c`). Wave 8 (prontidão para produção): ADR-0010 a 0025, com plano de execução em `docs/handoff/execucao-paralela-w8.md`. Ciclo contabilístico e fiscal: ADR-0033 (exercício/períodos), 0034 (apuramento do IVA) e 0035 (encerramento) — o 0034 foi aceite em 2026-12-19 com a parte legal ainda por conferir (issue #64); o 0033 e o 0035 continuam `Proposto` (marcá-los `Aceite` é um acto humano). Contratos de domínio, mapa entidades↔conflitos e handoffs por spec: `docs/handoff/`. Estado operacional (fonte de verdade do que está feito e da dívida): `docs/status.md`.
 
 ## Agent skills
 

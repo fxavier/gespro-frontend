@@ -1,4 +1,5 @@
 import 'server-only'; // A5: serviços são server-only
+import type { SessaoPOSPorIntegrar } from './integracao-pos-pendentes';
 import { BusinessRuleError } from '@/lib/errors';
 import type {
   AplicacaoResultado as AplicacaoResultadoModelo,
@@ -390,7 +391,12 @@ export type ResultadoEncerramentoExercicio =
 
 export type ResultadoFechoPeriodo =
   | { ok: true; periodo: PeriodoContabil }
-  | { ok: false; impedimentos: string[] };
+  | {
+      ok: false;
+      impedimentos: string[];
+      /** Com `VENDAS_POS_POR_INTEGRAR` (ADR-0057 §4): as sessões POS que é preciso fechar. */
+      sessoesPOSPorIntegrar?: SessaoPOSPorIntegrar[];
+    };
 
 /** Campos do calendário contabilístico lidos ou gravados pelo serviço. */
 export interface CalendarioContabilisticoRow {

@@ -74,6 +74,24 @@ desfecho é uma conversa de vendas, não corrupção de dados, e serializar na l
 (`FOR UPDATE`, como em `proximoNumeroSerie`) travaria toda a criação de utilizadores do Tenant para
 evitar um caso raro.
 
+#### 3-bis. Adenda (2026-12-18, #560): a corrida deixa de ser aceite
+
+A aceitação acima partia de que fechar a corrida obrigava a serializar na linha da `Assinatura`. Não
+obriga, e a corrida não era «um acima»: N pedidos simultâneos liam a mesma contagem e criavam **todos**
+(5 armazéns num plano de 1), o que esvazia o modelo comercial deste ADR. A partir da #560:
+
+- A contagem que decide corre **na mesma transacção** que cria ou reactiva, depois de
+  `pg_advisory_xact_lock(hashtext('limite-plano:<recurso>:<tenantId>'))` — `exigirLugarNoPlanoEmTx`
+  (`src/server/billing/limites-plano.ts`). A tranca é por tenant **e** por recurso: serializa só quem
+  disputa um lugar do mesmo Limite; o resto da criação de utilizadores e localizações não espera.
+  Sem Limite (sem Assinatura, `-1`) não se tranca nada.
+- Nos utilizadores, a verificação sem tranca continua **antes** do Keycloak (recusa barata, nada
+  escrito); a que vale repete-se dentro da `$transaction` que escreve o `User`, depois do Keycloak. Se
+  recusar, o lado Keycloak é compensado: a identidade criada pelo convite é apagada; a identidade
+  reactivada volta a ser desligada.
+- Oráculo: `test/integration/limites-plano-corrida-560.test.ts` (5 pedidos concorrentes com 1 lugar
+  livre → exactamente 1 passa, para armazéns e utilizadores, criar e reactivar).
+
 ### 4. Estar acima do Limite é um estado tolerado, nunca uma acção nossa
 
 O Tenant pode descer de plano com mais utilizadores do que o plano de destino permite, e um Limite do
@@ -108,6 +126,13 @@ Ao fim dos 30 dias de `LEITURA` fecha-se o acesso e **os dados ficam**. Apagar �
 cliente, explícito, e segue o procedimento do ADR-0017. Um `cron` que apaga registos fiscais de outra
 empresa é um incidente à espera de acontecer; o custo de guardar os dados de um tenant morto é
 irrisório ao pé disso.
+
+> **Adenda (#709, 2026-12-18).** «Os dados ficam» só vale se o Cliente lhes puder chegar. Em
+> `FECHADA` entra quem tem `assinatura:gerir` (#99), e é aí que vive a **exportação integral**
+> (`GET /api/conta/exportacao-integral`: um CSV por modelo com `tenantId`, num ZIP). Os Termos
+> (§3), que prometiam «pelo menos 60 dias», passaram a dizer os 30 dias de `LEITURA` deste
+> parágrafo e que a exportação continua depois de o acesso fechar — um teste prende o número
+> dos Termos a `LEITURA_DIAS`.
 
 **Alternativas consideradas:**
 
@@ -147,3 +172,14 @@ silenciosamente um tenant que foi suspenso por abuso.
   principal, não proíbe um adicional acima do Limite se algum dia os números o exigirem.
 - **Glossário**: `CONTEXT.md` ganhou os termos Plano, Assinatura, Limite do plano, Trial, Leitura e
   Excedido nesta mesma sessão.
+
+## Adenda — 2026-12-18 (#726): como se executa o «apagar a pedido» do §7
+
+O procedimento do §7 é o runbook [eliminacao-tenant](../runbooks/eliminacao-tenant.md), executado pela operação
+GestPro com `apps/erp/scripts/eliminar-tenant.ts` (serviço `eliminacao-tenant.service.ts`). Não há action nem
+ecrã: é irreversível e raro, e exige pedido escrito e uma segunda pessoa a autorizar, o que fica melhor fora da
+superfície da aplicação. O serviço recusa uma subscrição viva (`ASSINATURA_VIVA`) e um acesso aberto
+(`TENANT_COM_ACESSO_ABERTO`), apaga o tenant inteiro numa transacção (`apagarTenantEmTx`, o do expurgo #42),
+deixa uma linha em `AuditoriaPlataforma` com a referência do pedido e só depois elimina as identidades do Keycloak.
+Os ficheiros sob `tenant/<id>/` e as cópias de segurança são passos manuais do runbook. A Política de Privacidade
+(§7–§8) descreve este comportamento.

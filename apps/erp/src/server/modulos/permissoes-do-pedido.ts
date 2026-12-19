@@ -9,6 +9,7 @@
 import 'server-only';
 import { contextoModulos } from '@/server/modulos/estado';
 import { permissoesEfectivas } from '@/server/modulos/permissoes-efectivas';
+import { carregarAuth } from '@/lib/auth-tardio';
 
 type SessionLike = {
   user: {
@@ -40,7 +41,7 @@ export function permissoesDaSessao(session: SessionLike): string[] {
 export async function permissoesDoPedido(): Promise<Set<string>> {
   // Import tardio: quem importa este módulo só para permissoesDaSessao não
   // arrasta o next-auth — igual ao padrão de withApi (mesma razão: runtime Node puro).
-  const { auth } = await import('@/lib/auth');
+  const { auth } = await carregarAuth();
   const session = await auth();
   if (!session?.user) return new Set();
 

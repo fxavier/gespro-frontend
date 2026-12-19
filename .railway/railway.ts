@@ -21,23 +21,38 @@
  * onde o plano corre.
  */
 import { defineRailway, github, postgres, preserve, service } from "railway/iac";
-import { agendador, REGIAO, REPOSITORIO, servicosDeApoio } from "../infra/railway/servicos";
+import { agendador, copiaLogica, REGIAO, REPOSITORIO, servicosDeApoio } from "../infra/railway/servicos";
 
-/** [HUMANO] Domínios definitivos — têm de coincidir com o DNS (runbook, passo 7). */
-const DOMINIO_APP = "app.gespro.mz";
-const DOMINIO_AUTH = "auth.gespro.mz";
-const URL_ERP = `https://${DOMINIO_APP}`;
+/**
+ * Dois ambientes do mesmo projecto, com a mesma topologia (ADR-0022 §1, #760):
+ * `staging` constrói do `main` a cada merge verde; `production` constrói do
+ * ramo `producao`, que só avança pela workflow `promover-producao.yml` — e só
+ * para o commit que o staging já serve e tem pronto. Domínios: [HUMANO], têm de
+ * coincidir com o DNS (runbook, passo 7).
+ */
+const AMBIENTES = {
+  production: { ramo: "producao", app: "app.gespro.mz", auth: "auth.gespro.mz" },
+  staging: { ramo: "main", app: "app.staging.gespro.mz", auth: "auth.staging.gespro.mz" },
+} as const;
 /** [HUMANO] Domínio do site de marketing (ALLOWED_ORIGINS, SITE_URL). */
 const URL_SITE = "https://gespro.mz";
-const RAMO = "main";
 /** O Dockerfile da raiz fixa PORT=3000. A sonda do Railway usa o PORT. */
 const PORTA_ERP = 3000;
 
 export default defineRailway((ctx, project) => {
+  // `ctx.environment` é o nome do ambiente ligado (`ctx.isEnvironment` compara com
+  // ele). Sem nome — só fora da CLI, ex.: o teste da CSP —, vale produção, como antes
+  // do #760. Um ambiente desconhecido (ex.: de PR) não herda os domínios de outro.
+  const nome = ctx.environment ?? "production";
+  if (!(nome in AMBIENTES)) throw new Error(`Ambiente Railway sem configuração: ${nome}`);
+  const { ramo: RAMO, app: DOMINIO_APP, auth: DOMINIO_AUTH } = AMBIENTES[nome as keyof typeof AMBIENTES];
+  const URL_ERP = `https://${DOMINIO_APP}`;
   const apoio = servicosDeApoio({ ctx, dominioAuth: DOMINIO_AUTH, urlErp: URL_ERP, ramo: RAMO });
 
   // Base do ERP. O PITR liga-se à mão no separador Backups, porque o IaC não o
   // declara. É a rede de segurança das migrações (#574) — runbook §PITR.
+  // NUNCA sai deste ficheiro: o que o IaC omite é APAGADO no apply (o teste
+  // iac-bases-716 e o --confirm-destructive do Railway travam-no).
   const erpDb = postgres("erp-db", { region: REGIAO });
 
   const erp = service("erp", {
@@ -127,6 +142,9 @@ export default defineRailway((ctx, project) => {
       // Bucket, região e credenciais IAM são outputs desse stack.
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),
+      // Documentos pessoais, sem Object Lock (ADR-0056, #834); o arranque em
+      // produção recusa-se sem ela (#735).
+      S3_PESSOAL_BUCKET: preserve(),
       S3_REGION: preserve(),
       AWS_ACCESS_KEY_ID: preserve(),
       AWS_SECRET_ACCESS_KEY: preserve(),
@@ -139,6 +157,13 @@ export default defineRailway((ctx, project) => {
   });
 
   return project("gespro", {
-    resources: [erpDb, erp, ...apoio.recursos, ...agendador({ ctx, erp, portaErp: String(PORTA_ERP), ramo: RAMO })],
+    resources: [
+      erpDb,
+      erp,
+      ...apoio.recursos,
+      ...agendador({ ctx, erp, portaErp: String(PORTA_ERP), ramo: RAMO }),
+      // #716: cópia diária das duas bases para fora do Railway.
+      copiaLogica({ erpDb, keycloakDb: apoio.keycloakDb, ramo: RAMO }),
+    ],
   });
 });

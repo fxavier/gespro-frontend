@@ -141,7 +141,7 @@ export function NovaFaturaForm({ clientesIniciais, hoje, vencimento }: Props) {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty && !isPending} />
       <FormPage
         actions={
           <>

@@ -74,4 +74,5 @@ base do Keycloak existir no IaC (#572). Procedimento em
 [`restauro-bd.md` §Ensaio contra produção](./restauro-bd.md). Registar nesta
 secção, por passo: restauro PITR do ERP, restauro PITR do Keycloak (mesmo
 instante), app apontada e verificações do ADR-0020 §3, reposição de um objecto
-do S3 e leitura da réplica — e o total contra o RTO.
+do S3 e leitura da réplica, restauro da cópia lógica das duas bases (#716) — e o
+total contra o RTO.

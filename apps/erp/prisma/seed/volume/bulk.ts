@@ -17,6 +17,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { TenantBase } from './base';
 import type { Volumes } from './config';
 import { sqlCuid } from './id';
+import { CONTA_VENDAS_OMISSAO } from '../../../src/server/services/financas/conta-vendas.service';
 
 /** Valor monetário pseudo-aleatório determinístico (estável entre execuções). */
 function valDet(slug: string, ns: string, exprN: string): string {
@@ -252,12 +253,16 @@ export async function seedTenantBulk(
     FROM (SELECT n, ${valDet(slug, 'fs', 'n')} AS s, ${SPREAD} AS d FROM generate_series(1, ${F}) AS n) AS g
     ON CONFLICT ("id") DO NOTHING`);
 
+  // #949 — `contaVendasCodigo`: estas facturas não têm lançamento de emissão (as partidas do
+  // volume são sintéticas) e nenhum seed configura conta de vendas por família, logo a conta é a
+  // omissão, 711 — a que o `resolverContasVendas` daria na emissão.
   await run(prisma, 'linhas de factura', `
     INSERT INTO "LinhaFatura" ("id","tenantId","faturaId","produtoId","descricao","quantidade",
-      "precoUnitario","desconto","taxaIva","subtotal","ivaItem","total","ordemLinha","createdAt")
+      "precoUnitario","desconto","taxaIva","subtotal","ivaItem","total","contaVendasCodigo","ordemLinha","createdAt")
     SELECT ${id('linhafat', 'n::text')}, '${t}', ${id('fatura', `(((n - 1) / ${v.linhasPorFatura}) + 1)::text`)},
       ${id('produto', `(((n * 11) % ${P}) + 1)::text`)}, 'Linha perf ' || n,
-      (n % 4) + 1, p, 0, 0.16, s, round(s * 0.16, 2), round(s * 1.16, 2), (n - 1) % ${v.linhasPorFatura}, now()
+      (n % 4) + 1, p, 0, 0.16, s, round(s * 0.16, 2), round(s * 1.16, 2), '${CONTA_VENDAS_OMISSAO}',
+      (n - 1) % ${v.linhasPorFatura}, now()
     FROM (
       SELECT n, p, round(p * ((n % 4) + 1), 2) AS s
       FROM (SELECT n, ${valDet(slug, 'lf', 'n')} AS p FROM generate_series(1, ${F * v.linhasPorFatura}) AS n) AS g0

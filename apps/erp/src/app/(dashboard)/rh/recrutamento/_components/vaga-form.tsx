@@ -52,7 +52,7 @@ export function VagaForm() {
 
   return (
     <div className="space-y-8">
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={form.control} />
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
         <FormSection title="Informações Básicas" description="Título, descrição e localização da vaga">
           <div className="grid gap-4">

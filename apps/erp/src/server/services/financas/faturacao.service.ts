@@ -1,9 +1,11 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { ordenarLinhasParaEmissao, selarDocumentoEmTx } from './integridade-fiscal.service';
 import { Prisma, type MetodoPagamentoTipo, type TipoSerieDocumento as TipoSeriePrisma } from '@prisma/client';
 import { prisma, prismaBase } from '@/server/db/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { paginate } from '@/server/db/paginate';
+import { carregarAuth } from '@/lib/auth-tardio';
 import {
   FORMATO_NUMERO_SERIE,
   ROTULO_TIPO_SERIE,
@@ -23,7 +25,14 @@ import {
 import { resolverContaMeioPagamento, resolverContasPagamentoPOS } from './meio-pagamento.service';
 import { SERIES_INICIAIS } from '@/server/provisioning/tenant-bootstrap';
 import { resolverContaNaturezaNotaDebito, validarContaParaNatureza } from './natureza-nota-debito.service';
+import {
+  CONTA_VENDAS_OMISSAO,
+  agruparReceitasPorConta,
+  contasVendasDaFatura,
+  resolverContasVendas,
+} from './conta-vendas.service';
 import { registarMovimentoCaixa } from './caixa.service';
+import { congelarPartidasVendaPOSEmTx, debitosCongeladosDaFaturaEmTx } from './integracao-pos';
 import { ganchosFaturacao } from './ganchos.interface';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import type { RegistarLancamentoContabilisticoInput } from './contabilidade.interface';
@@ -198,11 +207,36 @@ function calcularTotaisLinhas(linhas: EmitirFaturaInput['linhas']) {
 export const PGC_FATURACAO = {
   /** 4.1.1 — Clientes c/c (natureza devedora) */
   CLIENTES_CC: '411',
-  /** 7.1.1 — Vendas - Mercadorias (natureza credora em contas de rendimento) */
-  RECEITA_VENDAS: '711',
+  /** 7.1.1 — Vendas - Mercadorias (natureza credora em contas de rendimento). Omissão de
+   *  `resolverContasVendas` quando a família do produto não tem conta de vendas (#333). */
+  RECEITA_VENDAS: CONTA_VENDAS_OMISSAO,
   /** 4.4.3.3.1 — IVA liquidado - Operações gerais */
   IVA_LIQUIDADO: '44331',
 } as const;
+
+/** Receita repartida por conta de vendas (#333) — a saída de `agruparReceitasPorConta`. */
+export type ReceitasPorConta = ReadonlyArray<{ contaCodigo: string; valor: Prisma.Decimal }>;
+
+/**
+ * Partidas da receita de um documento: uma por conta de `receitas` (valores a zero de fora);
+ * sem `receitas`, uma só em 711 pelo subtotal (o comportamento anterior ao #333).
+ * Invariante: Σ partidas = subtotal — senão o lançamento não fecha.
+ */
+function partidasReceita(
+  doc: { subtotal: Prisma.Decimal; receitas?: ReceitasPorConta },
+  tipo: 'DEBITO' | 'CREDITO',
+  historico: string,
+): RegistarLancamentoContabilisticoInput['partidas'] {
+  const naoNulas = (doc.receitas ?? []).filter((r) => !r.valor.isZero());
+  if (!naoNulas.length) {
+    return [{ contaCodigo: PGC_FATURACAO.RECEITA_VENDAS, tipo, valor: doc.subtotal.toFixed(2), historico }];
+  }
+  const soma = naoNulas.reduce((a, r) => a.plus(r.valor), new Prisma.Decimal(0));
+  if (!soma.equals(doc.subtotal)) {
+    throw new Error(`Receita repartida (${soma.toFixed(2)}) ≠ subtotal do documento (${doc.subtotal.toFixed(2)}).`);
+  }
+  return naoNulas.map((r) => ({ contaCodigo: r.contaCodigo, tipo, valor: r.valor.toFixed(2), historico }));
+}
 
 /**
  * Constrói o input de lançamento contabilístico para uma fatura emitida.
@@ -216,6 +250,8 @@ export function construirLancamentoFatura(fatura: {
   subtotal: Prisma.Decimal;
   ivaTotal: Prisma.Decimal;
   dataEmissao: Date;
+  /** Receita por conta de vendas (#333); sem ela, tudo a 711. */
+  receitas?: ReceitasPorConta;
 }): RegistarLancamentoContabilisticoInput {
   const partidas: RegistarLancamentoContabilisticoInput['partidas'] = [
     {
@@ -224,12 +260,7 @@ export function construirLancamentoFatura(fatura: {
       valor: fatura.total.toFixed(2),
       historico: `Fatura ${fatura.numero} — clientes a receber`,
     },
-    {
-      contaCodigo: PGC_FATURACAO.RECEITA_VENDAS,
-      tipo: 'CREDITO',
-      valor: fatura.subtotal.toFixed(2),
-      historico: `Fatura ${fatura.numero} — receita de vendas`,
-    },
+    ...partidasReceita(fatura, 'CREDITO', `Fatura ${fatura.numero} — receita de vendas`),
   ];
 
   if (fatura.ivaTotal.greaterThan(0)) {
@@ -263,14 +294,11 @@ export function construirLancamentoNotaCredito(nc: {
   subtotal: Prisma.Decimal;
   ivaTotal: Prisma.Decimal;
   dataEmissao: Date;
+  /** Receita estornada por conta de vendas (#333); sem ela, tudo a 711. */
+  receitas?: ReceitasPorConta;
 }): RegistarLancamentoContabilisticoInput {
   const partidas: RegistarLancamentoContabilisticoInput['partidas'] = [
-    {
-      contaCodigo: PGC_FATURACAO.RECEITA_VENDAS,
-      tipo: 'DEBITO',
-      valor: nc.subtotal.toFixed(2),
-      historico: `NC ${nc.numero} — estorno receita`,
-    },
+    ...partidasReceita(nc, 'DEBITO', `NC ${nc.numero} — estorno receita`),
     {
       contaCodigo: PGC_FATURACAO.CLIENTES_CC,
       tipo: 'CREDITO',
@@ -314,7 +342,8 @@ export const CONTA_MEIO_PAGAMENTO_POS: Record<MetodoPagamentoTipo, string> = {
 /**
  * Lançamento do documento da venda POS (ADR-0041 §3, §4). Pure function.
  * Uma partida a débito por linha de pagamento, na conta do meio (`contas` sobrepõe-se
- * à omissão meio a meio); C 711 = subtotal; C 44331 = IVA (se > 0).
+ * à omissão meio a meio); C 71x = subtotal, por conta de vendas da família (#333, omissão 711);
+ * C 44331 = IVA (se > 0).
  * Invariante: Σ débitos = Σ créditos = total — senão PAGAMENTOS_NAO_BATEM_TOTAL.
  */
 export function construirLancamentoVendaPOS(
@@ -325,6 +354,8 @@ export function construirLancamentoVendaPOS(
     subtotal: Prisma.Decimal;
     ivaTotal: Prisma.Decimal;
     dataEmissao: Date;
+    /** Receita por conta de vendas (#333); sem ela, tudo a 711. */
+    receitas?: ReceitasPorConta;
   },
   pagamentos: ReadonlyArray<{ tipo: MetodoPagamentoTipo; valor: Prisma.Decimal }>,
   contas: Partial<Record<MetodoPagamentoTipo, string>> = {},
@@ -343,12 +374,7 @@ export function construirLancamentoVendaPOS(
     valor: p.valor.toFixed(2),
     historico: `${doc.numero} — recebimento (${p.tipo})`,
   }));
-  partidas.push({
-    contaCodigo: PGC_FATURACAO.RECEITA_VENDAS,
-    tipo: 'CREDITO',
-    valor: doc.subtotal.toFixed(2),
-    historico: `${doc.numero} — receita de vendas`,
-  });
+  partidas.push(...partidasReceita(doc, 'CREDITO', `${doc.numero} — receita de vendas`));
   if (doc.ivaTotal.greaterThan(0)) {
     partidas.push({
       contaCodigo: PGC_FATURACAO.IVA_LIQUIDADO,
@@ -484,7 +510,53 @@ export async function numerarDocumento(
   }
 
   const { id, numero, prefixo, ano, formatoNumero } = rows[0];
+  await exigirOrdemCronologicaNaSerie(tx, tipo, ctx, id, data);
   return { numero: formatarNumero(formatoNumero, { prefixo, ano, numero }), serieDocumentoId: id };
+}
+
+/** Séries de documento fiscal e a tabela onde vivem os seus documentos (#731). */
+const TABELA_DA_SERIE_FISCAL: Partial<Record<TipoSerieDocumento, 'Fatura' | 'NotaCredito' | 'NotaDebito'>> = {
+  FATURA: 'Fatura',
+  FATURA_RECIBO: 'Fatura',
+  NOTA_CREDITO: 'NotaCredito',
+  NOTA_DEBITO: 'NotaDebito',
+};
+
+const chaveDia = (d: Date) => {
+  const { ano, mes, dia } = diaCivilEmMaputo(d);
+  return ano * 10_000 + mes * 100 + dia;
+};
+
+/**
+ * #731 — dentro de uma série fiscal, o documento n+1 não pode ter data (dia civil de Maputo)
+ * anterior à do último documento da série: o hash encadeado (#336) segue a ordem dos números,
+ * e a das datas tem de lhe corresponder. Chamada com a série já trancada pela numeração
+ * (FOR UPDATE até ao commit), logo o «último» é estável; a recusa reverte a transacção e o
+ * número não se gasta. No mesmo dia, qualquer hora passa.
+ */
+async function exigirOrdemCronologicaNaSerie(
+  tx: Prisma.TransactionClient,
+  tipo: TipoSerieDocumento,
+  ctx: Ctx,
+  serieDocumentoId: string,
+  data: Date,
+): Promise<void> {
+  const tabela = TABELA_DA_SERIE_FISCAL[tipo];
+  if (!tabela) return;
+  // Nome da tabela vem só do mapa fechado acima, nunca do input.
+  const linhas = await tx.$queryRaw<Array<{ dataEmissao: Date; numero: string }>>`
+    SELECT "dataEmissao", numero FROM ${Prisma.raw(`"${tabela}"`)}
+    WHERE "tenantId" = ${ctx.tenantId} AND "serieDocumentoId" = ${serieDocumentoId}
+    ORDER BY "dataEmissao" DESC
+    LIMIT 1`;
+  const ultimo = linhas?.[0];
+  if (!(ultimo?.dataEmissao instanceof Date) || chaveDia(data) >= chaveDia(ultimo.dataEmissao)) return;
+  throw new BusinessRuleError(
+    'DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE',
+    `A data de emissão (${formatarData(data)}) é anterior à do documento ${ultimo.numero} ` +
+      `(${formatarData(ultimo.dataEmissao)}), o último desta série. Os documentos de uma série ` +
+      `seguem a ordem das datas: emita com data igual ou posterior a ${formatarData(ultimo.dataEmissao)}.`,
+  );
 }
 
 /**
@@ -827,8 +899,9 @@ export async function exigirEmailConfirmadoParaEmitir(): Promise<void> {
   // inteiro, e este ficheiro é importado por todo o lado onde se lê facturação
   // — inclusive por caminhos que nunca emitem nada. Assim o custo só existe
   // quando se emite. (Mesmo motivo por que a L4 importa o transporte de e-mail
-  // desta maneira em `keycloak.ts`.)
-  const { auth } = await import('@/lib/auth');
+  // desta maneira em `keycloak.ts`.) Por `carregarAuth` e não `await import`
+  // directo: N chamadas concorrentes partilham um só `import()` (#933).
+  const { auth } = await carregarAuth();
   const sessao = await auth();
   if (sessao?.user?.emailVerificado === true) return;
 
@@ -971,24 +1044,27 @@ async function calcularHashIntegridade(
   serieDocumentoId: string,
   documento: FaturaInput,
   nuitAdquirente: string | null,
-): Promise<string> {
+): Promise<{ hashValidacao: string; nuitEmitente: string }> {
   const [emitente, anterior] = await Promise.all([
     // `$queryRaw` (e não `tx.tenant`): os duplos de tx dos testes unitários só expõem os
     // delegados que a emissão já usava.
     tx.$queryRaw<Array<{ nuit: string }>>`SELECT nuit FROM "Tenant" WHERE id = ${ctx.tenantId}`,
-    tx.fatura.findFirst({
-      where: { tenantId: ctx.tenantId, serieDocumentoId },
-      orderBy: { numero: 'desc' },
-      select: { hashValidacao: true },
-    }),
+    // #721 (spec 25 R4.3) — o anterior é o do número INTEIRO anterior, não o da ordem textual
+    // (`FAT/2026/1000000` < `FAT/2026/999999` em texto). Mesma regra que `compararNumeroNaSerie` (integridade-fiscal).
+    tx.$queryRaw<Array<{ hashValidacao: string | null }>>`
+      SELECT "hashValidacao" FROM "Fatura"
+      WHERE "tenantId" = ${ctx.tenantId} AND "serieDocumentoId" = ${serieDocumentoId}
+      ORDER BY length(numero) DESC, numero DESC
+      LIMIT 1`,
   ]);
-  const serializacao = serializarDocumentoParaHash(documento, {
-    nuitEmitente: emitente[0]?.nuit ?? '',
-    nuitAdquirente,
-  });
-  return createHash('sha256')
-    .update(serializacao + (anterior?.hashValidacao ?? ''))
+  // #937 — o NUIT do emitente que entra no hash é o que fica congelado no documento
+  // (`Fatura.nuitEmitente`); o verificador relê-o de lá, nunca do `Tenant`.
+  const nuitEmitente = emitente[0]?.nuit ?? '';
+  const serializacao = serializarDocumentoParaHash(documento, { nuitEmitente, nuitAdquirente });
+  const hashValidacao = createHash('sha256')
+    .update(serializacao + (anterior?.[0]?.hashValidacao ?? ''))
     .digest('hex');
+  return { hashValidacao, nuitEmitente };
 }
 
 /**
@@ -1023,7 +1099,11 @@ export async function emitirDocumentoEmTx(
   ctx: Ctx,
   opcoes: OpcoesEmissaoDocumento = {},
 ): Promise<FaturaCompleta> {
-  const { tipoSerie = 'FATURA', pagamentos, antesDeNumerar } = opcoes;
+  const { tipoSerie = 'FATURA', pagamentos, antesDeNumerar, lancamento = 'IMEDIATO', sessaoPOSId } = opcoes;
+  // ADR-0057 §2: só a venda POS de uma sessão POR_SESSAO adia o lançamento.
+  if (lancamento === 'DIFERIDO' && (!pagamentos || !sessaoPOSId)) {
+    throw new Error('Emissão com lançamento DIFERIDO exige os pagamentos e a sessão POS (ADR-0057 §2).');
+  }
   exigirMoedaSuportada(input.moeda);
   exigirMotivoIsencao(input.linhas);
   exigirTotaisDasLinhas(input.linhas);
@@ -1073,15 +1153,21 @@ export async function emitirDocumentoEmTx(
   await exigirPeriodoSemIvaApurado(tx, input.dataEmissao, ctx.tenantId, undefined, SO_APURAMENTO);
   // O lançamento constrói-se aqui ainda sem id nem número só para saber as contas: período, contas e
   // diário lêem-se antes de a série ficar trancada (#754).
+  // #333 — receita por conta de vendas da família de cada linha (omissão 711): a mesma regra
+  // para a factura, a Factura-Recibo/Factura do POS e a encomenda convertida. A conta de cada
+  // linha fica gravada nela (#917): é a que a nota de crédito estorna, mude o mapeamento depois.
+  const contasVendas = await resolverContasVendas(tx, input.linhas, ctx);
+  const receitas = agruparReceitasPorConta(input.linhas, contasVendas);
   const construirLancamento = (doc: { id: string; numero: string }) => {
-    const lancavel = { ...doc, ...totais, dataEmissao: input.dataEmissao };
+    const lancavel = { ...doc, ...totais, receitas, dataEmissao: input.dataEmissao };
     return pagamentos ? construirLancamentoVendaPOS(lancavel, pagamentos, contasMeio) : construirLancamentoFatura(lancavel);
   };
   const preparado = await prepararLancamentoEmTx(tx, construirLancamento({ id: '', numero: '' }), ctx);
   await antesDeNumerar?.();
   const { numero, serieDocumentoId } = await numerarDocumento(tx, tipoSerie, ctx, input.dataEmissao);
 
-  const linhas = input.linhas.map((l, i) => ({
+  // #571 — ordem canónica: a que entra no hash é a que se relê por `ordemLinha`.
+  const linhas = ordenarLinhasParaEmissao(input.linhas.map((l, i) => ({
     produtoId: l.produtoId ?? null,
     descricao: l.descricao,
     quantidade: new Prisma.Decimal(l.quantidade.toFixed(4)),
@@ -1092,13 +1178,14 @@ export async function emitirDocumentoEmTx(
     ivaItem: new Prisma.Decimal(l.ivaItem),
     total: new Prisma.Decimal(l.total),
     motivoIsencao: motivoIsencaoDaLinha(l),
+    contaVendasCodigo: contasVendas[i],
     ordemLinha: l.ordemLinha ?? i,
-  }));
+  })));
   const moeda = input.moeda ?? 'MZN';
 
   // #336 — hash de integridade encadeado por série. A série já está trancada por
   // `numerarDocumento` (FOR UPDATE até ao commit), logo o «último» lido aqui é estável.
-  const hashValidacao = await calcularHashIntegridade(tx, ctx, serieDocumentoId, {
+  const { hashValidacao, nuitEmitente } = await calcularHashIntegridade(tx, ctx, serieDocumentoId, {
     numero,
     serieTipo: tipoSerie,
     moeda,
@@ -1114,6 +1201,7 @@ export async function emitirDocumentoEmTx(
       serieDocumentoId,
       numero,
       hashValidacao,
+      nuitEmitente,
       qrCode: null,
       clienteId: input.clienteId,
       // NUIT congelado na emissão: o mapa de IVA reproduz-se mesmo que o cliente mude (§8).
@@ -1138,11 +1226,32 @@ export async function emitirDocumentoEmTx(
   // O retorno é guardado para ligar Fatura.lancamentoId — sem esta ligação
   // a pré-condição DOCUMENTO_SEM_LANCAMENTO impede o apuramento de IVA e o
   // fecho do período em TODOS os meses com actividade (verificado em prod).
-  const lancamentoFatura = await registarLancamentoContabilistico(tx, construirLancamento(fatura), ctx, preparado);
-  await tx.fatura.update({
-    where: { id: fatura.id },
-    data: { lancamentoId: lancamentoFatura.id },
-  });
+  if (lancamento === 'DIFERIDO') {
+    // ADR-0057 §2: o lançamento adia-se para o fecho da sessão POS. As contas já foram validadas
+    // por `prepararLancamentoEmTx` (a venda falha ao balcão, não no fecho) e as partidas que teria
+    // lançado ficam congeladas, com as contas resolvidas agora. `lancamentoId` fica nulo até à
+    // integração (`integrarSessaoPOSEmTx`).
+    const { partidas } = construirLancamento(fatura);
+    await congelarPartidasVendaPOSEmTx(
+      tx,
+      {
+        faturaId: fatura.id,
+        sessaoPOSId: sessaoPOSId!,
+        partidas: partidas.map((p) => {
+          const contaId = preparado.contaIdPorCodigo.get(p.contaCodigo);
+          if (!contaId) throw new Error(`Conta "${p.contaCodigo}" fora do lançamento preparado`);
+          return { contaId, tipo: p.tipo, valor: p.valor };
+        }),
+      },
+      ctx,
+    );
+  } else {
+    const lancamentoFatura = await registarLancamentoContabilistico(tx, construirLancamento(fatura), ctx, preparado);
+    await tx.fatura.update({
+      where: { id: fatura.id },
+      data: { lancamentoId: lancamentoFatura.id },
+    });
+  }
 
   // #134 — a ficha do cliente: uma entrada por documento, no estado com que nasce.
   await ganchosFaturacao().registarHistoricoTransacaoEmTx(
@@ -1478,14 +1587,25 @@ export async function procurarFaturasCreditaveis(
 
 export async function emitirNotaCredito(input: EmitirNotaCreditoInput, ctx: Ctx): Promise<NotaCreditoCompleta> {
   await exigirEmailConfirmadoParaEmitir();
-  return prismaBase.$transaction(async (tx) => {
-    // #751: a nota pode desfazer uma venda — a comissão acompanha-a. Na devolução, na troca e na
-    // anulação é o comercial que o faz; aqui ninguém mais o faria.
-    const vendaId = await ganchosFaturacao().trancarComissoesDaFaturaEmTx(tx, input.faturaOriginalId, ctx);
-    const nc = await emitirNotaCreditoEmTx(tx, input, ctx);
-    if (vendaId) await ganchosFaturacao().acertarComissoesDaVendaEmTx(tx, vendaId, `Nota de crédito ${nc.numero}`, ctx);
-    return nc;
-  });
+  return prismaBase.$transaction((tx) => emitirNotaCreditoAvulsaEmTx(tx, input, ctx));
+}
+
+/**
+ * O acto de `emitirNotaCredito` (nota avulsa em Facturação) sem o travão de e-mail, na tx do
+ * chamador: a NC pelo núcleo e o acerto da comissão da venda. Quem chama decide o travão
+ * (`emitirNotaCredito`; o seed de demonstração, pelo realm).
+ */
+export async function emitirNotaCreditoAvulsaEmTx(
+  tx: Prisma.TransactionClient,
+  input: EmitirNotaCreditoInput,
+  ctx: Ctx,
+): Promise<NotaCreditoCompleta> {
+  // #751: a nota pode desfazer uma venda — a comissão acompanha-a. Na devolução, na troca e na
+  // anulação é o comercial que o faz; aqui ninguém mais o faria.
+  const vendaId = await ganchosFaturacao().trancarComissoesDaFaturaEmTx(tx, input.faturaOriginalId, ctx);
+  const nc = await emitirNotaCreditoEmTx(tx, input, ctx);
+  if (vendaId) await ganchosFaturacao().acertarComissoesDaVendaEmTx(tx, vendaId, `Nota de crédito ${nc.numero}`, ctx);
+  return nc;
 }
 
 /** Núcleo da emissão de nota de crédito — idem a `emitirDocumentoEmTx`: sem sessão, na tx do chamador. */
@@ -1550,7 +1670,7 @@ export async function emitirNotaCreditoEmTx(
   });
 
   await Promise.all(
-    input.linhas.map((l, i) =>
+    ordenarLinhasParaEmissao(input.linhas.map((l, i) => ({ ...l, ordemLinha: l.ordemLinha ?? i }))).map((l) =>
       tx.linhaNotaCredito.create({
         data: {
           tenantId: ctx.tenantId,
@@ -1565,11 +1685,27 @@ export async function emitirNotaCreditoEmTx(
           ivaItem: new Prisma.Decimal(l.ivaItem),
           total: new Prisma.Decimal(l.total),
           motivoIsencao: motivoIsencaoDaLinha(l),
-          ordemLinha: l.ordemLinha ?? i,
+          ordemLinha: l.ordemLinha,
         },
       }),
     ),
   );
+
+  // #917 — estorna a receita de cada produto na conta de vendas que a factura original creditou
+  // (gravada na linha da factura), não na que o mapeamento família→conta der hoje; só o que a
+  // factura não tem (produto alheio, linha sem produto → 711) segue a regra em vigor (#333).
+  const contaNaFatura = input.linhas.some((l) => l.produtoId)
+    ? await contasVendasDaFatura(tx, input.faturaOriginalId, ctx)
+    : new Map<string, string>();
+  const contasNC = await resolverContasVendas(
+    tx,
+    input.linhas.map((l) => ({
+      produtoId: l.produtoId,
+      contaVendasCodigo: l.produtoId ? contaNaFatura.get(l.produtoId) : undefined,
+    })),
+    ctx,
+  );
+  const receitas = agruparReceitasPorConta(input.linhas, contasNC);
 
   // Wave 3: lançamento de estorno contabilístico na MESMA transacção.
   // Guarda lancamentoId — idem à factura: sem ligação o apuramento fica bloqueado.
@@ -1582,6 +1718,7 @@ export async function emitirNotaCreditoEmTx(
       subtotal,
       ivaTotal,
       dataEmissao: input.dataEmissao,
+      receitas,
     }),
     ctx,
   );
@@ -1590,11 +1727,34 @@ export async function emitirNotaCreditoEmTx(
     data: { lancamentoId: lancamentoNC.id },
   });
 
+  // #947 — a ficha do cliente (o da factura: a NC não tem cliente próprio) vê o crédito na emissão,
+  // PENDENTE até à liquidação ou ao cancelamento, que acrescentam entradas novas (append-only).
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+    tx,
+    {
+      clienteId: faturaOriginal.clienteId,
+      tipo: 'NOTA_CREDITO',
+      referencia: numero,
+      descricao: `Nota de crédito ${numero} — ${input.motivo} (factura ${faturaOriginal.numero})`,
+      valor: subtotal.plus(ivaTotal),
+      moeda: faturaOriginal.moeda,
+      dataTransacao: input.dataEmissao,
+      status: 'PENDENTE',
+    },
+    ctx,
+  );
+
   // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
   const emitida = (await tx.notaCredito.findFirst({
     where: { id: nc.id },
     include: INCLUDE_NOTA_CREDITO,
   }))!;
+  // #571 — hash encadeado na série, calculado sobre o que ficou gravado (o que o verificador relê).
+  emitida.hashValidacao = await selarDocumentoEmTx(tx, ctx, 'NotaCredito', {
+    ...emitida,
+    nuitAdquirente: faturaOriginal.nuitCliente ?? null,
+    extras: [faturaOriginal.numero, emitida.motivo],
+  });
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
@@ -1643,7 +1803,7 @@ function diaMaputo(data: Date): number {
  */
 async function compensarNaFaturaOriginalEmTx(
   tx: Prisma.TransactionClient,
-  nc: { faturaOriginalId: string },
+  nc: { faturaOriginalId: string; numero: string },
   valor: Prisma.Decimal,
   data: Date,
   ctx: Ctx,
@@ -1682,6 +1842,22 @@ async function compensarNaFaturaOriginalEmTx(
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'Fatura', entidadeId: fatura.id, accao: 'UPDATE', operacao: 'COMPENSAR_NC', antes: fatura, depois: compensada },
+    ctx,
+  );
+  // #947 — o abate é uma entrada nova na referência da factura (a da emissão não se altera).
+  // NOTA_CREDITO, não PAGAMENTO: não entrou dinheiro, a factura foi saldada por crédito.
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+    tx,
+    {
+      clienteId: fatura.clienteId,
+      tipo: 'NOTA_CREDITO',
+      referencia: fatura.numero,
+      descricao: `Compensação pela nota de crédito ${nc.numero}`,
+      valor,
+      moeda: fatura.moeda,
+      dataTransacao: data,
+      status: 'CONCLUIDO',
+    },
     ctx,
   );
 }
@@ -1783,6 +1959,33 @@ async function liquidarNotaCreditoNucleoEmTx(
       lancamentoLiquidacaoId,
     },
   });
+  // #947 — a liquidação (qualquer das quatro entradas) conclui a NC na ficha do cliente: entrada
+  // nova, a PENDENTE da emissão não se altera. O cliente é o da factura original.
+  const faturaOriginal = await tx.fatura.findFirst({
+    where: { id: nc.faturaOriginalId, tenantId: ctx.tenantId },
+    select: { clienteId: true, numero: true },
+  });
+  if (!faturaOriginal) throw new NotFoundError('Factura original não encontrada');
+  const como =
+    plano.abate?.destino === 'ABATE_FATURA_ORIGINAL'
+      ? `compensada na factura ${faturaOriginal.numero}`
+      : plano.abate
+        ? 'compensada no documento da troca'
+        : 'devolvida';
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+    tx,
+    {
+      clienteId: faturaOriginal.clienteId,
+      tipo: 'NOTA_CREDITO',
+      referencia: nc.numero,
+      descricao: `Liquidação da nota de crédito ${nc.numero} — ${como}`,
+      valor: nc.total,
+      moeda: nc.moeda,
+      dataTransacao: plano.data,
+      status: 'CONCLUIDO',
+    },
+    ctx,
+  );
   await registarAuditoriaEmTx(
     tx,
     { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nc, depois: liquidada },
@@ -1899,7 +2102,10 @@ export async function devolverNotaCreditoPelosMeiosOriginaisEmTx(
       select: { numero: true, total: true, lancamentoId: true },
     });
     if (!fatura) throw new NotFoundError('Factura original não encontrada');
-    if (!fatura.lancamentoId) {
+    // ADR-0057 §3: um documento de sessão POR_SESSAO tem os seus débitos congelados — integrada
+    // ou não a sessão. O `lancamentoId` dele é o agregado da sessão: devolveria pelos meios de todas.
+    const congelados = await debitosCongeladosDaFaturaEmTx(tx, nc.faturaOriginalId, ctx);
+    if (!congelados && !fatura.lancamentoId) {
       throw new BusinessRuleError(
         'DOCUMENTO_SEM_LANCAMENTO',
         `A factura ${fatura.numero} não tem lançamento: não se sabe por que meios foi recebida.`,
@@ -1913,11 +2119,13 @@ export async function devolverNotaCreditoPelosMeiosOriginaisEmTx(
       );
     }
 
-    const partidas = await tx.partidaLancamento.findMany({
-      where: { lancamentoId: fatura.lancamentoId, tenantId: ctx.tenantId, tipo: 'DEBITO' },
-      select: { tipo: true, valor: true, conta: { select: { codigo: true } } },
-      orderBy: { id: 'asc' },
-    });
+    const partidas =
+      congelados ??
+      (await tx.partidaLancamento.findMany({
+        where: { lancamentoId: fatura.lancamentoId!, tenantId: ctx.tenantId, tipo: 'DEBITO' },
+        select: { tipo: true, valor: true, conta: { select: { codigo: true } } },
+        orderBy: { id: 'asc' },
+      }));
     // Parte a crédito (#322): a 411 que a factura debitou não se devolve — compensa-se contra o
     // saldo em aberto da própria factura, sem lançamento (a NC já creditou a 411). Se a factura já
     // recebeu pagamentos em Facturação, o saldo não chega e recusa (NC_COMPENSACAO_EXCEDE_SALDO).
@@ -2040,6 +2248,26 @@ export async function cancelarNotaCredito(id: string, motivo: string, ctx: Ctx):
       // NC legada sem lançamento: nada a estornar, a coluna fica como está (null).
       data: { status: 'CANCELADA', motivoCancelamento: motivo, ...(lancamentoEstornoId ? { lancamentoEstornoId } : {}) },
     });
+    // #947 — como a ND (#936): entrada CANCELADO com a mesma referência; a PENDENTE da emissão fica.
+    const faturaOriginal = await tx.fatura.findFirst({
+      where: { id: nc.faturaOriginalId, tenantId: ctx.tenantId },
+      select: { clienteId: true },
+    });
+    if (!faturaOriginal) throw new NotFoundError('Factura original não encontrada');
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+      tx,
+      {
+        clienteId: faturaOriginal.clienteId,
+        tipo: 'NOTA_CREDITO',
+        referencia: nc.numero,
+        descricao: `Cancelamento da nota de crédito ${nc.numero} — ${motivo}`,
+        valor: nc.total,
+        moeda: nc.moeda,
+        dataTransacao: new Date(),
+        status: 'CANCELADO',
+      },
+      ctx,
+    );
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaCredito', entidadeId: nc.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nc, depois: cancelada },
@@ -2102,99 +2330,137 @@ async function validarFaturaReferenciaNotaDebito(
 
 export async function emitirNotaDebito(input: EmitirNotaDebitoInput, ctx: Ctx): Promise<NotaDebitoCompleta> {
   await exigirEmailConfirmadoParaEmitir();
+  return prismaBase.$transaction((tx) => emitirNotaDebitoEmTx(tx, input, ctx));
+}
+
+/**
+ * Núcleo da emissão de nota de débito — idem a `emitirNotaCreditoEmTx`: sem sessão, na tx do
+ * chamador. O travão de e-mail é de quem chama (`emitirNotaDebito`, o seed de demonstração).
+ */
+export async function emitirNotaDebitoEmTx(
+  tx: Prisma.TransactionClient,
+  input: EmitirNotaDebitoInput,
+  ctx: Ctx,
+): Promise<NotaDebitoCompleta> {
   exigirMoedaSuportada(input.moeda);
   exigirMotivoIsencao(input.linhas);
-  return prismaBase.$transaction(async (tx) => {
-    // W9: validar clienteId pertence ao tenant
-    const cliente = await tx.cliente.findFirst({ where: { id: input.clienteId, tenantId: ctx.tenantId }, select: { id: true } });
-    if (!cliente) throw new NotFoundError('Cliente não encontrado');
-
-    // Tudo o que pode recusar vem ANTES da numeração (ADR-0039 §1).
-    const contaCredito = await resolverContaCreditoNotaDebito(tx, input, ctx);
-    if (input.faturaReferenciaId) await validarFaturaReferenciaNotaDebito(tx, input.faturaReferenciaId, input.clienteId, ctx);
-
-    await exigirPeriodoSemIvaApurado(tx, input.dataEmissao, ctx.tenantId, undefined, SO_APURAMENTO);
-    const { numero, serieDocumentoId } = await numerarDocumento(tx, 'NOTA_DEBITO', ctx, input.dataEmissao);
-
-    const { subtotal, ivaTotal } = somarLinhas(input.linhas);
-
-    const nd = await tx.notaDebito.create({
-      data: {
-        tenantId: ctx.tenantId,
-        serieDocumentoId,
-        numero,
-        clienteId: input.clienteId,
-        faturaReferenciaId: input.faturaReferenciaId ?? null,
-        motivo: input.motivo,
-        natureza: input.natureza,
-        contaCreditoId: contaCredito.id,
-        moeda: input.moeda ?? 'MZN',
-        subtotal,
-        descontoTotal: new Prisma.Decimal(0),
-        ivaTotal,
-        total: subtotal.plus(ivaTotal),
-        status: 'EMITIDA',
-        dataEmissao: input.dataEmissao,
-        observacoes: input.observacoes ?? null,
-        emitidoPorId: ctx.userId,
-      },
-    });
-
-    await Promise.all(
-      input.linhas.map((l, i) =>
-        tx.linhaNotaDebito.create({
-          data: {
-            tenantId: ctx.tenantId,
-            notaDebitoId: nd.id,
-            produtoId: l.produtoId ?? null,
-            descricao: l.descricao,
-            quantidade: new Prisma.Decimal(l.quantidade.toFixed(4)),
-            precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
-            desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
-            taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
-            subtotal: new Prisma.Decimal(l.subtotal),
-            ivaItem: new Prisma.Decimal(l.ivaItem),
-            total: new Prisma.Decimal(l.total),
-            motivoIsencao: motivoIsencaoDaLinha(l),
-            ordemLinha: l.ordemLinha ?? i,
-          },
-        }),
-      ),
-    );
-
-    // Lançamento contabilístico da nota de débito na MESMA transacção.
-    // A ND não tinha este lançamento — adicionado em conjunto com a ligação
-    // lancamentoId que o apuramento de IVA e o fecho de período exigem.
-    const lancamentoND = await registarLancamentoContabilistico(
-      tx,
-      construirLancamentoNotaDebito({
-        id: nd.id,
-        numero,
-        total: subtotal.plus(ivaTotal),
-        subtotal,
-        ivaTotal,
-        dataEmissao: input.dataEmissao,
-        contaCreditoCodigo: contaCredito.codigo,
-      }),
-      ctx,
-    );
-    await tx.notaDebito.update({
-      where: { id: nd.id },
-      data: { lancamentoId: lancamentoND.id },
-    });
-
-    // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
-    const emitida = (await tx.notaDebito.findFirst({
-      where: { id: nd.id },
-      include: INCLUDE_NOTA_DEBITO,
-    }))!;
-    await registarAuditoriaEmTx(
-      tx,
-      { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
-      ctx,
-    );
-    return emitida;
+  // W9: validar clienteId pertence ao tenant
+  const cliente = await tx.cliente.findFirst({
+    where: { id: input.clienteId, tenantId: ctx.tenantId },
+    select: { id: true, nuit: true },
   });
+  if (!cliente) throw new NotFoundError('Cliente não encontrado');
+
+  // Tudo o que pode recusar vem ANTES da numeração (ADR-0039 §1).
+  const contaCredito = await resolverContaCreditoNotaDebito(tx, input, ctx);
+  if (input.faturaReferenciaId) await validarFaturaReferenciaNotaDebito(tx, input.faturaReferenciaId, input.clienteId, ctx);
+
+  await exigirPeriodoSemIvaApurado(tx, input.dataEmissao, ctx.tenantId, undefined, SO_APURAMENTO);
+  const { numero, serieDocumentoId } = await numerarDocumento(tx, 'NOTA_DEBITO', ctx, input.dataEmissao);
+
+  const { subtotal, ivaTotal } = somarLinhas(input.linhas);
+
+  const nd = await tx.notaDebito.create({
+    data: {
+      tenantId: ctx.tenantId,
+      serieDocumentoId,
+      numero,
+      clienteId: input.clienteId,
+      // #571 — NUIT congelado na emissão, como na Factura: entra no hash.
+      nuitCliente: cliente.nuit ?? null,
+      faturaReferenciaId: input.faturaReferenciaId ?? null,
+      motivo: input.motivo,
+      natureza: input.natureza,
+      contaCreditoId: contaCredito.id,
+      moeda: input.moeda ?? 'MZN',
+      subtotal,
+      descontoTotal: new Prisma.Decimal(0),
+      ivaTotal,
+      total: subtotal.plus(ivaTotal),
+      status: 'EMITIDA',
+      dataEmissao: input.dataEmissao,
+      observacoes: input.observacoes ?? null,
+      emitidoPorId: ctx.userId,
+    },
+  });
+
+  await Promise.all(
+    ordenarLinhasParaEmissao(input.linhas.map((l, i) => ({ ...l, ordemLinha: l.ordemLinha ?? i }))).map((l) =>
+      tx.linhaNotaDebito.create({
+        data: {
+          tenantId: ctx.tenantId,
+          notaDebitoId: nd.id,
+          produtoId: l.produtoId ?? null,
+          descricao: l.descricao,
+          quantidade: new Prisma.Decimal(l.quantidade.toFixed(4)),
+          precoUnitario: new Prisma.Decimal(l.precoUnitario.toFixed(2)),
+          desconto: new Prisma.Decimal(l.desconto.toFixed(2)),
+          taxaIva: new Prisma.Decimal(l.taxaIva.toFixed(4)),
+          subtotal: new Prisma.Decimal(l.subtotal),
+          ivaItem: new Prisma.Decimal(l.ivaItem),
+          total: new Prisma.Decimal(l.total),
+          motivoIsencao: motivoIsencaoDaLinha(l),
+          ordemLinha: l.ordemLinha,
+        },
+      }),
+    ),
+  );
+
+  // Lançamento contabilístico da nota de débito na MESMA transacção.
+  // A ND não tinha este lançamento — adicionado em conjunto com a ligação
+  // lancamentoId que o apuramento de IVA e o fecho de período exigem.
+  const lancamentoND = await registarLancamentoContabilistico(
+    tx,
+    construirLancamentoNotaDebito({
+      id: nd.id,
+      numero,
+      total: subtotal.plus(ivaTotal),
+      subtotal,
+      ivaTotal,
+      dataEmissao: input.dataEmissao,
+      contaCreditoCodigo: contaCredito.codigo,
+    }),
+    ctx,
+  );
+  await tx.notaDebito.update({
+    where: { id: nd.id },
+    data: { lancamentoId: lancamentoND.id },
+  });
+
+  // #886 — a ficha do cliente vê o débito que origina o recebimento: entrada na emissão,
+  // como a factura (#134). AJUSTE: a ND acerta um documento, não é uma venda nova.
+  await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+    tx,
+    {
+      clienteId: input.clienteId,
+      tipo: 'AJUSTE',
+      referencia: numero,
+      descricao: `Nota de débito ${numero} — ${input.motivo}`,
+      valor: subtotal.plus(ivaTotal),
+      moeda: input.moeda ?? 'MZN',
+      dataTransacao: input.dataEmissao,
+      status: 'PENDENTE',
+    },
+    ctx,
+  );
+
+  // `!`: a linha foi escrita nesta transacção, a releitura encontra-a sempre.
+  const emitida = (await tx.notaDebito.findFirst({
+    where: { id: nd.id },
+    include: INCLUDE_NOTA_DEBITO,
+  }))!;
+  // #571 — hash encadeado na série, sobre o que ficou gravado.
+  emitida.hashValidacao = await selarDocumentoEmTx(tx, ctx, 'NotaDebito', {
+    ...emitida,
+    nuitAdquirente: emitida.nuitCliente,
+    extras: [emitida.faturaReferencia?.numero ?? '', emitida.motivo],
+  });
+  await registarAuditoriaEmTx(
+    tx,
+    { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'CREATE', operacao: 'EMITIR', depois: emitida },
+    ctx,
+  );
+  return emitida;
 }
 
 export async function obterNotaDebito(id: string, ctx: Ctx): Promise<NotaDebitoCompleta | null> {
@@ -2224,6 +2490,8 @@ export async function listarNotasDebito(filtro: FiltroNotaDebitoInput, ctx: Ctx)
  * #565 — liquidar a ND é receber o total dela, como o `registarPagamento` da factura:
  * D conta do meio / C 411, origem PAGAMENTO, ligado à ND; em numerário também entra na
  * sessão de caixa aberta do utilizador. Qualquer recusa desfaz tudo.
+ * #886 — sem recebimento parcial: a ND não tem `totalPago` e o que o cliente deve só terá
+ * dono com a `ContaReceber` (ADR-0039, questão em aberto 1). Liquidar é sempre pelo total.
  */
 export async function liquidarNotaDebito(
   input: LiquidarNotaDebitoInput,
@@ -2251,7 +2519,7 @@ export async function liquidarNotaDebito(
     const valor = new Prisma.Decimal(String(nd.total)).toFixed(2);
     const descricao = `Recebimento da nota de débito ${nd.numero}`;
 
-    await registarLancamentoContabilistico(
+    const recebimento = await registarLancamentoContabilistico(
       tx,
       {
         data: input.dataPagamento,
@@ -2283,7 +2551,24 @@ export async function liquidarNotaDebito(
       );
     }
 
-    const liquidada = await tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA' } });
+    // #619 — como a NC, a ND guarda o lançamento do recebimento (o detalhe liga-lhe). Uma só linha:
+    // o #325 conta as escritas de LIQUIDADA pela fonte e separa as da ND por `notaDebito` na linha.
+    const liquidada = await tx.notaDebito.update({ where: { id: nd.id }, data: { status: 'LIQUIDADA', lancamentoLiquidacaoId: recebimento.id } });
+    // #886 — o recebimento é uma entrada nova no histórico; a da emissão não se altera.
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+      tx,
+      {
+        clienteId: nd.clienteId,
+        tipo: 'PAGAMENTO',
+        referencia: nd.numero,
+        descricao,
+        valor,
+        moeda: nd.moeda,
+        dataTransacao: input.dataPagamento,
+        status: 'CONCLUIDO',
+      },
+      ctx,
+    );
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'LIQUIDAR', antes: nd, depois: liquidada },
@@ -2305,6 +2590,7 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
     if (!nd) throw new NotFoundError('Nota de débito não encontrada');
     transitarND(nd.status as StatusNotaDebito, 'CANCELADA');
 
+    let lancamentoEstornoId: string | null = null;
     // ND anterior ao lançamento (legada): nada a estornar, e o período nunca pôde ser apurado.
     if (nd.lancamentoId) {
       await exigirPeriodoSemIvaApurado(tx, nd.dataEmissao, ctx.tenantId, {
@@ -2318,20 +2604,44 @@ export async function cancelarNotaDebito(id: string, motivo: string, ctx: Ctx): 
         where: { id: nd.lancamentoId, tenantId: ctx.tenantId },
         select: { status: true },
       });
-      // Já estornado à mão na contabilidade: não se estorna outra vez.
-      if (lancamento?.status !== 'ESTORNADO') {
-        await estornarLancamentoEmTx(
+      if (lancamento?.status === 'ESTORNADO') {
+        // Já estornado à mão na contabilidade: adopta-se esse estorno em vez de estornar outra vez (#619).
+        const existente = await tx.lancamento.findFirst({
+          where: { tenantId: ctx.tenantId, lancamentoEstornoId: nd.lancamentoId },
+          select: { id: true },
+        });
+        lancamentoEstornoId = existente?.id ?? null;
+      } else {
+        const estorno = await estornarLancamentoEmTx(
           tx,
           { lancamentoId: nd.lancamentoId, motivo: `Cancelamento da nota de débito ${nd.numero}: ${motivo}`, data: new Date() },
           ctx,
         );
+        lancamentoEstornoId = estorno.id;
       }
     }
 
     const cancelada = await tx.notaDebito.update({
       where: { id: nd.id },
-      data: { status: 'CANCELADA', motivoCancelamento: motivo },
+      // #619 — como a NC, guarda o estorno; ND legada sem lançamento fica com a coluna a null.
+      data: { status: 'CANCELADA', motivoCancelamento: motivo, ...(lancamentoEstornoId ? { lancamentoEstornoId } : {}) },
     });
+    // #936 — a entrada PENDENTE da emissão (#886) não se altera (append-only): o cancelamento
+    // acrescenta outra, CANCELADO, com a mesma referência, que a neutraliza na ficha do cliente.
+    await ganchosFaturacao().registarHistoricoTransacaoEmTx(
+      tx,
+      {
+        clienteId: nd.clienteId,
+        tipo: 'AJUSTE',
+        referencia: nd.numero,
+        descricao: `Cancelamento da nota de débito ${nd.numero} — ${motivo}`,
+        valor: nd.total,
+        moeda: nd.moeda,
+        dataTransacao: new Date(),
+        status: 'CANCELADO',
+      },
+      ctx,
+    );
     await registarAuditoriaEmTx(
       tx,
       { entidade: 'NotaDebito', entidadeId: nd.id, accao: 'UPDATE', operacao: 'CANCELAR', antes: nd, depois: cancelada },

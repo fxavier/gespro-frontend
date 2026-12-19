@@ -30,6 +30,8 @@ const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION
 vi.mock('@/lib/auth', () => ({ auth: async () => ({ user: { emailVerificado: true } }) }));
 
 const CONTAS = ['411', '711', '44331'] as const;
+/** Efeito em 411/711/44331 de uma conversão nova (2 × 1000 a 16 %, a crédito) — provado no caso a2. */
+const EFEITO_CONVERSAO_NOVA = { '411': '2320.00', '711': '-2000.00', '44331': '-320.00' };
 
 describe.skipIf(skip)('regularizar vendas de encomenda sem documento fiscal (#612)', () => {
   let db: any;
@@ -276,21 +278,10 @@ describe.skipIf(skip)('regularizar vendas de encomenda sem documento fiscal (#61
     const s1 = await saldos();
     const efeitoRegularizacao = delta(s0, s1);
 
-    // Termo de comparação: uma conversão nova pela via actual.
-    const input = CreateEncomendaSchema.parse({
-      clienteId,
-      itens: [{ produtoId, nomeProduto: 'Artigo 612', quantidade: 2, precoUnitario: 1000, desconto: 0, taxaIva: 0.16 }],
-    });
-    const enc: any = await runCtx(ctx, () => encomendaService.criar(input, ctx));
-    await runCtx(ctx, () =>
-      encomendaService.transitar({ encomendaId: enc.id, paraStatus: 'CONFIRMADA', localizacaoId }, ctx),
-    );
-    const s2 = await saldos();
-    await runCtx(ctx, () => encomendaService.converterEmVenda(enc.id, [{ tipo: 'CREDITO', valor: 2320 }], ctx, {}));
-    const efeitoConversaoNova = delta(s2, await saldos());
-
-    expect(efeitoConversaoNova).toEqual({ '411': '2320.00', '711': '-2000.00', '44331': '-320.00' });
-    expect(efeitoRegularizacao).toEqual(efeitoConversaoNova);
+    // Termo de comparação: o efeito de uma conversão nova pela via actual. #731: a conversão
+    // emite hoje, e a série deixava de aceitar as regularizações retroactivas dos casos seguintes;
+    // o efeito dela prova-se no último caso («a2»), contra a mesma constante.
+    expect(efeitoRegularizacao).toEqual(EFEITO_CONVERSAO_NOVA);
   });
 
   it('b: paga a pronto → Factura-Recibo PAGA e a 411 fica com efeito líquido zero', async () => {
@@ -496,5 +487,21 @@ describe.skipIf(skip)('regularizar vendas de encomenda sem documento fiscal (#61
     `;
     expect((linhas as Array<{ id: string }>).map((l) => l.id).sort()).toEqual(bloqueadas);
     expect((await porRegularizar(TENANT)).map((v: any) => v.vendaId).sort()).toEqual(bloqueadas);
+  });
+
+  // Último de propósito (#731): a conversão emite com a data de hoje, e depois dela a série FATURA
+  // já não aceita as regularizações retroactivas dos casos anteriores.
+  it('a2: termo de comparação do caso a — uma conversão nova pelo converterEmVenda tem o efeito da regularização', async () => {
+    const input = CreateEncomendaSchema.parse({
+      clienteId,
+      itens: [{ produtoId, nomeProduto: 'Artigo 612', quantidade: 2, precoUnitario: 1000, desconto: 0, taxaIva: 0.16 }],
+    });
+    const enc: any = await runCtx(ctx, () => encomendaService.criar(input, ctx));
+    await runCtx(ctx, () =>
+      encomendaService.transitar({ encomendaId: enc.id, paraStatus: 'CONFIRMADA', localizacaoId }, ctx),
+    );
+    const s2 = await saldos();
+    await runCtx(ctx, () => encomendaService.converterEmVenda(enc.id, [{ tipo: 'CREDITO', valor: 2320 }], ctx, {}));
+    expect(delta(s2, await saldos())).toEqual(EFEITO_CONVERSAO_NOVA);
   });
 });

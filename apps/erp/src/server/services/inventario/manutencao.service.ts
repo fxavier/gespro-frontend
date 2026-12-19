@@ -18,6 +18,7 @@ import {
 } from './manutencao.interface';
 import { TRANSICOES_ATIVO } from './ativos.interface';
 import { transitar } from './state-machine';
+import { exigirReferenciasDoTenant, type Referencia } from './referencias-tenant';
 
 // ─── Mapeador ─────────────────────────────────────────────────────────────────
 
@@ -109,9 +110,19 @@ async function ativoDoTenant(id: string, ctx: Ctx): Promise<{ estado: string }> 
   return ativo;
 }
 
+/** Técnico, responsável e fornecedor vêm do cliente: têm de ser do tenant (#659). */
+function referenciasManutencao(d: Pick<ManutencaoAtivoUpdate, 'tecnicoId' | 'responsavelId' | 'fornecedorId'>): Referencia[] {
+  return [
+    { modelo: 'user', ids: d.tecnicoId, mensagem: 'Técnico não encontrado' },
+    { modelo: 'user', ids: d.responsavelId, mensagem: 'Responsável não encontrado' },
+    { modelo: 'fornecedor', ids: d.fornecedorId, mensagem: 'Fornecedor não encontrado' },
+  ];
+}
+
 async function criarManutencao(data: ManutencaoAtivoCreate, ctx: Ctx): Promise<ManutencaoAtivoDto> {
   const { pecas, ...rest } = data;
   await ativoDoTenant(rest.ativoId, ctx);
+  await exigirReferenciasDoTenant(referenciasManutencao(rest), ctx);
   const produtoIds = [...new Set((pecas ?? []).flatMap((p) => (p.produtoId ? [p.produtoId] : [])))];
   if (produtoIds.length) {
     const n = await prisma.produto.count({ where: { id: { in: produtoIds }, tenantId: ctx.tenantId } });
@@ -153,6 +164,7 @@ async function criarManutencao(data: ManutencaoAtivoCreate, ctx: Ctx): Promise<M
 
 async function actualizarManutencao(id: string, data: ManutencaoAtivoUpdate, ctx: Ctx): Promise<ManutencaoAtivoDto> {
   await obterManutencao(id, ctx);
+  await exigirReferenciasDoTenant(referenciasManutencao(data), ctx);
   const m = await prisma.manutencaoAtivo.update({
     where: { id, tenantId: ctx.tenantId },
     data: {

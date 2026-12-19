@@ -38,6 +38,7 @@ export const ROTAS_CRON = [
   { rota: "/api/cron/expirar-registos-nao-verificados", horario: "10 3 * * *" },
   { rota: "/api/cron/reconciliar-identidades", horario: "15 3 * * *" },
   { rota: "/api/cron/transporte-alertas", horario: "30 3 * * *" },
+  { rota: "/api/cron/verificar-integridade-fiscal", horario: "45 3 * * *" },
   { rota: "/api/cron/despachar-notificacoes", horario: "*/15 * * * *" },
 ] as const;
 
@@ -62,6 +63,8 @@ export interface OpcoesApoio {
 
 export interface ServicosDeApoio {
   recursos: ResourceNode[];
+  /** A base do Keycloak, para a cópia lógica (`copiaLogica`, #716). */
+  keycloakDb: BaseComUrl;
   /**
    * Variáveis que o serviço do ERP tem de receber para falar com estes
    * serviços (o #655 exige RATE_LIMIT_DRIVER/VALKEY_URL em produção).
@@ -161,6 +164,7 @@ export function servicosDeApoio({ ctx, dominioAuth, urlErp, ramo = "main" }: Opc
 
   return {
     recursos: [keycloakDb, keycloak, keycloakBorda, valkey],
+    keycloakDb,
     envErp: {
       RATE_LIMIT_DRIVER: "valkey",
       VALKEY_URL: `redis://${PRIVADO.valkey}:6379`,
@@ -207,4 +211,48 @@ export function agendador({ ctx, erp, portaErp = "3000", ramo = "main" }: Opcoes
       },
     }),
   );
+}
+
+/** Um `postgres()` de que só interessa a URL privada. */
+export interface BaseComUrl {
+  env: { DATABASE_URL: VariableValue };
+}
+
+/** Cópia lógica diária às 01:30 UTC — antes dos crons das 02:00 (#716). */
+export const HORARIO_COPIA_BD = "30 1 * * *";
+
+/**
+ * Cópia lógica diária das duas bases para o bucket S3 de cópias, fora do
+ * Railway (#716, ADR-0020 §2): pg_dump cifrado com age, Object Lock de 35 dias
+ * (Terraform storage-prod). Imagem e restauro em infra/railway/copia-bd.
+ * Os segredos e o destinatário age são preserve() — runbook restauro-bd.
+ */
+export function copiaLogica({
+  erpDb,
+  keycloakDb,
+  ramo = "main",
+}: {
+  erpDb: BaseComUrl;
+  keycloakDb: BaseComUrl;
+  ramo?: string;
+}): ResourceNode {
+  return service("copia-bd", {
+    source: github(REPOSITORIO, { branch: ramo, rootDirectory: "infra/railway/copia-bd" }),
+    build: { builder: "DOCKERFILE", watchPatterns: ["/infra/railway/copia-bd/**"] },
+    start: "copiar",
+    deploy: { cronSchedule: HORARIO_COPIA_BD, restartPolicyType: "NEVER" },
+    regions: { [REGIAO]: 1 },
+    env: {
+      ERP_DATABASE_URL: erpDb.env.DATABASE_URL,
+      KEYCLOAK_DATABASE_URL: keycloakDb.env.DATABASE_URL,
+      // Outputs do Terraform storage-prod (`variaveis_railway_copia_bd`).
+      COPIAS_S3_BUCKET: preserve(),
+      AWS_REGION: preserve(),
+      AWS_ACCESS_KEY_ID: preserve(),
+      AWS_SECRET_ACCESS_KEY: preserve(),
+      // Chave PÚBLICA do age; a privada fica fora do Railway ([HUMANO]).
+      AGE_RECIPIENT: preserve(),
+      COPIAS_HEARTBEAT_URL: preserve(),
+    },
+  });
 }

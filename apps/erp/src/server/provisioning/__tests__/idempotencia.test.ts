@@ -20,6 +20,7 @@ import {
   concluirChave,
   falharChave,
   fingerprintDe,
+  registarSubCriado,
   reservarChave,
 } from '../idempotencia';
 
@@ -182,5 +183,70 @@ describe('conclusão e falha', () => {
   it('marca FALHADA para permitir nova tentativa', async () => {
     await falharChave('k1');
     expect(mocks.updateMany.mock.calls[0][0].data).toEqual({ estado: 'FALHADA' });
+    // #914: nunca rebaixa uma chave já concluída por um pedido concorrente.
+    expect(mocks.updateMany.mock.calls[0][0].where).toEqual({
+      chave: 'k1',
+      estado: { not: 'CONCLUIDA' },
+    });
+  });
+});
+
+/** #581 — o `sub` criado por um pedido fica na chave para a retoma o reclamar. */
+describe('sub criado pela chave (#581)', () => {
+  it('registarSubCriado grava o sub qualquer que seja o estado (pedido lento com chave reaberta)', async () => {
+    await registarSubCriado('k1', 'kc-sub-1');
+    const args = mocks.updateMany.mock.calls[0][0];
+    expect(args.where).toEqual({ chave: 'k1' });
+    expect(args.data).toEqual({ keycloakSubCriado: 'kc-sub-1' });
+  });
+
+  it('a retoma de uma chave FALHADA devolve o sub gravado e não o apaga ao reabrir', async () => {
+    const fp = fingerprintDe(CORPO);
+    mocks.create.mockRejectedValue(p2002());
+    mocks.findUnique.mockResolvedValue({
+      endpoint: ENDPOINT,
+      fingerprint: fp,
+      estado: 'FALHADA',
+      respostaJson: null,
+      keycloakSubCriado: 'kc-sub-1',
+      updatedAt: new Date(),
+    });
+    expect(await reservarChave('k1', ENDPOINT, fp)).toEqual({
+      tipo: 'RETOMAVEL',
+      subCriado: 'kc-sub-1',
+    });
+    expect(mocks.updateMany.mock.calls[0][0].data).not.toHaveProperty('keycloakSubCriado');
+  });
+
+  it('a retoma de uma chave EM_CURSO abandonada também devolve o sub gravado', async () => {
+    const fp = fingerprintDe(CORPO);
+    mocks.create.mockRejectedValue(p2002());
+    mocks.findUnique.mockResolvedValue({
+      endpoint: ENDPOINT,
+      fingerprint: fp,
+      estado: 'EM_CURSO',
+      respostaJson: null,
+      keycloakSubCriado: 'kc-sub-1',
+      updatedAt: new Date(Date.now() - 60 * 60 * 1000),
+    });
+    expect(await reservarChave('k1', ENDPOINT, fp)).toEqual({
+      tipo: 'RETOMAVEL',
+      subCriado: 'kc-sub-1',
+    });
+  });
+
+  it('o CONFLITO (outro corpo) nunca devolve o sub gravado', async () => {
+    mocks.create.mockRejectedValue(p2002());
+    mocks.findUnique.mockResolvedValue({
+      endpoint: ENDPOINT,
+      fingerprint: fingerprintDe(CORPO),
+      estado: 'FALHADA',
+      respostaJson: null,
+      keycloakSubCriado: 'kc-sub-1',
+      updatedAt: new Date(),
+    });
+    expect(await reservarChave('k1', ENDPOINT, fingerprintDe({ outro: 1 }))).toEqual({
+      tipo: 'CONFLITO',
+    });
   });
 });

@@ -12,26 +12,49 @@
  * 16 %) para o cliente Maria Santos no tenant `demo`, com a série NOTA_DEBITO avançada:
  *   - uma LIQUIDADA: lançamento da emissão (D 411 / C 711 / C 44331) e recebimento
  *     (D 121 / C 411, 116,00);
- *   - uma CANCELADA, datada do dia 15 do mês anterior: lançamento da emissão e o seu estorno.
- *     O mês anterior, e não o corrente, porque cancelar é recusado (ND_PERIODO_IVA_APURADO) num
- *     período com o IVA já apurado, e o mês corrente do `demo` pode tê-lo (resíduo de outras
- *     corridas). Se o mês anterior também estiver apurado, este caso falha nessa recusa.
+ *   - uma CANCELADA: lançamento da emissão e o seu estorno.
+ *
+ * As duas são datadas de hoje: desde o #731 uma ND não recua a antes da última da série, e o
+ * estorno do cancelamento leva a data de hoje e toca no IVA. Emitir e cancelar são recusados com
+ * o mês corrente apurado/declarado ou fechado (ND_PERIODO_IVA_APURADO, PERIODO_FECHADO), e o
+ * `demo` acumula apuramentos de outras corridas. Por isso o estado do mês lê-se da BASE (#619,
+ * `mesCorrenteLivre()`) e, sem ele livre, cada caso faz `test.skip` com o motivo em vez de falhar
+ * na recusa.
  * Não há limpeza: documento fiscal emitido não se apaga. A sentinela do `projecao.golden` acusa.
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { comBaseDados } from './helpers/db';
 import { abrir, escaparRegex, marca, submeterECapturar } from './helpers/faturacao-ui';
 import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 const CLIENTE = 'Maria Santos'; // CLI-0003 do seed comercial
 const CONTA_BANCARIA = /Millennium bim/;
 
-/** Dia 15 do mês anterior (Maputo), `aaaa-mm-dd`. */
-function dia15DoMesAnterior(): string {
-  const [ano, mes] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(new Date()).split('-').map(Number);
-  const d = new Date(Date.UTC(ano, mes - 2, 15));
-  return d.toISOString().slice(0, 10);
+/** Hoje em Maputo, `aaaa-mm-dd`. */
+const hojeMaputo = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo' }).format(new Date());
+
+/**
+ * O mês corrente do `demo` aceita emitir e cancelar uma ND: período ABERTO e sem apuramento de
+ * IVA APURADO/DECLARADO. Sem linha de período, o serviço não tem o que recusar — conta como livre.
+ */
+async function mesCorrenteLivre(): Promise<boolean> {
+  const codigo = hojeMaputo().slice(0, 7);
+  return comBaseDados(async (c) => {
+    const r = await c.query<{ livre: boolean }>(
+      `SELECT p.estado = 'ABERTO'
+              AND NOT EXISTS (SELECT 1 FROM "ApuramentoIva" a
+                               WHERE a."periodoId" = p.id AND a.estado IN ('APURADO', 'DECLARADO')) AS livre
+         FROM "PeriodoContabil" p
+         JOIN "Tenant" t ON t.id = p."tenantId"
+        WHERE t.slug = 'demo' AND p.codigo = $1`,
+      [codigo],
+    );
+    return r.rows[0]?.livre ?? true;
+  });
 }
+
+const MOTIVO_SKIP = 'O mês corrente do `demo` tem o IVA apurado/declarado ou está fechado: a emissão seria recusada.';
 
 const popoverAberto = (page: Page) => page.locator('[data-radix-popper-content-wrapper]').last();
 
@@ -75,6 +98,7 @@ async function emitirEAbrirDetalhe(page: Page, rotulo: string, dataEmissao?: str
 test.describe('/vendas/notas-debito/[id] — cancelar e liquidar (#565)', () => {
   test('liquidar por transferência: a ND fica LIQUIDADA e sem acções', async ({ page }) => {
     test.setTimeout(240_000);
+    test.skip(!(await mesCorrenteLivre()), MOTIVO_SKIP);
     const numero = await emitirEAbrirDetalhe(page, 'ND liquidar');
 
     await page.getByRole('link', { name: 'Liquidar', exact: true }).click();
@@ -89,13 +113,15 @@ test.describe('/vendas/notas-debito/[id] — cancelar e liquidar (#565)', () => 
     await page.waitForURL(/\/vendas\/notas-debito\/[^/]+$/, { timeout: 60_000 });
     await expect(page.getByRole('heading', { name: `Nota de débito ${numero}`, level: 1 })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('nd-liquidacao')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('nd-recebimento'), 'o detalhe liga ao lançamento do recebimento (#619)').toBeVisible();
     await expect(page.getByRole('link', { name: 'Liquidar', exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Cancelar', exact: true })).toHaveCount(0);
   });
 
   test('cancelar com motivo: a ND fica CANCELADA, com o motivo e o estorno', async ({ page }) => {
     test.setTimeout(240_000);
-    const numero = await emitirEAbrirDetalhe(page, 'ND cancelar', dia15DoMesAnterior());
+    test.skip(!(await mesCorrenteLivre()), MOTIVO_SKIP);
+    const numero = await emitirEAbrirDetalhe(page, 'ND cancelar');
     await page.getByRole('tab', { name: /Detalhes/ }).click();
     await expect(page.getByTestId('nd-lancamento')).toBeVisible();
 

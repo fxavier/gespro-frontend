@@ -282,6 +282,10 @@ describe.skipIf(skip)('registarPagamento com lançamento — DB efémera (Testco
     expect(deb.equals(cred), `ΣD ${deb} ≠ ΣC ${cred}`).toBe(true);
   }
 
+  // #731 — facturas retroactivas do G5, emitidas no beforeAll antes das de hoje.
+  let faturaJaneiro: { id: string; numero: string };
+  let faturaVencida: any;
+
   beforeAll(async () => {
     ({ prismaBase: db } = await import('@/server/db/client'));
     ({ runWithTenantContext: runCtx } = await import('@/server/db/tenant-extension'));
@@ -338,6 +342,24 @@ describe.skipIf(skip)('registarPagamento com lançamento — DB efémera (Testco
 
     const sc: any = await runCtx(ctx, () => caixa.abrirSessao({ fundoInicial: 1000 }, ctx));
     sessaoCaixaId = sc.id;
+
+    // #731: a série não aceita uma factura datada de antes da última. As duas facturas
+    // retroactivas do G5 emitem-se aqui, antes de todas as de hoje.
+    if (HOJE.mes !== 1) faturaJaneiro = await emitirFatura(new Date(Date.UTC(HOJE.ano, 0, 15, 8, 0))); // 15/01 10:00 Maputo
+    if (!(HOJE.mes === 1 && HOJE.dia <= 3)) {
+      const emissao = instanteMaputo(HOJE, 10, 0, -3);
+      faturaVencida = await runCtx(ctx, () =>
+        fat.emitirFatura(
+          val.EmitirFaturaSchema.parse({
+            clienteId,
+            dataEmissao: emissao,
+            dataVencimento: instanteMaputo(HOJE, 12, 0, -2),
+            linhas: [{ descricao: 'Mercadoria', quantidade: 10, precoUnitario: 100, taxaIva: 0.16 }],
+          }),
+          ctx,
+        ),
+      );
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -529,8 +551,7 @@ describe.skipIf(skip)('registarPagamento com lançamento — DB efémera (Testco
     async () => {
       const contab = await import('@/server/services/financas/contabilidade.service');
       const iva = await import('@/server/services/financas/apuramento-iva.service');
-      const emissaoJaneiro = new Date(Date.UTC(HOJE.ano, 0, 15, 8, 0)); // 15/01 10:00 Maputo
-      const f = await emitirFatura(emissaoJaneiro);
+      const f = faturaJaneiro; // emitida no beforeAll (#731)
 
       const p1 = await db.periodoContabil.findFirst({
         where: { tenantId: TENANT, codigo: `${HOJE.ano}-01` },
@@ -553,14 +574,7 @@ describe.skipIf(skip)('registarPagamento com lançamento — DB efémera (Testco
   it.skipIf(HOJE.mes === 1 && HOJE.dia <= 3)(
     'G5: factura VENCIDA é pagável → PAGA, com o seu lançamento D 123 / C 411',
     async () => {
-      const emissao = instanteMaputo(HOJE, 10, 0, -3);
-      const input = val.EmitirFaturaSchema.parse({
-        clienteId,
-        dataEmissao: emissao,
-        dataVencimento: instanteMaputo(HOJE, 12, 0, -2),
-        linhas: [{ descricao: 'Mercadoria', quantidade: 10, precoUnitario: 100, taxaIva: 0.16 }],
-      });
-      const f: any = await runCtx(ctx, () => fat.emitirFatura(input, ctx));
+      const f: any = faturaVencida; // emitida no beforeAll (#731)
       await runCtx(ctx, () => fat.marcarVencida(f.id, ctx));
       expect((await db.fatura.findFirst({ where: { id: f.id } })).status, 'pré-condição: VENCIDA').toBe('VENCIDA');
 

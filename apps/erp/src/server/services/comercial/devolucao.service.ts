@@ -216,15 +216,22 @@ async function lerLinhasFacturadas(
       produtoId: { not: null },
       notaCredito: { faturaOriginalId: faturaId, status: { not: 'CANCELADA' } },
     },
-    select: { produtoId: true, quantidade: true, subtotal: true },
+    select: { produtoId: true, quantidade: true, subtotal: true, precoUnitario: true, desconto: true },
   });
-  // O creditado abate-se ao grupo com a mesma chave (produto, preço líquido = subtotal ÷ quantidade:
-  // serve as NC de devolução e as de anulação POS). O que não cair em grupo nenhum (NC manual com
+  // O creditado abate-se ao grupo com a mesma chave (produto, preço líquido). Sem desconto, a chave
+  // é o `precoUnitario` — a NC de devolução grava aí o preço do grupo, e o seu subtotal ÷ quantidade
+  // arredondado pode afastar-se dele com quantidades decimais (#592: 30,03 × 0,1 ÷ 3 = 1,00 → 10,00,
+  // não 10,01). Se essa chave não casar, ou com desconto, vale subtotal ÷ quantidade, que é exacto
+  // para a anulação POS (copia as linhas da factura). O que não cair em grupo nenhum (NC manual com
   // outro preço) abate-se, pela ordem da factura, aos grupos do produto.
   const porAbater = new Map<string, Prisma.Decimal>();
   for (const c of creditadas) {
     let resto = c.quantidade;
-    const g = c.quantidade.isZero() ? undefined : grupos.get(`${c.produtoId}|${r2(c.subtotal.div(c.quantidade)).toFixed(2)}`);
+    const chave = (preco: Prisma.Decimal) => `${c.produtoId}|${r2(preco).toFixed(2)}`;
+    const g = c.quantidade.isZero()
+      ? undefined
+      : ((c.desconto.isZero() ? grupos.get(chave(c.precoUnitario)) : undefined) ??
+        grupos.get(chave(c.subtotal.div(c.quantidade))));
     if (g) {
       const abatido = Prisma.Decimal.min(resto, g.devolvivel);
       g.devolvivel = g.devolvivel.minus(abatido);
@@ -646,89 +653,104 @@ export class DevolucaoService {
       await exigirEmailConfirmadoParaEmitir();
     }
 
-    return prismaBase.$transaction(async (tx) => {
-      const devolucao = await lerDevolucaoTrancada(tx, id, ctx);
+    return prismaBase.$transaction((tx) => this.processarEmTx(tx, id, ctx, options));
+  }
 
-      const permitidas = TRANSICOES_DEVOLUCAO[devolucao.status] ?? [];
-      if (!permitidas.includes('PROCESSADA')) {
-        throw new BusinessRuleError(
-          'TRANSICAO_INVALIDA',
-          `Devolução: transição inválida ${devolucao.status} → PROCESSADA`,
-        );
-      }
-      const vendaId = await trancarOrigemDaDevolucaoEmTx(tx, devolucao, ctx);
-      const localizacaoId = options?.localizacaoId;
-      // O stock tranca-se antes de a NC numerar e lançar (#835); as entradas são mais abaixo.
-      if (localizacaoId) await trancarSaldosStock(tx, saldosDosItens(devolucao.itens, localizacaoId), ctx);
+  /**
+   * Núcleo de `processar`, na transacção do chamador e SEM o travão de e-mail (como
+   * `emitirNotaCreditoEmTx`): o travão é de quem chama com sessão — `processar` — ou de quem
+   * decide por si o que é «e-mail confirmado» (o seed de demonstração, pelo realm).
+   */
+  async processarEmTx(
+    tx: Prisma.TransactionClient,
+    id: string,
+    ctx: Ctx,
+    options?: {
+      sessaoCaixaId?: string;
+      localizacaoId?: string;
+    },
+  ): Promise<DevolucaoRow> {
+    const devolucao = await lerDevolucaoTrancada(tx, id, ctx);
 
-      const agora = new Date();
-      const nc = await notaCreditoDaDevolucaoEmTx(this.faturacaoService, tx, devolucao, `Devolução ${devolucao.numero}: ${devolucao.motivo}`, agora, ctx);
-      // NC reutilizada: o estado (lido depois da tranca) decide ANTES de qualquer escrita, em
-      // todos os ramos — sem reembolso também, senão fica PROCESSADA a apontar para uma NC
-      // cancelada ou já liquidada (#412). Uma NC acabada de emitir nasce EMITIDA.
-      if (nc) exigirNotaCreditoComCredito(nc, devolucao.numero, 'não tem crédito para esta devolução.');
-      // Sem NC não sai dinheiro da caixa (#562) — trava também as devoluções antigas sem factura.
-      if (devolucao.reembolso && !nc) {
-        throw new BusinessRuleError(
-          'REEMBOLSO_SEM_DOCUMENTO',
-          `A devolução ${devolucao.numero} não tem factura de origem: não há nota de crédito para reembolsar.`,
-        );
-      }
+    const permitidas = TRANSICOES_DEVOLUCAO[devolucao.status] ?? [];
+    if (!permitidas.includes('PROCESSADA')) {
+      throw new BusinessRuleError(
+        'TRANSICAO_INVALIDA',
+        `Devolução: transição inválida ${devolucao.status} → PROCESSADA`,
+      );
+    }
+    const vendaId = await trancarOrigemDaDevolucaoEmTx(tx, devolucao, ctx);
+    const localizacaoId = options?.localizacaoId;
+    // O stock tranca-se antes de a NC numerar e lançar (#835); as entradas são mais abaixo.
+    if (localizacaoId) await trancarSaldosStock(tx, saldosDosItens(devolucao.itens, localizacaoId), ctx);
 
-      // Entrada de stock por item devolvido (contrato A)
-      if (localizacaoId) {
-        for (const item of devolucao.itens) {
-          await this.stockService.entradaStock(
-            tx,
-            {
-              produtoId: item.produtoId,
-              varianteProdutoId: item.varianteId ?? undefined,
-              localizacaoDestinoId: localizacaoId,
-              quantidade: Number(item.quantidade),
-              documentoReferenciaId: devolucao.id,
-              documentoReferenciaTipo: 'DevolucaoVenda',
-            },
-            ctx,
-          );
-        }
-      }
+    const agora = new Date();
+    const nc = await notaCreditoDaDevolucaoEmTx(this.faturacaoService, tx, devolucao, `Devolução ${devolucao.numero}: ${devolucao.motivo}`, agora, ctx);
+    // NC reutilizada: o estado (lido depois da tranca) decide ANTES de qualquer escrita, em
+    // todos os ramos — sem reembolso também, senão fica PROCESSADA a apontar para uma NC
+    // cancelada ou já liquidada (#412). Uma NC acabada de emitir nasce EMITIDA.
+    if (nc) exigirNotaCreditoComCredito(nc, devolucao.numero, 'não tem crédito para esta devolução.');
+    // Sem NC não sai dinheiro da caixa (#562) — trava também as devoluções antigas sem factura.
+    if (devolucao.reembolso && !nc) {
+      throw new BusinessRuleError(
+        'REEMBOLSO_SEM_DOCUMENTO',
+        `A devolução ${devolucao.numero} não tem factura de origem: não há nota de crédito para reembolsar.`,
+      );
+    }
 
-      // Reembolso em dinheiro: sai da gaveta e liquida a NC (a 411 do cliente fica a zero).
-      if (nc && devolucao.reembolso && options?.sessaoCaixaId) {
-        const valor = new Prisma.Decimal(String(nc.total));
-        await this.caixaService.registarMovimentoCaixa(
+    // Entrada de stock por item devolvido (contrato A)
+    if (localizacaoId) {
+      for (const item of devolucao.itens) {
+        await this.stockService.entradaStock(
           tx,
           {
-            sessaoCaixaId: options.sessaoCaixaId,
-            tipo: 'DEVOLUCAO',
-            valor,
-            descricao: `Reembolso devolução ${devolucao.numero}`,
-            documentoOrigemId: devolucao.id,
-            documentoOrigemTipo: 'Devolucao',
+            produtoId: item.produtoId,
+            varianteProdutoId: item.varianteId ?? undefined,
+            localizacaoDestinoId: localizacaoId,
+            quantidade: Number(item.quantidade),
+            documentoReferenciaId: devolucao.id,
+            documentoReferenciaTipo: 'DevolucaoVenda',
           },
           ctx,
         );
-        await this.faturacaoService.liquidarNotaCreditoEmTx(
-          tx,
-          { notaCreditoId: nc.id, data: agora, numerario: valor, compensado: new Prisma.Decimal(0) },
-          ctx,
-        );
       }
+    }
 
-      const updated = await tx.devolucao.update({
-        where: { id: devolucao.id },
-        data: {
-          status: 'PROCESSADA',
-          processadoPorId: ctx.userId,
-          processadoEm: agora,
-          ...(nc && { notaCreditoId: nc.id }),
+    // Reembolso em dinheiro: sai da gaveta e liquida a NC (a 411 do cliente fica a zero).
+    if (nc && devolucao.reembolso && options?.sessaoCaixaId) {
+      const valor = new Prisma.Decimal(String(nc.total));
+      await this.caixaService.registarMovimentoCaixa(
+        tx,
+        {
+          sessaoCaixaId: options.sessaoCaixaId,
+          tipo: 'DEVOLUCAO',
+          valor,
+          descricao: `Reembolso devolução ${devolucao.numero}`,
+          documentoOrigemId: devolucao.id,
+          documentoOrigemTipo: 'Devolucao',
         },
-      });
-      // 6. A comissão da venda perde a parte devolvida (#751).
-      if (vendaId) await acertarComissoesDaVendaEmTx(tx, vendaId, `Devolução ${devolucao.numero}`, ctx);
+        ctx,
+      );
+      await this.faturacaoService.liquidarNotaCreditoEmTx(
+        tx,
+        { notaCreditoId: nc.id, data: agora, numerario: valor, compensado: new Prisma.Decimal(0) },
+        ctx,
+      );
+    }
 
-      return mapDevolucao(updated as unknown as PrismaDevolucao);
+    const updated = await tx.devolucao.update({
+      where: { id: devolucao.id },
+      data: {
+        status: 'PROCESSADA',
+        processadoPorId: ctx.userId,
+        processadoEm: agora,
+        ...(nc && { notaCreditoId: nc.id }),
+      },
     });
+    // 6. A comissão da venda perde a parte devolvida (#751).
+    if (vendaId) await acertarComissoesDaVendaEmTx(tx, vendaId, `Devolução ${devolucao.numero}`, ctx);
+
+    return mapDevolucao(updated as unknown as PrismaDevolucao);
   }
 
   async rejeitar(id: string, ctx: Ctx): Promise<DevolucaoRow> {

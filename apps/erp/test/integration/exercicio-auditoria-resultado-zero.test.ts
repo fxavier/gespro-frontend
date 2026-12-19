@@ -35,12 +35,13 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
+import type { LinhaFotografiaBalancete } from '@/server/services/financas/contabilidade.interface';
 import { Prisma } from '@prisma/client';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 
 type ResultadoEncerramento =
@@ -83,7 +84,7 @@ const MOTIVO = 'Ajustamento da revisão de contas: provisão em falta em Dezembr
 const ENTIDADES = ['ExercicioContabil', 'EncerramentoExercicio', 'ReaberturaExercicio'];
 
 describe.skipIf(skip)('Auditoria das transições do exercício e ano de resultado zero (#366) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let runReq: (typeof import('@/server/observability/context'))['runWithRequestContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
@@ -114,7 +115,7 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
     const contas = await db.contaPGC.findMany({
       where: { tenantId, codigo: { in: [...CODIGOS] } },
@@ -132,7 +133,7 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
   let doc = 0;
   async function lancar(ctx: Ctx, data: string, debito: string, credito: string, valor: string) {
     return runCtx(ctx, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -261,23 +262,23 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
 
   it('encerrar escreve AuditLog ExercicioContabil UPDATE ABERTO→ENCERRADO_PROVISORIO e EncerramentoExercicio CREATE', async () => {
     const t = await cenarioComResultado();
-    await fecharMeses(t.ctx, t.ex.id, MESES);
+    await fecharMeses(t.ctx, t.ex!.id, MESES);
     expect(await auditoria(t.ctx), 'pré-condição: nenhuma linha antes').toHaveLength(0);
 
     const req = `req-p1-enc-${TS}-${seq}`;
-    const r = await comPedido(req, () => encerrar({ exercicioId: t.ex.id, estimativaImposto: '100' }, t.ctx));
+    const r = await comPedido(req, () => encerrar({ exercicioId: t.ex!.id, estimativaImposto: '100' }, t.ctx));
     expect(r.ok).toBe(true);
-    const enc = await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex.id } });
+    const enc = (await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex!.id } }))!;
 
     const linhas = await auditoria(t.ctx);
-    const doExercicio = linhas.filter((l: AnyDb) => l.entity === 'ExercicioContabil');
-    const doEncerramento = linhas.filter((l: AnyDb) => l.entity === 'EncerramentoExercicio');
+    const doExercicio = linhas.filter((l) => l.entity === 'ExercicioContabil');
+    const doEncerramento = linhas.filter((l) => l.entity === 'EncerramentoExercicio');
     expect(doExercicio, 'uma linha ExercicioContabil').toHaveLength(1);
     expect(doEncerramento, 'uma linha EncerramentoExercicio').toHaveLength(1);
 
     expect(doExercicio[0]).toMatchObject({
       ...metadados(t, req),
-      entityId: t.ex.id,
+      entityId: t.ex!.id,
       action: 'UPDATE',
       data: { before: { estado: 'ABERTO' }, after: { estado: 'ENCERRADO_PROVISORIO' } },
     });
@@ -286,24 +287,24 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
 
   it('reabrir escreve AuditLog ExercicioContabil UPDATE ENCERRADO_PROVISORIO→ABERTO e ReaberturaExercicio CREATE', async () => {
     const t = await cenarioComResultado();
-    await fecharMeses(t.ctx, t.ex.id, MESES);
-    const r = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '100' }, t.ctx);
+    await fecharMeses(t.ctx, t.ex!.id, MESES);
+    const r = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '100' }, t.ctx);
     expect(r.ok, 'pré-condição: o exercício encerra').toBe(true);
-    const antes = (await auditoria(t.ctx)).map((l: AnyDb) => l.id);
+    const antes = (await auditoria(t.ctx)).map((l) => l.id);
 
     const req = `req-p1-reab-${TS}-${seq}`;
-    const reab = await comPedido(req, () => reabrir({ exercicioId: t.ex.id, motivo: MOTIVO }, t.ctx));
+    const reab = await comPedido(req, () => reabrir({ exercicioId: t.ex!.id, motivo: MOTIVO }, t.ctx));
 
-    const novas = (await auditoria(t.ctx)).filter((l: AnyDb) => !antes.includes(l.id));
-    const doExercicio = novas.filter((l: AnyDb) => l.entity === 'ExercicioContabil');
-    const daReabertura = novas.filter((l: AnyDb) => l.entity === 'ReaberturaExercicio');
+    const novas = (await auditoria(t.ctx)).filter((l) => !antes.includes(l.id));
+    const doExercicio = novas.filter((l) => l.entity === 'ExercicioContabil');
+    const daReabertura = novas.filter((l) => l.entity === 'ReaberturaExercicio');
     expect(doExercicio, 'uma linha ExercicioContabil nova').toHaveLength(1);
     expect(daReabertura, 'uma linha ReaberturaExercicio').toHaveLength(1);
-    expect(novas.filter((l: AnyDb) => l.entity === 'EncerramentoExercicio'), 'nenhum CREATE de encerramento').toHaveLength(0);
+    expect(novas.filter((l) => l.entity === 'EncerramentoExercicio'), 'nenhum CREATE de encerramento').toHaveLength(0);
 
     expect(doExercicio[0]).toMatchObject({
       ...metadados(t, req),
-      entityId: t.ex.id,
+      entityId: t.ex!.id,
       action: 'UPDATE',
       data: { before: { estado: 'ENCERRADO_PROVISORIO' }, after: { estado: 'ABERTO' } },
     });
@@ -312,21 +313,21 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
 
   it('encerrar em definitivo escreve AuditLog ExercicioContabil UPDATE ENCERRADO_PROVISORIO→ENCERRADO', async () => {
     const t = await cenarioComResultado();
-    await fecharMeses(t.ctx, t.ex.id, MESES);
-    const r = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '100' }, t.ctx);
+    await fecharMeses(t.ctx, t.ex!.id, MESES);
+    const r = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '100' }, t.ctx);
     expect(r.ok, 'pré-condição: o exercício encerra').toBe(true);
-    const antes = (await auditoria(t.ctx)).map((l: AnyDb) => l.id);
+    const antes = (await auditoria(t.ctx)).map((l) => l.id);
 
     const req = `req-p1-def-${TS}-${seq}`;
-    await comPedido(req, () => definitivo({ exercicioId: t.ex.id }, t.ctx));
-    expect((await exercicioAgora(t.ctx, t.ex.id)).estado, 'pré-condição: ENCERRADO').toBe('ENCERRADO');
+    await comPedido(req, () => definitivo({ exercicioId: t.ex!.id }, t.ctx));
+    expect((await exercicioAgora(t.ctx, t.ex!.id))!.estado, 'pré-condição: ENCERRADO').toBe('ENCERRADO');
 
-    const novas = (await auditoria(t.ctx)).filter((l: AnyDb) => !antes.includes(l.id));
+    const novas = (await auditoria(t.ctx)).filter((l) => !antes.includes(l.id));
     expect(novas, 'exactamente uma linha nova').toHaveLength(1);
     expect(novas[0]).toMatchObject({
       ...metadados(t, req),
       entity: 'ExercicioContabil',
-      entityId: t.ex.id,
+      entityId: t.ex!.id,
       action: 'UPDATE',
       data: { before: { estado: 'ENCERRADO_PROVISORIO' }, after: { estado: 'ENCERRADO' } },
     });
@@ -335,29 +336,29 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
   it('chamadas recusadas (impedimentos, TRANSICAO_INVALIDA) não escrevem AuditLog destas entidades', async () => {
     const t = await cenarioComResultado();
     // Julho aberto → impedimento.
-    await fecharMeses(t.ctx, t.ex.id, MESES.filter((m) => m !== 7));
-    const recusado = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '100' }, t.ctx);
+    await fecharMeses(t.ctx, t.ex!.id, MESES.filter((m) => m !== 7));
+    const recusado = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '100' }, t.ctx);
     expect(recusado.ok, 'pré-condição: recusado por impedimento').toBe(false);
     expect(await auditoria(t.ctx), 'impedimentos: nenhuma linha').toHaveLength(0);
 
     // Exercício ABERTO: reabrir e encerrar em definitivo são transições inválidas.
-    await expect(reabrir({ exercicioId: t.ex.id, motivo: MOTIVO }, t.ctx)).rejects.toMatchObject({
+    await expect(reabrir({ exercicioId: t.ex!.id, motivo: MOTIVO }, t.ctx)).rejects.toMatchObject({
       name: 'BusinessRuleError',
       code: 'TRANSICAO_INVALIDA',
     });
-    await expect(definitivo({ exercicioId: t.ex.id }, t.ctx)).rejects.toMatchObject({
+    await expect(definitivo({ exercicioId: t.ex!.id }, t.ctx)).rejects.toMatchObject({
       name: 'BusinessRuleError',
       code: 'TRANSICAO_INVALIDA',
     });
     expect(await auditoria(t.ctx), 'TRANSICAO_INVALIDA: nenhuma linha').toHaveLength(0);
 
     // Depois de um encerramento com sucesso, uma segunda chamada é recusada e não acrescenta nada.
-    await fecharMeses(t.ctx, t.ex.id, [7]);
-    const ok = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '100' }, t.ctx);
+    await fecharMeses(t.ctx, t.ex!.id, [7]);
+    const ok = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '100' }, t.ctx);
     expect(ok.ok, 'pré-condição: o exercício encerra').toBe(true);
     const depoisDoSucesso = (await auditoria(t.ctx)).length;
     expect(depoisDoSucesso, 'pré-condição: o sucesso escreveu as duas linhas').toBe(2);
-    await expect(encerrar({ exercicioId: t.ex.id, estimativaImposto: '100' }, t.ctx)).rejects.toMatchObject({
+    await expect(encerrar({ exercicioId: t.ex!.id, estimativaImposto: '100' }, t.ctx)).rejects.toMatchObject({
       name: 'BusinessRuleError',
       code: 'TRANSICAO_INVALIDA',
     });
@@ -372,7 +373,7 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
   async function cenarioSemResultados() {
     const t = await novoTenant();
     await lancar(t.ctx, '2026-03-15T10:00:00Z', '111', '121', '250');
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
     return { ...t, ex };
   }
@@ -382,7 +383,7 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
     const t = await novoTenant();
     await lancar(t.ctx, '2026-04-15T10:00:00Z', '622', '111', '300');
     await lancar(t.ctx, '2026-05-15T10:00:00Z', '111', '711', '300');
-    const ex = await exercicio2026(t.ctx);
+    const ex = (await exercicio2026(t.ctx))!;
     await fecharMeses(t.ctx, ex.id, MESES);
     return { ...t, ex };
   }
@@ -390,110 +391,110 @@ describe.skipIf(skip)('Auditoria das transições do exercício e ano de resulta
   it('(a) sem movimento 6/7: encerra, sem lançamentos EN, referências nulas, fotografia dos 1..12', async () => {
     const t = await cenarioSemResultados();
 
-    const r = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '0' }, t.ctx);
+    const r = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '0' }, t.ctx);
     expect('impedimentos' in r ? r.impedimentos : []).toEqual([]);
     expect(r.ok).toBe(true);
 
     expect(await lancamentosEN(t.ctx), 'nenhum lançamento de encerramento').toHaveLength(0);
-    const enc = await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex.id } });
+    const enc = (await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex!.id } }))!;
     expect(enc).toBeTruthy();
     expect(enc.versao).toBe(1);
     expect(enc.lancamentoResultadosId).toBeNull();
     expect(enc.lancamentoImpostoId).toBeNull();
     expect(enc.lancamentoLiquidoId).toBeNull();
-    const foto = enc.fotografia as AnyDb[];
+    const foto = enc.fotografia as LinhaFotografiaBalancete[];
     expect(Array.isArray(foto)).toBe(true);
     expect(foto.map((x) => x.codigo).sort()).toEqual(['111', '121']);
-    expect(f2(foto.find((x) => x.codigo === '111').saldoDevedor)).toBe('250.00');
-    expect(f2(foto.find((x) => x.codigo === '121').saldoCredor)).toBe('250.00');
+    expect(f2(foto.find((x) => x.codigo === '111')!.saldoDevedor)).toBe('250.00');
+    expect(f2(foto.find((x) => x.codigo === '121')!.saldoCredor)).toBe('250.00');
 
-    expect((await exercicioAgora(t.ctx, t.ex.id)).estado).toBe('ENCERRADO_PROVISORIO');
-    expect((await periodo13(t.ctx, t.ex.id)).estado).toBe('FECHADO');
+    expect((await exercicioAgora(t.ctx, t.ex!.id))!.estado).toBe('ENCERRADO_PROVISORIO');
+    expect((await periodo13(t.ctx, t.ex!.id))!.estado).toBe('FECHADO');
   }, 120_000);
 
   it('(b) 6/7 a anular-se: lançamento dos resultados equilibrado, sem lançamento do líquido, 88 a zero', async () => {
     const t = await cenarioResultadoNulo();
 
-    const r = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '0' }, t.ctx);
+    const r = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '0' }, t.ctx);
     expect('impedimentos' in r ? r.impedimentos : []).toEqual([]);
     expect(r.ok).toBe(true);
 
-    const enc = await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex.id } });
+    const enc = (await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex!.id } }))!;
     expect(enc).toBeTruthy();
     expect(enc.lancamentoResultadosId).not.toBeNull();
     expect(enc.lancamentoImpostoId).toBeNull();
     expect(enc.lancamentoLiquidoId).toBeNull();
 
     const en = await lancamentosEN(t.ctx);
-    expect(en.map((l: AnyDb) => l.id)).toEqual([enc.lancamentoResultadosId]);
+    expect(en.map((l) => l.id)).toEqual([enc.lancamentoResultadosId]);
 
-    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId);
+    const l1 = await netoDoLancamento(t.ctx, enc.lancamentoResultadosId!);
     expect(f2(l1.get(t.conta['711'])), '711 debitada 300').toBe('300.00');
     expect(f2(l1.get(t.conta['622'])), '622 creditada 300').toBe('-300.00');
 
-    const todos = await saldos(t.ctx, t.ex.id, [...MESES, 13]);
+    const todos = await saldos(t.ctx, t.ex!.id, [...MESES, 13]);
     for (const codigo of ['711', '622', '81', '83', '88'] as const) {
       expect(f2(todos.get(t.conta[codigo])), `${codigo} acaba a zero`).toBe('0.00');
     }
-    expect((await exercicioAgora(t.ctx, t.ex.id)).estado).toBe('ENCERRADO_PROVISORIO');
-    expect((await periodo13(t.ctx, t.ex.id)).estado).toBe('FECHADO');
+    expect((await exercicioAgora(t.ctx, t.ex!.id))!.estado).toBe('ENCERRADO_PROVISORIO');
+    expect((await periodo13(t.ctx, t.ex!.id))!.estado).toBe('FECHADO');
   }, 120_000);
 
   it('(c-a) reabrir um ano sem lançamentos EN: nada a estornar, lancamentosEstornados vazio; re-encerrar dá a versão 2', async () => {
     const t = await cenarioSemResultados();
-    const r1 = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '0' }, t.ctx);
+    const r1 = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '0' }, t.ctx);
     expect(r1.ok, 'pré-condição: o exercício encerra').toBe(true);
-    const enc1 = await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex.id } });
+    const enc1 = (await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex!.id } }))!;
 
-    const reab = await reabrir({ exercicioId: t.ex.id, motivo: MOTIVO }, t.ctx);
-    const linha = await db.reaberturaExercicio.findFirst({ where: { id: reab.id, tenantId: t.ctx.tenantId } });
+    const reab = await reabrir({ exercicioId: t.ex!.id, motivo: MOTIVO }, t.ctx);
+    const linha = (await db.reaberturaExercicio.findFirst({ where: { id: reab.id, tenantId: t.ctx.tenantId } }))!;
     expect(linha.encerramentoId).toBe(enc1.id);
     expect([...linha.lancamentosEstornados]).toEqual([]);
     expect(await lancamentosEN(t.ctx), 'nenhum estorno').toHaveLength(0);
-    expect((await db.encerramentoExercicio.findFirst({ where: { id: enc1.id, tenantId: t.ctx.tenantId } })).anuladoEm).toBeInstanceOf(Date);
-    expect((await exercicioAgora(t.ctx, t.ex.id)).estado).toBe('ABERTO');
-    expect((await periodo13(t.ctx, t.ex.id)).estado).toBe('ABERTO');
+    expect((await db.encerramentoExercicio.findFirst({ where: { id: enc1.id, tenantId: t.ctx.tenantId } }))!.anuladoEm).toBeInstanceOf(Date);
+    expect((await exercicioAgora(t.ctx, t.ex!.id))!.estado).toBe('ABERTO');
+    expect((await periodo13(t.ctx, t.ex!.id))!.estado).toBe('ABERTO');
 
-    const r2 = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '0' }, t.ctx);
+    const r2 = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '0' }, t.ctx);
     expect('impedimentos' in r2 ? r2.impedimentos : []).toEqual([]);
     expect(r2.ok).toBe(true);
     if (r2.ok) expect(r2.encerramento.versao).toBe(2);
     const emVigor = await db.encerramentoExercicio.findMany({
-      where: { tenantId: t.ctx.tenantId, exercicioId: t.ex.id, anuladoEm: null },
+      where: { tenantId: t.ctx.tenantId, exercicioId: t.ex!.id, anuladoEm: null },
     });
-    expect(emVigor.map((e: AnyDb) => e.versao)).toEqual([2]);
+    expect(emVigor.map((e) => e.versao)).toEqual([2]);
   }, 120_000);
 
   it('(c-b) reabrir um ano de resultado nulo estorna só o lançamento dos resultados; re-encerrar dá a versão 2', async () => {
     const t = await cenarioResultadoNulo();
-    const r1 = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '0' }, t.ctx);
+    const r1 = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '0' }, t.ctx);
     expect(r1.ok, 'pré-condição: o exercício encerra').toBe(true);
-    const enc1 = await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex.id } });
+    const enc1 = (await db.encerramentoExercicio.findFirst({ where: { tenantId: t.ctx.tenantId, exercicioId: t.ex!.id } }))!;
     const idL1 = enc1.lancamentoResultadosId as string;
 
-    const reab = await reabrir({ exercicioId: t.ex.id, motivo: MOTIVO }, t.ctx);
-    const linha = await db.reaberturaExercicio.findFirst({ where: { id: reab.id, tenantId: t.ctx.tenantId } });
+    const reab = await reabrir({ exercicioId: t.ex!.id, motivo: MOTIVO }, t.ctx);
+    const linha = (await db.reaberturaExercicio.findFirst({ where: { id: reab.id, tenantId: t.ctx.tenantId } }))!;
     expect([...linha.lancamentosEstornados]).toEqual([idL1]);
 
-    const original = await db.lancamento.findFirst({ where: { id: idL1, tenantId: t.ctx.tenantId } });
+    const original = (await db.lancamento.findFirst({ where: { id: idL1, tenantId: t.ctx.tenantId } }))!;
     expect(original.status).toBe('ESTORNADO');
     const estornos = await db.lancamento.findMany({ where: { tenantId: t.ctx.tenantId, lancamentoEstornoId: idL1 } });
     expect(estornos, 'um estorno').toHaveLength(1);
     expect(estornos[0].status).toBe('LANCADO');
     expect(await lancamentosEN(t.ctx), 'original + estorno').toHaveLength(2);
 
-    const todos = await saldos(t.ctx, t.ex.id, [...MESES, 13]);
+    const todos = await saldos(t.ctx, t.ex!.id, [...MESES, 13]);
     expect(f2(todos.get(t.conta['711'])), '711 volta a credora 300').toBe('-300.00');
     expect(f2(todos.get(t.conta['622'])), '622 volta a devedora 300').toBe('300.00');
-    expect((await exercicioAgora(t.ctx, t.ex.id)).estado).toBe('ABERTO');
+    expect((await exercicioAgora(t.ctx, t.ex!.id))!.estado).toBe('ABERTO');
 
-    const r2 = await encerrar({ exercicioId: t.ex.id, estimativaImposto: '0' }, t.ctx);
+    const r2 = await encerrar({ exercicioId: t.ex!.id, estimativaImposto: '0' }, t.ctx);
     expect('impedimentos' in r2 ? r2.impedimentos : []).toEqual([]);
     expect(r2.ok).toBe(true);
     if (r2.ok) expect(r2.encerramento.versao).toBe(2);
-    const enc2 = await db.encerramentoExercicio.findFirst({
-      where: { tenantId: t.ctx.tenantId, exercicioId: t.ex.id, anuladoEm: null },
-    });
+    const enc2 = (await db.encerramentoExercicio.findFirst({
+      where: { tenantId: t.ctx.tenantId, exercicioId: t.ex!.id, anuladoEm: null },
+    }))!;
     expect(enc2.versao).toBe(2);
     expect(enc2.lancamentoResultadosId).not.toBeNull();
     expect(enc2.lancamentoResultadosId).not.toBe(idL1);

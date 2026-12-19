@@ -198,9 +198,9 @@ describe('calcularPayroll — golden', () => {
     expect(r.baseInss.toString()).toBe('50000');
     expect(r.inssTrabalhador.toString()).toBe('1500'); // 3%
     expect(r.inssEntidade.toString()).toBe('2000'); // 4% — encargo, não desconto
-    expect(r.baseIrps.toString()).toBe('48500');
-    expect(r.irps.toString()).toBe('9150'); // 48.500×0.25 − 2.975
-    expect(r.liquido.toString()).toBe('39350'); // 50.000 − 1.500 − 9.150
+    expect(r.baseIrps.toString()).toBe('50000'); // bruto: o INSS não se deduz antes da tabela (#710)
+    expect(r.irps.toString()).toBe('9525'); // 50.000×0.25 − 2.975
+    expect(r.liquido.toString()).toBe('38975'); // 50.000 − 1.500 − 9.525
     expect(r.custoTotalEntidade.toString()).toBe('52000'); // bruto + INSS entidade
   });
 

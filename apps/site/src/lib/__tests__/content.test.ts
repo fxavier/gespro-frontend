@@ -64,10 +64,39 @@ describe("colecções", () => {
   });
 
   it("expõe as páginas legais como documentos da colecção legal", () => {
-    for (const slug of ["termos", "privacidade"]) {
+    for (const slug of ["termos", "privacidade", "subprocessadores"]) {
       const documento = obter("legal", slug);
       expect(documento, `content/legal/${slug}.mdx`).not.toBeNull();
       expect(documento!.corpo.length).toBeGreaterThan(200);
+    }
+  });
+
+  it("liga a Política de Privacidade à lista de subprocessadores (issue 728)", () => {
+    const politica = obter("legal", "privacidade")!;
+    expect(politica.corpo).toContain("](/subprocessadores)");
+  });
+
+  it("declara país e finalidade de cada subprocessador (issue 728)", () => {
+    const lista = obter("legal", "subprocessadores")!.corpo;
+    // Cada subprocessador é uma secção `### Nome` com as linhas «Finalidade»
+    // e «Localização dos dados». Uma entrada sem uma delas é a lista genérica
+    // que a issue 728 apontou à Política.
+    const seccoes = lista.split(/^### /m).slice(1);
+    const nomes = seccoes.map((s) => s.split("\n")[0].trim());
+    for (const esperado of [
+      "Railway",
+      "Amazon Web Services",
+      "Stripe",
+      "Cloudflare",
+      "Plausible",
+    ]) {
+      expect(nomes.some((n) => n.includes(esperado)), esperado).toBe(true);
+    }
+    for (const seccao of seccoes) {
+      const nome = seccao.split("\n")[0];
+      expect(seccao, nome).toMatch(/\*\*Finalidade:\*\*/);
+      expect(seccao, nome).toMatch(/\*\*Localização dos dados:\*\*/);
+      expect(seccao, nome).toMatch(/\*\*Salvaguarda:\*\*/);
     }
   });
 

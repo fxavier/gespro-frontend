@@ -17,6 +17,10 @@
 # Alertas de transporte: documentos a expirar e manutenções pendentes.
 30 3 * * * chamar /api/cron/transporte-alertas
 
+# Integridade dos documentos fiscais (#571, ADR-0054): recalcula a cadeia de hash de FT, FR, NC e
+# ND de cada tenant. Só lê e reporta; responde 500 quando há divergências (alerta).
+45 3 * * * chamar /api/cron/verificar-integridade-fiscal
+
 # Reenvio dos e-mails de notificação (#758): PENDENTE abandonadas e FALHA com tentativas por
 # gastar. A cada 15 min — a única rota que não é diária: a espera entre tentativas (5 min, 20 min…)
 # e o limiar de 10 min das PENDENTE só valem com uma cadência desta ordem.

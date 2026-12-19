@@ -24,18 +24,17 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { Prisma } from '@prisma/client';
 import { registarLancamentoReal } from './helpers/lancamento-real';
 import { nuitUnico } from './helpers/nuit';
-
-type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
 const D = (v: string) => new Prisma.Decimal(v);
 
 describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TS = Date.now();
   const TENANT_ID = `tenant-prorata-${TS}`;
   const USER_ID = `user-prorata-${TS}`;
@@ -143,7 +142,8 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
         dataVencimento: new Date(dataEmissao),
         lancamentoId,
         emitidoPorId: USER_ID,
-        linhas: { create: ls },
+        // #949 — a conta de vendas da linha é obrigatória (o lançamento destas facturas não interessa ao teste).
+        linhas: { create: ls.map((l) => ({ ...l, contaVendasCodigo: '711' })) },
       },
     });
   }
@@ -175,7 +175,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
 
   /** Corre apurarIva e devolve o erro (ou null se apurou). */
   async function apurarECapturar(periodoId: string): Promise<{ code?: string; message?: string } | null> {
-    const svc: AnyDb = await import('@/server/services/financas/apuramento-iva.service');
+    const svc = await import('@/server/services/financas/apuramento-iva.service');
     try {
       await svc.apurarIva({ periodoId }, CTX);
       return null;
@@ -246,7 +246,7 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
       { codigo: '4438', nome: 'IVA a recuperar do Estado', natureza: 'DEVEDORA', tipo: 'ATIVO', classe: 'CLASSE_4' },
       { codigo: '71-PR', nome: 'Vendas Prorata', natureza: 'CREDORA', tipo: 'RENDIMENTO', classe: 'CLASSE_7' },
       { codigo: '21-PR', nome: 'Clientes Prorata', natureza: 'DEVEDORA', tipo: 'ATIVO', classe: 'CLASSE_2' },
-    ];
+    ] as const;
     for (const c of planoMinimo) {
       const criada = await db.contaPGC.create({
         data: {
@@ -345,8 +345,8 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
     expect(erro, `apuramento recusado: ${erro?.code} — ${erro?.message}`).toBeNull();
     const apuramento = await db.apuramentoIva.findFirst({ where: { tenantId: TENANT_ID, periodoId } });
     expect(apuramento).not.toBeNull();
-    expect(apuramento.estado).toBe('APURADO');
-    expect(apuramento.totalIvaLiquidado.toString()).toBe('1600');
+    expect(apuramento!.estado).toBe('APURADO');
+    expect(apuramento!.totalIvaLiquidado.toString()).toBe('1600');
   });
 
   it('3. nota de débito de 2026 com linha isenta (0 %) → recusa PRORATA_NAO_SUPORTADO', async () => {
