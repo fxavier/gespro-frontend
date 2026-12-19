@@ -136,8 +136,7 @@ O `e2e:funil` espera `NEXT_PUBLIC_APP_URL=http://localhost:3000`; um `.env` com 
 
 `pnpm check` **não** apanha: (1) erros de runtime RSC (ver "Fronteira Servidor↔Cliente"); (2) erros que **só o build de produção** revela; (3) formulários que se recusam a submeter — o `zodResolver` rejeita e, se o campo não renderizar o seu erro, não acontece nada visível. Para UI, confirma sempre com um **smoke autenticado** (`pnpm dev` + login) ou `pnpm e2e`; antes de entregar algo que toque em build/deploy, corre também `pnpm build` (ver "Build de produção" nas regras invioláveis).
 
-Na suite E2E completa local (`workers: 1`, `timeout: 30_000`, contra `pnpm dev`) cai muitas vezes **um** teste por corrida, e nem sempre o mesmo: com o `pnpm dev` a compilar rotas à medida, uma rota fria estoura o tecto (é por isso que o CI corre contra o standalone). Antes de culpar uma alteração, corre o ficheiro sozinho. `e2e/07-sessao.spec.ts` precisa de `AUTH_SESSION_MAX_AGE=8` no servidor **e** no processo do Playwright: o `webServer` põe-no quando é ele a arrancar o servidor; um servidor reutilizado (`reuseExistingServer`) com 15 min faz o spec saltar. `e2e/21-nc-proforma-cotacao.spec.ts:84`
-(cancelar NC, `waitForURL` estoura) falha também no `main` desde 2026-10 — por investigar, não é regressão de quem o vê.
+Na suite E2E completa local (`workers: 1`, `timeout: 30_000`, contra `pnpm dev`) cai muitas vezes **um** teste por corrida, e nem sempre o mesmo: com o `pnpm dev` a compilar rotas à medida, uma rota fria estoura o tecto (é por isso que o CI corre contra o standalone). Antes de culpar uma alteração, corre o ficheiro sozinho. `e2e/07-sessao.spec.ts` precisa de `AUTH_SESSION_MAX_AGE=8` no servidor **e** no processo do Playwright: o `webServer` põe-no quando é ele a arrancar o servidor; um servidor reutilizado (`reuseExistingServer`) com 15 min faz o spec saltar.
 
 **Goldens da spec 22 e do ADR-0040** (projecção, DFC, balancete de verificação, sentinela, impedimentos) vivem em
 `test/integration/financas-golden/` e correm na suite de integração (job `integration` do CI), não no `pnpm check`
@@ -442,6 +441,13 @@ neutros (`src/lib/*`, ex.: `barra-lateral.ts`). Nomes de cookie sem `:` (separad
 renderizar noutro ramo (conta já cancelada, já liquidada), o formulário é desmontado e um `useEffect` sobre o
 `state` de `useActionState` nunca corre: sem toast, sem redirecção. Padrão da casa (`EstornarForm`,
 `RegistarPagamentoForm`): `useTransition`, chamar a action, `router.push` de imediato.
+
+**`UnsavedChangesGuard` desarma-se durante a submissão** — `isDirty={isDirty && !isPending}`, nunca só `isDirty`. O
+guarda é um `beforeunload`; o `router.push` passa a carregamento completo (MPA) sempre que o pedido RSC falha, e aí o
+browser pergunta «sair da página?» por um documento **já gravado** — o Playwright dispensa o diálogo, a navegação é
+cancelada e o formulário fica em «A emitir…» até o `waitForURL` estourar (#973: era a instabilidade do
+`e2e/21-nc-proforma-cotacao`, nas emissões de NC). Prova: `e2e/75-emissao-navegacao-completa-973.spec.ts`, que faz o
+RSC falhar de propósito. Ainda há formulários fora de `faturacao/` com o guarda só em `isDirty`.
 
 **Server Action que redirecciona, chamada pelo `handleSubmit`** — o `handleSubmit` do
 react-hook-form corre a validação do cliente e chama o callback **fora de uma transição**. Um

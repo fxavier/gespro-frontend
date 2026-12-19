@@ -121,7 +121,7 @@ export function NovaCotacaoForm({ hoje, clientesIniciais }: { hoje: string; clie
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty && !isPending} />
       <FormPage
         actions={
           <>

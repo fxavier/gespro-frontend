@@ -118,7 +118,7 @@ export function NovaProformaForm({ hoje, clientesIniciais }: { hoje: string; cli
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty && !isPending} />
       <FormPage
         actions={
           <>
