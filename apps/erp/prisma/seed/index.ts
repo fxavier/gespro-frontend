@@ -15,6 +15,7 @@ import { seedOperacoes } from './operacoes';
 import { seedRecrutamento } from './recrutamento';
 import { seedDemoVendas } from './demo-vendas';
 import { seedDemoContabilidade } from './demo-contabilidade';
+import { seedDemoOperacoes } from './demo-operacoes';
 import { PROVINCIAS_MOCAMBIQUE } from '../../src/lib/provincias-mocambique';
 import { bootstrapConsumidorFinal } from '../../src/server/provisioning/tenant-bootstrap';
 
@@ -121,6 +122,9 @@ async function main() {
   // 5-quater. Cliente técnico Consumidor Final (ADR-0041 §2): a venda POS anónima
   //           factura contra ele. Depois do funil, para não lhe mudar a escolha de clientes.
   await bootstrapConsumidorFinal(prisma, tenant.id);
+
+  // 5-quinquies. Operações, serviços e notificações de demonstração (frota, transporte, tickets).
+  await seedDemoOperacoes(prisma, tenant.id);
 
   // 6. Províncias (referência, sem tabela DB na Wave 0)
   await seedProvincias();
