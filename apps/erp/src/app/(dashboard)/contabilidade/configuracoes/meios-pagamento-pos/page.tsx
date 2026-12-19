@@ -12,7 +12,7 @@ import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as contabilidadeService from '@/server/services/financas/contabilidade.service';
 import { listarContasMeioPagamentoPOS } from '@/server/services/financas/meio-pagamento.service';
-import { ROTULO_METODO_POS, TIPOS_CONTA_POR_METODO_POS } from '@/lib/meios-pagamento';
+import { ROTULO_METODO_POS, TIPOS_CONTA_POR_METODO_POS, contaBancariaEmMoedaSuportada } from '@/lib/meios-pagamento';
 import { FormSection, PageHeader } from '@/components/patterns';
 import { MeioPagamentoPOSForm, type OpcaoContaBancaria } from './_components/meio-pagamento-pos-form';
 
@@ -67,7 +67,7 @@ export default async function MeiosPagamentoPOSPage() {
           {configuracao.map((linha) => {
             const tipos = TIPOS_CONTA_POR_METODO_POS[linha.metodo];
             const opcoes: OpcaoContaBancaria[] = contas
-              .filter((c) => c.ativo && tipos.includes(c.tipoConta))
+              .filter((c) => c.ativo && contaBancariaEmMoedaSuportada(c) && tipos.includes(c.tipoConta))
               .map((c) => ({ id: c.id, label: rotuloConta(c) }));
             // A conta configurada pode ter sido desactivada depois: mostra-a na mesma
             // (o aviso por linha vem de `contaBancariaInativa`, do serviço).

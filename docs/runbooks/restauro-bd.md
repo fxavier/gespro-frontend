@@ -68,6 +68,8 @@ exemplo, restaurar para um instante anterior a uma migração destrutiva):
 8. Registar o ensaio/incidente em `docs/runbooks/ensaio-restauro.md`.
 9. **Repetir as eliminações de dados pessoais** posteriores ao instante restaurado: o restauro
    trouxe-as de volta ([purga-dados-pessoais](./purga-dados-pessoais.md) §5).
+   O mesmo para as empresas eliminadas a pedido do cliente
+   ([eliminacao-tenant](./eliminacao-tenant.md) §7).
 
 ## Cenários (ADR-0020 §4, tradução local)
 
@@ -104,6 +106,45 @@ Os **documentos** continuam na AWS, na stack `infra/storage-prod` (módulo
 declarações: `terraform -chdir=infra/storage-prod init -backend=false &&
 terraform -chdir=infra/storage-prod test` (fornecedor dobrado — prova o que o
 plano pede, não que a AWS o aceita).
+
+### Cópia lógica fora do Railway (#716)
+
+O PITR vive no mesmo projecto Railway que as bases: um erro de operação (um `apply` que apague uma
+base, um projecto apagado) ou um incidente do fornecedor leva os dois. Por isso há uma segunda cópia,
+noutro fornecedor:
+
+- **O quê**: o serviço cron `copia-bd` (`infra/railway/copia-bd`, `HORARIO_COPIA_BD` em
+  `infra/railway/servicos.ts`: 01:30 UTC) faz `pg_dump -Fc` de `erp-db` **e** `keycloak-db`, cifra
+  com `age` (chave pública no Railway, privada **fora** dele) e escreve em
+  `s3://gespro-copias-bd-prod/<base>/<AAAAMMDDTHHMMSSZ>.dump.age`.
+- **Retenção**: Object Lock GOVERNANCE de 35 dias (ADR-0020 §2) e expiração ao fim do mesmo prazo
+  (`retencao_copias_bd_dias`, Terraform `storage-prod`). A credencial do serviço só tem `PutObject`
+  e um Deny explícito de apagar e de mexer na retenção (`tests/copias-bd-716.tftest.hcl`).
+- **RPO** desta cópia: 24 h. É a rede de baixo; o PITR continua a ser o caminho normal.
+- **Dados pessoais**: as cópias trazem as bases inteiras. Uma purga (ADR-0056) não as alcança: os
+  dados purgados desaparecem delas quando expiram, ao fim de 35 dias. Registar isto na resposta ao
+  titular, como para o PITR.
+- **Ensaio local** (sem conta): `sh infra/railway/copia-bd/ensaio-local.sh` — copia duas bases para
+  um MinIO com Object Lock, verifica a retenção, recusa decifrar com outra chave e restaura numa base
+  vazia com os mesmos dados.
+- **Guarda do IaC**: `apps/erp/src/lib/__tests__/iac-bases-716.test.ts` falha se o
+  `.railway/railway.ts` deixar de declarar `erp-db` ou `keycloak-db` (o que o IaC omite, o `apply`
+  apaga). Do lado do Railway, um `apply` que apague recursos exige `--confirm-destructive`:
+  **nunca** passar essa opção a um plano que liste `erp-db`, `keycloak-db` ou `copia-bd`.
+
+**Restaurar** (numa base **nova e vazia** — um `postgres()` novo ou local —, nunca por cima da
+actual; trocar é o mesmo passo do PITR):
+
+```bash
+docker build -t gespro-copia-bd infra/railway/copia-bd
+docker run --rm -e AGE_IDENTITY="$(cat chave-age-copias.txt)" \
+  -e COPIAS_S3_BUCKET=gespro-copias-bd-prod -e AWS_REGION=<região> \
+  -e AWS_ACCESS_KEY_ID=… -e AWS_SECRET_ACCESS_KEY=… \
+  gespro-copia-bd restaurar erp-db ultima 'postgres://…/destino'
+# e o mesmo para keycloak-db, da MESMA corrida (o mesmo <instante>, não «ultima» às cegas)
+```
+
+A credencial de leitura é humana (`s3:ListBucket` + `s3:GetObject` no bucket), não a do serviço.
 
 ### Objectos (bucket de documentos)
 
@@ -208,6 +249,8 @@ do Keycloak») **não é exequível sem produção** (ADR-0026 §5). Quando houv
 2. Apontar-lhes uma instância da app num ambiente separado; autenticar, emitir
    uma factura, correr um balancete, confirmar a numeração de série.
 3. Repor um objecto apagado do bucket e ler um objecto da réplica.
+3-bis. Restaurar a última cópia lógica das duas bases (§Cópia lógica fora do Railway) para outras
+   duas bases descartáveis e repetir o passo 2 — prova a cópia fora do Railway (#716).
 4. Cronometrar cada passo e registar em `ensaio-restauro.md` (secção «Produção»).
    Tempo acima do RTO de 4 h → ajustar o RTO ou o procedimento, nunca fingir.
 5. Destruir as instâncias descartáveis.

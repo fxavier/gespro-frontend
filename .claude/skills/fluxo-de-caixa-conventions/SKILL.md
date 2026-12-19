@@ -29,8 +29,9 @@ obtém um número plausível e falso.
 desde a migração inicial. O saldo de abertura é sempre o saldo do **razão** sobre os
 `contaContabilId` **distintos** das contas bancárias activas (ADR-0036 §2-bis: por conta PGC, não
 por conta bancária — duas bancárias na mesma `121` contariam a dobrar), agregado com
-`FILTRO_LANCAMENTO_MAPA`, + sessões `ABERTA`. **Não se delega no `saldoContabilAte`**: essa função
-filtra só `LANCADO` e, numa conta com estornos, guarda a metade invertida (§2, issue #66).
+`FILTRO_LANCAMENTO_MAPA`, + sessões `ABERTA`, num único `groupBy`. **Não se delega no
+`saldoContabilAte`**: é uma consulta por conta e mantém o período 13 (leitor de uma conta). O filtro
+de estados é o mesmo desde o #66 — antes filtrava só `LANCADO` e guardava a metade invertida dos estornos.
 
 **2. Nada de projecção se grava.** Sem tabela de resultados, sem job nocturno, sem cache. Uma
 projecção gravada fica obsoleta em silêncio e ninguém sabe de que momento é.

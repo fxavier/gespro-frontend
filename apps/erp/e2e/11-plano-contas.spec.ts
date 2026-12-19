@@ -35,6 +35,8 @@ test('a linha da listagem abre o detalhe da conta', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /Plano de Contas/ })).toBeVisible({
     timeout: 30_000,
   });
+  // A linha só navega depois de hidratada: um clique antes disso perde-se (#763).
+  await esperarPaginaPronta(page);
 
   await page.locator('tbody tr').first().click();
   // Id em uuid: sem o hífen no padrão isto não casaria.
@@ -58,11 +60,15 @@ test('conta com lançamentos: mostra saldo e tranca os campos estruturais', asyn
   await expect(page.getByRole('link', { name: /71 — Vendas/ })).toBeVisible();
 
   await page.goto(`${conta}/editar`);
+  // Até ao fim da hidratação pode haver DUAS cópias do formulário no DOM (a do SSR ainda por
+  // revelar e a do cliente) — o modo estrito do getByLabel acusava-as (#763).
+  await esperarPaginaPronta(page);
   await expect(page.getByLabel('Código')).toBeDisabled({ timeout: 30_000 });
   await expect(page.getByLabel('Nome')).toBeEnabled();
 
   // E o servidor recusa desactivá-la — a interface diz porquê.
   await page.goto(conta);
+  await esperarPaginaPronta(page);
   await page.getByRole('button', { name: /Desactivar/ }).click();
   await expect(page.getByRole('alertdialog')).toContainText(/não pode ser desactivada/i);
 });

@@ -2,7 +2,7 @@
 /**
  * Gates CI — GestPro
  *
- * Executa os 16 gates de qualidade em sequência:
+ * Executa os 17 gates de qualidade em sequência:
  *   1. Dialog fora de AlertDialog (gate-dialog)
  *   2. 'use client' em page.tsx de listagem/detalhe (gate-use-client)
  *   3. imports de @/data/ em src/app/ (gate-data-imports)
@@ -19,6 +19,7 @@
  *   14. Página/componente do dashboard a importar o cliente Prisma, ou action a abrir $transaction (gate-camadas, #746)
  *   15. `as unknown as` + `as never` em src/ fora de testes diferente do tecto, que só desce (gate-casts, #748)
  *   16. Migração com DDL de contract (DROP/RENAME/SET NOT NULL/TYPE…) sem `-- contract: #<n>` (gate-migracoes, #759)
+ *   17. Dispatch do useActionState chamado fora de startTransition — ex.: no handleSubmit (gate-transicao, #895)
  *
  * Exit code 0 = todos passam; 1 = pelo menos um falhou.
  *
@@ -50,6 +51,7 @@ const GATES = [
   { name: 'camadas', script: join(__dirname, 'gate-camadas.mjs') },
   { name: 'casts', script: join(__dirname, 'gate-casts.mjs') },
   { name: 'migracoes', script: join(__dirname, 'gate-migracoes.mjs') },
+  { name: 'transicao', script: join(__dirname, 'gate-transicao.mjs') },
 ];
 
 let allPassed = true;

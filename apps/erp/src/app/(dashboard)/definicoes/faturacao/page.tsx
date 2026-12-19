@@ -1,10 +1,12 @@
 import { Suspense } from 'react';
-import { AlertTriangle, CalendarClock, CreditCard, Info } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CreditCard, Download, Info } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import { assinaturaService } from '@/server/services/plataforma/assinatura.service';
 import { PageHeader, StatusBadge, KpiCard, EmptyState } from '@/components/patterns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TRIAL_DIAS } from '@/lib/planos';
 import {
@@ -87,6 +89,33 @@ function SubscricaoSkeleton() {
   );
 }
 
+/**
+ * Exportação integral (#709, Termos §5): todos os dados da empresa num ZIP de CSV. Vive nesta
+ * página porque é a única que abre com a Assinatura FECHADA (#99) — e é aí que mais falta faz.
+ * Um `<a>` simples: o ficheiro vem de um GET (`/api/conta/exportacao-integral`).
+ */
+function ExportacaoIntegral() {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Os dados da empresa</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground">
+          Descarregue todos os registos da empresa — um ficheiro CSV por tipo de registo, num ZIP.
+          Disponível em qualquer estado da subscrição, incluindo depois de o acesso fechar.
+        </p>
+        <Button asChild variant="outline" className="shrink-0">
+          <a href="/api/conta/exportacao-integral" download>
+            <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+            Exportar todos os dados
+          </a>
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 async function Subscricao({ tenantId, userId }: { tenantId: string; userId: string }) {
   const assinatura = await runWithTenantContext({ tenantId, userId }, () =>
     assinaturaService.obterOuNulo({ tenantId, userId }),
@@ -105,11 +134,13 @@ async function Subscricao({ tenantId, userId }: { tenantId: string; userId: stri
   // O plano actual pode estar arquivado (mantém-se para quem o tem); a escolha só mostra os
   // não arquivados (ADR-0049 §3). O actual arquivado vai à parte, para ser mostrado marcado e
   // sem botão (#527). Os planos chegam à folha cliente por props.
-  const [plano, planos, excessos] = await Promise.all([
+  const [plano, planos, excessos, permissoes] = await Promise.all([
     obterPlano(assinatura.planoAssinatura),
     listarPlanosPublicos(),
     excessosDoPlano(tenantId),
+    permissoesDoPedido(),
   ]);
+  const podeExportar = permissoes.has('assinatura:gerir');
   const planoActualArquivado = plano?.arquivadoEm ? paraPublico(plano) : null;
   const dataFmt = new Intl.DateTimeFormat('pt-PT', { dateStyle: 'long' });
 
@@ -226,6 +257,8 @@ async function Subscricao({ tenantId, userId }: { tenantId: string; userId: stri
           }
         />
       )}
+
+      {podeExportar && <ExportacaoIntegral />}
 
       <FaturacaoAcoes
         planos={planos}

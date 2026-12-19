@@ -1,6 +1,6 @@
 # ADR-0034 — Apuramento periódico do IVA
 
-- **Estado**: Proposto — a parte legal **requer confirmação contra o Boletim da República** (ver «O que não está conferido»)
+- **Estado**: Aceite (2026-12-19) — a parte legal continua por conferir contra o Boletim da República (#64)
 - **Data**: 2026-09-18
 - **Contexto**: Spec 02 (Contabilidade) · Spec 20 (Prontidão para Produção)
 - **Depende de**: [ADR-0033](./ADR-0033-exercicio-contabilistico.md) (período trancado), [ADR-0015](./ADR-0015-auditoria-documentos-financeiros.md) (trilho)

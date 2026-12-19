@@ -5,13 +5,15 @@
  *  - SerieDocumento para cada TipoSerieDocumento
  *  - ContaBancaria: as contas do tenant demo, ligadas ao PGC
  *  - RegraSugestaoLancamento: comissões e encargos bancários → 6981 (ADR-0038, RF §9)
- *  - Fatura demo a partir de src/data/faturacao.ts
  *
- * Exporta seedFinancas(prisma, tenantId) — chamado por prisma/seed/index.ts.
- * NÃO modifica index.ts nem outros módulos.
+ * Exporta seedFinancas(prisma, tenantId) e seedFaturasDemo(prisma, tenantId) —
+ * chamados por prisma/seed/index.ts (as facturas só depois do seed de comercial,
+ * porque são de clientes reais).
  */
 import type { PrismaClient } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import { CONTA_VENDAS_OMISSAO } from '../../src/server/services/financas/conta-vendas.service';
+import { reservarNumeros } from './demo-vendas';
 import {
   bootstrapPlanoContas,
   bootstrapDiarios,
@@ -46,7 +48,6 @@ export async function seedFinancas(prisma: PrismaClient, tenantId: string): Prom
       ? '[WS-D] RegraSugestaoLancamento: regra por omissão criada.'
       : '[WS-D] RegraSugestaoLancamento: o tenant já tem regras (ou não tem 6981) — nada escrito.',
   );
-  await seedFaturasDemo(prisma, tenantId);
 
   console.log('[WS-D] Seed financas concluído.');
 }
@@ -168,31 +169,36 @@ async function seedContasBancarias(prisma: PrismaClient, tenantId: string): Prom
 }
 
 // ---------------------------------------------------------------------------
-// 5. Faturas demo (a partir de src/data/faturacao.ts mock)
+// 5. Faturas demo
+//
+// #969 — o número sai da série (o mesmo `reservarNumeros` do funil) e o cliente é
+// real (CLI-0001 e CLI-0002, do seed de comercial). Corre depois do seed de
+// comercial e antes do funil: num tenant novo ficam FAT/<ano>/000001 e 000002.
 // ---------------------------------------------------------------------------
 
-async function seedFaturasDemo(prisma: PrismaClient, tenantId: string): Promise<void> {
-  // Verificar se já existem faturas demo
+/** Clientes do seed de comercial a quem as duas facturas são emitidas, por ordem. */
+const CLIENTES_FATURAS_DEMO = ['CLI-0001', 'CLI-0002'] as const;
+
+export async function seedFaturasDemo(prisma: PrismaClient, tenantId: string): Promise<void> {
   const contaExistente = await prisma.fatura.count({ where: { tenantId } });
   if (contaExistente > 0) {
     console.log('[WS-D] Faturas demo: já existem, ignorando.');
     return;
   }
 
-  // Obter série de fatura
-  const serie = await prisma.serieDocumento.findFirst({
-    where: { tenantId, tipo: 'FATURA', ativo: true },
+  const clientes = await prisma.cliente.findMany({
+    where: { tenantId, codigo: { in: [...CLIENTES_FATURAS_DEMO] } },
+    select: { id: true, codigo: true },
   });
-  if (!serie) {
-    console.warn('[WS-D] Série FAT não encontrada; faturas demo ignoradas.');
-    return;
-  }
+  const clienteId = (codigo: string): string => {
+    const c = clientes.find((x) => x.codigo === codigo);
+    if (!c) throw new Error(`[WS-D] Faturas demo: cliente ${codigo} em falta — corre depois do seed de comercial.`);
+    return c.id;
+  };
 
-  // Faturas demo baseadas nos mocks (sem cliend real — clienteId fictício)
   const faturasDemo = [
     {
-      numero: `FAT/${ANO}/000001`,
-      clienteId: 'DEMO-CLIENTE-001',
+      clienteId: clienteId(CLIENTES_FATURAS_DEMO[0]),
       moeda: 'MZN',
       subtotal: new Prisma.Decimal('120000.00'),
       descontoTotal: new Prisma.Decimal('0.00'),
@@ -220,8 +226,7 @@ async function seedFaturasDemo(prisma: PrismaClient, tenantId: string): Promise<
       ],
     },
     {
-      numero: `FAT/${ANO}/000002`,
-      clienteId: 'DEMO-CLIENTE-002',
+      clienteId: clienteId(CLIENTES_FATURAS_DEMO[1]),
       moeda: 'MZN',
       subtotal: new Prisma.Decimal('33000.00'),
       descontoTotal: new Prisma.Decimal('2000.00'),
@@ -257,14 +262,16 @@ async function seedFaturasDemo(prisma: PrismaClient, tenantId: string): Promise<
     return;
   }
 
-  let criadas = 0;
-  for (const f of faturasDemo) {
+  const { serieId, numeros } = await reservarNumeros(prisma, tenantId, 'FATURA', faturasDemo.length, ANO);
+
+  for (const [i, f] of faturasDemo.entries()) {
     const { linhas, ...dadosFatura } = f;
 
     const fatura = await prisma.fatura.create({
       data: {
         tenantId,
-        serieDocumentoId: serie.id,
+        serieDocumentoId: serieId,
+        numero: numeros[i]!,
         ...dadosFatura,
         emitidoPorId: userDemo.id,
       },
@@ -272,18 +279,12 @@ async function seedFaturasDemo(prisma: PrismaClient, tenantId: string): Promise<
 
     for (const l of linhas) {
       await prisma.linhaFatura.create({
-        data: { tenantId, faturaId: fatura.id, ...l },
+        // #949 — o `demo-contabilidade` lança a emissão destas facturas a 711 (sem receitas por
+        // conta); a linha grava a mesma conta, que é a que uma NC estorna (#917).
+        data: { tenantId, faturaId: fatura.id, ...l, contaVendasCodigo: CONTA_VENDAS_OMISSAO },
       });
     }
-
-    // Actualizar proximoNumero da série
-    await prisma.serieDocumento.update({
-      where: { id: serie.id },
-      data: { proximoNumero: { increment: 1 } },
-    });
-
-    criadas++;
   }
 
-  console.log(`[WS-D] Faturas demo: ${criadas} criadas.`);
+  console.log(`[WS-D] Faturas demo: ${numeros.join(', ')}.`);
 }

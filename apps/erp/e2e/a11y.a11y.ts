@@ -485,8 +485,9 @@ test.describe('A11y: Faturação — Séries de documento', () => {
       await expect(
         page.getByRole('heading', { name: 'Nova série', level: 1 })
       ).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByTestId('serie-previsualizacao')).toBeVisible({ timeout: 20_000 });
+      // Antes do testid: até ao fim da hidratação ele pode estar no DOM duas vezes (#763).
       await esperarPaginaPronta(page);
+      await expect(page.getByTestId('serie-previsualizacao')).toBeVisible({ timeout: 20_000 });
 
       await checkA11y(page, `nova série (${tema})`);
     });

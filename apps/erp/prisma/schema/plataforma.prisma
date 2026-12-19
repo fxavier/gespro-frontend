@@ -21,6 +21,13 @@ enum SistemaInventario {
   PERMANENTE
 }
 
+/// Como a venda POS chega ao razão (ADR-0057): um lançamento por documento, na venda, ou um por
+/// sessão POS e período, no fecho da sessão. O documento fiscal é sempre imediato.
+enum IntegracaoVendasPOS {
+  IMEDIATA
+  POR_SESSAO
+}
+
 enum RegimeIva {
   NORMAL
   SIMPLIFICADO
@@ -57,6 +64,9 @@ model ConfiguracaoFiscal {
   regimeIva         RegimeIva @default(NORMAL)
   /// Como se apura o custo das vendas (ADR-0042 §5, #764).
   sistemaInventario SistemaInventario @default(NAO_APLICAVEL)
+  /// Modo de integração das vendas POS (ADR-0057 §6). Vale para as sessões POS abertas a seguir:
+  /// cada sessão fixa-o na abertura (`SessaoPOS.integracao`).
+  integracaoVendasPOS IntegracaoVendasPOS @default(IMEDIATA)
   /// Taxa de IVA por defeito como FRACÇÃO decimal. Ex.: 0.160000 = 16 %.
   /// Consistente com todos os WS (A/B/C/D usam fracção, nunca percentagem). ADR-0003 §4.
   taxaIvaDefault    Decimal   @default(0.160000) @db.Decimal(9, 6)
@@ -419,6 +429,10 @@ model ChaveIdempotencia {
   estado       String  @default("EM_CURSO")
   respostaJson Json?
   tenantId     String?
+  /// `sub` da identidade Keycloak que ESTE pedido criou (201), gravado antes do
+  /// provisionamento (#581). Só uma retoma com a mesma chave e o mesmo fingerprint a
+  /// pode reclamar, e só se o Keycloak devolver este mesmo `sub`. A reabertura não o limpa.
+  keycloakSubCriado String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

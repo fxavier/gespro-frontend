@@ -4,7 +4,7 @@
  * regra FIXA. Tudo o resto passa pelos serviços reais — o teste nunca escreve comissões à mão.
  *
  * Contas de referência: 1 unidade a 1000,00 + 16% = 1160,00; a 10%, comissão 116,00.
- * INSS 3%/4% sem tecto; IRPS num só escalão de 10% sobre (bruto − INSS).
+ * INSS 3%/4% sem tecto; IRPS num só escalão de 10% sobre o bruto (#710).
  *
  * O chamador tem de dobrar `@/lib/auth` (e-mail confirmado): `vi.mock` é içado por ficheiro.
  */

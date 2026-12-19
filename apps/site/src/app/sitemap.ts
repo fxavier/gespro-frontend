@@ -23,6 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { caminho: "/contacto", prioridade: 0.6, frequencia: "yearly" },
     { caminho: "/termos", prioridade: 0.3, frequencia: "yearly" },
     { caminho: "/privacidade", prioridade: 0.3, frequencia: "yearly" },
+    { caminho: "/subprocessadores", prioridade: 0.3, frequencia: "yearly" },
   ];
 
   const modulos = MODULOS.map((modulo) => ({

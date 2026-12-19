@@ -45,9 +45,18 @@ O registo público passa a esta sequência, protegida pela `ChaveIdempotencia` q
 
 A ordem é deliberada: **o lado que não tem transacção vai primeiro**. Se o passo 1 falhar, nada foi
 escrito em Postgres e o pedido é simplesmente repetível. Se o passo 2 falhar, fica uma organização no
-Keycloak sem tenant — estado detectável, reparável e **inofensivo**, porque sem `User` local não há
-autorização nenhuma (ADR-0011). O contrário — tenant sem identidade — seria um cliente pago sem forma
-de entrar.
+Keycloak sem tenant — estado detectável e reparável; sem `User` local não há autorização nenhuma
+(ADR-0011). O contrário — tenant sem identidade — seria um cliente pago sem forma de entrar.
+
+> **Correcção de 2026-12 (#549, #582).** A versão inicial chamava a esta órfã «inofensiva». Não é: sem
+> `User` local não dá autorização, mas a identidade continua a ser uma **conta** — e um registo ou um
+> convite posterior com o mesmo e-mail que a reaproveitasse (`garantirUtilizador` é idempotente por
+> e-mail) escrevia-lhe uma credencial ou ligava-lhe um `User`. Foi esse o vector da #549: o registo
+> público escrevia a palavra-passe de um anónimo numa identidade que já existia. A regra passou a ser
+> a do ADR-0031 §2-quater — identidade que o pedido não criou é recusada com `EMAIL_JA_REGISTADO`,
+> sem lhe tocar. Consequência aceite: uma órfã **bloqueia** esse e-mail até ser apagada no Keycloak
+> (runbook `identidade-orfa-registo.md`), salvo a retoma idempotente do pedido que a criou — mesma
+> chave, mesmo corpo, mesmo `sub` (#581, adenda ao ADR-0031 §2-bis).
 
 ### 3. Reconciliação como rede de segurança
 
@@ -228,3 +237,25 @@ portanto o papel é atribuído à partida em vez de viajar dentro de um convite.
 - **Ponto de não retorno**: depois de removidas as tabelas e a coluna `passwordHash`, voltar atrás é
   reverter a migração e a *branch*. Por isso o gate desta migração é mais exigente do que o habitual —
   E2E verdes **contra um Keycloak real**, não contra um duplo.
+
+## Adenda (2026-12-18, #583) — reenviar o convite
+
+O ponto 5-bis faz do `execute-actions-email` o convite, e o `criarUtilizador` dispara-o **depois** de
+gravar o `User`, sem o tratar como fatal. Faltava a volta para quando esse envio falha: voltar a submeter
+dá `EMAIL_JA_REGISTADO` (#549), o reenvio da verificação exige a sessão do próprio convidado e a reposição
+de palavra-passe (#800) só manda `UPDATE_PASSWORD`. Decisão: **«Reenviar convite» na ficha do utilizador**
+(`userAdminService.reenviarConvite`, action `reenviarConvite`), que volta a disparar o mesmo e-mail de
+acções. Regras:
+
+- Só com o convite **pendente**, isto é, com `VERIFY_EMAIL` ou `UPDATE_PASSWORD` por cumprir na identidade.
+  Essa verdade continua no Keycloak e lê-se por `GET /users/{sub}` (`obterIdentidade`) na ficha e de novo
+  no reenvio; não se guarda cópia local (`primeiroAcessoEm` mede outra coisa, como diz o 5-bis).
+  Convite cumprido → `CONVITE_NAO_PENDENTE`; utilizador inactivo → `UTILIZADOR_INACTIVO`.
+- Mesmas guardas do convite: `admin:gerir_utilizadores`, alvo do próprio tenant (outro tenant → 404),
+  alvo dominado (#706), e-mail do actor confirmado (ADR-0031).
+- **Conta para o limite de convites**: consome o mesmo balde `<tenant>::convite` do `inviteLimiter`
+  (ADR-0014), depois das recusas e antes do envio.
+- Envio recusado pelo Keycloak → `ENVIO_CONVITE_FALHOU`, sem trilho; com sucesso, uma linha
+  `User/UPDATE/REENVIAR_CONVITE` no `AuditLog` (como o #737/#800).
+
+Oráculo: `apps/erp/test/integration/reenviar-convite-583.test.ts`.

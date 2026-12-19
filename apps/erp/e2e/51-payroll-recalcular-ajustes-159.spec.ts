@@ -121,22 +121,28 @@ test.describe('payroll-recalcular-ajustes-159 — recalcular com confirmação p
     const ctx = await browser.newContext({ storageState: AUTH_FILE, baseURL: BASE });
     const page = await ctx.newPage();
     try {
-      // A lista vazia também é uma `tbody tr` («Sem processamentos salariais») — `.first()` no
-      // composto, e o vazio decide-se pelo texto, não pela contagem de linhas.
+      // Só uma linha DE DADOS (com o badge «Pendente») ou o vazio decidem (#919). Um `tbody tr`
+      // qualquer também apanhava o `TableSkeleton` do `<Suspense>`: com o build de produção o
+      // esqueleto ainda está no ecrã depois do `load`, o vazio ainda não — o teste concluía «há
+      // folha», clicava no esqueleto (ou numa linha ainda sem `onClick`, antes da hidratação) e o
+      // `waitForURL` do detalhe estourava aos 30 s.
       const vazio = page.getByText(/sem processamentos/i);
-      const tabelaOuVazio = page.locator('tbody tr').first().or(vazio).first();
-      await page.goto(LISTA_PENDENTE);
-      await expect(tabelaOuVazio).toBeVisible({ timeout: 30_000 });
+      const linhaPendente = page.locator('tbody tr', { has: page.getByText('Pendente', { exact: true }) }).first();
+      const linhaOuVazio = linhaPendente.or(vazio).first();
+      const abrirLista = async () => {
+        await page.goto(LISTA_PENDENTE);
+        await esperarPaginaPronta(page);
+        await expect(linhaOuVazio).toBeVisible({ timeout: 30_000 });
+      };
+      await abrirLista();
       if (await vazio.isVisible()) {
         await processarFolhaPendente(page);
-        await page.goto(LISTA_PENDENTE);
-        await expect(tabelaOuVazio).toBeVisible({ timeout: 30_000 });
+        await abrirLista();
         if (await vazio.isVisible()) {
           throw new Error('STOP CONDITION: a folha processada não deixou nenhum payroll PENDENTE no tenant demo.');
         }
       }
-      const primeiraTr = page.locator('tbody tr').first();
-      await primeiraTr.click();
+      await linhaPendente.click();
       await page.waitForURL(/\/rh\/payroll\/[a-z0-9]{25}$/, { timeout: 30_000 });
       pendentePath = new URL(page.url()).pathname;
     } finally {

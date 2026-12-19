@@ -9,10 +9,13 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { esperarPaginaPronta } from './helpers/pagina-pronta';
 
 test('clicar na linha abre o detalhe da sessão', async ({ page }) => {
   await page.goto('/caixa');
   await expect(page.getByRole('heading', { name: /Gestão de Caixa/ })).toBeVisible();
+  // A linha só navega depois de hidratada: um clique antes disso perde-se (#763).
+  await esperarPaginaPronta(page);
 
   await page.locator('tbody tr').first().click();
   await page.waitForURL(/\/caixa\/[a-z0-9]+$/, { timeout: 60_000 });

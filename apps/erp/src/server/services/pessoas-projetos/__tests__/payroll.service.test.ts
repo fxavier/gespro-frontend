@@ -386,9 +386,9 @@ describe('PayrollService.processarFolhaMes', () => {
     expect(criado.salarioBruto.toString()).toBe('20000');
     expect(criado.descontoInss.toString()).toBe('600'); // 3%
     expect(criado.encargoInssEntidade.toString()).toBe('800'); // 4% — encargo
-    // baseIrps = 19.400 → 3.º escalão: 19.400×0.20 − 875 = 3.005
-    expect(criado.descontoIrps.toString()).toBe('3005');
-    expect(criado.salarioLiquido.toString()).toBe('16395'); // 20.000 − 600 − 3.005
+    // baseIrps = bruto 20.000 (#710) → 3.º escalão: 20.000×0.20 − 875 = 3.125
+    expect(criado.descontoIrps.toString()).toBe('3125');
+    expect(criado.salarioLiquido.toString()).toBe('16275'); // 20.000 − 600 − 3.125
     expect(criado.custoTotalEntidade.toString()).toBe('20800');
     expect(criado.status).toBe('PENDENTE');
   });

@@ -60,8 +60,10 @@ async function contaValida(db: Db, contaBancariaId: string, ctx: Ctx) {
 /**
  * Saldo do razão de uma conta PGC até um dia civil, com o filtro dos mapas
  * (LANCADO ∪ ESTORNADO) — o MESMO universo que a projecção põe em
- * MovimentoContabilistico. `saldoContabilAte` não serve: filtra só LANCADO
- * (issue #66) e o mapa deixaria de fechar numa conta com estornos.
+ * MovimentoContabilistico. Não delega no `saldoContabilAte`: este compara por
+ * DIA CIVIL de Maputo e exclui fecho e abertura (`sqlForaDeFechoEAbertura`),
+ * aquele compara instantes e mantém o período 13. O filtro de estados é o
+ * mesmo desde o #66.
  */
 async function saldoRazao(db: Db, contaPgcId: string, dia: number, modo: 'ate' | 'antes', ctx: Ctx): Promise<Prisma.Decimal> {
   const estados = Prisma.join(FILTRO_LANCAMENTO_MAPA.in);

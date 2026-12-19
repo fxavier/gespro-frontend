@@ -12,7 +12,9 @@
  *
  *   npx tsx -C react-server scripts/backfill-lancamento-fatura.ts <tenantSlug> <numero…>
  *
- * Idempotente: uma factura que já tenha `lancamentoId` é saltada.
+ * Idempotente: uma factura que já tenha `lancamentoId` é saltada. Uma venda POS de sessão
+ * POR_SESSAO (partidas diferidas, ADR-0057) também, enquanto a sessão estiver viva (integra-a o
+ * fecho); com a sessão FECHADA, lança-se pelas partidas congeladas.
  */
 import { prismaBase } from '../src/server/db/client';
 import { runWithTenantContext } from '../src/server/db/tenant-extension';
@@ -45,20 +47,59 @@ async function main() {
           console.log(`· ${numero} já tem lançamento (${f.lancamentoId}) — saltado`);
           return;
         }
+        // ADR-0057: uma venda POS de sessão POR_SESSAO. Com a sessão viva, quem a integra é o fecho
+        // da sessão; com a sessão FECHADA e a factura ainda sem lançamento, lança-se aqui a partir
+        // das partidas congeladas (os meios de pagamento reais, não o D 411 de uma factura a crédito).
+        const congeladas = await tx.partidaVendaPOSDiferida.findMany({
+          where: { tenantId: ctx.tenantId, faturaId: f.id },
+          select: { sessaoPOSId: true, contaId: true, tipo: true, valor: true },
+          orderBy: { id: 'asc' },
+        });
+        if (congeladas.length > 0) {
+          const sessao = await tx.sessaoPOS.findFirst({
+            where: { tenantId: ctx.tenantId, id: congeladas[0].sessaoPOSId },
+            select: { status: true },
+          });
+          if (sessao?.status !== 'FECHADA') {
+            console.log(`· ${numero} espera pela integração da sua sessão POS (${sessao?.status}) — feche a sessão; saltado`);
+            return;
+          }
+        }
+        const contas = congeladas.length
+          ? new Map(
+              (
+                await tx.contaPGC.findMany({
+                  where: { tenantId: ctx.tenantId, id: { in: congeladas.map((p) => p.contaId) } },
+                  select: { id: true, codigo: true },
+                })
+              ).map((c) => [c.id, c.codigo]),
+            )
+          : new Map<string, string>();
 
         // A receita creditada é a base tributável: o desconto comercial já a
         // reduziu (`total = subtotal − desconto + IVA`). Passar `subtotal` em
         // bruto desequilibra a partida dobrada em facturas com desconto.
+        const base = construirLancamentoFatura({
+          id: f.id,
+          numero: f.numero,
+          total: f.total,
+          subtotal: f.subtotal.minus(f.descontoTotal),
+          ivaTotal: f.ivaTotal,
+          dataEmissao: f.dataEmissao,
+        });
         const lancamento = await registarLancamentoContabilistico(
           tx,
-          construirLancamentoFatura({
-            id: f.id,
-            numero: f.numero,
-            total: f.total,
-            subtotal: f.subtotal.minus(f.descontoTotal),
-            ivaTotal: f.ivaTotal,
-            dataEmissao: f.dataEmissao,
-          }),
+          congeladas.length
+            ? {
+                ...base,
+                partidas: congeladas.map((p) => ({
+                  contaCodigo: contas.get(p.contaId)!,
+                  tipo: p.tipo,
+                  valor: p.valor.toFixed(2),
+                  historico: `Fatura ${f.numero}`,
+                })),
+              }
+            : base,
           ctx,
         );
         await tx.fatura.update({ where: { id: f.id }, data: { lancamentoId: lancamento.id } });

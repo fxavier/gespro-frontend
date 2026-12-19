@@ -153,8 +153,8 @@ describe.skipIf(skip)('PayrollService.marcarPaga com meio de pagamento — DB ef
   const ctxSemCaixa = { tenantId: TENANT, userId: USER_SEM_CAIXA, permissions: new Set(TODAS) };
   const ctxB = { tenantId: TENANT_B, userId: USER_B, permissions: new Set(TODAS) };
 
-  // Colaborador único, salário 10 000, INSS 3%/4%, IRPS 10% plano → líquido 8 730,00.
-  const LIQUIDO = '8730';
+  // Colaborador único, salário 10 000, INSS 3%/4%, IRPS 10% plano sobre o bruto (#710) → líquido 8 700,00.
+  const LIQUIDO = '8700';
 
   let contaCorrenteId: string; // CORRENTE activa → PGC 123
   let contaInactivaId: string;

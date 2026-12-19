@@ -106,6 +106,26 @@ type SafeAction<S extends z.ZodType | undefined, T> = (
 ) => Promise<ActionResult<Serializado<T>>>;
 
 /**
+ * `revalidate.paths` só aceita caminhos CONCRETOS (`/compras/requisicoes`), nunca
+ * um padrão de rota (`/compras/requisicoes/[id]`). O pipeline chama
+ * `revalidatePath(p)` sem `type`, e o Next só casa um segmento dinâmico com
+ * `type: 'page'`: o padrão passaria no `tsc` e nos gates e não revalidaria nada
+ * (#68). Recusa-se ao construir a action — rebenta no carregamento do módulo,
+ * não em silêncio depois de cada edição. Para o detalhe, revalida-se a listagem
+ * mais uma tag (molde: `compras/requisicoes`).
+ */
+function exigirCaminhosConcretos(paths: readonly string[] | undefined): void {
+  const padrao = paths?.find((p) => p.includes('['));
+  if (padrao) {
+    throw new Error(
+      `createSafeAction: revalidate.paths não aceita segmento dinâmico («${padrao}») — ` +
+        'revalidatePath sem type não o casa e não revalidaria nada (#68). ' +
+        'Usa o caminho concreto da listagem e uma tag.',
+    );
+  }
+}
+
+/**
  * Única porta para mutações a partir da UI. Autentica, verifica permissão,
  * valida input com Zod, corre o handler dentro do contexto de tenant e
  * devolve sempre `ActionResult<T>` — nunca lança para o cliente.
@@ -129,6 +149,7 @@ export function createSafeAction<S extends z.ZodType | undefined, T>(
 export function createSafeAction<S extends z.ZodType | undefined, T>(
   opts: SafeActionOptions<S, T> | SafeActionPlataformaOptions<S, T>,
 ): SafeAction<S, T> {
+  exigirCaminhosConcretos(opts.revalidate?.paths);
   if (opts.plataforma === true) return criarAccaoPlataforma(opts);
   type Input = S extends z.ZodType ? z.input<S> : void;
   return async (raw: Input): Promise<ActionResult<Serializado<T>>> => {

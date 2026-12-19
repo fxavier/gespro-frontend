@@ -1,0 +1,58 @@
+# Promoção a produção (#760, ADR-0022 §1).
+#
+# O ambiente `staging` do Railway constrói do `main`; o `production` constrói do
+# ramo `producao` (.railway/railway.ts). Esta workflow é a única forma de mexer
+# no `producao`: avança-o, só por fast-forward, para um commit que
+#   1. está no `main`;
+#   2. o staging já serve (`/api/health` → `version` = RAILWAY_GIT_COMMIT_SHA);
+#   3. o staging tem pronto (`/api/ready` → 200, i.e. migrado e com base).
+# O smoke autenticado em staging é [HUMANO], antes de correr isto
+# (docs/runbooks/deploy-railway.md §Ambientes).
+
+name: Promover a produção
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "SHA completo (40) do commit do main que o staging serve"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promover-producao
+  cancel-in-progress: false
+
+jobs:
+  promover:
+    name: Promover a produção
+    runs-on: ubuntu-latest
+    # [HUMANO]: no GitHub, dar a este environment «Required reviewers».
+    environment: producao
+    permissions:
+      contents: write # avançar refs/heads/producao (só fast-forward)
+    env:
+      SHA: ${{ inputs.sha }}
+      STAGING: https://app.staging.gespro.mz
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: O commit está no main
+        run: |
+          set -eu
+          echo "$SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::SHA tem de ter 40 hex"; exit 1; }
+          estado="$(gh api "repos/$REPO/compare/$SHA...main" --jq .status)"
+          case "$estado" in identical|ahead) ;; *) echo "::error::$SHA não está no main ($estado)"; exit 1 ;; esac
+
+      - name: O staging serve este commit e está pronto
+        run: |
+          set -eu
+          versao="$(curl -fsS --max-time 20 "$STAGING/api/health" | jq -r .version)"
+          [ "$versao" = "$SHA" ] || { echo "::error::o staging serve $versao, não $SHA"; exit 1; }
+          curl -fsS --max-time 20 -o /dev/null "$STAGING/api/ready"
+
+      - name: Avançar o ramo producao
+        # force=false: o GitHub recusa tudo o que não seja fast-forward.
+        run: gh api -X PATCH "repos/$REPO/git/refs/heads/producao" -f sha="$SHA" -F force=false --jq .object.sha

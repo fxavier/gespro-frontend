@@ -70,6 +70,10 @@ const DESCRICAO: Record<RecursoLimitado, (n: number) => string> = {
 /**
  * Recusa quando acrescentar mais um excede o limite. `contarActivos` só corre
  * quando há limite. Desactivar nunca passa por aqui (ADR-0027 §4).
+ *
+ * Sozinha NÃO chega (#560): conta fora da tx da escrita, e N pedidos simultâneos lêem a
+ * mesma contagem. Serve de pré-verificação barata (recusar antes do Keycloak); a decisão
+ * que vale é a de `exigirLugarNoPlanoEmTx`, na tx que escreve.
  */
 export async function exigirLugarNoPlano(
   db: LeitorAssinatura,
@@ -89,15 +93,58 @@ export async function exigirLugarNoPlano(
 }
 
 /**
+ * O mínimo de que a verificação trancada precisa: ler a Assinatura, tomar a tranca e contar
+ * — tudo na tx de quem vai escrever.
+ */
+interface TxLimites extends LeitorAssinatura, ContadorActivos {
+  $executeRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<number>;
+}
+
+interface ContadorActivos {
+  user: { count(args: { where: { tenantId: string; ativo: true } }): Promise<number> };
+  localizacao: {
+    count(args: {
+      where: { tenantId: string; tipo: 'ARMAZEM'; ativa: true; deletedAt: null };
+    }): Promise<number>;
+  };
+}
+
+/**
+ * Versão trancada de `exigirLugarNoPlano` (#560): corre DENTRO da tx que vai criar/reactivar,
+ * toma `pg_advisory_xact_lock(hashtext('limite-plano:<recurso>:<tenantId>'))` e só então
+ * conta — dois pedidos simultâneos deixam de ler a mesma contagem. A tranca dura até ao fim
+ * da tx do chamador, que tem de escrever (create/update) ANTES do commit; quem chega a seguir
+ * já vê o lugar ocupado.
+ *
+ * Sem limite (sem Assinatura, -1) não se tranca nada: não há contagem a proteger.
+ * A tx que a toma só conta e escreve a linha do recurso — nunca espera por outras linhas de
+ * negócio — logo não entra na ordem de trancas do CLAUDE.md.
+ */
+export async function exigirLugarNoPlanoEmTx(
+  tx: TxLimites,
+  tenantId: string,
+  recurso: RecursoLimitado,
+): Promise<void> {
+  const chave = `limite-plano:${recurso}:${tenantId}`;
+  await exigirLugarNoPlano(tx, tenantId, recurso, async () => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${chave}::text))`;
+    return contarActivosEm(tx, tenantId, recurso);
+  });
+}
+
+/**
  * As contagens do ADR-0027 §2 — uma por recurso, partilhadas pelos pontos de verificação
  * (`user-admin`, `stock`) e pelo aviso de Excedido (#39), para não divergirem.
  */
+function contarActivosEm(db: ContadorActivos, tenantId: string, recurso: RecursoLimitado): Promise<number> {
+  return recurso === 'utilizadores'
+    ? db.user.count({ where: { tenantId, ativo: true } })
+    : db.localizacao.count({ where: { tenantId, tipo: 'ARMAZEM', ativa: true, deletedAt: null } });
+}
+
 export const CONTAR_ACTIVOS: Record<RecursoLimitado, (tenantId: string) => Promise<number>> = {
-  utilizadores: (tenantId) => prismaBase.user.count({ where: { tenantId, ativo: true } }),
-  armazens: (tenantId) =>
-    prismaBase.localizacao.count({
-      where: { tenantId, tipo: 'ARMAZEM', ativa: true, deletedAt: null },
-    }),
+  utilizadores: (tenantId) => contarActivosEm(prismaBase, tenantId, 'utilizadores'),
+  armazens: (tenantId) => contarActivosEm(prismaBase, tenantId, 'armazens'),
 };
 
 export interface Excesso {

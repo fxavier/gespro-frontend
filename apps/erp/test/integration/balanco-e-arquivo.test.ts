@@ -41,6 +41,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,7 +61,6 @@ vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 type ResultadoEncerramento =
   | { ok: true; encerramento: Record<string, unknown> & { id: string; versao: number } }
@@ -166,7 +166,7 @@ function sessao(ctx: Ctx, permissions: string[] = PERMISSOES) {
 const URL_BASE = 'http://localhost:3000/api/contabilidade';
 
 describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR-0035 §8) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let enc: typeof import('@/server/services/financas/encerramento-exercicio.service');
@@ -193,25 +193,25 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
     const contas = await db.contaPGC.findMany({
       where: { tenantId, codigo: { in: [...CODIGOS] } },
       select: { codigo: true, aceitaLancamento: true },
     });
     for (const c of contas) expect(c.aceitaLancamento, `pré-condição: ${c.codigo} aceita lançamento`).toBe(true);
-    expect(contas.map((c: AnyDb) => c.codigo).sort()).toEqual([...CODIGOS].sort());
+    expect(contas.map((c) => c.codigo).sort()).toEqual([...CODIGOS].sort());
 
     const ctx = { tenantId, userId };
     await runCtx(ctx, () => contab.abrirExercicio({ ano: 2026 }, ctx));
-    const ex26 = await db.exercicioContabil.findFirst({ where: { tenantId, codigo: '2026' } });
+    const ex26 = (await db.exercicioContabil.findFirst({ where: { tenantId, codigo: '2026' } }))!;
     return { ctx, nome, ex26 };
   }
 
   let doc = 0;
   async function lancar(ctx: Ctx, data: string, debito: Codigo, credito: Codigo, valor: string) {
     return runCtx(ctx, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -256,7 +256,7 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
   }
 
   async function estadoExercicio(t: Tenant) {
-    return (await db.exercicioContabil.findFirst({ where: { id: t.ex26.id, tenantId: t.ctx.tenantId } })).estado;
+    return (await db.exercicioContabil.findFirst({ where: { id: t.ex26.id, tenantId: t.ctx.tenantId } }))!.estado;
   }
 
   async function encerramentoBd(t: Tenant, id: string) {
@@ -272,7 +272,7 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
   }
 
   async function exigirArquivado(t: Tenant, encerramentoId: string) {
-    const e = await encerramentoBd(t, encerramentoId);
+    const e = (await encerramentoBd(t, encerramentoId))!;
     for (const d of DOCUMENTOS) {
       const key = e[CAMPO_KEY[d]] as string | null | undefined;
       expect(typeof key, `${CAMPO_KEY[d]} preenchida`).toBe('string');
@@ -362,7 +362,7 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
         where: { tenantId: t.ctx.tenantId, codigo: { in: ['11', '12', '44', '52', '88'] } },
         select: { codigo: true, nome: true },
       });
-      const nomes = new Map(razoes.map((c: AnyDb) => [c.codigo, c.nome]));
+      const nomes = new Map(razoes.map((c) => [c.codigo, c.nome]));
       for (const l of [...b.activo.linhas, ...b.capitalProprio.linhas, ...b.passivo.linhas]) {
         if (nomes.has(l.codigo)) expect(l.nome, `nome da ${l.codigo}`).toBe(nomes.get(l.codigo));
       }
@@ -474,7 +474,7 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
       const e = await encerrar2026(a);
       const b = await novoTenant();
       await expect(arquivar(e.id, b.ctx)).rejects.toMatchObject({ name: 'NotFoundError' });
-      const linha = await encerramentoBd(a, e.id);
+      const linha = (await encerramentoBd(a, e.id))!;
       expect(linha.balancoStorageKey ?? null).toBeNull();
     });
 
@@ -491,7 +491,7 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
         await arquivar(e.id, t.ctx).catch(() => undefined);
         // Se o arquivo for disparado em segundo plano, dá-lhe tempo de falhar.
         await new Promise((r) => setTimeout(r, 1500));
-        const linha = await encerramentoBd(t, e.id);
+        const linha = (await encerramentoBd(t, e.id))!;
         expect(linha, 'o encerramento existe').toBeTruthy();
         expect(linha.anuladoEm).toBeNull();
         for (const d of DOCUMENTOS) expect(linha[CAMPO_KEY[d]] ?? null, `${CAMPO_KEY[d]} nula`).toBeNull();
@@ -519,7 +519,7 @@ describe.skipIf(skip)('Balanço, PDF da DRE e arquivo do encerramento (#365, ADR
       const t = await cenario2026();
       const e = await encerrar2026(t);
       await arquivar(e.id, t.ctx);
-      const linha = await exigirArquivado(t, e.id);
+      const linha = (await exigirArquivado(t, e.id))!;
       mocks.auth.mockResolvedValue(sessao(t.ctx));
       for (const d of DOCUMENTOS) {
         const res = await chamarDownload(t.ex26.id, d);

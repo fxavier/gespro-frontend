@@ -93,6 +93,8 @@ test('a linha da listagem abre o detalhe, com as partidas equilibradas', async (
   await expect(page.getByRole('heading', { name: /Lançamentos Contabilísticos/ })).toBeVisible({
     timeout: 30_000,
   });
+  // A linha só navega depois de hidratada: um clique antes disso perde-se (#763).
+  await esperarPaginaPronta(page);
 
   await page.locator('tbody tr').first().click();
   await page.waitForURL(/\/contabilidade\/lancamentos\/[a-z0-9-]+$/, { timeout: 60_000 });

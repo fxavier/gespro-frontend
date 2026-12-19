@@ -12,7 +12,17 @@ import {
 } from '@/server/services/plataforma/tenant-provisioning.service';
 import { criarSubscricaoTrial } from '@/server/services/plataforma/assinatura.service';
 import { definirPalavraPasse, eliminarUtilizador, garantirUtilizador } from '@/server/auth/keycloak';
-import { concluirChave, falharChave, fingerprintDe, reservarChave } from '@/server/provisioning/idempotencia';
+import {
+  CODIGO_REGISTO_RETOMADO,
+  concluirChave,
+  exigirSubDaChaveNaTx,
+  falharChave,
+  fingerprintDe,
+  libertarSubCriado,
+  registarSubCriado,
+  reporSubCriado,
+  reservarChave,
+} from '@/server/provisioning/idempotencia';
 import { prismaBase } from '@/server/db/client';
 
 /**
@@ -94,6 +104,11 @@ export type ResultadoRegisto =
       detalhes?: unknown;
       /** Segundos a esperar, só nos dois códigos de limite de tráfego. */
       retryAfterSec?: number;
+      /**
+       * `true` só quando a falha deixou uma identidade que a retoma desta chave
+       * com este corpo reclama (#581). Quem chama mantém a chave e o corpo.
+       */
+      retomavel?: boolean;
     };
 
 export const MENSAGEM_SUCESSO =
@@ -103,35 +118,48 @@ function falha(
   estado: number,
   code: string,
   mensagem: string,
-  extra?: { detalhes?: unknown; retryAfterSec?: number },
+  extra?: { detalhes?: unknown; retryAfterSec?: number; retomavel?: boolean },
 ): ResultadoRegisto {
   return { ok: false, code, mensagem, estado, ...extra };
 }
 
 /**
- * Apaga a identidade **que este pedido criou**, e só essa.
+ * Apaga a identidade **que este pedido criou** (ou reclamou), e só essa.
  *
- * `criouAqui` vem do 201 do Keycloak, logo já exclui a corrida em que dois
- * pedidos partilham o `sub`: o que a perde sai no passo 7 com
- * `EMAIL_JA_REGISTADO` (#549) e nunca chega aqui. O guarda-costas em Postgres
- * é defesa em profundidade — se alguém já referencia o `sub`, a identidade
- * tem dono: não se toca.
+ * `criouAqui` vem do 201 do Keycloak (ou da reclamação #581), logo já exclui a
+ * corrida em que dois pedidos de chaves diferentes partilham o `sub`: o que a
+ * perde sai no passo 7 com `EMAIL_JA_REGISTADO` (#549) e nunca chega aqui.
+ *
+ * Fica a corrida entre pedidos da MESMA chave (#914): um lento que gravou o
+ * `sub` e uma retoma que o reclamou. A decisão «ninguém a referencia, apaga-se»
+ * é tomada por `libertarSubCriado` sob a tranca da chave — a mesma que a
+ * transacção do provisionamento toma antes de escrever o `User`
+ * (`exigirSubDaChaveNaTx`). Ou o outro já comprometeu (há `User`: não se toca),
+ * ou já não vai comprometer (a chave deixou de lhe guardar o `sub`).
  */
-async function apagarIdentidadeSeForNossa(sub: string, criouAqui: boolean): Promise<void> {
+async function apagarIdentidadeSeForNossa(
+  sub: string,
+  criouAqui: boolean,
+  chave: string,
+): Promise<void> {
   if (!criouAqui || !sub) return;
   try {
-    const dono = await prismaBase.user.findFirst({
-      where: { keycloakSub: sub },
-      select: { id: true },
-    });
-    if (dono) {
+    // Ao libertar, a chave esquece o `sub`: a retoma seguinte volta a passar
+    // pelo captcha (#581) e nenhum pedido desta chave compromete sobre ele.
+    if (!(await libertarSubCriado(chave, sub))) {
       logger.warn(
         { sub },
         '[registo] identidade criada por este pedido já tem User local — corrida; não se apaga',
       );
       return;
     }
-    await eliminarUtilizador(sub);
+    try {
+      await eliminarUtilizador(sub);
+    } catch (err) {
+      // Continua no realm: volta a ser reclamável pela retoma desta chave.
+      await reporSubCriado(chave, sub);
+      throw err;
+    }
   } catch (err) {
     logger.error(
       { err: (err as Error)?.message, sub },
@@ -223,6 +251,11 @@ export async function registarTenant(
     );
   }
 
+  // Retoma de uma tentativa (mesma chave, mesmo corpo) que já tinha criado a
+  // identidade no Keycloak e depois falhou ou foi abandonada (#581). É a única
+  // preexistente que este pedido pode reclamar no passo 7.
+  const subReclamavel = reserva.tipo === 'RETOMAVEL' ? reserva.subCriado : undefined;
+
   // 6. Limite por e-mail + captcha — OBRIGATORIAMENTE antes de qualquer toque
   //    no Keycloak: sem isto, a Admin API passa a ser a superfície exposta de
   //    um caminho anónimo.
@@ -234,7 +267,14 @@ export async function registarTenant(
     });
   }
 
-  const captcha = await verificarCaptcha(dados.captchaToken, contexto.ip);
+  // O captcha não se re-verifica na retoma que reclama uma órfã (#581): o
+  // `captchaToken` entra no fingerprint e o Turnstile é de uso único, logo a
+  // retoma com o corpo exacto falharia sempre. O mesmo corpo já passou o
+  // captcha quando criou a identidade — é o raciocínio da reentrega `REPETIDA`.
+  // Os limites por IP e por e-mail continuam acima.
+  const captcha = subReclamavel
+    ? ({ valido: true } as const)
+    : await verificarCaptcha(dados.captchaToken, contexto.ip);
   if (!captcha.valido) {
     if (captcha.motivo === 'captcha_indisponivel') {
       // Modo degradado (ADR-0016 §modo degradado): Turnstile inacessível →
@@ -270,8 +310,17 @@ export async function registarTenant(
   //    diz é o 201 do Keycloak (`criado`), não uma leitura prévia (TOCTOU,
   //    ADR-0031 §2-bis). Uma preexistente (órfã, administrador de plataforma,
   //    pedido concorrente) recusa-se com `EMAIL_JA_REGISTADO`, sem lhe tocar (#549).
+  //
+  //    Excepção única (#581): a órfã que uma tentativa anterior desta MESMA
+  //    chave com este MESMO corpo criou — o `sub` devolvido tem de ser igual ao
+  //    gravado na chave. O fingerprint inclui a palavra-passe, por isso só quem
+  //    a deixou a reclama, e a credencial reescrita é a mesma que já lá estava
+  //    (cobre a órfã que ficou sem ela se o processo morreu a meio).
+  //    `identidadeCriadaAqui` passa a significar «é deste pedido»: o apagamento
+  //    numa recusa determinística vale também para ela.
   let sub = '';
   let identidadeCriadaAqui = false;
+  let criadaSemCaptcha = false;
   try {
     const identidade = await garantirUtilizador({
       email: dados.admin.email,
@@ -280,8 +329,36 @@ export async function registarTenant(
       emailVerificado: false,
     });
     sub = identidade.sub;
-    identidadeCriadaAqui = identidade.criado;
-    if (identidadeCriadaAqui) {
+    if (identidade.criado && subReclamavel !== undefined) {
+      // O captcha foi dispensado para reclamar uma órfã que, afinal, já não
+      // existe (apagada pelo runbook, por exemplo): uma identidade nova não
+      // nasce sem captcha. Desfaz-se logo abaixo, sem credencial nem Postgres.
+      identidadeCriadaAqui = true;
+      criadaSemCaptcha = true;
+    }
+    // Se já houver `User` a apontar para o `sub`, a transacção do 5xx chegou a
+    // comprometer-se: a identidade tem dono e a credencial dele não se reescreve.
+    const reclamada =
+      !identidade.criado &&
+      subReclamavel !== undefined &&
+      identidade.sub === subReclamavel &&
+      !(await prismaBase.user.findFirst({
+        where: { keycloakSub: identidade.sub },
+        select: { id: true },
+      }));
+    identidadeCriadaAqui = identidade.criado || reclamada;
+    if (identidade.criado && !criadaSemCaptcha) {
+      // Antes de qualquer outro passo que possa falhar: daqui em diante, uma
+      // falha ou um processo morto deixam a órfã reclamável pela retoma.
+      await registarSubCriado(chave, sub);
+    }
+    if (reclamada) {
+      logger.info(
+        { sub, evento: 'registo.orfa_reclamada' },
+        '[registo] retoma idempotente reclama a identidade que a tentativa anterior criou (#581)',
+      );
+    }
+    if (identidadeCriadaAqui && !criadaSemCaptcha) {
       await definirPalavraPasse(sub, dados.senha, { temporaria: false });
     }
   } catch (e) {
@@ -289,13 +366,23 @@ export async function registarTenant(
     // base de dados. Do lado do Keycloak pode ter ficado uma identidade sem
     // credencial — apaga-se, para o pedido ser repetível sem lixo meio-criado
     // (tarefa 2.3).
-    await apagarIdentidadeSeForNossa(sub, identidadeCriadaAqui);
+    await apagarIdentidadeSeForNossa(sub, identidadeCriadaAqui, chave);
     await falharChave(chave);
     logger.error(
       { err: (e as Error)?.message, identidadeCriadaAqui },
       '[registo] falha ao preparar a identidade no Keycloak',
     );
     return falha(500, 'ERRO_INTERNO', 'Não foi possível concluir o registo.');
+  }
+  if (criadaSemCaptcha) {
+    // Apagar também esquece o `sub` na chave: a retoma seguinte volta ao captcha.
+    await apagarIdentidadeSeForNossa(sub, true, chave);
+    await falharChave(chave);
+    return falha(
+      403,
+      'CAPTCHA_INVALIDO',
+      'Verificação anti-robô falhou. Actualize a página e tente de novo.',
+    );
   }
   if (!identidadeCriadaAqui) {
     // Só o `sub`, nunca o e-mail: é o sinal que distingue a tentativa de tomada
@@ -321,8 +408,21 @@ export async function registarTenant(
       planoId: dados.planoId as PlanoId,
       provincia: dados.provincia,
       termosVersao: TERMOS_VERSAO,
+      // Primeira coisa da transacção: tranca a chave e confirma que ela ainda
+      // guarda este `sub` — uma retoma pode tê-lo libertado e apagado (#914).
+      verificarNaTx: (tx) => exigirSubDaChaveNaTx(tx, chave, sub),
     });
   } catch (e) {
+    if (e instanceof AppError && e.code === CODIGO_REGISTO_RETOMADO) {
+      // Outro pedido desta chave retomou-a, libertou a identidade e apagou-a
+      // (#914). Nada se comprometeu; a chave e a identidade já não são deste
+      // pedido — não se mexe em nenhuma das duas.
+      logger.warn(
+        { sub, evento: 'registo.retomado_por_outro_pedido' },
+        '[registo] a chave já não guarda o sub deste pedido — não se compromete (#914)',
+      );
+      return falha(e.status, e.code, e.message);
+    }
     await falharChave(chave);
     if (e instanceof AppError) {
       // Recusa determinística (NUIT/e-mail já registados, RBAC, slug): a
@@ -330,17 +430,22 @@ export async function registarTenant(
       // sem dono. Apagá-la fecha o caminho de quem semeia identidades com
       // palavra-passe própria para e-mails alheios, forçando de propósito uma
       // destas recusas e esperando que a vítima se registe a seguir.
-      await apagarIdentidadeSeForNossa(sub, identidadeCriadaAqui);
+      await apagarIdentidadeSeForNossa(sub, identidadeCriadaAqui, chave);
       return falha(e.status, e.code, e.message);
     }
     // Falha inesperada: não se sabe se a transacção chegou a comprometer-se.
     // Aqui NÃO se apaga a identidade — vale a regra do ADR-0013 §3 (órfã
     // detectável e reparável é melhor do que um tenant sem forma de entrar).
+    // O `sub` já está gravado na chave: repetir com a mesma chave e o mesmo
+    // corpo reclama-a (#581). Fora disso, runbook
+    // `docs/runbooks/identidade-orfa-registo.md`.
     logger.error(
       { err: { message: (e as Error)?.message, stack: (e as Error)?.stack } },
       '[registo] falha inesperada no provisionamento',
     );
-    return falha(500, 'ERRO_INTERNO', 'Não foi possível concluir o registo.');
+    return falha(500, 'ERRO_INTERNO', 'Não foi possível concluir o registo.', {
+      retomavel: true,
+    });
   }
 
   const resposta = {

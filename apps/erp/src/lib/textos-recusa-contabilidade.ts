@@ -28,6 +28,9 @@ export const TEXTO_IMPEDIMENTO_FECHO: Record<string, string> = {
     'Existe pelo menos uma sessão de caixa aberta com abertura neste período. Feche a sessão de caixa antes de fechar o período.',
   RECONCILIACAO_EM_ANDAMENTO:
     'Existe uma reconciliação bancária em curso que abrange datas deste período. Conclua ou cancele a reconciliação primeiro.',
+  VENDAS_POS_POR_INTEGRAR:
+    'Há vendas POS deste período à espera de serem lançadas na contabilidade: a integração por sessão faz o ' +
+    'lançamento ao fechar a sessão POS. Feche as sessões POS indicadas (ou o caixa delas) antes de fechar o período.',
   DOCUMENTO_SEM_LANCAMENTO:
     'Existem facturas, notas de crédito ou notas de débito emitidas neste período sem o lançamento contabilístico correspondente. ' +
     DOCUMENTO_SEM_LANCAMENTO,
@@ -88,6 +91,13 @@ export const TEXTOS_RECUSA_APURAMENTO: Record<string, InfoRecusaApuramento> = {
       'O apuramento lê o razão contabilístico. Um lançamento em rascunho é um número que ainda ' +
       'pode mudar — apurar com rascunhos em aberto produziria um mapa que não reflecte o razão ' +
       'final. Confirme ou elimine todos os rascunhos do período antes de apurar.',
+  },
+  VENDAS_POS_POR_INTEGRAR: {
+    titulo: 'Há vendas POS à espera do fecho da sessão POS',
+    descricao:
+      'Na integração por sessão, as vendas POS só são lançadas na contabilidade quando a sessão POS fecha. ' +
+      'Enquanto a sessão estiver aberta, o razão não tem a receita nem o IVA dessas vendas e o apuramento ' +
+      'ficaria incompleto. Feche as sessões POS indicadas (ou o caixa delas) e apure de novo.',
   },
   DOCUMENTO_SEM_LANCAMENTO: {
     titulo: 'Existem documentos fiscais sem lançamento contabilístico',

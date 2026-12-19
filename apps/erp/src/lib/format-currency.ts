@@ -99,3 +99,13 @@ export function formatCurrencyFull(value: number, currency: string, locale = 'pt
     maximumFractionDigits: 2,
   }).format(value);
 }
+
+/**
+ * Formata no símbolo da moeda do documento: MZN como `formatMZN` («MT»), as outras pelo ICU.
+ * Para documentos antigos noutra moeda (#824, #827), que não podem aparecer com «MT».
+ */
+export function formatarMontante(value: number | string, moeda: string): string {
+  if (moeda === 'MZN') return formatMZN(value);
+  const n = typeof value === 'string' ? parseFloat(value) : value;
+  return formatCurrencyFull(n, moeda);
+}

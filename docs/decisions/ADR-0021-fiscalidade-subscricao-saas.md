@@ -99,6 +99,11 @@ parametrização não dependem do desfecho. Não se abre é a cobrança.
   e não quando tudo o resto estiver pronto.
 - **Este ADR só passa a Aceite quando o parecer existir.** Nessa altura, ou se confirma o que aqui
   está, ou se regista um ADR que o substitua. Enquanto estiver Proposto, a cobrança está fechada.
+- **O fecho é imposto pelo código, não só por disciplina (#704).** Com uma chave Stripe live
+  (`sk_live_`/`rk_live_`), `getStripe()` recusa com `COBRANCA_NAO_AUTORIZADA` (503) — checkout, portal,
+  cancelamento e subscrição de trial — salvo `COBRANCA_AUTORIZADA=true`. Ligar a flag é acto humano e
+  só depois de este ADR passar a Aceite. Chaves de teste não precisam dela. O `DocumentoSubscricao`
+  continua por implementar, à espera do parecer.
 - **Risco residual**: se o parecer determinar que a facturação em USD por entidade estrangeira é
   inviável no mercado-alvo, o caminho é o agregador local em MZN, que o ADR-0009 já identificou. Seria
   uma decisão de produto com custo de integração significativo — razão adicional para obter o parecer

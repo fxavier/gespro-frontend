@@ -186,6 +186,14 @@ export interface BaseConhecimentoResumo {
   createdAt: Date;
 }
 
+export interface BaseConhecimentoDetalhe extends BaseConhecimentoResumo {
+  conteudo: string;
+  tags: string[];
+  naoUtil: number;
+  autorNome: string;
+  updatedAt: Date;
+}
+
 // ============================================================
 // Contrato do serviço — Ticket (implementado na Wave 2)
 // ============================================================
@@ -314,6 +322,9 @@ export interface IBaseConhecimentoService {
     filtros: FiltrarBaseConhecimentoInput,
     ctx: Ctx,
   ): Promise<PaginatedResult<BaseConhecimentoResumo>>;
+
+  /** Artigo completo do tenant, ou null. */
+  obterArtigo(id: string, ctx: Ctx): Promise<BaseConhecimentoDetalhe | null>;
 
   /** Incrementa contador de visualizações do artigo do tenant. */
   registarVisualizacao(id: string, ctx: Ctx): Promise<void>;

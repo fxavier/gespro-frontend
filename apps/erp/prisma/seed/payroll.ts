@@ -19,11 +19,10 @@
  *   > 1.512.000 → 32% (parcela 141.540)
  * Confirmação: https://www.at.gov.mz/por/Processos-Fiscais/Imposto-sobre-o-Rendimento-de-Pessoas-Singulares-IRPS
  *
- * ⚠ REFORMA FISCAL 2026: a reforma altera o mínimo tributável e elimina a
- * isenção de 36 salários mínimos. Quando o diploma final for publicado no
- * Boletim da República, criar uma NOVA vigência (novos registos EscalaoIRPS
- * com vigenciaInicio na data de entrada em vigor) — NUNCA alterar código nem
- * os registos históricos. Ver docs/handoff/feat-06-payroll.md.
+ * 2026 (#710): a tabela acima fecha a 2025-12-31 e vigora, desde 2026-01-01, a
+ * tabela mensal por dependentes da Lei 11/2025 (art. 65-A CIRPS, BR n.º 248
+ * Supl. de 29/12/2025) — ver prisma/seed/data/irps-2026.ts. Uma tabela nova é
+ * sempre uma NOVA vigência; nunca se alteram os registos históricos.
  *
  * Exporta: seedPayroll(prisma, tenantId)
  */
@@ -33,12 +32,15 @@ import {
   calcularPayroll,
   type EscalaoIRPSVigente,
   type TabelaINSSVigente,
+  escolherEscaloesPorDependentes,
 } from '../../src/server/services/pessoas-projetos/payroll-calculo';
+import { DESCRICAO_IRPS_2026, VIGENCIA_IRPS_2026, escaloesIRPS2026 } from './data/irps-2026';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
 
 const VIGENCIA_INSS = new Date(Date.UTC(2018, 0, 1)); // Decreto 51/2017 em vigor
 const VIGENCIA_IRPS = new Date(Date.UTC(2024, 0, 1)); // tabela art. 54 CIRPS (Lei 20/2013)
+const FIM_IRPS_2024 = new Date(Date.UTC(2025, 11, 31)); // substituída pela de 2026 (#710)
 
 const ESCALOES_IRPS_MENSAL = [
   { ordem: 1, limiteInferior: '0.00', limiteSuperior: '3500.00', taxa: '0.10', parcelaAbater: '0.00' },
@@ -79,7 +81,7 @@ export async function seedPayroll(prisma: PrismaClient, tenantId: string): Promi
         data: {
           tenantId,
           vigenciaInicio: VIGENCIA_IRPS,
-          vigenciaFim: null,
+          vigenciaFim: FIM_IRPS_2024,
           ordem: e.ordem,
           limiteInferior: D(e.limiteInferior),
           limiteSuperior: e.limiteSuperior !== null ? D(e.limiteSuperior) : null,
@@ -92,7 +94,23 @@ export async function seedPayroll(prisma: PrismaClient, tenantId: string): Promi
       });
     }
   }
-  console.log(`Payroll: ${ESCALOES_IRPS_MENSAL.length} escalões IRPS vigentes`);
+  // Bases já semeadas antes do #710 tinham a tabela de 2024 em aberto.
+  await prisma.escalaoIRPS.updateMany({
+    where: { tenantId, vigenciaInicio: VIGENCIA_IRPS, vigenciaFim: null },
+    data: { vigenciaFim: FIM_IRPS_2024 },
+  });
+  const escaloes2026 = escaloesIRPS2026();
+  for (const e of escaloes2026) {
+    const existente = await prisma.escalaoIRPS.findFirst({
+      where: { tenantId, vigenciaInicio: VIGENCIA_IRPS_2026, ordem: e.ordem, numeroDependentes: e.numeroDependentes },
+    });
+    if (!existente) {
+      await prisma.escalaoIRPS.create({
+        data: { tenantId, vigenciaInicio: VIGENCIA_IRPS_2026, vigenciaFim: null, descricao: DESCRICAO_IRPS_2026, ...e },
+      });
+    }
+  }
+  console.log(`Payroll: escalões IRPS 2024 (geral) e 2026 (${escaloes2026.length}, por dependentes)`);
 
   // ─── Folha de demonstração (mês anterior, PENDENTE) ────────────────────────
   const agora = new Date();
@@ -116,6 +134,7 @@ export async function seedPayroll(prisma: PrismaClient, tenantId: string): Promi
       subsidioTransporte: true,
       subsidioHabitacao: true,
       subsidiosOutros: true,
+      numeroDependentes: true,
     },
   });
   if (colaboradores.length === 0) {
@@ -128,13 +147,16 @@ export async function seedPayroll(prisma: PrismaClient, tenantId: string): Promi
     taxaEntidade: tabelaInss.taxaEntidade,
     tetoIncidencia: tabelaInss.tetoIncidencia,
   };
-  const escaloesVigentes: EscalaoIRPSVigente[] = ESCALOES_IRPS_MENSAL.map((e) => ({
-    ordem: e.ordem,
-    limiteInferior: D(e.limiteInferior),
-    limiteSuperior: e.limiteSuperior !== null ? D(e.limiteSuperior) : null,
-    taxa: D(e.taxa),
-    parcelaAbater: D(e.parcelaAbater),
-  }));
+  const escaloesDe = (numeroDependentes: number): EscalaoIRPSVigente[] =>
+    anoRef >= 2026
+      ? escolherEscaloesPorDependentes(escaloes2026, numeroDependentes)
+      : ESCALOES_IRPS_MENSAL.map((e) => ({
+          ordem: e.ordem,
+          limiteInferior: D(e.limiteInferior),
+          limiteSuperior: e.limiteSuperior !== null ? D(e.limiteSuperior) : null,
+          taxa: D(e.taxa),
+          parcelaAbater: D(e.parcelaAbater),
+        }));
 
   const folha = await prisma.folhaPagamento.create({
     data: {
@@ -165,7 +187,7 @@ export async function seedPayroll(prisma: PrismaClient, tenantId: string): Promi
       variaveis: { horasExtras: ZERO, comissoes: ZERO, bonus: ZERO, outros: ZERO },
       descontosDiversos: [],
       tabelaInss: tabelaInssVigente,
-      escaloesIrps: escaloesVigentes,
+      escaloesIrps: escaloesDe(col.numeroDependentes),
     });
 
     const payroll = await prisma.payroll.create({

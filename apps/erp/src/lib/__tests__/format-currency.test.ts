@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { formatMZN } from '../format-currency';
+import { formatMZN, formatarMontante } from '../format-currency';
 
 /**
  * O ICU separa grupos e símbolo com espaços inquebráveis (U+00A0, U+202F) —
@@ -32,5 +32,23 @@ describe('formatMZN', () => {
 
   it('devolve «—» para valores não numéricos', () => {
     expect(formatMZN('nada')).toBe('—');
+  });
+});
+
+// #827: o detalhe de uma factura antiga em USD mostrava os valores com o símbolo do metical.
+describe('formatarMontante', () => {
+  it('em MZN é exactamente o formatMZN', () => {
+    expect(formatarMontante(1234.5, 'MZN')).toBe(formatMZN(1234.5));
+  });
+
+  it('noutra moeda mostra o símbolo dessa moeda, nunca «MT»', () => {
+    const usd = formatarMontante(1160, 'USD');
+    expect(usd).toMatch(/US\$|USD/);
+    expect(usd).not.toMatch(/MT/);
+    expect(formatarMontante('99.9', 'EUR')).toMatch(/€|EUR/);
+  });
+
+  it('devolve «—» para valores não numéricos', () => {
+    expect(formatarMontante('nada', 'USD')).toBe('—');
   });
 });

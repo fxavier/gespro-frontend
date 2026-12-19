@@ -3,10 +3,18 @@
 # Corre em todo PR → main e em pushes a main/ws-*/feat-*.
 # Todos os jobs têm de ser verdes para que o merge seja permitido (branch protection).
 #
-# Branch protection requerida (configurar em Settings → Branches → main):
-#   Required status checks: lint-type, gates, sca, test, integration, coverage, e2e, a11y, site, build, image, terraform
-#   Require branches to be up to date before merging: ✓
-#   Restrict who can push to matching branches: maintainers
+# Branch protection do `main` (#573) — os 12 jobs são *required*, pelo NOME (`name:`) de cada
+# job, não pela chave: renomear um `name:` deixa o check antigo «Expected» para sempre e trava
+# todos os merges. Ao renomear/acrescentar um job, actualiza a protecção no mesmo PR:
+#   gh api repos/fxavier/gespro-frontend/branches/main/protection/required_status_checks
+# Estado (2026-12-18): os 12 nomes abaixo, `strict: false` (o PR não precisa de estar em dia
+# com o `main`: o push ao `main` corre a suite inteira sobre o resultado do merge), sem
+# `enforce_admins` (um administrador ainda pode forçar com `gh pr merge --admin`).
+#   Lint + Type check · Architecture gates · SCA (pnpm audit) · Unit tests + coverage ·
+#   Integration tests (Testcontainers) · Coverage (unit + integração) ·
+#   E2E tests (Playwright, next start) · Accessibility (axe WCAG AA) ·
+#   Site (lint + types + tests + a11y + build) · Production build ·
+#   Docker image (build + smoke) · Terraform (fmt + test)
 #
 # Segredos necessários no repositório (Settings → Secrets → Actions):
 #   AUTH_SECRET          — string aleatória ≥ 32 chars para NextAuth
@@ -35,6 +43,9 @@ on:
 permissions:
   contents: read
 
+# No `main`, um merge novo cancela a corrida do anterior: as corridas «cancelled» do `main` são
+# isto, não falhas (#573). A cabeça do `main` tem sempre corrida inteira, e cada cabeça contém
+# os merges anteriores; para isolar um merge intermédio, relança o CI sobre esse commit.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -118,6 +129,10 @@ jobs:
       # #736: uma rota de cron nova entra no crontab local E no ROTAS_CRON do Railway.
       - name: Paridade crontab local ↔ Railway (#736)
         run: sh infra/railway/cron/verificar-horarios.sh
+
+      # #572: uma variável lida pelo ERP entra no IaC do Railway (ou em OPCIONAIS, com o porquê).
+      - name: Variáveis do ERP ↔ IaC do Railway (#572)
+        run: node infra/railway/verificar-variaveis.mjs
 
       # #740: actions de terceiros só por SHA completo e workflows com permissions explícitas.
       - name: Cadeia de fornecimento das workflows (#740)
@@ -494,14 +509,17 @@ jobs:
           scripts/ci-standalone.sh arrancar "$RUNNER_TEMP/erp-sessao.log"
           npx playwright test --project=e2e e2e/07-sessao.spec.ts
 
-      # #763: `retries: 1` em CI é temporário — os que só passaram à segunda ficam à vista
-      # (resumo do job + aviso por teste), sem bloquear. Sai sempre com 0.
-      - name: E2E instáveis (resumo, não bloqueia)
+      # #763: um teste que só passou à segunda (`retries: 1`) é instável, não verde — este passo
+      # FALHA o job, com o erro da primeira tentativa no resumo e um erro por teste. Corre os dois
+      # relatórios antes de decidir.
+      - name: E2E instáveis (falham o job)
         if: always()
         working-directory: apps/erp
         run: |
-          node scripts/e2e-flaky.mjs playwright-report/suite/results.json
-          node scripts/e2e-flaky.mjs playwright-report/sessao/results.json
+          rc=0
+          node scripts/e2e-flaky.mjs playwright-report/suite/results.json || rc=1
+          node scripts/e2e-flaky.mjs playwright-report/sessao/results.json || rc=1
+          exit "$rc"
 
       - name: Logs do ERP e do Keycloak (diagnóstico, só em falha)
         # #614: o Keycloak morria no import do realm e ninguém via porquê.
@@ -644,7 +662,7 @@ jobs:
         working-directory: apps/erp
         run: npx playwright test --project=a11y
 
-      - name: Testes a11y instáveis (resumo, não bloqueia — #763)
+      - name: Testes a11y instáveis (falham o job — #763)
         if: always()
         working-directory: apps/erp
         run: node scripts/e2e-flaky.mjs playwright-report/results.json
@@ -784,6 +802,13 @@ jobs:
           NODE_ENV: production
         run: pnpm exec turbo run build --filter=erp
 
+      # #61 / ADR-0053: o nonce da CSP é por pedido e não cabe em HTML prerendered — uma página
+      # estática sai com os scripts do Next sem nonce e, com CSP_ENFORCE=true, não hidrata (foi o
+      # ecrã de login). Lê o prerender-manifest do build acima e falha com qualquer página nele.
+      - name: Nenhuma página prerendered (CSP com nonce, #61)
+        working-directory: apps/erp
+        run: node scripts/verificar-rotas-estaticas-61.mjs
+
       # #713: os workers de CPU (PDF/XLSX) carregam-se a partir de uma cópia do standalone FORA
       # da árvore do repositório. Dentro dela o Node sobe até ao node_modules real e o worker
       # «funciona» por acidente; na imagem só há o que o standalone leva.
@@ -830,6 +855,13 @@ jobs:
         image: valkey/valkey:8-alpine
         ports:
           - 6379:6379
+      # #692/#693: colector real — traces (Tempo) e logs (Loki) da imagem provam-se contra ele.
+      otel-lgtm:
+        image: grafana/otel-lgtm:0.31.0
+        ports:
+          - 4318:4318
+          - 3100:3100
+          - 3200:3200
     env:
       IMAGEM: gespro-erp:ci
       # --network host: o contentor chega ao Postgres de serviço por localhost.
@@ -941,6 +973,48 @@ jobs:
           done
           test "$ok" = "1" || { docker logs erp-valkey 2>&1 | tail -n 40; echo "::error::valkey_available não chegou a 1 em 60 s (#714)"; exit 1; }
           docker rm -f erp-valkey
+
+      # #692: a imagem standalone liga o NodeSDK e os spans chegam ao Tempo.
+      # #693: as linhas do logger estruturado chegam ao Loki por OTLP, com o trace_id do pedido.
+      - name: OpenTelemetry na imagem — trace no Tempo e log no Loki (#692, #693)
+        run: |
+          set -euo pipefail
+          docker run -d --name erp-otel --network host \
+            -e NODE_ENV=production -e PORT=3004 -e RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 \
+            -e AMBIENTE_PRODUCAO_INCOMPLETO=1 \
+            -e OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 -e OTEL_SERVICE_NAME=gespro-erp-ci \
+            -e DATABASE_URL -e DIRECT_URL="$DATABASE_URL" \
+            -e AUTH_SECRET=ci-image-secret-at-least-32-chars-long-placeholder \
+            -e NEXTAUTH_URL=http://localhost:3004 \
+            "$IMAGEM"
+          code=000
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3004/api/ready || true)"
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          test "$code" = "200" || { docker logs erp-otel 2>&1 | tail -n 40; echo "::error::/api/ready deu $code"; exit 1; }
+          docker logs erp-otel 2>&1 | grep -F "[instrumentation] OpenTelemetry activo" > /dev/null \
+            || { docker logs erp-otel 2>&1 | tail -n 40; echo "::error::o NodeSDK não arrancou na imagem (#692)"; exit 1; }
+          traces=0; logs=0
+          for _ in $(seq 1 45); do
+            curl -s -o /dev/null http://localhost:3004/api/ready || true
+            agora="$(date +%s)"
+            if [ "$traces" = "0" ] && curl -s -G http://localhost:3200/api/search \
+                --data-urlencode 'q={resource.service.name="gespro-erp-ci" && span.http.route="/api/ready"}' \
+                --data-urlencode "start=$((agora-900))" --data-urlencode "end=$agora" \
+                | grep -F '"traceID"' > /dev/null; then traces=1; fi
+            if [ "$logs" = "0" ] && curl -s -G http://localhost:3100/loki/api/v1/query_range \
+                --data-urlencode 'query={service_name="gespro-erp-ci"} | url="/api/ready" | trace_id!=""' \
+                --data-urlencode 'limit=1' \
+                | grep -F 'request end' > /dev/null; then logs=1; fi
+            if [ "$traces" = "1" ] && [ "$logs" = "1" ]; then break; fi
+            sleep 2
+          done
+          echo "Tempo: $traces · Loki: $logs"
+          docker rm -f erp-otel
+          test "$traces" = "1" || { echo "::error::nenhum span de /api/ready chegou ao Tempo (#692)"; exit 1; }
+          test "$logs" = "1" || { echo "::error::nenhuma linha do logger chegou ao Loki (#693)"; exit 1; }
 
       - name: Ambiente incompleto falha e nomeia a variável (#735)
         run: |

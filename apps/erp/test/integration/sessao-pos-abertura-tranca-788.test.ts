@@ -63,9 +63,9 @@ describe.skipIf(skip)('#788 — abertura da sessão POS serializada por vendedor
    * O árbitro segura `LOCK TABLE "SessaoPOS" IN SHARE MODE` e lança as aberturas EM FILA: cada uma
    * só arranca depois de a anterior estar bloqueada (`comLinhaSeguraEmFila`, com a tranca de tabela).
    * A fila não enfraquece a corrida — sem a correcção a segunda lê antes de a primeira escrever, tal
-   * como num duplo clique — e evita uma corrida do vitest: duas `await import('@/lib/auth')`
-   * simultâneas (no `exigirEmailConfirmadoParaEmitir`) fazem a segunda cair no módulo real em vez
-   * do `vi.mock`, e rebentar com ERR_MODULE_NOT_FOUND antes de tocar na base.
+   * como num duplo clique. (Nasceu também para fugir a uma corrida do vitest — duas
+   * `await import('@/lib/auth')` simultâneas caíam no módulo real em vez do `vi.mock` —, que o
+   * #933 fechou com `carregarAuth`.)
    */
   async function comTabelaSeguraEmFila<T>(concorrentes: Array<() => Promise<T>>) {
     const corridas: Promise<PromiseSettledResult<T>>[] = [];

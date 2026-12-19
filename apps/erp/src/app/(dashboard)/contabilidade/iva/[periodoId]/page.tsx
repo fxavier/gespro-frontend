@@ -28,6 +28,7 @@ import { formatMZN } from '@/lib/format-currency';
 import { formatarData } from '@/lib/format-date';
 import { DetalheApuramentoSkeleton } from '../_components/iva-skeletons';
 import { MarcarDeclaradoAlertDialog } from './_components/marcar-declarado-alert-dialog';
+import { AvisoBaseLegalIva } from '../_components/aviso-base-legal-iva';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tipos auxiliares
@@ -418,6 +419,8 @@ export default async function ApuramentoDetalhe({
           { label: 'Detalhe' },
         ]}
       />
+
+      <AvisoBaseLegalIva />
 
       <Suspense fallback={<DetalheApuramentoSkeleton />}>
         <ApuramentoDetalheSection

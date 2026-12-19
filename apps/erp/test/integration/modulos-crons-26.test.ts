@@ -85,6 +85,11 @@ const CRONS: Record<string, { modulo: Codigo; carregar: () => Promise<Record<str
     modulo: 'NUCLEO',
     carregar: () => import('@/app/api/cron/despachar-notificacoes/route'),
   },
+  // #571 — a integridade do que já foi emitido não depende de a facturação estar ligada hoje.
+  'verificar-integridade-fiscal': {
+    modulo: 'NUCLEO',
+    carregar: () => import('@/app/api/cron/verificar-integridade-fiscal/route'),
+  },
 };
 
 const NAO_NUCLEO: Codigo[] = [

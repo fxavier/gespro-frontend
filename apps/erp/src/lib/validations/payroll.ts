@@ -120,20 +120,47 @@ export const EscalaoIRPSSchema = z.object({
   numeroDependentes: z.number().int().min(0).default(0),
 });
 
+/** Agrupa os escalões por coluna (`numeroDependentes`), cada uma ordenada por `ordem`. */
+export function colunasIRPS<E extends { ordem: number; numeroDependentes: number }>(escaloes: E[]): Map<number, E[]> {
+  const colunas = new Map<number, E[]>();
+  for (const e of escaloes) colunas.set(e.numeroDependentes, [...(colunas.get(e.numeroDependentes) ?? []), e]);
+  for (const linhas of colunas.values()) linhas.sort((a, b) => a.ordem - b.ordem);
+  return new Map([...colunas.entries()].sort(([a], [b]) => a - b));
+}
+
+/**
+ * #710 — cada coluna de dependentes é uma tabela própria (escalões 1..n
+ * contíguos); a coluna 0 (tabela geral) é obrigatória — é a que se aplica a
+ * quem não tem dependentes; e, havendo colunas por dependentes, a fonte legal
+ * fica registada na `descricao`.
+ */
 export const CriarEscaloesIRPSSchema = z
   .object({
     vigenciaInicio: z.coerce.date(),
     descricao: z.string().max(255).optional(),
     escaloes: z.array(EscalaoIRPSSchema).min(1, 'Pelo menos um escalão'),
   })
-  .refine(
-    (v) => {
-      const ordenados = [...v.escaloes].sort((a, b) => a.ordem - b.ordem);
-      return ordenados.every((e, i) => {
+  .superRefine((v, ctx) => {
+    const colunas = colunasIRPS(v.escaloes);
+    const contiguas = [...colunas.values()].every((ordenados) =>
+      ordenados.every((e, i) => {
+        if (i > 0 && ordenados[i - 1].ordem === e.ordem) return false;
         if (i === ordenados.length - 1) return e.limiteSuperior === null || e.limiteSuperior > e.limiteInferior;
         return e.limiteSuperior !== null && e.limiteSuperior > e.limiteInferior;
+      }),
+    );
+    if (!contiguas) {
+      ctx.addIssue({ code: 'custom', message: 'Escalões inválidos: limites não contíguos ou limite superior em falta' });
+    }
+    if (!colunas.has(0)) {
+      ctx.addIssue({ code: 'custom', message: 'Falta a tabela geral (0 dependentes)', path: ['escaloes'] });
+    }
+    if ([...colunas.keys()].some((n) => n > 0) && !v.descricao?.trim()) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Indique a fonte legal (diploma do Boletim da República) das tabelas por dependentes',
+        path: ['descricao'],
       });
-    },
-    { message: 'Escalões inválidos: limites não contíguos ou limite superior em falta' },
-  );
+    }
+  });
 export type CriarEscaloesIRPSInput = z.infer<typeof CriarEscaloesIRPSSchema>;

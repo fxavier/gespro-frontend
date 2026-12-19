@@ -63,6 +63,32 @@ export async function lerObjetoLocal(key: string): Promise<ObjetoLocal | null> {
   }
 }
 
+/**
+ * Keys sob `prefixo`, por ordem. Um `X.ct` cujo `X` existe é o sidecar de content-type de `X`, não
+ * um objecto (um ficheiro do cliente pode chamar-se `notas.ct`).
+ */
+async function* listarObjetosLocais(prefixo: string): AsyncGenerator<string> {
+  const base = path.resolve(baseDir());
+  const raiz = caminhoSeguro(prefixo);
+  // O prefixo pode acabar a meio de um segmento (`tenant/t-a`): percorre-se a pasta que o contém.
+  const pasta = prefixo.endsWith('/') ? raiz : path.dirname(raiz);
+  let entradas: string[];
+  try {
+    entradas = await fs.readdir(pasta, { recursive: true });
+  } catch {
+    return;
+  }
+  const ficheiros = new Set<string>();
+  for (const e of entradas) {
+    const abs = path.join(pasta, e);
+    if ((await fs.stat(abs)).isFile()) ficheiros.add(path.relative(base, abs).split(path.sep).join('/'));
+  }
+  const keys = [...ficheiros]
+    .filter((k) => k.startsWith(prefixo) && !(k.endsWith('.ct') && ficheiros.has(k.slice(0, -3))))
+    .sort();
+  yield* keys;
+}
+
 export function criarLocalStorage(): ObjectStorage {
   return {
     async presignPut(key, { contentType }) {
@@ -85,6 +111,12 @@ export function criarLocalStorage(): ObjectStorage {
       const alvo = caminhoSeguro(key);
       await fs.rm(alvo, { force: true });
       await fs.rm(`${alvo}.ct`, { force: true });
+    },
+
+    listar: listarObjetosLocais,
+
+    async get(key) {
+      return (await lerObjetoLocal(key))?.bytes ?? null;
     },
   };
 }

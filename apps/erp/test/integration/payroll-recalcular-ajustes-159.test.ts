@@ -17,9 +17,9 @@
  *
  * Tabelas fiscais (planas): INSS 3% trabalhador / 4% entidade, sem tecto; IRPS escalão único
  * 10%, parcela 0. Colaborador (salário 10 000), Agosto/2026:
- *   processado:          bruto 10 000 · INSS 300 · IRPS 970 · líquido 8 730
- *   + bónus 1 000:       bruto 11 000 · INSS 330 · IRPS 1 067 · líquido 9 603
- *   + adiantamento 500:  líquido 9 103 (bruto, INSS e IRPS inalterados)
+ *   processado:          bruto 10 000 · INSS 300 · IRPS 1 000 · líquido 8 700 (IRPS sobre o bruto, #710)
+ *   + bónus 1 000:       bruto 11 000 · INSS 330 · IRPS 1 100 · líquido 9 570
+ *   + adiantamento 500:  líquido 9 070 (bruto, INSS e IRPS inalterados)
  *
  * Requer: Docker em execução + @testcontainers/postgresql
  * Degrada graciosamente: SKIP_INTEGRATION=true → saltado.
@@ -183,7 +183,7 @@ describe.skipIf(skip)('#159 — recalcular payroll preserva ajustes manuais — 
 
   it('o payroll processado nasce PENDENTE e sem linhas manuais', async () => {
     const p = await payroll();
-    expect(totais(p)).toEqual({ bruto: '10000.00', inss: '300.00', irps: '970.00', liquido: '8730.00', status: 'PENDENTE' });
+    expect(totais(p)).toEqual({ bruto: '10000.00', inss: '300.00', irps: '1000.00', liquido: '8700.00', status: 'PENDENTE' });
     expect(manuais(p)).toEqual([]);
   });
 
@@ -195,7 +195,7 @@ describe.skipIf(skip)('#159 — recalcular payroll preserva ajustes manuais — 
       ),
     );
     const p = await payroll();
-    expect(totais(p)).toEqual({ bruto: '11000.00', inss: '330.00', irps: '1067.00', liquido: '9603.00', status: 'PENDENTE' });
+    expect(totais(p)).toEqual({ bruto: '11000.00', inss: '330.00', irps: '1100.00', liquido: '9570.00', status: 'PENDENTE' });
     expect(manuais(p).map(({ id: _id, ...r }) => r)).toEqual([
       { tipo: 'PROVENTO', natureza: 'BONUS', descricao: 'Bónus de desempenho', valor: '1000.00' },
     ]);
@@ -209,7 +209,7 @@ describe.skipIf(skip)('#159 — recalcular payroll preserva ajustes manuais — 
       ),
     );
     const p = await payroll();
-    expect(totais(p)).toEqual({ bruto: '11000.00', inss: '330.00', irps: '1067.00', liquido: '9103.00', status: 'PENDENTE' });
+    expect(totais(p)).toEqual({ bruto: '11000.00', inss: '330.00', irps: '1100.00', liquido: '9070.00', status: 'PENDENTE' });
     expect(manuais(p)).toHaveLength(2);
   });
 
@@ -227,7 +227,7 @@ describe.skipIf(skip)('#159 — recalcular payroll preserva ajustes manuais — 
     const depois = await payroll();
     expect(manuais(depois), 'linhas manuais intactas (ids incluídos)').toEqual(manuaisAntes);
     expect((depois.linhas as any[]).length, 'nenhuma linha duplicada nem perdida').toBe(nLinhasAntes);
-    expect(totais(depois)).toEqual({ bruto: '11000.00', inss: '330.00', irps: '1067.00', liquido: '9103.00', status: 'PENDENTE' });
+    expect(totais(depois)).toEqual({ bruto: '11000.00', inss: '330.00', irps: '1100.00', liquido: '9070.00', status: 'PENDENTE' });
 
     const descricoesCalculadas = (depois.linhas as any[]).filter((l) => !l.manual).map((l) => l.descricao);
     expect(descricoesCalculadas, 'o ajuste não reaparece como linha calculada').not.toContain('Bónus de desempenho');
@@ -249,8 +249,8 @@ describe.skipIf(skip)('#159 — recalcular payroll preserva ajustes manuais — 
     try {
       await noCtx(ctx, () => svc.recalcularPayroll(payrollId, ctx));
       const p = await payroll();
-      // bruto 12 000 + 1 000 = 13 000 · INSS 390 · IRPS 10% × 12 610 = 1 261 · líquido 13 000 − 390 − 1 261 − 500
-      expect(totais(p)).toEqual({ bruto: '13000.00', inss: '390.00', irps: '1261.00', liquido: '10849.00', status: 'PENDENTE' });
+      // bruto 12 000 + 1 000 = 13 000 · INSS 390 · IRPS 10% × 13 000 = 1 300 · líquido 13 000 − 390 − 1 300 − 500
+      expect(totais(p)).toEqual({ bruto: '13000.00', inss: '390.00', irps: '1300.00', liquido: '10810.00', status: 'PENDENTE' });
       expect(manuais(p)).toHaveLength(2);
     } finally {
       await db.colaborador.update({ where: { id: colA }, data: { salarioBase: '10000' } });

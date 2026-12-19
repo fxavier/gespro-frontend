@@ -186,9 +186,9 @@ describe.skipIf(skip)('Séries de documento — DB efémera (Testcontainers)', (
     expect(serie.proximoNumero, 'pré-condição: série por usar').toBe(1);
 
     // O núcleo real da emissão (`emitirDocumentoEmTx`, o mesmo que `emitirFatura` e o POS chamam),
-    // na transacção que o `emitirFatura` lhe abre. O travão de e-mail do `emitirFatura` fica de fora:
-    // o seu `await import('@/lib/auth')` (duplo do Vitest) falha ao ser carregado em paralelo por N
-    // chamadas — uma corrida do carregador de módulos do Vitest, não do produto.
+    // na transacção que o `emitirFatura` lhe abre. O travão de e-mail do `emitirFatura` fica de fora
+    // — não é o que este caso prova. (Antes do #933 também não podia entrar: N `import('@/lib/auth')`
+    // concorrentes caíam no módulo real em vez do duplo; hoje passam por `carregarAuth`.)
     const emitir = (k: number) =>
       runCtx(ctx, () =>
         db.$transaction((tx: any) =>

@@ -55,8 +55,8 @@ import type {
  * mapeamento (rubricas, mapeamentos, versões — nó `config`, no fim do ficheiro). Toda a aritmética vive no núcleo puro (`dfc.model.ts`) e no
  * `contabilidade.service` (`gerarBalancete`, `gerarDRE`, ambos com
  * `FILTRO_LANCAMENTO_MAPA`); aqui só se lê, se orquestra e se decide se o mapa
- * sai. NÃO usa `saldoContabilAte` (só `LANCADO`, issue #66): os dois lados da
- * articulação saem dos MESMOS balancetes.
+ * sai. NÃO usa `saldoContabilAte`: os dois lados da articulação saem dos
+ * MESMOS balancetes (ADR-0037 §6, M2).
  *
  * As duas regras do épico:
  *  1. Conta com movimento e sem mapeamento ⇒ `impedimentos`, TODAS de uma vez,
