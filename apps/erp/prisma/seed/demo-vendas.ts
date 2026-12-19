@@ -23,6 +23,7 @@
  */
 import type { PrismaClient } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import { CONTA_VENDAS_OMISSAO } from '../../src/server/services/financas/conta-vendas.service';
 
 // ─── Utilitários ──────────────────────────────────────────────────────────────
 
@@ -932,6 +933,10 @@ async function criarFaturas(
         subtotal: l.subtotal,
         ivaItem: l.ivaItem,
         total: l.total,
+        // #949 — a conta que a receita desta linha credita: o `demo-contabilidade` lança a
+        // emissão com `construirLancamentoFatura` sem receitas por conta, logo tudo a 711.
+        // Sem ela, uma NC sobre esta factura estornava pelo mapeamento em vigor (#917).
+        contaVendasCodigo: CONTA_VENDAS_OMISSAO,
         ordemLinha: ordem,
         createdAt: f.dados.dataEmissao,
       })),
