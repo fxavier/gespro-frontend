@@ -44,4 +44,10 @@ export const armazem = {
     objectos.delete(key);
     await armazem.depoisDeApagar?.();
   },
+  async *listar(prefixo: string): AsyncGenerator<string> {
+    yield* [...objectos].sort().filter((k) => k.startsWith(prefixo));
+  },
+  async get(key) {
+    return objectos.has(key) ? new Uint8Array(0) : null;
+  },
 } satisfies ObjectStorage & Record<string, unknown>;

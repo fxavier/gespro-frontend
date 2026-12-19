@@ -23,17 +23,30 @@
 import { defineRailway, github, postgres, preserve, service } from "railway/iac";
 import { agendador, copiaLogica, REGIAO, REPOSITORIO, servicosDeApoio } from "../infra/railway/servicos";
 
-/** [HUMANO] Domínios definitivos — têm de coincidir com o DNS (runbook, passo 7). */
-const DOMINIO_APP = "app.gespro.mz";
-const DOMINIO_AUTH = "auth.gespro.mz";
-const URL_ERP = `https://${DOMINIO_APP}`;
+/**
+ * Dois ambientes do mesmo projecto, com a mesma topologia (ADR-0022 §1, #760):
+ * `staging` constrói do `main` a cada merge verde; `production` constrói do
+ * ramo `producao`, que só avança pela workflow `promover-producao.yml` — e só
+ * para o commit que o staging já serve e tem pronto. Domínios: [HUMANO], têm de
+ * coincidir com o DNS (runbook, passo 7).
+ */
+const AMBIENTES = {
+  production: { ramo: "producao", app: "app.gespro.mz", auth: "auth.gespro.mz" },
+  staging: { ramo: "main", app: "app.staging.gespro.mz", auth: "auth.staging.gespro.mz" },
+} as const;
 /** [HUMANO] Domínio do site de marketing (ALLOWED_ORIGINS, SITE_URL). */
 const URL_SITE = "https://gespro.mz";
-const RAMO = "main";
 /** O Dockerfile da raiz fixa PORT=3000. A sonda do Railway usa o PORT. */
 const PORTA_ERP = 3000;
 
 export default defineRailway((ctx, project) => {
+  // `ctx.environment` é o nome do ambiente ligado (`ctx.isEnvironment` compara com
+  // ele). Sem nome — só fora da CLI, ex.: o teste da CSP —, vale produção, como antes
+  // do #760. Um ambiente desconhecido (ex.: de PR) não herda os domínios de outro.
+  const nome = ctx.environment ?? "production";
+  if (!(nome in AMBIENTES)) throw new Error(`Ambiente Railway sem configuração: ${nome}`);
+  const { ramo: RAMO, app: DOMINIO_APP, auth: DOMINIO_AUTH } = AMBIENTES[nome as keyof typeof AMBIENTES];
+  const URL_ERP = `https://${DOMINIO_APP}`;
   const apoio = servicosDeApoio({ ctx, dominioAuth: DOMINIO_AUTH, urlErp: URL_ERP, ramo: RAMO });
 
   // Base do ERP. O PITR liga-se à mão no separador Backups, porque o IaC não o

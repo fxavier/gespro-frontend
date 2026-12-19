@@ -142,7 +142,8 @@ describe.skipIf(skip)('PRORATA_NAO_SUPORTADO com operações isentas (#208) — 
         dataVencimento: new Date(dataEmissao),
         lancamentoId,
         emitidoPorId: USER_ID,
-        linhas: { create: ls },
+        // #949 — a conta de vendas da linha é obrigatória (o lançamento destas facturas não interessa ao teste).
+        linhas: { create: ls.map((l) => ({ ...l, contaVendasCodigo: '711' })) },
       },
     });
   }

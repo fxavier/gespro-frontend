@@ -27,6 +27,7 @@ import {
   type MovimentacaoAtivoDto,
 } from './ativos.interface';
 import { transitar } from './state-machine';
+import { exigirReferenciasDoTenant, type Referencia } from './referencias-tenant';
 
 // ─── Mapeadores ───────────────────────────────────────────────────────────────
 
@@ -172,7 +173,12 @@ async function obterCategoria(id: string, ctx: Ctx): Promise<CategoriaAtivoDto> 
   return mapCategoria(c);
 }
 
+const refCategoriaPai = (categoriaPaiId: string | undefined): Referencia[] => [
+  { modelo: 'categoriaAtivo', ids: categoriaPaiId, mensagem: 'Categoria-mãe não encontrada' },
+];
+
 async function criarCategoria(data: CategoriaAtivoCreate, ctx: Ctx): Promise<CategoriaAtivoDto> {
+  await exigirReferenciasDoTenant(refCategoriaPai(data.categoriaPaiId), ctx);
   const c = await prisma.categoriaAtivo.create({
     data: { ...data, tenantId: ctx.tenantId, metodoAmortizacao: data.metodoAmortizacao as never },
     select: CAT_SEL,
@@ -182,8 +188,9 @@ async function criarCategoria(data: CategoriaAtivoCreate, ctx: Ctx): Promise<Cat
 
 async function actualizarCategoria(id: string, data: CategoriaAtivoUpdate, ctx: Ctx): Promise<CategoriaAtivoDto> {
   await obterCategoria(id, ctx);
+  await exigirReferenciasDoTenant(refCategoriaPai(data.categoriaPaiId), ctx);
   const c = await prisma.categoriaAtivo.update({
-    where: { id },
+    where: { id, tenantId: ctx.tenantId },
     data: { ...data, ...(data.metodoAmortizacao ? { metodoAmortizacao: data.metodoAmortizacao as never } : {}) },
     select: CAT_SEL,
   });
@@ -192,7 +199,7 @@ async function actualizarCategoria(id: string, data: CategoriaAtivoUpdate, ctx: 
 
 async function arquivarCategoria(id: string, ctx: Ctx): Promise<void> {
   await obterCategoria(id, ctx);
-  await prisma.categoriaAtivo.update({ where: { id }, data: { ativa: false, deletedAt: new Date() } });
+  await prisma.categoriaAtivo.update({ where: { id, tenantId: ctx.tenantId }, data: { ativa: false, deletedAt: new Date() } });
 }
 
 // ─── Ativos ───────────────────────────────────────────────────────────────────
@@ -239,8 +246,21 @@ async function listarAtivos(filter: AtivoFilter, ctx: Ctx): Promise<PaginatedRes
   return { items: page.items.map((a) => mapAtivo(a as Parameters<typeof mapAtivo>[0])), nextCursor: page.nextCursor };
 }
 
+/** Categoria, local, fornecedor, responsável, departamento e projecto vêm do cliente (#659). */
+function referenciasAtivo(d: AtivoUpdate): Referencia[] {
+  return [
+    { modelo: 'categoriaAtivo', ids: d.categoriaId, mensagem: 'Categoria de ativo não encontrada' },
+    { modelo: 'localizacao', ids: d.localizacaoId, mensagem: 'Localização não encontrada' },
+    { modelo: 'fornecedor', ids: d.fornecedorId, mensagem: 'Fornecedor não encontrado' },
+    { modelo: 'user', ids: d.responsavelId, mensagem: 'Responsável não encontrado' },
+    { modelo: 'departamento', ids: d.departamentoId, mensagem: 'Departamento não encontrado' },
+    { modelo: 'projeto', ids: d.projetoId, mensagem: 'Projecto não encontrado' },
+  ];
+}
+
 async function criarAtivo(data: AtivoCreate, ctx: Ctx): Promise<AtivoDto> {
   const { garantia, ...rest } = data;
+  await exigirReferenciasDoTenant(referenciasAtivo(rest), ctx);
   const a = await prisma.ativo.create({
     data: {
       ...rest,
@@ -265,8 +285,9 @@ async function criarAtivo(data: AtivoCreate, ctx: Ctx): Promise<AtivoDto> {
 async function actualizarAtivo(id: string, data: AtivoUpdate, ctx: Ctx): Promise<AtivoDto> {
   await obterAtivo(id, ctx);
   const { garantia, ...rest } = data;
+  await exigirReferenciasDoTenant(referenciasAtivo(rest), ctx);
   const a = await prisma.ativo.update({
-    where: { id },
+    where: { id, tenantId: ctx.tenantId },
     data: {
       ...rest,
       atualizadoPor: ctx.userId,
@@ -308,7 +329,7 @@ async function transitarEstado(
   });
 
   const a = await prisma.ativo.update({
-    where: { id },
+    where: { id, tenantId: ctx.tenantId },
     data: { estado: novoEstado as never, atualizadoPor: ctx.userId },
     select: ATIVO_SEL,
   });
@@ -515,7 +536,7 @@ async function registarMovimentacao(data: MovimentacaoAtivoCreate, ctx: Ctx): Pr
         );
       }
       await tx.ativo.update({
-        where: { id: data.ativoId },
+        where: { id: data.ativoId, tenantId: ctx.tenantId },
         data: {
           ...(novaLocalizacao ? { localizacaoId: novaLocalizacao } : {}),
           ...(novoResponsavel ? { responsavelId: novoResponsavel } : {}),
@@ -549,8 +570,9 @@ async function confirmarMovimentacao(movimentacaoId: string, confirmadaPor: stri
   const m = await prisma.movimentacaoAtivo.findFirst({ where: { id: movimentacaoId, tenantId: ctx.tenantId } });
   if (!m) throw new NotFoundError('Movimentação não encontrada');
   if (m.confirmada) throw new BusinessRuleError('JA_CONFIRMADA', 'Movimentação já foi confirmada');
+  await exigirReferenciasDoTenant([{ modelo: 'user', ids: confirmadaPor, mensagem: 'Utilizador não encontrado' }], ctx);
   const updated = await prisma.movimentacaoAtivo.update({
-    where: { id: movimentacaoId },
+    where: { id: movimentacaoId, tenantId: ctx.tenantId },
     data: { confirmada: true, dataConfirmacao: new Date(), confirmadaPor },
     select: MOV_SEL,
   });

@@ -21,6 +21,7 @@ import {
   type ResultadoReconciliacaoInventario,
 } from './inventario-fisico.interface';
 import { transitar } from './state-machine';
+import { exigirReferenciasDoTenant } from './referencias-tenant';
 
 // ─── Mapeadores ───────────────────────────────────────────────────────────────
 
@@ -131,6 +132,13 @@ async function obterInventario(id: string, ctx: Ctx): Promise<InventarioFisicoDt
 }
 
 async function criarInventario(data: InventarioFisicoCreate, ctx: Ctx): Promise<InventarioFisicoDto> {
+  // #659: locais, categorias e responsável vêm do cliente — têm de ser do tenant.
+  await exigirReferenciasDoTenant([
+    { modelo: 'localizacao', ids: data.localizacaoId, mensagem: 'Localização não encontrada' },
+    { modelo: 'user', ids: data.responsavelId, mensagem: 'Responsável não encontrado' },
+    { modelo: 'localizacao', ids: data.localizacoesIncluidas, mensagem: 'Localização não encontrada' },
+    { modelo: 'categoriaAtivo', ids: data.categoriasIncluidas, mensagem: 'Categoria de ativo não encontrada' },
+  ], ctx);
   const i = await prisma.inventarioFisico.create({
     data: {
       tenantId: ctx.tenantId,
@@ -150,7 +158,7 @@ async function criarInventario(data: InventarioFisicoCreate, ctx: Ctx): Promise<
 async function actualizarInventario(id: string, data: InventarioFisicoUpdate, ctx: Ctx): Promise<InventarioFisicoDto> {
   await obterInventario(id, ctx);
   const i = await prisma.inventarioFisico.update({
-    where: { id },
+    where: { id, tenantId: ctx.tenantId },
     data: { ...data, atualizadoPor: ctx.userId },
     select: INV_SEL,
   });
@@ -205,7 +213,7 @@ async function transitarStatus(input: TransicaoInventarioFisico, ctx: Ctx): Prom
     update.dataConclusao = new Date();
     // Verificar se todos contados
     const pendentes = await prisma.contagemInventario.count({
-      where: { inventarioId: inv.id, dataContagem: null },
+      where: { tenantId: ctx.tenantId, inventarioId: inv.id, dataContagem: null },
     });
     if (pendentes > 0) {
       throw new BusinessRuleError('CONTAGENS_PENDENTES', `Existem ${pendentes} ativos por contar`);
@@ -213,7 +221,7 @@ async function transitarStatus(input: TransicaoInventarioFisico, ctx: Ctx): Prom
   }
 
   const i = await prisma.inventarioFisico.update({
-    where: { id: input.inventarioId },
+    where: { id: input.inventarioId, tenantId: ctx.tenantId },
     data: update as never,
     select: INV_SEL,
   });
@@ -222,6 +230,10 @@ async function transitarStatus(input: TransicaoInventarioFisico, ctx: Ctx): Prom
 
 async function adicionarMembro(inventarioId: string, userId: string, localizacoesAtribuidas: string[], ctx: Ctx): Promise<MembroEquipeInventarioDto> {
   await obterInventario(inventarioId, ctx);
+  await exigirReferenciasDoTenant([
+    { modelo: 'user', ids: userId, mensagem: 'Utilizador não encontrado' },
+    { modelo: 'localizacao', ids: localizacoesAtribuidas, mensagem: 'Localização não encontrada' },
+  ], ctx);
   const m = await prisma.membroEquipeInventario.upsert({
     where: { inventarioId_userId: { inventarioId, userId } },
     create: { tenantId: ctx.tenantId, inventarioId, userId, localizacoesAtribuidas },
@@ -233,7 +245,7 @@ async function adicionarMembro(inventarioId: string, userId: string, localizacoe
 
 async function removerMembro(inventarioId: string, userId: string, ctx: Ctx): Promise<void> {
   await obterInventario(inventarioId, ctx);
-  await prisma.membroEquipeInventario.deleteMany({ where: { inventarioId, userId } });
+  await prisma.membroEquipeInventario.deleteMany({ where: { inventarioId, userId, tenantId: ctx.tenantId } });
 }
 
 async function listarContagens(inventarioId: string, ctx: Ctx): Promise<ContagemInventarioDto[]> {
@@ -325,7 +337,7 @@ async function justificarDiscrepancia(data: JustificarDiscrepancia, ctx: Ctx): P
   if (!item.temDiscrepancia) throw new BusinessRuleError('SEM_DISCREPANCIA', 'Item não tem discrepância registada');
 
   const updated = await prisma.contagemInventario.update({
-    where: { id: data.itemId },
+    where: { id: data.itemId, tenantId: ctx.tenantId },
     data: {
       tipoDiscrepancia: data.tipoDiscrepancia as never,
       justificativaDiscrepancia: data.justificativaDiscrepancia,
@@ -387,7 +399,7 @@ async function reconciliar(inventarioId: string, ctx: Ctx): Promise<ResultadoRec
 
   if (ajustesGerados > 0) {
     await prisma.inventarioFisico.update({
-      where: { id: inventarioId },
+      where: { id: inventarioId, tenantId: ctx.tenantId },
       data: { ajustesRealizados: true, dataAjustes: new Date() },
     });
   }

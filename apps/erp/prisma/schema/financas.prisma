@@ -959,8 +959,8 @@ model LinhaFatura {
   ordemLinha     Int     @default(0)
   /// #917 — código da conta 71x que a receita desta linha creditou na emissão (`emitirDocumentoEmTx`,
   /// via `resolverContasVendas`). A NC sobre a factura estorna nela. Imutável (trigger do #571).
-  /// Nulo só em linhas escritas fora da emissão (seeds): a NC usa então a regra em vigor.
-  contaVendasCodigo String?
+  /// Obrigatória (#949): quem escreve linhas fora da emissão (seeds) grava a conta que o lançamento credita.
+  contaVendasCodigo String
   createdAt      DateTime @default(now())
 
   fatura Fatura @relation(fields: [faturaId], references: [id])
