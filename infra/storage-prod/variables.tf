@@ -83,3 +83,18 @@ variable "retencao_trilho_dias" {
     error_message = "retencao_trilho_dias: pelo menos um ano — é a prova das purgas."
   }
 }
+
+# ------------------------------------------------------------------------------
+# Cópias lógicas das bases (#716)
+# ------------------------------------------------------------------------------
+
+variable "retencao_copias_bd_dias" {
+  description = "Dias de Object Lock e de vida de cada cópia lógica das bases (ADR-0020 §2: 35)."
+  type        = number
+  default     = 35
+
+  validation {
+    condition     = var.retencao_copias_bd_dias >= 35 && floor(var.retencao_copias_bd_dias) == var.retencao_copias_bd_dias
+    error_message = "retencao_copias_bd_dias: inteiro, pelo menos 35 (ADR-0020 §2)."
+  }
+}

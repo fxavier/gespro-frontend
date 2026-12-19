@@ -23,6 +23,7 @@ todos os serviços e bases.
 | `keycloak-borda` | Caddy: só deixa passar a descoberta OIDC, as `certs`, `login-actions/*` do realm `gespro` e `/resources/*` (#738) | `auth.<domínio>` | — | `servicos.ts` |
 | `valkey` | Valkey 8.1, contadores do rate limiting | **nenhum**, sem proxy TCP | `valkey.railway.internal:6379` | `servicos.ts` |
 | `cron-<rota>` (×6) | uma chamada a `/api/cron/<rota>` no seu horário, e termina | — | — | `servicos.ts` |
+| `copia-bd` | cron diário: `pg_dump` cifrado de `erp-db` e `keycloak-db` para o S3 de cópias, fora do Railway (#716) | — | — | `servicos.ts` (`copiaLogica`) |
 
 Documentos (anexos, PDF fiscais) **não** ficam no Railway: os buckets do Railway não têm
 versionamento nem Object Lock, e os documentos fiscais exigem-nos. Vão para o S3 externo criado pelo
@@ -88,7 +89,7 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
    Os valores não podem ter quebras de linha. Qualquer outro carácter é seguro (o `arranque.sh` do
    Keycloak escapa-os).
 3. **`railway config plan`** na raiz — rever: cria `keycloak-db`, `keycloak`, `keycloak-borda`,
-   `valkey`, sete `cron-*` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
+   `valkey`, sete `cron-*`, `copia-bd` (mais o que o nó do ERP declarar). **[HUMANO]** confirmar, no primeiro
    plano, que o Railway aceita o `dockerfilePath` do `keycloak` relativo à *Root Directory* `infra`
    (`railway/keycloak/Dockerfile`); se não, passar a `infra/railway/keycloak/Dockerfile`.
 4. **`railway config apply`.**
@@ -104,6 +105,12 @@ postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variávei
      `Dockerfile`): mudá-la exige um redeploy com build, não basta reiniciar.
    - `cron-*`: `CRON_HEARTBEAT_URL` — a URL de batimento de cada rota no monitor externo
      (§Alertas). Vazia, o cron corre na mesma e não avisa ninguém.
+   - `copia-bd` (#716): `COPIAS_S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`,
+     `AWS_SECRET_ACCESS_KEY` (output `variaveis_railway_copia_bd` do Terraform `storage-prod`);
+     `AGE_RECIPIENT` — a chave **pública** de um par gerado fora do Railway (`age-keygen`), cuja
+     privada fica num cofre da equipa e **nunca** no Railway (sem ela não há restauro: guardar duas
+     cópias); `COPIAS_HEARTBEAT_URL` (§Alertas). Procedimento: [restauro-bd](./restauro-bd.md)
+     §Cópia lógica fora do Railway.
 6. **[HUMANO] PITR nas duas bases**: `erp-db` e `keycloak-db` → separador **Backups** → *Enable
    PITR*. Cria um bucket `Postgres-PITR` por base, arquiva WAL continuamente (pgBackRest), base
    completa semanal + diferencial diária, ~4 semanas de janela. Confirmar que o seletor de data
@@ -376,6 +383,8 @@ canal — escolha e conta são **[HUMANO]**):
    `cron-despachar-notificacoes` corre a cada 15 min: período 15 min, tolerância 30 min); a URL de cada um vai
    para o `CRON_HEARTBEAT_URL` desse cron. O `chamar.sh` só bate depois de um 2xx — portanto falta
    de batimento = a corrida falhou **ou** não correu.
+4. **Um heartbeat da `copia-bd`**, período 24 h, tolerância 2 h, no `COPIAS_HEARTBEAT_URL`: só bate
+   depois das duas cópias escritas.
 
 Montar — **[HUMANO]**:
 
@@ -385,7 +394,7 @@ Montar — **[HUMANO]**:
    `Crashed`) e alertas.
 3. **Monitores** (Observability) em `erp`, `keycloak`, `erp-db`, `keycloak-db`: RAM > 85 %,
    disco das bases > 80 %, CPU > 90 % sustentado.
-4. Monitor externo: os 2 HTTP + 7 heartbeats acima, ligados ao mesmo canal.
+4. Monitor externo: os 2 HTTP + 8 heartbeats acima, ligados ao mesmo canal.
 
 ### Alerta sintético (critério da #576) — [HUMANO]
 
@@ -416,6 +425,7 @@ alertar no fim da tolerância.
 sh infra/railway/keycloak/ensaio-local.sh     # imagem + realm + borda, contra Postgres 18 efémero
 sh infra/railway/cron/verificar-horarios.sh    # ROTAS_CRON = infra/local/cron/crontab
 sh infra/railway/keycloak-borda/verificar-borda.sh  # lista fechada da borda (#738), upstream falso, segundos
+sh infra/railway/copia-bd/ensaio-local.sh      # cópia lógica → MinIO com Object Lock → restauro (#716)
 ```
 
 O ensaio constrói as duas imagens, arranca-as numa rede descartável e falha se: o arranque aceitar
