@@ -1,6 +1,6 @@
 # ADR-0054 — Integridade dos documentos fiscais: cadeia de hash em FT, FR, NC e ND, trigger e verificador
 
-- **Estado**: Proposto — a parte de assinatura (§5) espera parecer legal sobre a certificação da AT
+- **Estado**: Aceite (2026-12-19) — a assinatura (§5) continua à espera de parecer legal sobre a certificação da AT
 - **Data**: 2026-12-18
 - **Contexto**: issue #571 (auditoria de lacunas graves, 2026-10-16); continua o #336
 - **Depende de**: [ADR-0041](./ADR-0041-pos-documento-fiscal-contabilidade.md) (§9 deixava «QR/hash… transversal» sem decisão), [ADR-0039](./ADR-0039-nota-debito-contabilidade.md) (nota de débito), [ADR-0015](./ADR-0015-auditoria-documentos-financeiros.md) (trilho)

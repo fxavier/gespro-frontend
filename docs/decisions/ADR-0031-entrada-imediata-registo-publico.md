@@ -1,6 +1,6 @@
 # ADR-0031 — Entrada imediata: o registo público volta a ter palavra-passe
 
-**Estado:** Proposto
+**Estado:** Aceite (2026-12-19), com as adendas #581 e #914
 **Data:** 2026-09-15
 **Substitui:** ADR-0013 §4 e §5 (o registo público deixa de criar identidades sem credencial e
 de depender do e-mail de acções para dar entrada no produto)
@@ -65,7 +65,7 @@ o problema em vez de o proteger.
    **antes** da escrita, e remoção da identidade que este pedido criou quando a recusa é
    determinística. Numa falha **inesperada** a identidade fica — regra do ADR-0013 §3, e é
    deliberado: apagar por engano a identidade de um cliente real é pior do que deixar uma órfã.
-   - **Adenda (#581, 2026-12-18) — proposta, a aceitar por humano.** Com a recusa da #549, essa
+   - **Adenda (#581, 2026-12-18) — aceite em 2026-12-19.** Com a recusa da #549, essa
      órfã bloqueava o e-mail de quem a deixou para sempre. Passa a haver uma única identidade
      preexistente que o registo aceita: a que uma tentativa anterior da **mesma**
      `Idempotency-Key` com o **mesmo corpo** criou. O `sub` grava-se em
@@ -82,7 +82,7 @@ o problema em vez de o proteger.
      sem mudar nenhum campo (o token do captcha não conta) reenvia o corpo e a chave originais. Não se apaga a órfã no 5xx
      (alternativa rejeitada: contraria o ADR-0013 §3). Órfã sem retoma possível:
      [`runbooks/identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
-   - **Adenda (#914, 2026-12-18) — proposta, a aceitar por humano.** A retoma abriu uma corrida
+   - **Adenda (#914, 2026-12-18) — aceite em 2026-12-19.** A retoma abriu uma corrida
      entre pedidos da **mesma** chave: um pedido lento grava o `sub` e pára (> 10 min, a chave
      passa a abandonada); a retoma reabre-a, reclama a identidade, recebe uma recusa
      determinística e apaga-a — «nenhum `User` a referencia» é verdade enquanto o lento não

@@ -1,6 +1,6 @@
 # ADR-0057 — Venda POS: integração contabilística diferida, por sessão POS
 
-- **Estado**: Proposto (aceitar é um acto humano; nada disto está construído)
+- **Estado**: Aceite (2026-12-19) — nada disto está construído (#334)
 - **Data**: 2026-12-18
 - **Contexto**: O ADR-0041 §9 deixou de fora o «modo de integração diferido» que a issue original previa por
   configuração do tenant; só o modo imediato (um lançamento por documento, na transacção da venda) existe.

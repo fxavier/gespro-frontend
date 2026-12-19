@@ -1,6 +1,6 @@
 # ADR-0049 — Catálogo de planos na base de dados e administrador de plataforma
 
-- **Estado**: Proposto
+- **Estado**: Aceite (2026-12-19)
 - **Data**: 2026-10-13
 - **Contexto**: Issue #523 — o administrador geral do sistema (não um tenant) tem de poder criar, editar,
   arquivar e, quando possível, apagar planos de subscrição, e acrescentar itens a cada plano
