@@ -745,17 +745,38 @@ export const userAdminService: IUserAdminService = {
     if (input.ativo !== undefined) data.ativo = input.ativo;
 
     if (Object.keys(data).length > 0) {
-      // #737: a operação diz a intenção — (des)activar pesa mais do que mudar o nome.
-      const operacao =
-        input.ativo !== undefined && input.ativo !== actual.ativo
-          ? input.ativo
-            ? 'REACTIVAR'
-            : 'DESACTIVAR'
-          : 'ACTUALIZAR';
+      // #961: «já estava activo» relido com a linha trancada. Fica `true` quando outra
+      // reactivação simultânea ganhou: então esta não ocupa lugar nem compensa o Keycloak.
+      let jaActivoNaTx = false;
       try {
         await prismaBase.$transaction(async (tx) => {
+          // #961 (gémeo do #957): a decisão «ocupa um lugar» lê-se com a linha TRANCADA e
+          // relida aqui dentro — com a leitura de fora, duas reactivações do mesmo utilizador
+          // liam as duas `ativo: false` e a segunda contava o lugar que a primeira acabara de
+          // ocupar (`LIMITE_PLANO_UTILIZADORES`, e o catch desligava a identidade de um
+          // utilizador activo). Ordem de trancas: `User` → advisory do limite. `FOR NO KEY
+          // UPDATE`, não `FOR UPDATE`: há FKs para `User` (`UserRole`…), cujos INSERT tomam
+          // `FOR KEY SHARE`; `NO KEY UPDATE` não colide com eles e é a tranca que o UPDATE já
+          // toma. Só a tranca local fica dentro da tx — o Keycloak foi chamado antes.
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} AND "tenantId" = ${ctx.tenantId} FOR NO KEY UPDATE`;
+          const relido = await tx.user.findFirst({
+            where: { id: userId, tenantId: ctx.tenantId, deletedAt: null },
+            select: { ativo: true },
+          });
+          if (!relido) throw new NotFoundError('Utilizador não encontrado');
+          jaActivoNaTx = relido.ativo;
+          const antes = { ...retratoUtilizador(actual), ativo: relido.ativo };
+          // #737: a operação diz a intenção — (des)activar pesa mais do que mudar o nome.
+          const operacao =
+            input.ativo !== undefined && input.ativo !== relido.ativo
+              ? input.ativo
+                ? 'REACTIVAR'
+                : 'DESACTIVAR'
+              : 'ACTUALIZAR';
           // #560: a pré-verificação acima não chega contra reactivações/convites simultâneos.
-          if (reactivar) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'utilizadores');
+          if (input.ativo === true && !relido.ativo) {
+            await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'utilizadores');
+          }
           // update por id: o findUser acima já validou o tenant (regra CLAUDE.md).
           const u = await tx.user.update({ where: { id: userId }, data });
           await registarAuditoriaEmTx(
@@ -765,16 +786,17 @@ export const userAdminService: IUserAdminService = {
               entidadeId: userId,
               accao: 'UPDATE',
               operacao,
-              antes: retratoUtilizador(actual),
-              depois: { ...retratoUtilizador(actual), nome: u.nome, ativo: u.ativo },
+              antes,
+              depois: { ...antes, nome: u.nome, ativo: u.ativo },
             },
             ctx,
           );
         });
       } catch (erro) {
         // #560: a identidade já foi ligada no Keycloak e o `User` local ficou inactivo —
-        // volta a desligá-la, para os dois lados não divergirem.
-        if (reactivar) {
+        // volta a desligá-la, para os dois lados não divergirem. Se a linha já estava
+        // activa (#961), o lugar é de outra reactivação que ganhou: não se desliga nada.
+        if (reactivar && !jaActivoNaTx) {
           try {
             await definirActivo(actual.keycloakSub, false);
           } catch (e) {
