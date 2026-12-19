@@ -13,6 +13,7 @@ import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as contabilidadeService from '@/server/services/financas/contabilidade.service';
 import { PageHeader } from '@/components/patterns';
 import { ApurarIvaForm } from './_components/apurar-iva-form';
+import { AvisoBaseLegalIva } from '../../_components/aviso-base-legal-iva';
 
 export default async function ApurarIvaPage({
   params,
@@ -46,6 +47,7 @@ export default async function ApurarIvaPage({
           { label: 'Apurar' },
         ]}
       />
+      <AvisoBaseLegalIva />
       <ApurarIvaForm periodoId={periodoId} periodoCodigo={periodo.codigo} />
     </div>
   );

@@ -12,6 +12,21 @@ test('página de apuramento de IVA carrega sem 404', async ({ page }) => {
   await expect(page.getByText('This page could not be found')).toHaveCount(0);
 });
 
+// #729 (CMP-11): enquanto o ADR-0034 estiver `Proposto` (#64), as páginas de IVA avisam
+// que a base legal está por confirmar.
+test('IVA avisa que a base legal está por confirmar', async ({ page }) => {
+  await page.goto('/contabilidade/iva');
+  await expect(page.getByTestId('iva-aviso-base-legal')).toContainText('Base legal por confirmar', {
+    timeout: 30_000,
+  });
+  const botaoApurar = page.getByRole('link', { name: 'Apurar' }).first();
+  if (await botaoApurar.isVisible()) {
+    await botaoApurar.click();
+    await page.waitForURL(/\/contabilidade\/iva\/[^/]+\/apurar/, { timeout: 15_000 });
+    await expect(page.getByTestId('iva-aviso-base-legal')).toBeVisible();
+  }
+});
+
 test('IVA aparece na barra lateral', async ({ page }) => {
   await page.goto('/contabilidade');
   await expect(page.getByRole('link', { name: /Apuramento de IVA/i })).toBeVisible({

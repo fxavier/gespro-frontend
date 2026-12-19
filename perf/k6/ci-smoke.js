@@ -23,6 +23,12 @@ export const options = Object.assign(opcoesCarga(), {
   thresholds: {
     // Tecto de sanidade absoluto — o gate fino é o compare-baseline.mjs.
     'http_req_failed{operation:ci_read}': ['rate<0.01'],
+    // #757: tecto absoluto de p95, BLOQUEANTE já (o k6 sai ≠ 0 e o job falha). Calibrado em
+    // 25 corridas do runner (2026-12-18/19): p95 entre 246 e 596 ms — 1 500 ms é 2,5× o pior
+    // e o SLO do POS (ADR-0018 §4). Apanha regressões grosseiras sem oscilar. Esta linha é
+    // também o que faz o k6 exportar `http_req_duration{operation:ci_read}` no summary: sem
+    // ela o compare-baseline.mjs não encontrava a métrica e passava em silêncio.
+    'http_req_duration{operation:ci_read}': ['p(95)<1500'],
   },
 });
 

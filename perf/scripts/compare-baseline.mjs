@@ -44,12 +44,14 @@ if (!referencia) {
 }
 
 let falhou = false;
+let comparadas = 0;
 for (const [nome, m] of Object.entries(summary.metrics ?? {})) {
   const match = nome.match(/^http_req_duration\{operation:(\w+)\}$/);
   if (!match) continue;
   const op = match[1];
   const base = referencia[op]?.p95_ms;
   if (base == null) continue;
+  comparadas += 1;
   const actual = m['p(95)'];
   const razao = actual / base;
   const veredicto = razao > 1 + LIMIAR ? 'REGRESSÃO' : 'ok';
@@ -58,6 +60,16 @@ for (const [nome, m] of Object.entries(summary.metrics ?? {})) {
     `${op}: p95 ${actual.toFixed(0)} ms vs base ${base.toFixed(0)} ms ` +
       `(${((razao - 1) * 100).toFixed(1)} %) — ${veredicto}`,
   );
+}
+
+// #757: com linha de base e nenhuma operação comparada, o gate não mediu nada — isso é
+// falha, não «sem regressões» (o summary só traz a submétrica que um threshold referir).
+if (comparadas === 0) {
+  console.error(
+    'FALHA: a linha de base tem bloco de CI mas nenhuma operação do summary lhe corresponde ' +
+      '(falta um threshold `http_req_duration{operation:…}` no cenário?).',
+  );
+  process.exit(1);
 }
 
 if (falhou) {
