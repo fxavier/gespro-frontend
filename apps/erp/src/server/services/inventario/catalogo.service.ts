@@ -14,6 +14,7 @@ import type {
   VarianteProdutoUpdate,
 } from '@/lib/validations/produtos';
 import type { Ctx, PaginatedResult } from '@/server/services/types';
+import { exigirReferenciasDoTenant } from './referencias-tenant';
 import type {
   CategoriaProdutoDto,
   ICatalogoProdutoService,
@@ -132,7 +133,7 @@ export async function actualizarCategoria(
     await garantirNomeCategoriaLivre(data.nome, ctx);
   }
   const c = await prisma.categoriaProduto.update({
-    where: { id },
+    where: { id, tenantId: ctx.tenantId },
     data,
     select: CATEGORIA_SELECT,
   });
@@ -141,7 +142,7 @@ export async function actualizarCategoria(
 
 export async function arquivarCategoria(id: string, ctx: Ctx): Promise<void> {
   await obterCategoria(id, ctx);
-  await prisma.categoriaProduto.update({ where: { id }, data: { deletedAt: new Date() } });
+  await prisma.categoriaProduto.update({ where: { id, tenantId: ctx.tenantId }, data: { deletedAt: new Date() } });
 }
 
 // ─── Produtos ─────────────────────────────────────────────────────────────────
@@ -210,11 +211,20 @@ export async function obterProdutoPorSku(sku: string, ctx: Ctx): Promise<Produto
   return mapProduto(p);
 }
 
+/** A categoria vem do cliente: tem de ser do tenant (#659). */
+function exigirCategoriaDoTenant(categoriaId: string | undefined, ctx: Ctx): Promise<void> {
+  return exigirReferenciasDoTenant(
+    [{ modelo: 'categoriaProduto', ids: categoriaId, mensagem: 'Categoria de produto não encontrada' }],
+    ctx,
+  );
+}
+
 export async function criarProduto(data: ProdutoCreate, ctx: Ctx): Promise<ProdutoDto> {
   const existente = await prisma.produto.findFirst({ where: { sku: data.sku, deletedAt: null } });
   if (existente) {
     throw new BusinessRuleError('SKU_DUPLICADO', `Já existe um produto com o SKU "${data.sku}".`);
   }
+  await exigirCategoriaDoTenant(data.categoriaId, ctx);
   // calcular margem automaticamente
   const margem = data.precoCompra > 0
     ? (data.precoVenda - data.precoCompra) / data.precoCompra
@@ -250,14 +260,15 @@ export async function actualizarProduto(
   ctx: Ctx,
 ): Promise<ProdutoDto> {
   await obterProduto(id, ctx);
+  await exigirCategoriaDoTenant(data.categoriaId, ctx);
   // recalcular margem se preços mudaram
-  const current = await prisma.produto.findFirst({ where: { id }, select: { precoVenda: true, precoCompra: true } });
+  const current = await prisma.produto.findFirst({ where: { id, tenantId: ctx.tenantId }, select: { precoVenda: true, precoCompra: true } });
   const pv = data.precoVenda ?? Number(current!.precoVenda);
   const pc = data.precoCompra ?? Number(current!.precoCompra);
   const margem = pc > 0 ? (pv - pc) / pc : 0;
 
   const p = await prisma.produto.update({
-    where: { id },
+    where: { id, tenantId: ctx.tenantId },
     data: {
       ...data,
       ...(data.precoVenda !== undefined || data.precoCompra !== undefined ? { margemLucro: margem } : {}),
@@ -269,7 +280,7 @@ export async function actualizarProduto(
 
 export async function arquivarProduto(id: string, ctx: Ctx): Promise<void> {
   await obterProduto(id, ctx);
-  await prisma.produto.update({ where: { id }, data: { deletedAt: new Date() } });
+  await prisma.produto.update({ where: { id, tenantId: ctx.tenantId }, data: { deletedAt: new Date() } });
 }
 
 // ─── Variantes de Produto ─────────────────────────────────────────────────────
@@ -304,7 +315,7 @@ export async function actualizarVariante(
   const v = await prisma.varianteProduto.findFirst({ where: { id }, select: { id: true, produtoId: true, tenantId: true, nome: true, valor: true, precoAdicional: true, createdAt: true } });
   if (!v || v.tenantId !== ctx.tenantId) throw new NotFoundError('Variante não encontrada');
   const updated = await prisma.varianteProduto.update({
-    where: { id },
+    where: { id, tenantId: ctx.tenantId },
     data,
     select: { id: true, produtoId: true, nome: true, valor: true, precoAdicional: true, createdAt: true },
   });
@@ -314,7 +325,7 @@ export async function actualizarVariante(
 export async function removerVariante(id: string, ctx: Ctx): Promise<void> {
   const v = await prisma.varianteProduto.findFirst({ where: { id }, select: { tenantId: true } });
   if (!v || v.tenantId !== ctx.tenantId) throw new NotFoundError('Variante não encontrada');
-  await prisma.varianteProduto.delete({ where: { id } });
+  await prisma.varianteProduto.delete({ where: { id, tenantId: ctx.tenantId } });
 }
 
 // ─── Exportar como objecto de serviço ────────────────────────────────────────

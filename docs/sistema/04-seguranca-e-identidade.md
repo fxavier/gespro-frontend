@@ -119,7 +119,14 @@ activo aceitava activo e peças de outro tenant), #865 e #659.
   do tenant antes de o criar (404).
 - **#659** — a contagem do inventário físico recusa uma `localizacaoEncontradaId` de outro tenant (404); a
   reconciliação ignora as que contagens antigas tenham deixado, em vez de mover o activo para lá; o abate e o
-  arquivo de activo filtram por `tenantId` na leitura e na escrita.
+  arquivo de activo filtram por `tenantId` na leitura e na escrita. Segunda parte: todas as FKs que o
+  inventário recebe do cliente (manutenção — técnico, responsável, fornecedor; activo — categoria, local,
+  fornecedor, responsável, departamento, projecto; categoria-mãe; categoria do produto; local-mãe e
+  responsável da localização; produto/variante/local da entrada de stock; local, categoria e responsável da
+  contagem; locais, categorias, responsável e equipa do inventário físico; «confirmada por» da movimentação)
+  passam por `exigirReferenciasDoTenant` (`services/inventario/referencias-tenant.ts`), que conta
+  `{ id, tenantId }` no modelo de destino e devolve 404. As escritas por id do domínio levam `tenantId` no
+  `where` mesmo quando uma leitura scoped as precede.
 
 Padrão destas correcções: um id que vem do cliente e aponta para outra entidade confirma-se com
 `findFirst({ id, tenantId })` antes de gravar; dados antigos já gravados não se apagam — quem os lê ignora-os.
@@ -172,6 +179,5 @@ contagens. Ver [purga-dados-pessoais](../runbooks/purga-dados-pessoais.md).
 | CSP em report-only (resolvido no #739) | XSS não bloqueado pelo browser | `CSP_ENFORCE=true` no Railway e na pilha local; violações em `/api/csp-report` |
 | Produção nunca exercida | Consola do Keycloak, borda e `X-Forwarded-For` só provados localmente | Provas `[HUMANO]` do runbook `deploy-railway` (`/admin` pelo domínio público não pode devolver a consola; XFF forjado não chega aos eventos) |
 | Credencial AWS da app por chave estática | Não cumpre o ADR-0022 §3 (federação) | Utilizador IAM dedicado, política mínima sem `BypassGovernanceRetention`, rotação `[HUMANO]` até haver OIDC Railway→AWS (ADR-0050 §2) |
-| Manutenção de activo grava `fornecedorId`, `tecnicoId` e `responsavelId` sem confirmar o tenant (#659) | Referências pendentes a outro tenant (não lêem dados alheios) | Validar exige leituras publicadas por compras, pessoas e auth; a parte da contagem e do abate já está fechada |
 | Residência dos dados na UE (D1) | Conformidade com a Lei 3/2017 e Convenção de Malabo não verificada | Parecer jurídico (#55, ADR-0050 §Riscos) |
 | Destino OTLP e alertas por decidir (D4, D5) | Incidentes de segurança sem alerta | ADR-0050 §7 |
