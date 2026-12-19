@@ -8,6 +8,10 @@
  *      apontar para um lançamento `SessaoPOS`, que o detalhe do caixa e o da factura mostram.
  *   4. O admin repõe «Imediata» pela UI (e o afterAll repõe-a na base, se o teste cair a meio).
  *
+ * Arranca de qualquer estado do operador: fecha os caixas dele pela UI e, na base, as sessões POS
+ * IMEDIATA vivas sobre caixas alheios (o seed demo-vendas sorteia o vendedor da sessão POS corrente
+ * e o responsável do caixa dela em separado — no CI calhou ao operador).
+ *
  * ESCREVE NA BASE do tenant `demo`: uma venda, uma Factura-Recibo, o lançamento agregado, uma sessão
  * de caixa do operador aberta e fechada. A configuração volta a IMEDIATA (os goldens assumem-na).
  */
@@ -84,6 +88,24 @@ async function caixaAbertoDe(email: string): Promise<{ id: string; tenantId: str
   });
 }
 
+/**
+ * Sessões POS vivas do utilizador que sobram depois de fechar os caixas dele (estão sobre caixas de
+ * outro responsável). Só as IMEDIATA, que não têm nada por integrar; uma POR_SESSAO aqui é defeito.
+ */
+async function fecharSessoesPOSAlheiasDe(email: string): Promise<void> {
+  await comBase(async (c) => {
+    const vivas = `FROM "SessaoPOS" s JOIN "User" u ON u.id = s."vendedorId" AND u."tenantId" = s."tenantId"
+      WHERE u.email = $1 AND s.status IN ('ABERTA', 'SUSPENSA')`;
+    await c.query(
+      `UPDATE "SessaoPOS" SET status = 'FECHADA', "fechadoEm" = now()
+        WHERE id IN (SELECT s.id ${vivas} AND s.integracao = 'IMEDIATA')`,
+      [email],
+    );
+    const r = await c.query(`SELECT s.id ${vivas}`, [email]);
+    expect(r.rows, 'sessões POS POR_SESSAO vivas sobre caixas alheios').toEqual([]);
+  });
+}
+
 /** Saldo esperado em cêntimos: fundo + entradas − saídas (ABERTURA e FECHAMENTO fora). */
 async function esperadoEmCentimos(sessaoId: string): Promise<number> {
   return comBase(async (c) => {
@@ -156,8 +178,15 @@ test('modo por sessão: a venda POS só é lançada no fecho do caixa, num lanç
   // 2. Operador: caixa novo (fecha um que tenha ficado de corridas anteriores), POS e uma venda.
   const op = await browser.newPage();
   await loginAs(op, USERS.operador);
-  const antigo = await caixaAbertoDe(USERS.operador.email);
-  if (antigo) await fecharCaixaPelaUI(op, antigo.id);
+  // Estado deixado pelo seed e por specs anteriores: os caixas do operador fecham pela UI (o que
+  // integra as sessões POS deles); sessões POS IMEDIATA vivas sobre caixas de OUTRO responsável
+  // fecham-se na base — o /pos mostrava o terminal delas em vez da abertura de caixa.
+  for (let antigo = await caixaAbertoDe(USERS.operador.email), n = 0; antigo && n < 5; n++) {
+    await fecharCaixaPelaUI(op, antigo.id);
+    antigo = await caixaAbertoDe(USERS.operador.email);
+  }
+  expect(await caixaAbertoDe(USERS.operador.email), 'o operador ficou sem caixa aberto').toBeNull();
+  await fecharSessoesPOSAlheiasDe(USERS.operador.email);
 
   await op.goto('/pos');
   await op.waitForLoadState('domcontentloaded');
