@@ -23,6 +23,7 @@ import { PageHeader, StatusBadge, EmptyState } from '@/components/patterns';
 import { Button } from '@/components/ui/button';
 import { formatarData } from '@/lib/format-date';
 import { TableSkeleton } from './_components/iva-skeletons';
+import { AvisoBaseLegalIva } from './_components/aviso-base-legal-iva';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Textos legíveis por código de estado de apuramento
@@ -198,6 +199,8 @@ async function IvaSection({
 
   return (
     <div className="space-y-6">
+      <AvisoBaseLegalIva />
+
       <div className="rounded-lg border border-info/40 bg-info/10 p-4 text-sm flex items-start gap-3">
         <AlertTriangle className="h-4 w-4 mt-0.5 text-info shrink-0" />
         <p className="text-muted-foreground">
