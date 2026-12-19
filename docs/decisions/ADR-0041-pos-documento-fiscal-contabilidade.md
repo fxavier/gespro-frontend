@@ -1,6 +1,6 @@
 # ADR-0041 — Venda POS emite documento fiscal e lança na contabilidade
 
-- **Estado**: Proposto (a decisão 1 espera confirmação legal, como a #64 para o ADR-0034)
+- **Estado**: Aceite (2026-12-19) — a decisão 1 continua à espera de confirmação legal (#64)
 - **Data**: 2026-10-02
 - **Contexto**: Uma venda POS dá baixa ao stock e regista caixa, mas não emite documento fiscal nem lança na contabilidade — o IVA liquidado, o caixa (111) e a receita (711) das vendas de balcão não existem para o apuramento, o balancete, a DRE nem a DFC
 - **Depende de**: [ADR-0033](./ADR-0033-exercicio-contabilistico.md) (períodos), [ADR-0034](./ADR-0034-apuramento-iva.md) (apuramento do IVA)
@@ -125,7 +125,22 @@ A anulação POS (acima) devolve pelos meios originais; a devolução, pelo que 
   número inventado com aspecto de contabilidade. Fica para uma issue com custo médio ponderado; a conta
   folha entra com o primeiro escritor.
 - **Conta de vendas por artigo/família**: hoje não há modelo; 711 é a omissão.
-- **Modo de integração diferido**: só o modo imediato é implementado.
+  *Adenda (#333, 2026-12)*: resolvida ao nível **família** — `ContaVendasCategoria` (família → conta do grupo 71,
+  omissão 711 pela ausência de linha), um único resolvedor `resolverReceitasPorConta` usado pela factura, pela venda
+  POS e pelo estorno da nota de crédito; ecrã `/contabilidade/configuracoes/contas-vendas-familia`. O nível artigo
+  fica por pedir.
+  *Adenda (#917, 2026-12)*: a nota de crédito estorna a receita na conta que a **factura original** creditou, não
+  na que o mapeamento der no acto da NC (mudar a família de 712 para 713 entre os dois documentos deixava 712 com
+  saldo e 713 negativo). Cada linha de factura grava, na emissão, a sua conta (`LinhaFatura.contaVendasCodigo`,
+  protegida pelo trigger do #571); o resolvedor passa a `resolverContasVendas` (uma conta por linha) +
+  `agruparReceitasPorConta`. A NC usa, por produto, a conta gravada na factura (`contasVendasDaFatura`) — vale
+  para NC total e parcial; linhas sem produto ficam em 711 (a conta de qualquer linha sem produto) e um produto
+  que a factura não tem segue a regra em vigor. Não se reparte proporcionalmente o lançamento da factura: uma NC
+  parcial de uma só família estornaria contas que essa família nunca creditou. As linhas anteriores foram
+  preenchidas na migração pelo lançamento de emissão (`Fatura.lancamentoId`) quando este credita uma só conta 71x
+  e, havendo várias, pela regra em vigor; o resto, 711. Com o #949 a coluna passou a obrigatória: os seeds gravam a
+  conta que o lançamento de emissão deles credita (711).
+- **Modo de integração diferido**: só o modo imediato é implementado. *Especificado no [ADR-0057](./ADR-0057-pos-integracao-contabilistica-diferida.md) (#334, Proposto): um lançamento por sessão POS e período, no fecho da sessão.*
 - **Vendas POS históricas sem documento**: lacuna aceite e documentada; a regularização por script é
   issue própria. O seed de demonstração não muda (as golden da DFC e da projecção dependem dele).
 - **QR/hash** do documento fiscal: nenhuma `Fatura` os tem hoje; é transversal.
@@ -141,6 +156,19 @@ documento, no mesmo dia; nas vendas POS (#335) não há lançamento nenhum, e em
 acrescentaria receita e IVA a períodos passados, com numeração fora de ordem. A objecção da numeração
 mantém-se aqui (os números saem da série do ano, depois dos já emitidos) e foi aceite pelo humano para este
 caso; não decide o #335.
+
+**Adenda (2026-12-18 — #335, #753, opção recomendada nas issues).** As vendas POS históricas regularizam-se por
+script (`scripts/regularizar-vendas-pos.ts`, dry-run por omissão, `--aplicar` para escrever): vendas `origem POS`
+`CONCLUIDA`/`FATURADA` sem `faturaId`, por venda numa só transacção, pela mesma emissão do POS de hoje
+(`emitirDocumentoEmTx` + `construirLancamentoVendaPOS`): Factura-Recibo se paga, Factura se tem parte a crédito,
+contra o Consumidor Final se não tem cliente. Data do documento e do lançamento = **`Venda.dataVenda`**, nunca
+re-datada. A objecção acima resolve-se pelas recusas do núcleo, que bloqueiam a venda (nada escrito, motivo no
+relatório, saída 2): período fechado (`PERIODO_FECHADO`), IVA já apurado (`PERIODO_IVA_APURADO` — o IVA declarado
+não muda) e documento posterior na série (`DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE`, #731 — a numeração nunca
+fica fora de ordem). Caixa, stock, estado da venda e comissões não se tocam. Bloqueadas também, para decisão
+manual: venda com documento vivo já apontado a ela, com devolução, ou com algum lançamento de origem nela. As
+bloqueadas ficam registadas no relatório e são a excepção aceite pela #753. O seed de demonstração continua a
+gerar vendas POS sem documento (golden da DFC/projecção); no `demo` local todas saem bloqueadas pelo #731.
 
 ## Consequências
 

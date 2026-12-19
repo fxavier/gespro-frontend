@@ -8,7 +8,7 @@
  * os testes exercem exactamente a mesma lógica de produção.
  */
 
-import { origemDeUpload } from '@/lib/storage/objeto/url-bucket';
+import { origensDeUpload } from '@/lib/storage/objeto/url-bucket';
 
 export interface SecurityHeadersOptions {
   nonce: string;
@@ -58,8 +58,10 @@ export const CSP_REPORT_DIRECTIVES: readonly string[] = [`report-uri ${CSP_REPOR
  * uma navegação do lado do cliente mantém a política do primeiro documento carregado.
  */
 export function connectSrc(isDev: boolean): string {
-  const origem = origemDeUpload();
-  return ["'self'", isDev && 'ws://localhost:* wss://localhost:*', origem].filter(Boolean).join(' ');
+  // #834: com `S3_PESSOAL_BUCKET`, também a origem do bucket dos documentos pessoais.
+  return ["'self'", isDev && 'ws://localhost:* wss://localhost:*', ...origensDeUpload()]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**

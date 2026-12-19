@@ -68,6 +68,9 @@ export const EXCECOES = {
   LinhaApuramentoIva: 'apuramento do IVA — append-only, reproduzível a partir dos lançamentos (ADR-0034)',
   RegularizacaoInventario: 'regularização de inventário — gera Lancamento auditado (ADR-0042)',
   LinhaRegularizacaoInventario: 'regularização de inventário — gera Lancamento auditado (ADR-0042)',
+  PartidaVendaPOSDiferida:
+    'partidas congeladas da venda POS por sessão — append-only, cópia do documento selado (#571) que as gera; o fecho da sessão gera o Lancamento (ADR-0057)',
+  IntegracaoSessaoPOS: 'prova da integração da sessão POS — append-only, aponta para o Lancamento que a integração gera (ADR-0057)',
   CompromissoTesouraria: PLANEAMENTO,
   // inventário
   Produto: CATALOGO,

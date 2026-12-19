@@ -5,11 +5,13 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  ListObjectsV2Command,
+  NoSuchKey,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ValidationError } from '@/lib/errors';
 import type { ObjectStorage } from './porta';
-import { urlDoBucket } from './url-bucket';
+import { bucketDaKey, urlDoBucket } from './url-bucket';
 
 /**
  * Adaptador S3 (produção). Config via env (`S3_BUCKET`, `S3_REGION`; `S3_ENDPOINT` e
@@ -23,8 +25,9 @@ const ALGORITMO = 'AWS4-HMAC-SHA256';
 
 let clienteS3: S3Client | null = null;
 
-function bucket(): string {
-  const b = process.env.S3_BUCKET;
+/** Bucket da key: o dos documentos pessoais ou o geral (#834, `bucketDaKey`). */
+function bucket(key: string): string {
+  const b = bucketDaKey(key);
   if (!b) throw new Error('S3_BUCKET não definido (STORAGE_DRIVER=s3)');
   return b;
 }
@@ -73,7 +76,7 @@ async function assinarPost(
     );
   }
   const region = process.env.S3_REGION!;
-  const b = bucket();
+  const b = bucket(key);
   const cred = await cliente().config.credentials();
   const agora = new Date();
   const amzDate = agora.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -115,6 +118,30 @@ async function assinarPost(
   };
 }
 
+/**
+ * `ListObjectsV2` paginado em cada bucket distinto (geral e, se definido, o pessoal — #834). Só as
+ * versões correntes: um documento apagado (marcador de apagamento, versão retida pelo Object Lock
+ * ou à espera de expirar no bucket pessoal) não aparece. De cada bucket, só as keys que o
+ * `bucketDaKey` lá põe: um resíduo pessoal no bucket geral, de antes do #834, a aplicação já não
+ * o serve — e o `get` iria procurá-lo ao bucket pessoal.
+ */
+async function* listarObjetosS3(prefixo: string): AsyncGenerator<string> {
+  const geral = process.env.S3_BUCKET;
+  if (!geral) throw new Error('S3_BUCKET não definido (STORAGE_DRIVER=s3)');
+  const pessoal = process.env.S3_PESSOAL_BUCKET?.trim();
+  const buckets = pessoal && pessoal !== geral ? [geral, pessoal] : [geral];
+  for (const b of buckets) {
+    let ContinuationToken: string | undefined;
+    do {
+      const r = await cliente().send(new ListObjectsV2Command({ Bucket: b, Prefix: prefixo, ContinuationToken }));
+      for (const o of r.Contents ?? []) {
+        if (o.Key && bucketDaKey(o.Key) === b) yield o.Key;
+      }
+      ContinuationToken = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (ContinuationToken);
+  }
+}
+
 export function criarS3Storage(): ObjectStorage {
   return {
     async presignPut(key, { contentType, maxBytes, checksumSha256 }) {
@@ -122,18 +149,30 @@ export function criarS3Storage(): ObjectStorage {
     },
 
     async presignGet(key, ttlSegundos) {
-      const comando = new GetObjectCommand({ Bucket: bucket(), Key: key });
+      const comando = new GetObjectCommand({ Bucket: bucket(key), Key: key });
       return getSignedUrl(cliente(), comando, { expiresIn: ttlSegundos });
     },
 
     async put(key, bytes, contentType) {
       await cliente().send(
-        new PutObjectCommand({ Bucket: bucket(), Key: key, Body: bytes, ContentType: contentType }),
+        new PutObjectCommand({ Bucket: bucket(key), Key: key, Body: bytes, ContentType: contentType }),
       );
     },
 
     async delete(key) {
-      await cliente().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
+      await cliente().send(new DeleteObjectCommand({ Bucket: bucket(key), Key: key }));
+    },
+
+    listar: listarObjetosS3,
+
+    async get(key) {
+      try {
+        const r = await cliente().send(new GetObjectCommand({ Bucket: bucket(key), Key: key }));
+        return r.Body ? await r.Body.transformToByteArray() : new Uint8Array(0);
+      } catch (e) {
+        if (e instanceof NoSuchKey || (e as { name?: string })?.name === 'NoSuchKey') return null;
+        throw e;
+      }
     },
   };
 }

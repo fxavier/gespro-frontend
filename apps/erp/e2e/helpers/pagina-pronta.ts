@@ -26,7 +26,8 @@ import { expect, type Page, type Request } from '@playwright/test';
 
 const QUIETO_MS = 500;
 
-type Rede = { emVoo: Set<Request>; ultimaActividade: number };
+/** `emVoo`: pedido → documento (geração) que o fez. */
+type Rede = { emVoo: Map<Request, number>; ultimaActividade: number };
 const redes = new WeakMap<Page, Rede>();
 
 function ehPrefetchDoRouter(req: Request): boolean {
@@ -50,14 +51,48 @@ function ehDaApp(page: Page, req: Request): boolean {
 function rede(page: Page): Rede {
   let r = redes.get(page);
   if (r) return r;
-  const nova: Rede = { emVoo: new Set(), ultimaActividade: Date.now() };
+  const nova: Rede = { emVoo: new Map(), ultimaActividade: Date.now() };
   const fim = (req: Request) => {
     if (nova.emVoo.delete(req)) nova.ultimaActividade = Date.now();
   };
+  // Documento novo no frame principal (`page.goto`, `location.assign`, reload): os pedidos do
+  // documento anterior morrem com ele, mas o Playwright nem sempre emite `requestfinished`/
+  // `requestfailed` para eles — um pedido RSC em voo no instante do `goto` ficava no conjunto para
+  // sempre e a página «nunca» ficava pronta (#763: 30 s estourados em 21, 23, 40 e 41).
+  //
+  // Esquecê-los no PEDIDO de navegação não chega (#919): entre esse pedido e o documento novo
+  // entrar em vigor, o antigo continua vivo e ainda pede coisas. Um `router.push` acabado de
+  // fixar o URL (o `waitForURL` do teste já devolveu) lança o GET `?_rsc` dos dados dinâmicos um
+  // instante DEPOIS do `goto` seguinte — entrava no conjunto depois da limpeza e ficava lá
+  // (43-nc-saldo-creditavel-86: «pedidos em voo: GET /faturacao?_rsc=…» em /faturacao/nota-credito/nova).
+  // Por isso cada pedido leva a geração do documento que o fez, e quando o novo entra em vigor
+  // (`framenavigated` do frame principal para o URL da navegação pendente) esquecem-se todos os
+  // das gerações anteriores — os que o antigo fez antes OU depois do pedido de navegação.
+  let geracao = 0;
+  let navegacaoPendente: string | null = null;
   page.on('request', (req) => {
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) navegacaoPendente = req.url();
     if (ehPrefetchDoRouter(req) || !ehDaApp(page, req)) return;
-    nova.emVoo.add(req);
+    nova.emVoo.set(req, geracao);
     nova.ultimaActividade = Date.now();
+  });
+  const semHash = (u: string) => u.split('#')[0];
+  const documentoNovo = () => {
+    navegacaoPendente = null;
+    geracao += 1;
+    for (const [req, g] of nova.emVoo) if (g < geracao) nova.emVoo.delete(req);
+    nova.ultimaActividade = Date.now();
+  };
+  page.on('framenavigated', (frame) => {
+    // Também dispara em navegações no mesmo documento (`pushState` do router): essas não têm
+    // pedido de navegação pendente com o mesmo URL, e não mudam de geração.
+    if (frame !== page.mainFrame() || navegacaoPendente === null) return;
+    if (semHash(frame.url()) === semHash(navegacaoPendente)) documentoNovo();
+  });
+  // Rede de segurança: se o URL do documento novo não bateu certo com o do pedido, o
+  // `domcontentloaded` (só de documentos novos) fecha a geração na mesma.
+  page.on('domcontentloaded', () => {
+    if (navegacaoPendente !== null) documentoNovo();
   });
   page.on('requestfinished', fim);
   page.on('requestfailed', fim);
@@ -73,6 +108,17 @@ function hidratada(): boolean {
   // hidratação — nunca chegam a ter fibra.
   const controlos = document.querySelectorAll('input:not([type="hidden"]), textarea, select, button');
   return Array.from(controlos).every(temFibra);
+}
+
+/**
+ * O mesmo critério de {@link hidratada}, a contar: quantos elementos (body incluído) ainda não têm
+ * fibra. 0 = hidratada. Corre no browser — tem de ser auto-contida.
+ */
+function controlosPorHidratar(): number {
+  const temFibra = (el: Element) => Object.keys(el).some((k) => k.startsWith('__reactFiber$'));
+  if (!document.body || !temFibra(document.body)) return document.querySelectorAll('*').length || 1;
+  const controlos = document.querySelectorAll('input:not([type="hidden"]), textarea, select, button');
+  return Array.from(controlos).filter((el) => !temFibra(el)).length;
 }
 
 /**
@@ -102,18 +148,31 @@ export async function esperarPaginaPronta(page: Page, opcoes: { timeout?: number
   const timeout = opcoes.timeout ?? 30_000;
   const r = rede(page);
   await page.waitForLoadState('load', { timeout });
+  // A mensagem diz PORQUÊ (#763): sem trace da primeira tentativa, «não ficou pronta» sozinho não
+  // distingue um pedido pendurado de controlos sem fibra.
+  let motivo = '';
   await expect
     .poll(
       async () => {
-        if (r.emVoo.size > 0 || Date.now() - r.ultimaActividade < QUIETO_MS) return false;
+        if (r.emVoo.size > 0) {
+          motivo = `pedidos em voo: ${[...r.emVoo.keys()].map((q) => `${q.method()} ${q.url()}`).join(', ')}`;
+          return false;
+        }
+        if (Date.now() - r.ultimaActividade < QUIETO_MS) return false;
         // Uma navegação a meio destrói o contexto de execução: ainda não está pronta.
-        return page.evaluate(hidratada).catch(() => false);
+        const semFibra = await page.evaluate(controlosPorHidratar).catch(() => -1);
+        motivo = semFibra < 0 ? 'navegação a meio' : `${semFibra} elemento(s) sem fibra do React`;
+        return semFibra === 0;
       },
       {
         timeout,
         intervals: [100],
-        message: 'a página não ficou pronta (rede quieta sem prefetch + hidratada)',
+        message: `a página não ficou pronta (rede quieta sem prefetch + hidratada) — ${page.url()}`,
       },
     )
-    .toBe(true);
+    .toBe(true)
+    .catch((e: Error) => {
+      e.message = `[último motivo: ${motivo}] ${e.message}`;
+      throw e;
+    });
 }

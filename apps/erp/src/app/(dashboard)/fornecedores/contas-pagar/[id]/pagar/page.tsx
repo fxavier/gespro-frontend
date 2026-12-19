@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { PageHeader, StatusBadge } from '@/components/patterns';
 import { formatMZN } from '@/lib/format-currency';
 import { formatarData } from '@/lib/format-date';
+import { contaBancariaEmMoedaSuportada } from '@/lib/meios-pagamento';
 import { RegistarPagamentoForm } from './_components/registar-pagamento-form';
 
 export default async function RegistarPagamentoPage({
@@ -92,7 +93,7 @@ export default async function RegistarPagamentoPage({
 
   // Serializar para o cliente: só os campos necessários
   const contasBancariasOpts = contasBancarias
-    .filter((c: ContaBancaria) => c.ativo)
+    .filter((c: ContaBancaria) => c.ativo && contaBancariaEmMoedaSuportada(c))
     .map((c: ContaBancaria) => ({
       id: c.id,
       label: `${c.banco} — ${c.numeroConta}`,

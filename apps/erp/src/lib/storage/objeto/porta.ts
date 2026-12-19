@@ -2,8 +2,9 @@ import 'server-only';
 
 /**
  * Porta de armazenamento de objetos (S3-like). Abstrai o backend concreto
- * atrás de quatro operações: assinar upload (PUT ou POST), assinar download (GET),
- * gravar do lado do servidor (`put`) e remover. Adaptadores: `s3` (produção) e `local` (dev/CI, sem rede).
+ * atrás de seis operações: assinar upload (PUT ou POST), assinar download (GET), gravar do lado do
+ * servidor (`put`), remover, listar e ler (`listar`/`get`, para a exportação integral — #925).
+ * Adaptadores: `s3` (produção) e `local` (dev/CI, sem rede).
  */
 
 export interface PresignPutResult {
@@ -46,4 +47,17 @@ export interface ObjectStorage {
 
   /** Remove o objeto `key` (idempotente). */
   delete(key: string): Promise<void>;
+
+  /**
+   * Keys dos objectos CORRENTES sob `prefixo` (#925), sem repetições. Versões não correntes não
+   * contam: um documento apagado não volta. No s3, de cada bucket só as keys que o `bucketDaKey`
+   * lá põe (#834) — as que a aplicação consegue servir.
+   */
+  listar(prefixo: string): AsyncIterable<string>;
+
+  /**
+   * Conteúdo de `key`, inteiro; `null` se o objecto não existir. Inteiro de propósito: um corpo
+   * do S3 em stream, parado à espera de um leitor lento, cai no `requestTimeout` (#733).
+   */
+  get(key: string): Promise<Uint8Array | null>;
 }

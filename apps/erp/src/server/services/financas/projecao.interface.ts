@@ -25,8 +25,9 @@ import type {
  * Nada do que a projecção calcula se grava (ADR-0036 §Decisão-1): sem tabela
  * de resultados, sem job, sem cache. O saldo de abertura vem SEMPRE do razão
  * — agregado com `FILTRO_LANCAMENTO_MAPA` sobre os `contaContabilId`
- * DISTINTOS das contas bancárias activas (§Decisão-2 e §2-bis), sem delegar
- * no `saldoContabilAte`, que filtra só `LANCADO` (issue #66).
+ * DISTINTOS das contas bancárias activas (§Decisão-2 e §2-bis), num único
+ * `groupBy` (§Decisão-5) e sem delegar no `saldoContabilAte` (uma consulta por
+ * conta, e mantém o período 13 — ver `fora-de-fecho-e-abertura.ts`).
  * `ContaBancaria.saldoAtual` é estado morto e não se lê.
  */
 
@@ -273,8 +274,8 @@ export type CalcularPerfilAtrasoFn = (
  *    entra uma vez, pelo saldo inteiro) + Σ (fundoInicial + entradas −
  *    saídas) das SessaoCaixa ABERTA, derivadas dos MovimentoCaixa (#92 — as
  *    colunas totalEntradas/totalSaidas são a fotografia do fecho). `ContaBancaria.saldoAtual` NUNCA
- *    se lê; `saldoContabilAte` NUNCA se delega (filtra só `LANCADO` — §2,
- *    issue #66).
+ *    se lê; `saldoContabilAte` não se delega (uma consulta por conta e outro
+ *    predicado de fecho; desde o #66 partilham o `FILTRO_LANCAMENTO_MAPA`).
  *  - Origens derivadas (ADR-0036 §Decisão-3): Fatura EMITIDA/PARCIALMENTE_PAGA/
  *    VENCIDA (total − totalPago) · ContaPagar ABERTA/PARCIALMENTE_PAGA/VENCIDA
  *    (valorRestante) · Payroll PROCESSADO (custoTotalEntidade, dataPagamento ??
@@ -293,10 +294,10 @@ export interface IProjecaoService {
   /**
    * Saldo de tesouraria até `data` (inclusive): agrega as partidas do razão
    * com `FILTRO_LANCAMENTO_MAPA` sobre os `contaContabilId` DISTINTOS das
-   * contas bancárias activas (§2-bis) + sessões de caixa ABERTAS. NÃO delega
-   * no `saldoContabilAte` — essa função filtra só `LANCADO` e, numa conta com
-   * estornos, guarda a metade invertida (§2, issue #66). Responde «quanto
-   * dinheiro há», não «quanto há a receber».
+   * contas bancárias activas (§2-bis) + sessões de caixa ABERTAS, num único
+   * `groupBy`. NÃO delega no `saldoContabilAte` (uma consulta por conta e
+   * mantém o período 13); o filtro de estados é o mesmo desde o #66.
+   * Responde «quanto dinheiro há», não «quanto há a receber».
    */
   saldoTesourariaAte(data: Date, ctx: Ctx): Promise<Prisma.Decimal>;
 

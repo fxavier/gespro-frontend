@@ -6,7 +6,7 @@ import { prisma, prismaBase } from '@/server/db/client';
 import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
-import { CONTAR_ACTIVOS, exigirLugarNoPlano } from '@/server/billing/limites-plano';
+import { exigirLugarNoPlanoEmTx } from '@/server/billing/limites-plano';
 import type {
   BaixaStockInput,
   EntradaStockInput,
@@ -30,6 +30,7 @@ import {
   type SaldoStockDto,
 } from './stock.interface';
 import { transitar } from './state-machine';
+import { exigirReferenciasDoTenant, type Referencia } from './referencias-tenant';
 
 // ─── Chave de unicidade SaldoStock ───────────────────────────────────────────
 
@@ -97,37 +98,64 @@ export async function obterLocalizacao(id: string, ctx: Ctx): Promise<Localizaca
   return mapLoc(l);
 }
 
+/** Local-mãe e responsável vêm do cliente: têm de ser do tenant (#659). */
+function referenciasLocalizacao(d: LocalizacaoUpdate): Referencia[] {
+  return [
+    { modelo: 'localizacao', ids: d.localizacaoPaiId, mensagem: 'Localização-mãe não encontrada' },
+    { modelo: 'user', ids: d.responsavelId, mensagem: 'Responsável não encontrado' },
+  ];
+}
+
 /**
  * Limite do plano (ADR-0027 §2–§3, #98): passar a existir mais um ARMAZEM activo
  * conta os activos do tenant e recusa no limite. Desactivar nunca passa por aqui.
+ * A contagem e a escrita vão na MESMA tx, depois da tranca do limite (#560): sem isso,
+ * N pedidos simultâneos liam a mesma contagem e criavam todos.
  */
-function exigirLugarDeArmazem(ctx: Ctx): Promise<void> {
-  return exigirLugarNoPlano(prisma, ctx.tenantId, 'armazens', () =>
-    CONTAR_ACTIVOS.armazens(ctx.tenantId),
-  );
-}
-
 export async function criarLocalizacao(data: LocalizacaoCreate, ctx: Ctx): Promise<LocalizacaoDto> {
-  if (data.tipo === 'ARMAZEM' && (data.ativa ?? true)) await exigirLugarDeArmazem(ctx);
-  const l = await prisma.localizacao.create({
-    data: { ...data, tenantId: ctx.tenantId, tipo: data.tipo as never },
-    select: LOC_SELECT,
+  await exigirReferenciasDoTenant(referenciasLocalizacao(data), ctx);
+  const ocupaLugar = data.tipo === 'ARMAZEM' && (data.ativa ?? true);
+  // Client cru: o `tenantId` vai explícito na escrita (Localizacao não é auditada pela extensão).
+  return prismaBase.$transaction(async (tx) => {
+    if (ocupaLugar) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'armazens');
+    const l = await tx.localizacao.create({
+      data: { ...data, tenantId: ctx.tenantId, tipo: data.tipo as never },
+      select: LOC_SELECT,
+    });
+    return mapLoc(l);
   });
-  return mapLoc(l);
 }
 
+/**
+ * «Passa a ocupar lugar» decide-se com a linha TRANCADA e relida dentro da tx (#957): com a
+ * leitura de fora, duas reactivações do mesmo armazém liam as duas «inactivo» e a segunda
+ * contava o lugar que a primeira acabara de ocupar — recusava `LIMITE_PLANO_ARMAZENS` em vez de
+ * ser idempotente. Ordem de trancas: `Localizacao` → advisory do limite. `FOR NO KEY UPDATE`,
+ * não `FOR UPDATE`: o `criarLocalizacao` segura a advisory e o INSERT com `localizacaoPaiId` toma
+ * `FOR KEY SHARE` na mãe — com `FOR UPDATE` aqui, reactivar a mãe enquanto se cria uma filha
+ * era um deadlock; `NO KEY UPDATE` não colide com `KEY SHARE` e é a tranca que o UPDATE já toma.
+ */
 export async function actualizarLocalizacao(id: string, data: LocalizacaoUpdate, ctx: Ctx): Promise<LocalizacaoDto> {
-  const actual = await obterLocalizacao(id, ctx);
-  const eraArmazemActivo = actual.tipo === 'ARMAZEM' && actual.ativa;
-  const seraArmazemActivo = (data.tipo ?? actual.tipo) === 'ARMAZEM' && (data.ativa ?? actual.ativa);
-  if (seraArmazemActivo && !eraArmazemActivo) await exigirLugarDeArmazem(ctx);
-  const l = await prisma.localizacao.update({ where: { id }, data: { ...data, ...(data.tipo ? { tipo: data.tipo as never } : {}) }, select: LOC_SELECT });
-  return mapLoc(l);
+  await obterLocalizacao(id, ctx);
+  await exigirReferenciasDoTenant(referenciasLocalizacao(data), ctx);
+  return prismaBase.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Localizacao" WHERE id = ${id} AND "tenantId" = ${ctx.tenantId} FOR NO KEY UPDATE`;
+    const actual = await tx.localizacao.findFirst({
+      where: { id, tenantId: ctx.tenantId, deletedAt: null },
+      select: { tipo: true, ativa: true },
+    });
+    if (!actual) throw new NotFoundError('Localização não encontrada');
+    const eraArmazemActivo = actual.tipo === 'ARMAZEM' && actual.ativa;
+    const seraArmazemActivo = (data.tipo ?? actual.tipo) === 'ARMAZEM' && (data.ativa ?? actual.ativa);
+    if (seraArmazemActivo && !eraArmazemActivo) await exigirLugarNoPlanoEmTx(tx, ctx.tenantId, 'armazens');
+    const l = await tx.localizacao.update({ where: { id, tenantId: ctx.tenantId }, data: { ...data, ...(data.tipo ? { tipo: data.tipo as never } : {}) }, select: LOC_SELECT });
+    return mapLoc(l);
+  });
 }
 
 export async function desactivarLocalizacao(id: string, ctx: Ctx): Promise<void> {
   await obterLocalizacao(id, ctx);
-  await prisma.localizacao.update({ where: { id }, data: { ativa: false } });
+  await prisma.localizacao.update({ where: { id, tenantId: ctx.tenantId }, data: { ativa: false } });
 }
 
 // ─── Saldo ────────────────────────────────────────────────────────────────────
@@ -634,6 +662,13 @@ async function _entradaStockInternal(
   data: EntradaInternal,
   ctx: Ctx,
 ): Promise<MovimentoStockDto> {
+  // #659: a saída falha sem saldo do tenant, mas a entrada criava-o — produto, variante e local
+  // de outro tenant passavam a ter saldo e movimentos aqui.
+  await exigirReferenciasDoTenant([
+    { modelo: 'produto', ids: data.produtoId, mensagem: 'Produto não encontrado' },
+    { modelo: 'varianteProduto', ids: data.varianteProdutoId, mensagem: 'Variante não encontrada' },
+    { modelo: 'localizacao', ids: data.localizacaoDestinoId, mensagem: 'Localização não encontrada' },
+  ], ctx, tx);
   const qtd = new Prisma.Decimal(data.quantidade);
   const mov = await tx.movimentoStock.create({
     data: {
@@ -816,7 +851,7 @@ export async function confirmarConsumoStock(
   const qtd = new Prisma.Decimal(reserva.quantidade.toString());
 
   // 1. Muda status da reserva
-  await tx.reservaStock.update({ where: { id: reservaId }, data: { status: 'CONSUMIDA' } });
+  await tx.reservaStock.update({ where: { id: reservaId, tenantId: ctx.tenantId }, data: { status: 'CONSUMIDA' } });
 
   // 2. Cria movimento de saída
   const mov = await tx.movimentoStock.create({
@@ -855,7 +890,7 @@ export async function libertarStock(
 
   const qtd = new Prisma.Decimal(reserva.quantidade.toString());
 
-  await tx.reservaStock.update({ where: { id: reservaId }, data: { status: 'LIBERADA' } });
+  await tx.reservaStock.update({ where: { id: reservaId, tenantId: ctx.tenantId }, data: { status: 'LIBERADA' } });
 
   // Atómico: decrementa saldoReservado apenas se saldoReservado >= qtd.
   // A reserva anterior garante isso; condição serve para detectar inconsistências.

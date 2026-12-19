@@ -104,7 +104,7 @@ Resposta: `429` com `Retry-After` e `{"error":{"code":"RATE_LIMIT_EXCEEDED","mes
 
 | Limitador | Janela / máx. | Valkey em baixo | Chave | Usado por |
 |---|---|---|---|---|
-| `exportLimiter` | 10 / 1 min | aberta | `${userId}::export::${rota}` | as 12 rotas com `limitarExportacao` (tabela §2) — um balde **por rota** |
+| `exportLimiter` | 10 / 1 min | aberta | `${userId}::export::${rota}` | as 13 rotas com `limitarExportacao` (tabela §2) — um balde **por rota** |
 | `presignLimiter` | 30 / 1 min | aberta | `${userId}::presign` | `documentos/presign` |
 | `registoLimiter` | 3 / 1 h | **fechada** | `${ip}::registo`, depois `${email}::registo` | `publico/registo` e `/registo` |
 | `verificacaoEmailLimiter` | 20 / 15 min | aberta | `${ip}::verificar-email` | `publico/verificar-email` |
@@ -165,6 +165,7 @@ Gerado a partir do código (`grep` dos `export const <MÉTODO>` e das opções d
 | GET | `/api/contabilidade/dfc/export` | sessão · `financas:exportar` | Exp. | ✓ | Demonstração de fluxos de caixa em PDF (ADR-0037) |
 | GET | `/api/contabilidade/dre/export` | sessão · `financas:exportar` | Exp. | ✓ | DRE em PDF (ADR-0035 §8) |
 | GET | `/api/contabilidade/exercicios/[id]/encerramento/[documento]` | sessão · `financas:exportar` | Exp. | ✓ | 302 para o PDF arquivado no encerramento |
+| GET | `/api/conta/exportacao-integral` | sessão · `assinatura:gerir` | Exp. | ✓ | Todos os dados do tenant num ZIP de CSV (#709); responde também com a Assinatura `FECHADA` |
 | GET | `/api/cron/abrir-exercicio` | `CRON_SECRET` | — | — | Abertura do exercício por tenant |
 | GET | `/api/cron/expirar-registos-nao-verificados` | `CRON_SECRET` | — | — | Expurgo de registos não verificados > 7 dias |
 | GET | `/api/cron/expirar-trials` | `CRON_SECRET` | — | — | Ciclo de vida das subscrições |
@@ -305,6 +306,7 @@ attachment` e `Cache-Control: no-store`.
 | Rota | Parâmetros | Saída | Notas |
 |---|---|---|---|
 | `export/[modulo]` | `formato=csv\|xlsx`; `clientes` · `producao-ordens` (`status` opcional) · `cliente-historico` (`clienteId` obrigatório) | `<nome>.csv/.xlsx` | Registo `EXPORT_REGISTRY` (`export.service.ts`); permissão por módulo (`clientes:ver`, `producao:ordens:read`); 100 por página até **5000 linhas** |
+| `conta/exportacao-integral` | — | `gestpro-exportacao-integral-<AAAA-MM-DD>.zip` | Exportação integral (#709, Termos §5): `dados/<Modelo>.csv` por cada modelo com `tenantId` no `Prisma.dmmf` (mais `Tenant`, `UserRole`, `RolePermission`; fora só `EventoWebhookStripe` e `ChaveIdempotencia`), `manifesto.json` (linhas e colunas por ficheiro) e `LEIAME.txt`. Lê pelo `prismaBase` com `tenantId` explícito, **inclui** o apagado por soft delete, numa só transacção `REPEATABLE READ` só de leitura. Cabeçalhos = nomes dos campos; booleanos `true`/`false`, datas ISO UTC, JSON como texto. Permissão `assinatura:gerir` — a única com que se entra em `FECHADA` (#99). Os ficheiros carregados (objectos) ainda não vão no ZIP, só as chaves |
 | `faturacao/[id]/pdf` | — | `<designacao>-<numero>.pdf` | `@react-pdf/renderer` a partir do documento **emitido** (`obterModeloFatura`), nunca recalculado |
 | `financas/iva/mapas/[periodo]` | `periodo=AAAA-MM`; `tipo=declaracao\|clientes\|fornecedores\|antiguidade` | `mapa-iva-<tipo>-…csv` | A partir do `ApuramentoIva` gravado (`APURADO`/`DECLARADO`); a declaração inclui resumo e avisos e usa o código do período no nome (#199); `antiguidade` não exige apuramento do período |
 | `contabilidade/balancete/export` | `formato=csv\|xlsx\|pdf` + os parâmetros da página | balancete | Mesma regra da página (`lerParametrosBalancete`/`balanceteApresentado`); PDF A4 horizontal recusado (422) acima de `MAX_LINHAS_PDF_BALANCETE` |
@@ -379,6 +381,11 @@ guardámos, nunca pela metadata. Eventos (`processarEventoWebhook`, `assinatura.
   posterior ao evento (empates aplicam-se — `created` é ao segundo). Um evento **antigo** é registado
   (200) e ignorado; se o estado mudou entretanto, a decisão refaz-se contra o estado actual. Sem isto,
   um `subscription.updated (active)` atrasado reactivava uma subscrição já apagada.
+  Seguimento (#660): o contador de *dunning* (`invoice.payment_failed`) só conta dentro da mesma trava
+  e avança a marca (uma falha antiga não soma; um `invoice.paid` antigo não a apaga); um evento recente
+  recusado por transição inválida (ex.: `subscription.deleted` sobre FECHADA) avança a marca na mesma; e
+  na retentativa o *patch* e o aviso calculam-se a partir do estado relido (`invoice.paid` que encontra
+  LEITURA grava `dataAtivacao` e avisa «Subscrição reactivada»).
 
 | HTTP | Corpo | Quando |
 |---|---|---|

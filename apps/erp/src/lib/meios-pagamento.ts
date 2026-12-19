@@ -34,6 +34,21 @@ export const TIPOS_CONTA_POR_FORMA: Record<FormaPagamento, ReadonlyArray<string>
   NUMERARIO:              [],
 };
 
+/**
+ * Moeda das contas bancárias (#827). Não há câmbio: um recebimento ou pagamento lança na conta
+ * o montante em meticais, por isso só se criam contas em MZN e uma conta antiga noutra moeda é
+ * recusada como destino de dinheiro (`MOEDA_NAO_SUPORTADA`). A mesma decisão da #824.
+ */
+export const MOEDA_CONTA_BANCARIA = 'MZN';
+
+export const MENSAGEM_MOEDA_CONTA_BANCARIA =
+  'Só são permitidas contas bancárias em meticais (MZN): ainda não há câmbio.';
+
+/** A conta pode receber ou pagar (lança-se nela em MZN). */
+export function contaBancariaEmMoedaSuportada(conta: { moeda: string }): boolean {
+  return conta.moeda === MOEDA_CONTA_BANCARIA;
+}
+
 // ---------------------------------------------------------------------------
 // Meios de pagamento do POS (ADR-0041 §4) — enum `MetodoPagamentoTipo`.
 // ---------------------------------------------------------------------------

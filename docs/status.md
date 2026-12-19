@@ -1,5 +1,22 @@
 # Estado do Programa de Modernização — GestPro ERP
 
+## 🧾 Spec 25 / #721 — cadeia de hash pelo número inteiro (2026-12-18)
+
+A emissão de FT/FR, o selo de NC/ND e o verificador diário (#571, ADR-0054) liam o documento anterior por ordem
+**textual** de `numero`: acima de 999 999 a cadeia partia e o verificador acusava divergências num tenant íntegro.
+Passam todos a ordenar pelo inteiro (`length(numero), numero`). Oráculo: `test/integration/cadeia-numero-inteiro-721.test.ts`.
+O resto do #721 é humano (`ready-for-human`): WS-0 junto da AT, ficheiro mensal (WS-1, depende do modelo da AT) e
+assinatura RSA com KMS (WS-2, ADR-0054 §adiado). **Até lá o GestPro não produz a comunicação mensal de facturas à
+AT** — limitação a declarar aos clientes sujeitos passivos de IVA.
+
+## 🛡️ CI do `main` protegido (#573) — entregue (2026-12-18)
+
+Os **12** jobs do `ci.yml` passaram a checks obrigatórios do `main` (eram 5: faltavam a11y, SCA, cobertura, site,
+build, imagem e Terraform); lista e regras no cabeçalho do `ci.yml`. O `main` está verde desde 2026-12-12 (corridas
+`49024881047`, `49099498065`, `49102642228` seguidas; idem em 2026-12-18). As corridas «cancelled» do `main` são a
+`concurrency` (um merge novo cancela a corrida do anterior), não falhas. **Humano**: decidir se liga `enforce_admins`
+e `strict` (hoje desligados — ver cabeçalho do `ci.yml`).
+
 ## 🧩 Módulos por tenant (ADR-0051 · spec 26) — Fase 1 entregue em PRs (2026-11-30)
 
 Grafo `.claude/grafos/26-modulos-por-tenant.md`, fecho em [`handoff/26-modulos-fecho.md`](handoff/26-modulos-fecho.md).
@@ -20,6 +37,41 @@ crons/notificações) · #687 (1.7 menu/dashboard) · #688 (1.8 `/definicoes/mod
 pelos planos em `/plataforma` (hoje todos têm tudo); limpar `financas:fechar_caixa` e `financas:conciliar`; actualizar o
 Next 16.4.1 (`SecurityFatalError` no build); ADR-0051 está `Aceite`.
 
+## 🔒 Limites do plano sob concorrência (#560) — entregue (2026-12-18)
+
+Os limites de utilizadores e armazéns (ADR-0027, #98) contavam fora de qualquer transacção: 5 pedidos simultâneos com 1 lugar livre criavam 5. Agora a contagem que decide corre na tx da escrita, depois de `pg_advisory_xact_lock` por tenant e recurso (`exigirLugarNoPlanoEmTx`); nos utilizadores, a recusa dentro da tx compensa o Keycloak (identidade criada apagada, reactivada desligada). ADR-0027 ganha o §3-bis (a corrida deixa de ser aceite). Oráculo: `test/integration/limites-plano-corrida-560.test.ts`.
+
+## 🔒 CSP aplicada sem páginas estáticas — ADR-0053 e verificação pós-build (#61) — (2026-12-18)
+
+O defeito do #61 (com `CSP_ENFORCE=true` o login prerendered saía sem nonce e não hidratava; o `next-themes` também) foi corrigido no #739: o layout raiz lê `headers()` e todas as páginas passam a dinâmicas. O #61 fecha o que faltava: a escolha do mecanismo e o custo ficam no [ADR-0053](decisions/ADR-0053-csp-nonce-sem-paginas-estaticas.md) (Proposto), e o job `build` do CI corre `scripts/verificar-rotas-estaticas-61.mjs` sobre o `prerender-manifest.json` — uma página nova prerendered (`force-static`, `revalidate`, `generateStaticParams`) falha o merge. Única excepção: `/_global-error` do Next. Oráculo: `src/lib/__tests__/rotas-estaticas-csp-61.test.ts`.
+
+## 🔑 Registo público — órfã de um 5xx reclamável pela retoma idempotente (#581) — entregue (2026-12-18)
+
+`ChaveIdempotencia.keycloakSubCriado` guarda o `sub` criado pelo pedido; a retoma da mesma chave com o mesmo corpo
+reclama-o (adenda ao ADR-0031 §2-bis, proposta). O 5xx do provisionamento sai `retomavel: true` e o `/registo` reenvia
+a tentativa original se nenhum campo mudar. Runbook novo: [`runbooks/identidade-orfa-registo.md`](runbooks/identidade-orfa-registo.md). **Humano**: aceitar a
+adenda; smoke contra Turnstile real (a retoma não re-verifica o captcha).
+
+## ✉️ Reenviar o convite (#583) — entregue (2026-12-18)
+
+«Reenviar convite» na ficha do utilizador (`userAdminService.reenviarConvite`): volta a disparar o e-mail de acções
+do Keycloak quando o do convite falhou. Só com `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir (lido no Keycloak por
+`obterIdentidade`), mesmas guardas do convite e o mesmo balde do limitador de convites; trilho `REENVIAR_CONVITE`.
+Adenda ao ADR-0013; oráculo `test/integration/reenviar-convite-583.test.ts`.
+
+
+## 📜 ADR-0031 §2-quater e ADR-0013 §2 — identidade preexistente recusada (#582) — docs (2026-12-18)
+
+A regra da #549 (PR #578, #579) passa a estar nos ADRs: identidade Keycloak que o pedido não criou (`garantirUtilizador` → `criado: false`) é recusada com `EMAIL_JA_REGISTADO` sem lhe tocar, no registo público e no `criarUtilizador`; o `provisionarTenant` recebe o `keycloakSub` de quem o chama. O ADR-0013 deixa de chamar «inofensiva» à identidade órfã e regista que ela bloqueia o e-mail (#581, por fazer). Oráculo: `src/lib/__tests__/docs-identidade-preexistente-582.test.ts`. O estado dos dois ADRs não muda (acto humano, ADR-0023).
+
+## 🧾 Regularização das vendas POS anteriores ao ADR-0041 (#335, #753) — script entregue (2026-12-18)
+
+`apps/erp/scripts/regularizar-vendas-pos.ts` (dry-run por omissão, `--aplicar` para escrever): cada venda POS `CONCLUIDA`/`FATURADA` sem `faturaId` ganha Factura-Recibo (ou Factura, se a crédito; sem cliente, ao Consumidor Final) e o lançamento D meio / C 711 / C 44331, com a data da venda, pela emissão do POS (`emitirDocumentoEmTx`). Período fechado / IVA apurado / data anterior ao último documento da série (#731) / documento, devolução ou lançamento já existentes ficam no relatório sem escrita (saída 2). Decisão em adenda ao ADR-0041 §9. **Por fazer**: correr `--aplicar` nos tenants (no `demo` local o dry-run lista 57 vendas, todas bloqueadas pelo #731 — a série FR já tem documentos de Outubro; são as excepções registadas). Continua por fazer também o `--aplicar` do #612 (abaixo).
+
+## 🧾 Regularização das recepções parciais sem dívida (#618) — script entregue (2026-12-18)
+
+`apps/erp/scripts/regularizar-recepcoes-sem-divida.ts` (dry-run por omissão, `--aplicar` para escrever): cada recepção com aceite > 0 sem `ContaPagar` (recepções parciais anteriores ao #567) ganha a sua CP e o lançamento D 211 / D 44311 / C 421, na data da recepção, pelo mesmo núcleo do `registarRecebimento` (`reconhecerDividaDaRecepcaoEmTx`). Período fechado / IVA apurado / CP sem recepção no pedido ficam no relatório sem escrita. **Por fazer**: correr `--aplicar` nos tenants (na base local o dry-run não encontra nenhuma; não há produção).
+
 ## 🧾 Regularização das vendas de encomenda sem factura (#612) — script entregue (2026-10-21)
 
 `apps/erp/scripts/regularizar-vendas-encomenda.ts` (dry-run por omissão, `--aplicar` para escrever): as vendas
@@ -39,7 +91,9 @@ ao site e ao ecrã de facturação (#527/#532). ADR em
 (**Proposto** — marcá-lo `Aceite` é um acto humano); documentação alinhada no #536.
 
 **Seguimento**: #533 (middleware → `src/proxy.ts`, convenção do Next 16), #534 (avisos do formulário de planos,
-Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos).
+Price ID duplicado por campo, acção de auditoria como enum), #535 (ordem dos planos no site e grelha com 4+ planos),
+#59 (o site desembrulha `{ data }` antes de validar e regista no servidor cada queda para o catálogo de demonstração,
+com o motivo — o desencontro de forma que pôs preços de demonstração no ar vivia em silêncio).
 
 ## 📚 Documentação do sistema e manual de utilizador (2026-09-24)
 

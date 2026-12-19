@@ -679,9 +679,26 @@ async function actualizarTotaisFolha(tx: Tx, folhaId: string, tenantId: string) 
 }
 
 /**
+ * #590: tranca (`FOR UPDATE`) a folha a que o payroll pertence, antes de qualquer leitura
+ * de estado ou escrita. Ordem de trancas da folha: `FolhaPagamento → Payroll`, a mesma de
+ * `marcarProcessada`/`marcarPaga`/`cancelar` (#555) — escrever o `Payroll` primeiro e a folha
+ * depois (`actualizarTotaisFolha`) dava deadlock (P2034) contra um «Processar» concorrente.
+ * O estado do payroll lê-se DEPOIS desta tranca: um ajuste que perdeu a corrida vê PROCESSADO.
+ */
+async function trancarFolhaDoPayroll(tx: Tx, payrollId: string, ctx: Ctx): Promise<void> {
+  await tx.$queryRaw(
+    Prisma.sql`SELECT f.id FROM "FolhaPagamento" f JOIN "Payroll" p ON p."folhaId" = f.id
+      WHERE p.id = ${payrollId} AND p."tenantId" = ${ctx.tenantId} AND f."tenantId" = ${ctx.tenantId}
+      FOR UPDATE OF f`,
+  );
+}
+
+/**
  * Recalcula UM payroll dentro de uma transacção existente (partilhado por
  * `recalcularPayroll` e `ajustarLinhaManual`). Rejeita `LIQUIDO_NEGATIVO`
  * — um líquido negativo geraria crédito negativo na conta 4622.
+ *
+ * Pré-condição (#590): quem chama já trancou a folha com `trancarFolhaDoPayroll`.
  */
 async function recalcularPayrollNoTx(tx: Tx, payrollId: string, ctx: Ctx): Promise<void> {
   const payroll = await tx.payroll.findFirst({
@@ -1216,6 +1233,7 @@ export const PayrollService = {
   /** Recalcula UM payroll (só PENDENTE), preservando linhas manuais. */
   async recalcularPayroll(payrollId: string, ctx: Ctx): Promise<void> {
     await prisma.$transaction(async (tx) => {
+      await trancarFolhaDoPayroll(tx, payrollId, ctx);
       await recalcularPayrollNoTx(tx, payrollId, ctx);
     });
   },
@@ -1228,6 +1246,8 @@ export const PayrollService = {
    */
   async ajustarLinhaManual(input: AjusteLinhaInput, ctx: Ctx): Promise<void> {
     await prisma.$transaction(async (tx) => {
+      // #590: folha trancada antes de ler o estado e de criar a linha (FolhaPagamento → Payroll)
+      await trancarFolhaDoPayroll(tx, input.payrollId, ctx);
       const payroll = await tx.payroll.findFirst({
         where: { id: input.payrollId, tenantId: ctx.tenantId },
         select: { id: true, status: true },
@@ -1538,7 +1558,8 @@ export const PayrollService = {
   async listarEscaloesIRPS(ctx: Ctx) {
     return prisma.escalaoIRPS.findMany({
       where: { tenantId: ctx.tenantId },
-      orderBy: [{ vigenciaInicio: 'desc' }, { ordem: 'asc' }],
+      // #710: dentro da vigência, coluna a coluna (0 = tabela geral primeiro)
+      orderBy: [{ vigenciaInicio: 'desc' }, { numeroDependentes: 'asc' }, { ordem: 'asc' }],
     });
   },
 };

@@ -119,7 +119,7 @@ export function NovaNotaCreditoForm({ hoje, faturasIniciais }: { hoje: string; f
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty && !isPending} />
       <FormPage
         actions={
           <>

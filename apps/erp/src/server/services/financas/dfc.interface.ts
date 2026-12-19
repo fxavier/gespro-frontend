@@ -45,10 +45,9 @@ export type { Ctx };
  * A DFC é SÓ LEITURA de `Lancamento`/`PartidaLancamento` (gate-periodo a zero).
  * Nada do que calcula se grava. Reutiliza `gerarDRE`, `montarLinhasBalancete`
  * e `FILTRO_LANCAMENTO_MAPA` de `contabilidade.service.ts` — não os reescreve.
- * NÃO usa `saldoContabilAte`: essa função filtra só `LANCADO` (issue #66) e,
- * numa conta de caixa com estorno, faria o I6 falhar sem erro nenhum de
- * classificação. Os dois lados da articulação saem dos MESMOS balancetes
- * (ADR-0037 §6: filtro dos mapas).
+ * NÃO usa `saldoContabilAte`: os dois lados da articulação saem dos MESMOS
+ * balancetes (ADR-0037 §6: filtro dos mapas) — um leitor à parte, mesmo com o
+ * mesmo filtro, é uma segunda resposta que pode divergir sem erro nenhum.
  */
 
 // ---------------------------------------------------------------------------
@@ -314,8 +313,8 @@ export interface ColunaDFC {
    * descoberto bancário) ficaria com o sinal trocado face ao `efeitoCaixa`
    * das variações — um descoberto de 100 e um depósito de 100 dariam +200
    * em vez de 0, e `DFC_NAO_ARTICULA` sem nenhum erro de classificação.
-   * NUNCA `saldoContabilAte` (só `LANCADO`): com um estorno numa conta de
-   * caixa, os dois lados do I6 divergiriam sem nenhum erro de classificação.
+   * NUNCA `saldoContabilAte`: os dois lados do I6 têm de sair do MESMO
+   * balancete, senão divergem sem nenhum erro de classificação.
    */
   caixaInicial: Prisma.Decimal;
   /** Idem, no balancete do fim do intervalo. */

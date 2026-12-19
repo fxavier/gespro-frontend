@@ -10,6 +10,11 @@
  * Idempotente e re-executável: IDs determinísticos + ON CONFLICT DO NOTHING.
  * Escreve um manifesto (IDs/credenciais dos tenants de carga) para os cenários
  * k6 em perf/.generated/seed-manifest.json — NUNCA versionado.
+ *
+ * VOLUME_SO_MANIFESTO=1 (#694): reescreve só o manifesto sobre uma base que já
+ * tem o volume — corre a parte de referência (upserts idempotentes) e salta o
+ * bulk e o ANALYZE. É o remédio para um manifesto mais velho que o gerador
+ * (ex.: a senha anterior à #240) sem pagar dezenas de minutos de INSERTs.
  */
 import 'dotenv/config';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -64,10 +69,13 @@ async function main() {
   const concorrencia = Math.max(1, Number(process.env.VOLUME_CONCURRENCY ?? (perfil.tenants > 1 ? 4 : 1)));
   const indices = Array.from({ length: perfil.tenants }, (_, k) => k + 1);
 
+  const soManifesto = process.env.VOLUME_SO_MANIFESTO === '1';
+
   async function seedUmTenant(i: number) {
     const tBase = Date.now();
     const base = await seedTenantBase(prisma, i, volumes.colaboradores);
     console.log(`  [${base.slug}] referência pronta (${((Date.now() - tBase) / 1000).toFixed(1)}s)`);
+    if (soManifesto) return base;
     await seedTenantBulk(prisma, base, volumes);
     console.log(`  [${base.slug}] concluído em ${((Date.now() - tBase) / 1000).toFixed(1)}s`);
     return base;
@@ -96,7 +104,7 @@ async function main() {
   }
 
   // ANALYZE — planos de execução fiáveis logo a seguir ao seed.
-  await prisma.$executeRawUnsafe('ANALYZE');
+  if (!soManifesto) await prisma.$executeRawUnsafe('ANALYZE');
 
   const dir =
     process.env.PERF_MANIFEST_DIR ?? path.resolve(process.cwd(), '..', '..', 'perf', '.generated');

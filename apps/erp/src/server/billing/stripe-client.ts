@@ -16,12 +16,37 @@ import { prismaBase } from '@/server/db/client';
  * Se a chave não estiver configurada, `getStripe()` lança `STRIPE_NAO_CONFIGURADO`
  * (503): o onboarding continua a funcionar em modo trial local — a criação da
  * subscrição em background é best-effort e não bloqueia o provisionamento.
+ * Com uma chave live e sem `COBRANCA_AUTORIZADA=true`, lança `COBRANCA_NAO_AUTORIZADA` (503):
+ * o ADR-0021 §3 deixa de depender só de disciplina (#704).
  */
 
 let cliente: Stripe | null = null;
 
+/**
+ * Chave do Stripe em modo live (secreta `sk_live_` ou restrita `rk_live_`) — a que cobra a sério.
+ */
+function chaveLive(key: string): boolean {
+  return key.startsWith('sk_live_') || key.startsWith('rk_live_');
+}
+
+/**
+ * A cobrança real está fechada pelo ADR-0021 §3 até haver parecer fiscal escrito (#704, CMP-08).
+ * Só `COBRANCA_AUTORIZADA=true` (exactamente) a abre — acto humano, depois de o ADR-0021 passar a
+ * Aceite. As chaves de teste (`sk_test_`) não precisam da flag: não cobram ninguém.
+ */
+export function cobrancaAutorizada(): boolean {
+  return process.env.COBRANCA_AUTORIZADA === 'true';
+}
+
+/**
+ * `true` se o Stripe pode ser usado: há chave e, sendo live, a cobrança está autorizada. Com uma
+ * chave live e a flag desligada, quem pergunta (ex.: a subscrição de trial em background) trata o
+ * Stripe como não configurado.
+ */
 export function stripeConfigurado(): boolean {
-  return Boolean(process.env.STRIPE_SECRET_KEY);
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) return false;
+  return !chaveLive(key) || cobrancaAutorizada();
 }
 
 export function getStripe(): Stripe {
@@ -30,6 +55,14 @@ export function getStripe(): Stripe {
     throw new AppError(
       'STRIPE_NAO_CONFIGURADO',
       'Faturação indisponível: integração de pagamentos não configurada.',
+      503,
+    );
+  }
+  // Verificado em CADA chamada, não só ao criar o singleton: retirar a flag fecha a cobrança já.
+  if (chaveLive(key) && !cobrancaAutorizada()) {
+    throw new AppError(
+      'COBRANCA_NAO_AUTORIZADA',
+      'Faturação indisponível: a cobrança ainda não está autorizada.',
       503,
     );
   }

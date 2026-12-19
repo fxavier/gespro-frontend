@@ -197,7 +197,9 @@ export async function aplicarTransicao(
         `Transição de assinatura inválida: ${actual} → ${novoEstado}`,
       );
     }
-    logger.warn(
+    // Com `eventoEm` quem diagnostica (e regista) é o `transitarPorEvento`, que relê a
+    // linha: aqui o estado pode estar estaleiro, e o aviso saía duplicado (#660).
+    if (!opts?.eventoEm) logger.warn(
       { tenantId: assinatura.tenantId, de: actual, para: novoEstado },
       '[assinatura] transição fora de ordem ignorada',
     );
@@ -252,8 +254,8 @@ export async function aplicarTransicao(
   if (count !== 1) {
     // Outro evento chegou primeiro e mudou o estado sob os nossos pés: a
     // transição é declarada perdida, e não se escreve mais nada — sobrescrever
-    // seria desfazer a decisão de quem ganhou.
-    logger.warn(
+    // seria desfazer a decisão de quem ganhou. (Com `eventoEm`, ver acima.)
+    if (!opts?.eventoEm) logger.warn(
       { tenantId: assinatura.tenantId, de: actual, para: novoEstado },
       '[assinatura] transição perdida por corrida — estado mudou entretanto',
     );
@@ -819,26 +821,41 @@ export async function processarEventoWebhook(evento: Stripe.Event): Promise<Resu
  *  - a marca é posterior → evento antigo: registado (200) e ignorado;
  *  - o estado mudou sob os nossos pés → o evento é o mais recente e a decisão é
  *    refeita contra o estado actual (senão um evento novo perdia para um antigo
- *    que chegou à base primeiro).
+ *    que chegou à base primeiro). O patch é RECALCULADO a partir do estado relido
+ *    (#660): um `invoice.paid` que leu ATIVA e encontra LEITURA é uma reactivação —
+ *    leva `dataAtivacao`, e o chamador avisa pela partida devolvida em `de`.
+ *
+ * Um evento recente recusado por transição inválida (ex.: `subscription.deleted`
+ * sobre FECHADA) avança a marca na mesma (#660): é a informação mais recente do
+ * Stripe, e sem isso um `invoice.paid` mais antigo, entregue depois, reactivava
+ * uma subscrição apagada.
  */
 async function transitarPorEvento(
   tx: Prisma.TransactionClient,
   eventoEm: Date | null,
   alvo: { id: string; tenantId: string; estado: string },
   novoEstado: EstadoAssinatura,
-  patch: PatchAssinatura = {},
-): Promise<boolean> {
-  if (!eventoEm) return aplicarTransicao(tx, alvo, novoEstado, patch);
+  patch: PatchAssinatura | ((de: string) => PatchAssinatura) = {},
+): Promise<{ transitou: boolean; de: string }> {
+  const patchDe = typeof patch === 'function' ? patch : () => patch;
+  if (!eventoEm) {
+    return {
+      transitou: await aplicarTransicao(tx, alvo, novoEstado, patchDe(alvo.estado)),
+      de: alvo.estado,
+    };
+  }
 
   let actual = alvo;
   for (let tentativa = 0; tentativa < 3; tentativa++) {
-    if (await aplicarTransicao(tx, actual, novoEstado, patch, { eventoEm })) return true;
+    if (await aplicarTransicao(tx, actual, novoEstado, patchDe(actual.estado), { eventoEm })) {
+      return { transitou: true, de: actual.estado };
+    }
 
     const fresco = await tx.assinatura.findFirst({
       where: { id: alvo.id, tenantId: alvo.tenantId },
       select: { id: true, tenantId: true, estado: true, ultimoEventoStripeEm: true },
     });
-    if (!fresco) return false;
+    if (!fresco) return { transitou: false, de: actual.estado };
     if (fresco.ultimoEventoStripeEm && fresco.ultimoEventoStripeEm > eventoEm) {
       logger.warn(
         {
@@ -849,13 +866,36 @@ async function transitarPorEvento(
         },
         '[webhook-stripe] evento mais antigo do que o último aplicado — registado e ignorado',
       );
-      return false;
+      return { transitou: false, de: fresco.estado };
     }
-    // Nada mudou: a transição é simplesmente inválida a partir deste estado.
-    if (fresco.estado === actual.estado) return false;
+
+    if (!transicaoAssinaturaValida(fresco.estado as EstadoAssinatura, novoEstado)) {
+      // Recusado pela máquina de estados, mas é o evento mais recente: a marca avança,
+      // com a mesma trava de estado e de ordem (se perder, relê e volta a decidir).
+      const { count } = await tx.assinatura.updateMany({
+        where: {
+          id: fresco.id,
+          tenantId: fresco.tenantId,
+          estado: fresco.estado,
+          OR: [{ ultimoEventoStripeEm: null }, { ultimoEventoStripeEm: { lte: eventoEm } }],
+        },
+        data: { ultimoEventoStripeEm: eventoEm },
+      });
+      if (count === 1) {
+        logger.warn(
+          { tenantId: alvo.tenantId, de: fresco.estado, para: novoEstado },
+          '[webhook-stripe] transição inválida ignorada — marca de ordem avançada',
+        );
+        return { transitou: false, de: fresco.estado };
+      }
+    }
     actual = { id: fresco.id, tenantId: fresco.tenantId, estado: fresco.estado };
   }
-  return false;
+  logger.warn(
+    { tenantId: alvo.tenantId, para: novoEstado },
+    '[assinatura] transição perdida por corrida — estado mudou entretanto',
+  );
+  return { transitou: false, de: actual.estado };
 }
 
 async function aplicarEvento(
@@ -900,7 +940,7 @@ async function aplicarEvento(
       }
 
       const subId = extrairCustomerId(objecto.subscription);
-      return transitarPorEvento(tx, ctx.eventoEm, alvo, 'ATIVA', {
+      const { transitou } = await transitarPorEvento(tx, ctx.eventoEm, alvo, 'ATIVA', {
         stripeCustomerId: ctx.customerId ?? undefined,
         stripeSubscriptionId: subId ?? undefined,
         dataAtivacao: agora,
@@ -908,6 +948,7 @@ async function aplicarEvento(
         motivoCancelamento: null,
         tentativasFalhadas: 0,
       });
+      return transitou;
     }
 
     case 'customer.subscription.created':
@@ -930,11 +971,11 @@ async function aplicarEvento(
           : {}),
         ...(novoEstado === 'LEITURA' ? { leituraFim: fimDaLeitura(agora) } : {}),
       };
-      return transitarPorEvento(tx, ctx.eventoEm, alvo, novoEstado, patch);
+      return (await transitarPorEvento(tx, ctx.eventoEm, alvo, novoEstado, patch)).transitou;
     }
 
     case 'customer.subscription.deleted': {
-      const transitou = await transitarPorEvento(tx, ctx.eventoEm, alvo, 'LEITURA', {
+      const { transitou } = await transitarPorEvento(tx, ctx.eventoEm, alvo, 'LEITURA', {
         dataCancelamento: agora,
         leituraFim: fimDaLeitura(agora),
       });
@@ -953,12 +994,20 @@ async function aplicarEvento(
     }
 
     case 'invoice.paid': {
-      const transitou = await transitarPorEvento(tx, ctx.eventoEm, alvo, 'ATIVA', {
-        dataAtivacao: alvo.estado === 'ATIVA' ? undefined : agora,
-        tentativasFalhadas: 0,
-        leituraFim: null,
-      });
-      if (transitou && alvo.estado !== 'ATIVA' && alvo.estado !== 'TRIAL') {
+      // Patch e aviso decididos pelo estado de PARTIDA efectivo, não pelo `alvo` lido
+      // antes da transacção (#660): no retry o estado relido pode ser outro.
+      const { transitou, de } = await transitarPorEvento(
+        tx,
+        ctx.eventoEm,
+        alvo,
+        'ATIVA',
+        (partida) => ({
+          dataAtivacao: partida === 'ATIVA' ? undefined : agora,
+          tentativasFalhadas: 0,
+          leituraFim: null,
+        }),
+      );
+      if (transitou && de !== 'ATIVA' && de !== 'TRIAL') {
         ctx.pendentes.push(
           ...(await notificarAdministradores(tx, alvo.tenantId, {
             titulo: 'Subscrição reactivada',
@@ -980,10 +1029,29 @@ async function aplicarEvento(
       // um campo do patch da transição, uma transição inválida (ex.: a partir de
       // TRIAL, que não pode ir para SUSPENSA) descartava-o — e o dunning
       // reiniciava do zero a cada falha, sem nunca chegar à suspensão.
-      await tx.assinatura.updateMany({
-        where: { id: alvo.id, tenantId: alvo.tenantId },
-        data: { tentativasFalhadas: tentativas },
+      //
+      // Mas dentro da trava de ordem (#660): uma falha mais antiga do que o último
+      // evento aplicado (ex.: um `invoice.paid` posterior) não conta. E a marca
+      // avança — sem isso um `invoice.paid` mais antigo, entregue depois, repunha o
+      // contador a 0 por cima desta falha.
+      const eventoEm = ctx.eventoEm;
+      const { count } = await tx.assinatura.updateMany({
+        where: {
+          id: alvo.id,
+          tenantId: alvo.tenantId,
+          ...(eventoEm
+            ? { OR: [{ ultimoEventoStripeEm: null }, { ultimoEventoStripeEm: { lte: eventoEm } }] }
+            : {}),
+        },
+        data: { tentativasFalhadas: tentativas, ...(eventoEm ? { ultimoEventoStripeEm: eventoEm } : {}) },
       });
+      if (eventoEm && count !== 1) {
+        logger.warn(
+          { tenantId: alvo.tenantId, eventoEm: eventoEm.toISOString() },
+          '[webhook-stripe] falha de pagamento mais antiga do que o último evento aplicado — registada e ignorada',
+        );
+        return false;
+      }
 
       // O Stripe marca a subscrição `unpaid`/`past_due` quando esgota o dunning;
       // até lá só contamos as tentativas e avisamos.
@@ -993,7 +1061,7 @@ async function aplicarEvento(
         proximaTentativa === null || status === 'uncollectible' || tentativas >= 4;
 
       if (dunningEsgotado) {
-        const transitou = await transitarPorEvento(tx, ctx.eventoEm, alvo, 'LEITURA', {
+        const { transitou } = await transitarPorEvento(tx, ctx.eventoEm, alvo, 'LEITURA', {
           leituraFim: fimDaLeitura(agora),
         });
         ctx.pendentes.push(

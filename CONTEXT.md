@@ -156,7 +156,8 @@ sair seria uma armadilha, não uma cobrança.
 _Evitar_: suspenso, congelado, read-only.
 
 ### Fechado
-O estado de uma Assinatura ao fim dos trinta dias de [[Leitura]]: ninguém do Tenant entra. Os
+O estado de uma Assinatura ao fim dos trinta dias de [[Leitura]]: só entra quem gere a
+subscrição, e apenas para pagar ou levar a exportação integral dos dados (#99, #709). Os
 dados ficam onde estão, indefinidamente — fechar não é apagar, e apagar é um acto pedido pelo
 cliente. Um Tenant Fechado volta a abrir pagando, sem perder nada.
 

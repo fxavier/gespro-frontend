@@ -922,6 +922,7 @@ model Fatura {
   observacoes      String?
   qrCode           String?      // código QR para validação fiscal
   hashValidacao    String?      // hash fiscal
+  nuitEmitente     String?      // #937 — NUIT do emitente congelado na emissão (entra no hash)
   caminhoArquivoPdf String?
   lancamentoId     String?      // FK Lancamento gerado na emissão (escalar)
   emitidoPorId     String       // FK User (escalar)
@@ -956,6 +957,10 @@ model LinhaFatura {
   ivaItem        Decimal @db.Decimal(18, 2)
   total          Decimal @db.Decimal(18, 2)
   ordemLinha     Int     @default(0)
+  /// #917 — código da conta 71x que a receita desta linha creditou na emissão (`emitirDocumentoEmTx`,
+  /// via `resolverContasVendas`). A NC sobre a factura estorna nela. Imutável (trigger do #571).
+  /// Obrigatória (#949): quem escreve linhas fora da emissão (seeds) grava a conta que o lançamento credita.
+  contaVendasCodigo String
   createdAt      DateTime @default(now())
 
   fatura Fatura @relation(fields: [faturaId], references: [id])
@@ -981,6 +986,8 @@ model NotaCredito {
   dataEmissao      DateTime
   observacoes      String?
   motivoCancelamento String?         // ADR-0039 §3 — nunca por cima de observacoes
+  hashValidacao    String?           // #571 — hash de integridade encadeado por série (como a Fatura)
+  nuitEmitente     String?           // #937 — NUIT do emitente congelado na emissão (entra no hash)
   lancamentoId     String?           // FK Lancamento de estorno (escalar)
   // #148 — cancelar estorna o lançamento da NC; liquidar é total, por devolução ou compensação.
   lancamentoEstornoId    String?            // FK Lancamento que estornou o da NC (escalar)
@@ -1033,6 +1040,7 @@ model NotaDebito {
   serieDocumentoId   String
   numero             String           // ND/2024/000001
   clienteId          String           // FK cross-domínio (WS C) — escalar
+  nuitCliente        String?          // #571 — NUIT congelado na emissão (entra no hash); nulo nas anteriores
   faturaReferenciaId String?          // FK Fatura referenciada (se existir) — escalar
   motivo             String
   /// ACERTO_PRECO por omissão: é o comportamento anterior ao ADR-0039, e as ND
@@ -1049,7 +1057,13 @@ model NotaDebito {
   dataEmissao        DateTime
   observacoes        String?
   motivoCancelamento String?          // ADR-0039 §3 — nunca por cima de observacoes
+  hashValidacao      String?          // #571 — hash de integridade encadeado por série
+  nuitEmitente       String?          // #937 — NUIT do emitente congelado na emissão (entra no hash)
   lancamentoId       String?          // FK Lancamento (escalar)
+  /// #619 — paridade com a NC: o estorno do lançamento da emissão (cancelamento) e o
+  /// lançamento do recebimento (liquidação), ambos FK Lancamento escalares.
+  lancamentoEstornoId    String?
+  lancamentoLiquidacaoId String?
   emitidoPorId       String           // FK User (escalar)
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
@@ -1102,6 +1116,22 @@ model ContaNaturezaNotaDebito {
   updatedAt DateTime           @updatedAt
 
   @@unique([tenantId, natureza])
+}
+
+/// Conta de vendas (grupo 71) por família de produtos, por tenant (#333, modelo PHC).
+/// Sem linha = a família credita 711 (`PGC_FATURACAO.RECEITA_VENDAS`): a omissão é a
+/// ausência de linha, nada se semeia. Escrita por `definirContaVendasCategoria`, lida por
+/// `resolverContasVendas` na emissão de factura, venda POS e nota de crédito (esta só para o que a
+/// factura original não tem: o resto estorna na `LinhaFatura.contaVendasCodigo`, #917).
+model ContaVendasCategoria {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  categoriaProdutoId String   // FK escalar CategoriaProduto (WS A) — sem @relation
+  contaId            String   // FK escalar ContaPGC (folha activa do grupo 71)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([tenantId, categoriaProdutoId])
 }
 
 /// Conta bancária que a venda POS debita por meio de pagamento (ADR-0041 §4).
@@ -1345,4 +1375,39 @@ model VersaoMapeamentoFluxo {
 
   @@unique([tenantId, numero])
   @@index([tenantId, estado])
+}
+
+/// Partidas que a emissão de uma venda POS em modo POR_SESSAO teria lançado (ADR-0057 §2),
+/// congeladas no acto com as contas resolvidas nessa altura. APPEND-ONLY. Não é razão: o fecho
+/// da sessão POS soma-as num lançamento por período (`IntegracaoSessaoPOS`), e a devolução pelos
+/// meios originais lê daqui os débitos do documento. `faturaId`, `sessaoPOSId` e `contaId` são
+/// FKs escalares.
+model PartidaVendaPOSDiferida {
+  id          String      @id @default(cuid())
+  tenantId    String
+  faturaId    String
+  sessaoPOSId String
+  contaId     String
+  tipo        TipoPartida
+  valor       Decimal     @db.Decimal(18, 2)
+  createdAt   DateTime    @default(now())
+
+  @@index([tenantId, faturaId])
+  @@index([tenantId, sessaoPOSId])
+}
+
+/// Prova de que a sessão POS foi integrada num período (ADR-0057 §3): um lançamento agregado por
+/// (sessão, período). FKs escalares.
+model IntegracaoSessaoPOS {
+  id               String   @id @default(cuid())
+  tenantId         String
+  sessaoPOSId      String
+  periodoId        String
+  lancamentoId     String
+  numeroDocumentos Int
+  total            Decimal  @db.Decimal(18, 2)
+  createdAt        DateTime @default(now())
+
+  @@unique([tenantId, sessaoPOSId, periodoId])
+  @@index([tenantId, lancamentoId])
 }

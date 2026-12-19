@@ -2,7 +2,7 @@
  * Oráculo #751 — a folha paga cada comissão uma vez, e só a que é devida (spec 06 R2.3; issue #751).
  *
  * Contas à mão: comissão de 116,00 por unidade vendida (1160,00 a 10%). Vencimento base 10 000,00;
- * INSS 3% (entidade 4%) sobre o bruto; IRPS 10% sobre (bruto − INSS).
+ * INSS 3% (entidade 4%) sobre o bruto; IRPS 10% sobre o bruto (#710).
  * Os meses são passados: as comissões nascem pela venda real e só a data é recuada.
  *
  * Escrito pelo VERIFICADOR distinto do autor. Requer Docker; SKIP_INTEGRATION=true → saltado.
@@ -88,10 +88,10 @@ describe.skipIf(skip)('#751 — comissões na folha (DB efémera, Testcontainers
     const { id } = await w.original(v.id);
     const f = await w.fecharFolha(M1);
 
-    // 10 116,00 − 303,48 (INSS) = 9812,52; IRPS 981,25; líquido 8831,27; INSS entidade 404,64.
+    // IRPS 10% × 10 116,00 = 1011,60; líquido 10 116,00 − 303,48 − 1011,60 = 8800,92; INSS entidade 404,64.
     const r = await w.recibo(f);
     expect([r.salarioBruto, r.proventoComissoes, r.descontoInss, r.descontoIrps, r.salarioLiquido].map((d: any) => d.toFixed(2)))
-      .toEqual(['10116.00', '116.00', '303.48', '981.25', '8831.27']);
+      .toEqual(['10116.00', '116.00', '303.48', '1011.60', '8800.92']);
     const folha = await m.db.folhaPagamento.findFirst({ where: { id: f } });
     const partidas = async (lancamentoId: string) => m.db.partidaLancamento.findMany({ where: { tenantId: w.T, lancamentoId } });
     const soma = (ps: any[], tipo: string) => ps.filter((p) => p.tipo === tipo).reduce((a, p) => a + Math.round(Number(p.valor) * 100), 0);
@@ -108,7 +108,7 @@ describe.skipIf(skip)('#751 — comissões na folha (DB efémera, Testcontainers
     expect([c.status, c.payrollId, c.pagoEm.getTime(), c.valorComissao.toFixed(2)]).toEqual(['PAGA', r.id, pagoEm.getTime(), '116.00']);
     const paga = await m.db.folhaPagamento.findFirst({ where: { id: f } });
     const pp = await partidas(paga.lancamentoPagamentoId);
-    expect([soma(pp, 'DEBITO'), soma(pp, 'CREDITO')]).toEqual([8831_27, 8831_27]);
+    expect([soma(pp, 'DEBITO'), soma(pp, 'CREDITO')]).toEqual([8800_92, 8800_92]);
 
     const trilho = await m.db.auditLog.findMany({ where: { tenantId: w.T, entity: 'Comissao', entityId: id }, orderBy: { createdAt: 'asc' } });
     expect(trilho.map((a: any) => a.data.operacao)).toEqual(['REGISTAR', 'APROVAR', 'INCLUIR_FOLHA', 'PAGAR_FOLHA']);

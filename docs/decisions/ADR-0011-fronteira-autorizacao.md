@@ -1,6 +1,6 @@
 # ADR-0011 — Fronteira de autorização: Keycloak autentica, a base de dados autoriza
 
-- **Estado**: Proposto
+- **Estado**: Aceite (2026-12-19)
 - **Data**: 2026-08-21
 - **Contexto**: Spec 20 (Prontidão para Produção) · Wave 8
 - **Relacionados**: [ADR-0010](./ADR-0010-keycloak-fornecedor-identidade.md) (adopção do Keycloak), [ADR-0013](./ADR-0013-migracao-identidade.md) (migração)

@@ -115,7 +115,7 @@ indicando o motivo.»); IVA **Apurado** (ou **Declarado à AT**); BCI reconcilia
 | Centros de Custo | `/contabilidade/centros-custo` | Dimensão analítica cruzada com as partidas | — |
 | Contas Bancárias | `/contabilidade/contas-bancarias` | Contas, conta PGC ligada, tolerâncias; criar, editar, desactivar, reactivar (também pelo botão em Reconciliação) | Administrador, Gestor, Financeiro |
 | Apuramento de IVA | `/contabilidade/iva` | Apurar, estornar e declarar; mapas | Ver cada tarefa |
-| Configurações | `/contabilidade/configuracoes` · `…/meios-pagamento-pos` | Abertura automática do exercício, fecho automático (inactivo), naturezas de nota de débito, contas dos meios de pagamento do POS | Administrador, Financeiro, Gestor |
+| Configurações | `/contabilidade/configuracoes` · `…/meios-pagamento-pos` · `…/contas-vendas-familia` | Abertura automática do exercício, fecho automático (inactivo), naturezas de nota de débito, contas dos meios de pagamento do POS, contas de vendas por família | Administrador, Financeiro, Gestor |
 
 Faturação, Séries de documento, Caixa, Tesouraria e Compromissos, também neste grupo do menu, estão em
 [Faturação, Caixa e Tesouraria](06-faturacao-caixa-tesouraria.md). Cada entrada só aparece a quem a pode consultar; o
@@ -473,6 +473,11 @@ e Financeiro. A conta PGC tem de existir: subconta de movimento da classe 1, só
   **Agência**, **Número de Conta**, **Tipo de Conta** — **Corrente**, **Poupança**, **Depósito a prazo** ou **Carteira
   móvel (M-Pesa, e-Mola)** —, **Moeda**), **Ligação Contabilística** (**Conta PGC**) e, se quiser, **Reconciliação** ›
   **Guardar** → «Conta bancária criada.», estado **Activo**. O saldo não se escreve: lê-se do razão da conta PGC.
+- **Moeda:** só **MZN**. Ainda não há câmbio: um recebimento ou pagamento lança na conta o montante em meticais, e uma
+  conta noutra moeda ficaria com um saldo que não é o do banco. Uma conta antiga noutra moeda mantém-se e pode editar-se
+  com a sua moeda, mas não aparece nos pagamentos nem nos meios do POS; se a escolher por outra via, o pedido é recusado
+  («… só se recebe e paga por contas em meticais (MZN) …»). Se a conta for de facto em meticais, mude a **Moeda** para
+  **MZN** e volta a poder usá-la.
 - **Desactivar / reactivar:** clique na conta › **Desactivar…** (ou **Reactivar…**) › **Desactivar conta** (ou
   **Reactivar conta**) → «Conta «‹banco› — ‹número›» desactivada.» (ou «reactivada.»). Inactiva, deixa de ser oferecida
   nos pagamentos (facturas, contas a pagar, salários, notas de crédito), sai da reconciliação e do saldo de abertura da
@@ -551,6 +556,15 @@ pagamento** › por meio, a conta (M-Pesa e e-Mola só carteiras móveis; cartã
 conta — debita 121 Depósitos à ordem** volta à omissão) › **Guardar** → «Cartão: conta guardada.» (ou o meio alterado).
 Vale para as vendas seguintes.
 
+### Como configurar a conta de vendas de cada família de produtos
+
+A receita (sem IVA) de cada linha credita a conta de vendas da **família** (categoria) do produto; uma família sem conta,
+e as linhas sem produto, creditam **711 Mercadorias**. Vale para a factura, a venda POS e, em estorno, a nota de crédito.
+Permissão de configuração financeira. **Configurações** › **Contas de vendas por família** › **Configurar contas de vendas
+por família** › por família, a conta (contas de movimento activas do grupo **71** — ex.: 712 Produtos acabados; **Omissão —
+711 Mercadorias** retira a conta) › **Guardar** na linha → «‹Família›: conta de vendas guardada.». Uma conta fora do grupo
+71 é recusada. Vale para os documentos seguintes; os já emitidos não mudam.
+
 <!-- captura: 05-contabilidade/configuracoes.png | /contabilidade/configuracoes -->
 ![Configurações de Contabilidade](img/05-contabilidade/configuracoes.png)
 
@@ -560,9 +574,9 @@ Criados automaticamente, já **Lançados**, com a data do documento:
 
 | Acção noutro módulo | Lançamento gerado |
 |---|---|
-| Emitir factura · nota de crédito | Vendas: débito 411; crédito 711 e 44331 · o inverso, na parte creditada. |
+| Emitir factura · nota de crédito | Vendas: débito 411; crédito da conta de vendas da família de cada linha (711 sem conta) e 44331 · o inverso, na parte creditada. |
 | Emitir nota de débito | Vendas: débito 411; crédito da conta da natureza (711, 781, 769 ou a escolhida) e 44331. |
-| Vender no POS ([Vendas e POS](04-vendas-e-pos.md)) | Vendas, pelo documento (Factura-Recibo ou Factura): débito da conta do meio (111 dinheiro, 411 crédito, a configurada ou 121); crédito 711 e 44331. |
+| Vender no POS ([Vendas e POS](04-vendas-e-pos.md)) | Vendas, pelo documento (Factura-Recibo ou Factura): débito da conta do meio (111 dinheiro, 411 crédito, a configurada ou 121); crédito da conta de vendas da família de cada linha (711 sem conta) e 44331. |
 | Anular uma venda POS | Nota de crédito (inverso da venda) e devolução: débito 411; crédito das contas dos meios originais. |
 | Conta a pagar ou recepção de compra | Compras: débito da conta de gasto/existências (e 4432x, só com o documento do fornecedor completo); crédito 421. A recepção não lança IVA dedutível. |
 | Pagar conta a pagar · receber factura ([capítulo 6](06-faturacao-caixa-tesouraria.md#como-registar-o-pagamento-de-uma-fatura)) | Caixa ou Banco: débito 421 / crédito 111 ou conta do banco · débito 111 ou conta do banco / crédito 411. |

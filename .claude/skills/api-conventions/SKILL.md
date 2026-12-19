@@ -16,6 +16,7 @@ description: Convencoes obrigatorias de Server Actions, Route Handlers, servicos
 - Ficheiros `'use server'` só em `*.actions.ts`; toda a action criada com `createSafeAction({ schema, permission, revalidate, handler })`.
 - Retorno é sempre `ActionResult<T>` (`{ ok: true, data } | { ok: false, error }`); nunca lançar para o cliente.
 - Declarar `revalidate` com os paths/tags afectados — cache stale é bug.
+- `revalidate.paths` só leva caminhos **concretos** (`/compras/requisicoes`), nunca padrões de rota (`/compras/requisicoes/[id]`): o pipeline chama `revalidatePath(p)` sem `type` e o Next não casaria o segmento dinâmico — não revalidaria nada. O `createSafeAction` recusa `[` ao construir a action (#68). Para o detalhe: caminho da listagem + tag.
 - Permissões no formato `modulo:accao` (ex.: `faturacao:criar`); a permissão tem de existir no seed.
 
 ## Serviços

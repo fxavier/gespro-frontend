@@ -99,7 +99,7 @@ export function NovaAusenciaForm({ opcoesColaborador }: { opcoesColaborador: Com
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

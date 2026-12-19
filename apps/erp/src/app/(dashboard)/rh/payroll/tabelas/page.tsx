@@ -27,10 +27,12 @@ export default async function TabelasPage() {
     ]),
   );
 
-  // Agrupa escalões IRPS por vigência (já ordenados por vigenciaInicio desc, ordem asc)
+  // Agrupa escalões IRPS por vigência (já ordenados por vigenciaInicio desc,
+  // numeroDependentes asc, ordem asc — #710)
   type GrupoIRPS = {
     vigenciaInicio: Date;
     vigenciaFim: Date | null;
+    descricao: string | null;
     escaloes: typeof escaloesIRPS;
   };
   const gruposIRPS: GrupoIRPS[] = [];
@@ -43,6 +45,7 @@ export default async function TabelasPage() {
       gruposIRPS.push({
         vigenciaInicio: e.vigenciaInicio,
         vigenciaFim: e.vigenciaFim,
+        descricao: e.descricao,
         escaloes: [e],
       });
     }
@@ -156,11 +159,15 @@ export default async function TabelasPage() {
                     até {formatarDataUtcDia(grupo.vigenciaFim ?? undefined)}
                   </span>
                 )}
+                {grupo.descricao && (
+                  <span className="text-sm text-muted-foreground">· Fonte: {grupo.descricao}</span>
+                )}
               </div>
               <div className="rounded-md border overflow-x-auto">
                 <table className="w-full text-sm tabular-nums">
                   <thead className="bg-muted/50">
                     <tr>
+                      <th className="px-4 py-2 text-right font-medium">Dependentes</th>
                       <th className="px-4 py-2 text-right font-medium">Escalão</th>
                       <th className="px-4 py-2 text-right font-medium">De</th>
                       <th className="px-4 py-2 text-right font-medium">Até</th>
@@ -174,6 +181,9 @@ export default async function TabelasPage() {
                         key={e.id}
                         {...(vigente ? { 'data-vigente': '' } : {})}
                       >
+                        <td className="px-4 py-2 text-right">
+                          {e.numeroDependentes === 0 ? 'Geral' : e.numeroDependentes}
+                        </td>
                         <td className="px-4 py-2 text-right">{e.ordem}</td>
                         <td className="px-4 py-2 text-right">
                           {formatMZN(e.limiteInferior.toString())}

@@ -45,6 +45,13 @@ export const RECURSOS_DOCUMENTO = [
 
 export type RecursoDocumento = (typeof RECURSOS_DOCUMENTO)[number];
 
+/**
+ * Recursos cujos documentos são dados pessoais (#834, ADR-0056 §2): vão para o bucket próprio
+ * (`S3_PESSOAL_BUCKET`), sem Object Lock e com retenção curta das versões apagadas — um documento
+ * removido a pedido do titular deixa de existir ao fim de semanas, não de dez anos.
+ */
+export const RECURSOS_PESSOAIS: readonly RecursoDocumento[] = ['colaborador', 'motorista'];
+
 /** Recursos cujos objectos só o servidor grava: nunca há upload directo do cliente. */
 export const RECURSOS_SO_SERVIDOR: readonly RecursoDocumento[] = ['encerramento'];
 

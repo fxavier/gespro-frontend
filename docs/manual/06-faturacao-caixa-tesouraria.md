@@ -82,6 +82,7 @@ O Carlos regista dois **Compromissos** mensais — «Renda do armazém» (Saída
 |---|---|
 | Série de documento | A sequência de numeração de um tipo de documento num ano (por exemplo, `FAT/2026`). Há uma série por tipo e por ano: faturas (`FAT`), notas de crédito (`NC`), notas de débito (`ND`), proformas (`PRO`), cotações (`COT`), sessões de caixa (`CXS`), entre outras. |
 | Numeração sem lacunas | Cada documento recebe o número seguinte da série no momento em que é gravado, no formato `PREFIXO/ANO/000001`, sempre da série do **ano da data de emissão** (hora de Maputo): uma fatura datada de 2027 precisa que a série `FAT/2027` exista. Se a gravação falhar, o número não é gasto. |
+| Ordem das datas na série | Nas séries de fatura, fatura-recibo, nota de crédito e nota de débito, a **Data de Emissão** não pode ser anterior (dia de Maputo) à do último documento da mesma série: o documento seguinte é sempre do mesmo dia ou de um dia posterior. Uma data anterior é recusada antes de gastar o número. As vendas no POS ficam sempre com a data e hora do servidor no momento da venda. |
 | Fatura | Documento fiscal. Depois de emitida não se edita nem se apaga: corrige-se com uma nota de crédito. |
 | Motivo de isenção | Texto legal obrigatório em cada linha de um documento fiscal com IVA a 0 % (por exemplo, «Isento nos termos do artigo 9.º do Código do IVA»). Sai no PDF junto da linha («Motivo de isenção: …»). |
 | Hash de integridade | Código calculado na emissão de cada Factura e Factura-Recibo, encadeado com o do documento anterior da mesma série. Aparece no detalhe e no PDF; qualquer alteração posterior deixaria de bater com ele. |
@@ -167,7 +168,7 @@ A série **não se escolhe** nos formulários: cada documento é numerado na sé
 <!-- captura: 06-faturacao-caixa-tesouraria/faturas-lista.png | /faturacao -->
 ![Lista de faturas](img/06-faturacao-caixa-tesouraria/faturas-lista.png)
 
-Em **Faturação › Ver todas as faturas**, clique numa linha (ou **⋯ › Ver detalhe**). O detalhe mostra **Número**, **Cliente**, **Data de Emissão**, **Vencimento**, **Moeda**, **Total**, **Total Pago** e **Pendente**; o separador **Linhas** tem cada linha e **Subtotal**, **Desconto**, **Base IVA**, **IVA**, **Total**; o separador **Detalhes** tem as observações e o **Hash de integridade** (as faturas emitidas antes de o sistema o gravar não o têm, e o campo não aparece).
+Em **Faturação › Ver todas as faturas**, clique numa linha (ou **⋯ › Ver detalhe**). O detalhe mostra **Número**, **Cliente**, **Data de Emissão**, **Vencimento**, **Moeda**, **Total**, **Total Pago** e **Pendente**; o separador **Linhas** tem cada linha e **Subtotal**, **Desconto**, **Base IVA**, **IVA**, **Total**; o separador **Detalhes** tem as observações e o **Hash de integridade** (as faturas emitidas antes de o sistema o gravar não o têm, e o campo não aparece). Os valores aparecem na moeda da factura: uma factura antiga em USD ou EUR mostra «US$» ou «€», nunca «MT».
 
 <!-- captura: 06-faturacao-caixa-tesouraria/fatura-detalhe.png | /faturacao >primeiro -->
 ![Detalhe de uma fatura](img/06-faturacao-caixa-tesouraria/fatura-detalhe.png)
@@ -465,6 +466,7 @@ Em ambas, as transições são feitas por Financeiro, Gestor e Administrador.
 | «Esta série já numerou documentos: não pode ser alterada nem eliminada.» (ou sem **Editar** nem **Eliminar**) | A série já numerou documentos | Só a pode activar ou desactivar; para mudar de prefixo, desactive-a e crie outra |
 | «O período AAAA-MM já tem o IVA apurado ou declarado: não aceita documentos nem movimentos nas contas de IVA. Use uma data de um período por apurar, ou estorne o apuramento desse período.» | A **Data de Emissão** da fatura ou nota de crédito cai num mês com IVA apurado ou declarado (mesmo com linhas só a 0 %) | Use uma data num período por apurar, ou peça à contabilidade que estorne o apuramento (ver [Contabilidade](05-contabilidade.md)) |
 | «Cliente não encontrado» | O cliente escolhido já não existe nesta empresa | Confirme-o em **Clientes** e escolha-o de novo |
+| «A data de emissão (…) é anterior à do documento … (…), o último desta série. …» | A **Data de Emissão** é de um dia anterior ao do último documento da mesma série (fatura, nota de crédito ou nota de débito) | Emita com a data do último documento ou posterior; uma correcção de um dia passado faz-se com nota de crédito/débito datada de hoje |
 | «Data de vencimento não pode ser anterior à data de emissão» | Datas trocadas na fatura | Corrija a **Data de Vencimento** |
 | «Data de validade deve ser posterior à data de emissão» | Datas trocadas na cotação ou proforma | Corrija a **Data de Validade** |
 | «Taxa de IVA inválida — use 0.16 (16%) ou 0 (isento)» | Taxa de IVA fora das permitidas | Escolha 16% ou 0% |

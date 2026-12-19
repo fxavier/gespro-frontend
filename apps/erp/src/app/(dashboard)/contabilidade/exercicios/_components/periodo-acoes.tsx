@@ -19,6 +19,7 @@ import { Lock, LockOpen, Loader2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fecharPeriodo } from '@/server/actions/contabilidade.actions';
 import { TEXTO_IMPEDIMENTO_FECHO } from '@/lib/textos-recusa-contabilidade';
+import { SessoesPOSPorIntegrar, type SessaoPOSPorIntegrarVista } from '../../_components/sessoes-pos-por-integrar';
 
 
 function textoImpedimento(codigo: string): string {
@@ -32,10 +33,12 @@ function textoImpedimento(codigo: string): string {
 function FecharPeriodoButton({ periodoId }: { periodoId: string }) {
   const [aCorrer, iniciarTransicao] = useTransition();
   const [impedimentos, setImpedimentos] = useState<string[]>([]);
+  const [sessoesPOS, setSessoesPOS] = useState<SessaoPOSPorIntegrarVista[]>([]);
   const router = useRouter();
 
   function fechar() {
     setImpedimentos([]);
+    setSessoesPOS([]);
     iniciarTransicao(async () => {
       const res = await fecharPeriodo({ id: periodoId });
       if (!res.ok) {
@@ -46,6 +49,7 @@ function FecharPeriodoButton({ periodoId }: { periodoId: string }) {
       if (!resultado) return;
       if (!resultado.ok) {
         setImpedimentos(resultado.impedimentos ?? []);
+        setSessoesPOS(resultado.sessoesPOSPorIntegrar ?? []);
         return;
       }
       toast.success('Período fechado');
@@ -83,6 +87,7 @@ function FecharPeriodoButton({ periodoId }: { periodoId: string }) {
             {impedimentos.map((c) => (
               <li key={c} className="text-muted-foreground list-disc">
                 {textoImpedimento(c)}
+                {c === 'VENDAS_POS_POR_INTEGRAR' && <SessoesPOSPorIntegrar sessoes={sessoesPOS} />}
               </li>
             ))}
           </ul>

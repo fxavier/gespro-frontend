@@ -24,9 +24,9 @@
  *   - «Plano de comunicações» (SUBSIDIO_COMUNICACOES, MENSAL, NÃO tributável): empresa 500
  *   - ruído que NÃO pode entrar: atribuição TERMINADA, atribuição com dataFim antes do mês,
  *     atribuição que só começa depois do mês, benefício TRIMESTRAL.
- *   bruto = 21 000 · INSS trab. 630 · INSS ent. 840 · base IRPS 20 370 · IRPS 2 037
- *   outros descontos 200 · líquido = 21 000 − 630 − 2 037 − 200 = 18 133 · custo 21 840
- * Colaborador B (salário 10 000), sem benefícios: bruto 10 000 · INSS 300 · IRPS 970 · líquido 8 730.
+ *   bruto = 21 000 · INSS trab. 630 · INSS ent. 840 · base IRPS = bruto (#710) · IRPS 2 100
+ *   outros descontos 200 · líquido = 21 000 − 630 − 2 100 − 200 = 18 070 · custo 21 840
+ * Colaborador B (salário 10 000), sem benefícios: bruto 10 000 · INSS 300 · IRPS 1 000 · líquido 8 700.
  *
  * Requer: Docker em execução + @testcontainers/postgresql
  * Degrada graciosamente: SKIP_INTEGRATION=true → saltado.
@@ -251,14 +251,14 @@ describe.skipIf(skip)('#95 — benefícios na folha de pagamento — DB efémera
     expect(s(p.salarioBruto), 'bruto = 20 000 + 1 000 (seguro de saúde, tributável)').toBe('21000.00');
     expect(s(p.descontoInss), 'INSS trab. 3% × 21 000').toBe('630.00');
     expect(s(p.encargoInssEntidade), 'INSS entidade 4% × 21 000').toBe('840.00');
-    expect(s(p.descontoIrps), 'IRPS 10% × (21 000 − 630)').toBe('2037.00');
+    expect(s(p.descontoIrps), 'IRPS 10% × 21 000').toBe('2100.00');
     expect(s(p.custoTotalEntidade)).toBe('21840.00');
   });
 
   it('desconto do colaborador entra como desconto diverso OUTRO e reduz o líquido', async () => {
     const p = await payrollDe(colA);
     expect(s(p.descontoOutros), 'só os 200 do seguro de saúde').toBe('200.00');
-    expect(s(p.salarioLiquido), '21 000 − 630 − 2 037 − 200').toBe('18133.00');
+    expect(s(p.salarioLiquido), '21 000 − 630 − 2 100 − 200').toBe('18070.00');
 
     const descontosOutro = calculadas(p).filter((l) => l.tipo === 'DESCONTO' && l.natureza === 'OUTRO');
     expect(descontosOutro, 'uma linha de desconto OUTRO, a do benefício').toHaveLength(1);
@@ -287,9 +287,9 @@ describe.skipIf(skip)('#95 — benefícios na folha de pagamento — DB efémera
     const p = await payrollDe(colB);
     expect(s(p.salarioBruto)).toBe('10000.00');
     expect(s(p.descontoInss)).toBe('300.00');
-    expect(s(p.descontoIrps)).toBe('970.00');
+    expect(s(p.descontoIrps)).toBe('1000.00');
     expect(s(p.descontoOutros)).toBe('0.00');
-    expect(s(p.salarioLiquido)).toBe('8730.00');
+    expect(s(p.salarioLiquido)).toBe('8700.00');
   });
 
   it('totais da folha incluem os benefícios', async () => {
@@ -299,7 +299,7 @@ describe.skipIf(skip)('#95 — benefícios na folha de pagamento — DB efémera
     expect(folha).not.toBeNull();
     expect(s(folha.totalBruto), '21 000 + 10 000').toBe('31000.00');
     expect(s(folha.totalOutrosDescontos)).toBe('200.00');
-    expect(s(folha.totalLiquido), '18 133 + 8 730').toBe('26863.00');
+    expect(s(folha.totalLiquido), '18 070 + 8 700').toBe('26770.00');
   });
 
   // -------------------------------------------------------------------------
@@ -345,8 +345,8 @@ describe.skipIf(skip)('#95 — benefícios na folha de pagamento — DB efémera
     expect(s(p.salarioBruto), '20 000 + 1 000 + 2 000').toBe('23000.00');
     expect(s(p.descontoOutros)).toBe('200.00');
     expect(s(p.descontoInss), '3% × 23 000').toBe('690.00');
-    expect(s(p.descontoIrps), '10% × (23 000 − 690)').toBe('2231.00');
-    expect(s(p.salarioLiquido), '23 000 − 690 − 2 231 − 200').toBe('19879.00');
+    expect(s(p.descontoIrps), '10% × 23 000').toBe('2300.00');
+    expect(s(p.salarioLiquido), '23 000 − 690 − 2 300 − 200').toBe('19810.00');
 
     // Termina o seguro de saúde: deixa de contar no recálculo
     await db.beneficioColaborador.update({ where: { id: atribSaude }, data: { status: 'TERMINADO' } });

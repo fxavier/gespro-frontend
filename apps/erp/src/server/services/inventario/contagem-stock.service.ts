@@ -26,6 +26,7 @@ import {
   type ReconciliacaoResultado,
 } from './contagem-stock.interface';
 import { transitar } from './state-machine';
+import { exigirReferenciasDoTenant } from './referencias-tenant';
 
 // ─── Mapeadores ───────────────────────────────────────────────────────────────
 
@@ -99,6 +100,12 @@ export async function abrirContagem(
   input: AbrirContagemInput,
   ctx: Ctx,
 ): Promise<{ id: string; numero: string }> {
+  // #659: local, categoria e responsável vêm do cliente — têm de ser do tenant.
+  await exigirReferenciasDoTenant([
+    { modelo: 'localizacao', ids: input.localizacaoId, mensagem: 'Localização não encontrada' },
+    { modelo: 'categoriaProduto', ids: input.categoriaId, mensagem: 'Categoria de produto não encontrada' },
+    { modelo: 'user', ids: input.responsavelId, mensagem: 'Responsável não encontrado' },
+  ], ctx);
   // Verifica se já existe contagem EM_CONTAGEM na mesma localização
   if (input.localizacaoId) {
     const existente = await prisma.contagemStock.findFirst({
@@ -225,7 +232,7 @@ export async function registarContagemItem(
   const diferenca = qtdContada.minus(saldoSist);
 
   await prisma.itemContagemStock.update({
-    where: { id: input.itemId },
+    where: { id: input.itemId, tenantId: ctx.tenantId },
     data: {
       quantidadeContada: qtdContada,
       diferenca,
@@ -263,7 +270,7 @@ export async function justificar(
   }
 
   await prisma.itemContagemStock.update({
-    where: { id: input.itemId },
+    where: { id: input.itemId, tenantId: ctx.tenantId },
     data: {
       justificativa: input.justificativa,
       status: 'JUSTIFICADO',
@@ -278,6 +285,95 @@ export async function justificar(
  * Constante do servidor — nunca parâmetro do cliente.
  */
 export const LIMIAR_DISCREPANCIA_PCT = 5;
+
+/**
+ * #616: a baixa directa não toca no reservado (#556), logo um ajuste negativo que deixaria o
+ * saldo abaixo do reservado falharia com «Stock insuficiente» sem explicar porquê. Antes de
+ * qualquer escrita (e depois de trancar os saldos), recolhe TODOS os itens nessa situação e
+ * recusa com `CONTAGEM_ABAIXO_DO_RESERVADO`, a dizer que reservas têm de ser libertadas.
+ */
+async function recusarContagemAbaixoDoReservado(
+  tx: TxClient,
+  itens: Array<{ produtoId: string; localizacaoId: string; diferenca: { toString(): string } | null }>,
+  ctx: Ctx,
+): Promise<void> {
+  const negativos = itens.filter((i) => new Prisma.Decimal(i.diferenca!.toString()).isNegative());
+  if (negativos.length === 0) return;
+
+  const saldos = await tx.saldoStock.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      varianteProdutoId: '',
+      OR: negativos.map((i) => ({ produtoId: i.produtoId, localizacaoId: i.localizacaoId })),
+    },
+    select: { produtoId: true, localizacaoId: true, saldo: true, saldoReservado: true },
+  });
+  const chave = (p: string, l: string) => `${p}|${l}`;
+  const porChave = new Map(saldos.map((s) => [chave(s.produtoId, s.localizacaoId), s]));
+
+  const emFalta = negativos.flatMap((i) => {
+    const s = porChave.get(chave(i.produtoId, i.localizacaoId));
+    if (!s) return [];
+    const saldo = new Prisma.Decimal(s.saldo.toString());
+    const reservado = new Prisma.Decimal(s.saldoReservado.toString());
+    const contado = saldo.plus(new Prisma.Decimal(i.diferenca!.toString()));
+    return contado.lessThan(reservado) ? [{ ...i, contado, reservado }] : [];
+  });
+  if (emFalta.length === 0) return;
+
+  const [produtos, localizacoes, reservas] = await Promise.all([
+    tx.produto.findMany({
+      where: { tenantId: ctx.tenantId, id: { in: emFalta.map((i) => i.produtoId) } },
+      select: { id: true, nome: true },
+    }),
+    tx.localizacao.findMany({
+      where: { tenantId: ctx.tenantId, id: { in: emFalta.map((i) => i.localizacaoId) } },
+      select: { id: true, nome: true },
+    }),
+    tx.reservaStock.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        status: 'ATIVA',
+        varianteProdutoId: null,
+        OR: emFalta.map((i) => ({ produtoId: i.produtoId, localizacaoId: i.localizacaoId })),
+      },
+      select: {
+        id: true, produtoId: true, localizacaoId: true, quantidade: true,
+        documentoReferenciaTipo: true, documentoReferenciaId: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ]);
+  const nomeProduto = new Map(produtos.map((p) => [p.id, p.nome]));
+  const nomeLocalizacao = new Map(localizacoes.map((l) => [l.id, l.nome]));
+
+  const detalhe = emFalta.map((i) => ({
+    produtoId: i.produtoId,
+    localizacaoId: i.localizacaoId,
+    contado: i.contado.toString(),
+    reservado: i.reservado.toString(),
+    reservas: reservas
+      .filter((r) => r.produtoId === i.produtoId && r.localizacaoId === i.localizacaoId)
+      .map((r) => ({
+        id: r.id,
+        quantidade: r.quantidade.toString(),
+        documentoReferenciaTipo: r.documentoReferenciaTipo,
+        documentoReferenciaId: r.documentoReferenciaId,
+      })),
+  }));
+  const linhas = emFalta
+    .map(
+      (i) =>
+        `${nomeProduto.get(i.produtoId) ?? i.produtoId} em ${nomeLocalizacao.get(i.localizacaoId) ?? i.localizacaoId}: contado ${i.contado}, reservado ${i.reservado}`,
+    )
+    .join('; ');
+  throw new BusinessRuleError(
+    'CONTAGEM_ABAIXO_DO_RESERVADO',
+    `Não é possível reconciliar: a quantidade contada fica abaixo do stock reservado (${linhas}). ` +
+      'Liberte as reservas em excesso — cancele ou ajuste as encomendas e ordens de produção que as detêm — e volte a reconciliar.',
+    { itens: detalhe },
+  );
+}
 
 export async function reconciliar(
   contagemId: string,
@@ -378,6 +474,7 @@ export async function reconciliar(
 
     // ── 4. Ajustes de stock por item ──────────────────────────────────────────
     await trancarSaldosStock(tx, itensParaAjuste, ctx);
+    await recusarContagemAbaixoDoReservado(tx, itensParaAjuste, ctx);
     for (const item of itensParaAjuste) {
       const dif = new Prisma.Decimal(item.diferenca!.toString());
       const qtdAbs = dif.abs().toNumber();
@@ -450,7 +547,7 @@ export async function concluir(
   transitar(TRANSICOES_CONTAGEM as never, contagem.status as never, 'CONCLUIDA' as never, 'contagem de stock');
 
   await prisma.contagemStock.update({
-    where: { id: contagemId },
+    where: { id: contagemId, tenantId: ctx.tenantId },
     data: {
       status: 'CONCLUIDA',
       dataConclusao: new Date(),
@@ -470,7 +567,7 @@ export async function cancelar(
   transitar(TRANSICOES_CONTAGEM as never, contagem.status as never, 'CANCELADA' as never, 'contagem de stock');
 
   await prisma.contagemStock.update({
-    where: { id: contagemId },
+    where: { id: contagemId, tenantId: ctx.tenantId },
     data: {
       status: 'CANCELADA',
       observacoes: motivo,

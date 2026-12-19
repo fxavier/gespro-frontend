@@ -139,7 +139,7 @@ export function EditarAvaliacaoForm({ id, defaultValues }: Props) {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={form.control} />
       <FormPage
         actions={
           <>

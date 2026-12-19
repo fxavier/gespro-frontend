@@ -8,6 +8,28 @@ variable "environment" {
   type        = string
 }
 
+variable "nome" {
+  description = "Parte do meio do nome do bucket: `<project>-<nome>-<environment>`. `uploads` é o bucket geral; `pessoal` o dos documentos pessoais (#834, ADR-0056 §2)."
+  type        = string
+  default     = "uploads"
+
+  validation {
+    condition     = can(regex("^[a-z0-9-]+$", var.nome))
+    error_message = "nome: só minúsculas, dígitos e hífens."
+  }
+}
+
+variable "noncurrent_dias_sem_lock" {
+  description = "Dias até expirar uma versão não corrente quando NÃO há Object Lock. Com Object Lock o prazo é o da retenção mais um ano (main.tf)."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.noncurrent_dias_sem_lock >= 1 && floor(var.noncurrent_dias_sem_lock) == var.noncurrent_dias_sem_lock
+    error_message = "noncurrent_dias_sem_lock tem de ser um inteiro >= 1."
+  }
+}
+
 variable "expiration_days" {
   description = "Dias para expirar objectos no prefixo tmp/ (lifecycle)"
   type        = number

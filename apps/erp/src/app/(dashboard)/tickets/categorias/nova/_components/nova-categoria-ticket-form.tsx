@@ -35,6 +35,7 @@ export function NovaCategoriaTicketForm() {
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, isDirty },
   } = useForm<z.input<typeof FormSchema>, unknown, FormValues>({
     resolver: zodResolver(FormSchema),
@@ -67,7 +68,7 @@ export function NovaCategoriaTicketForm() {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

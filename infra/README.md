@@ -9,7 +9,7 @@ A produção corre no **Railway** (ADR-0050): cálculo e bases são declarados p
 | Directório | O quê | Estado |
 | --- | --- | --- |
 | `bootstrap/` | Bucket do estado remoto (S3 + lock nativo), estado local | Uma vez por conta AWS, [HUMANO] |
-| `storage-prod/` | Bucket dos documentos + réplica (módulo `storage`) e a credencial IAM da app | Nunca aplicado; primeiro `plan`/`apply` [HUMANO] |
+| `storage-prod/` | Bucket dos documentos + réplica (módulo `storage`) e a credencial IAM da app; bucket das cópias lógicas das bases e a credencial do `copia-bd` (#716) | Nunca aplicado; primeiro `plan`/`apply` [HUMANO] |
 | `modules/storage/` | O módulo do bucket (#575, #638, #644) | Testado com fornecedor dobrado |
 | `_arquivo-aws/` | App Runner, RDS, rede, segredos, alertas, `live/{dev,prod}` | **Arquivado, ver ADR-0050** e o README de lá |
 | `local/`, `keycloak/` | Pilha local (ADR-0026), realm Keycloak | — |
@@ -34,7 +34,7 @@ terraform -chdir=infra/storage-prod output variaveis_railway      # nomes e valo
 terraform -chdir=infra/storage-prod output -raw app_secret_access_key   # directo para a variável selada
 ```
 
-No serviço `erp` do Railway: `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID` e
+No serviço `erp` do Railway: `STORAGE_DRIVER=s3`, `S3_BUCKET`, `S3_PESSOAL_BUCKET` (ADR-0056), `S3_REGION`, `AWS_ACCESS_KEY_ID` e
 `AWS_SECRET_ACCESS_KEY` (seladas). A chave nunca entra no repositório nem num log. Rodar a chave:
 `terraform -chdir=infra/storage-prod apply -replace=aws_iam_access_key.app` e actualizar o Railway logo a
 seguir (a chave antiga morre no fim do apply).

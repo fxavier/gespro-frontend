@@ -116,7 +116,7 @@ export function NovoProjetoForm() {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={form.control} />
       <FormPage
         actions={
           <>

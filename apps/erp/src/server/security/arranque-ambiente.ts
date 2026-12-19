@@ -28,10 +28,13 @@ const OBRIGATORIAS = [
   'STRIPE_WEBHOOK_SECRET',
 ] as const;
 
-/** Variável com valor fixo → as que esse valor passa a exigir. */
+/**
+ * Variável com valor fixo → as que esse valor passa a exigir. `S3_PESSOAL_BUCKET` (#834, ADR-0056
+ * §2): sem ela os documentos pessoais caíam no bucket com Object Lock de dez anos, em silêncio.
+ */
 const ESCOLHAS: ReadonlyArray<{ nome: string; valor: string; exige: readonly string[] }> = [
   { nome: 'EMAIL_PROVIDER', valor: 'smtp', exige: ['SMTP_HOST', 'SMTP_FROM'] },
-  { nome: 'STORAGE_DRIVER', valor: 's3', exige: ['S3_BUCKET', 'S3_REGION'] },
+  { nome: 'STORAGE_DRIVER', valor: 's3', exige: ['S3_BUCKET', 'S3_REGION', 'S3_PESSOAL_BUCKET'] },
 ];
 
 /** Problemas do ambiente de produção; vazio = tudo certo. */

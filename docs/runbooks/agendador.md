@@ -5,9 +5,9 @@ executável), ADR-0022 §4 (configuração por ambiente, nunca por código).
 
 ## O que é, e porque existe um contentor para isto
 
-Seis rotas do ERP fazem trabalho que ninguém pede a partir de um ecrã. Não se chamam sozinhas:
+Sete rotas do ERP fazem trabalho que ninguém pede a partir de um ecrã. Não se chamam sozinhas:
 alguém tem de as chamar a horas. Localmente esse alguém é um contentor do `docker-compose`, no
-perfil `full`; em produção são seis serviços cron do Railway (§Em produção).
+perfil `full`; em produção são sete serviços cron do Railway (§Em produção).
 
 Não é decoração. **Sem agendador, o ciclo de vida das subscrições não acontece**: o trial não
 acaba, a Leitura não começa, e a Leitura que começou nunca fecha. Para o trial ainda há o Stripe
@@ -21,6 +21,7 @@ como motor primário; para o fecho da Leitura não há motor nenhum — o prazo 
 | `/api/cron/expirar-registos-nao-verificados` | diário, 03:10 UTC | `NUCLEO` | Expurga registos públicos que nunca confirmaram o e-mail (> 7 dias) |
 | `/api/cron/reconciliar-identidades` | diário, 03:15 UTC | `NUCLEO` | Compara Identidade ↔ Utilizador. **Reporta, não apaga** (ADR-0013 §3) |
 | `/api/cron/transporte-alertas` | diário, 03:30 UTC | `TRANSPORTE` | Recalcula estados de documentos e emite alertas; salta tenants sem TRANSPORTE ACTIVO |
+| `/api/cron/verificar-integridade-fiscal` | diário, 03:45 UTC | `NUCLEO` | Recalcula a cadeia de hash de FT, FR, NC e ND de cada tenant (#571, ADR-0054). **Só lê e reporta**, nunca repara; com divergências responde 500 e regista `fiscal.integridade.divergencia` (nível `error`) por documento |
 | `/api/cron/despachar-notificacoes` | a cada 15 min | `NUCLEO` | Reenvia os e-mails de notificação por entregar: `PENDENTE` abandonadas (> 10 min sem reserva, ou reserva de 30 min expirada) e `FALHA` com tentativas por gastar (máx. 5, espera 5 min × 4^(k−1)); até 500 por corrida (#758) |
 | `/api/cron/abrir-exercicio` | diário, 02:00 UTC | `NUCLEO` | Cria `ExercicioContabil` + 13 `PeriodoContabil` + séries de documento. Por tenant: só actua no dia/mês configurado em `ConfiguracaoFiscal` (ADR-0033 §3). Idempotente. |
 
@@ -77,14 +78,14 @@ O `CRON_SECRET` vem do `.env` da raiz; sem `.env`, o compose usa o placeholder d
 ## Em produção (Railway)
 
 Um **serviço cron do Railway por rota** — o Railway dá um só `cronSchedule` por serviço e os
-horários são seis. Todos da mesma imagem, `infra/railway/cron/` (`alpine` + `curl` +
+horários são sete. Todos da mesma imagem, `infra/railway/cron/` (`alpine` + `curl` +
 `chamar.sh`), declarados em `infra/railway/servicos.ts` (`agendador()`), com o nome
 `cron-<rota>`. Mantêm **rota, método, cabeçalho e horário** do contrato acima. Procedimento de
 criação e variáveis: [`deploy-railway.md`](./deploy-railway.md).
 
 - **Caminho**: pela rede privada, `http://<domínio privado do ERP>:3000/api/cron/<rota>` — não sai
   para a Internet. O `CRON_SECRET` é uma variável **partilhada** do ambiente, lida pelo ERP e pelos
-  seis crons: trocá-la é num sítio só, e os dois lados nunca divergem.
+  sete crons: trocá-la é num sítio só, e os dois lados nunca divergem.
 - **Execução**: cada corrida arranca o contentor, faz uma chamada e termina. Se a anterior ainda
   estiver viva, o Railway **salta** a nova — não há corridas sobrepostas vindas do agendador. O
   Railway avisa que a hora pode variar «alguns minutos»: os horários diários estão espaçados de
@@ -118,6 +119,16 @@ criação e variáveis: [`deploy-railway.md`](./deploy-railway.md).
   um e-mail enviado cujo desfecho não se gravou pode voltar a sair depois de a reserva expirar.
   Com a cadência de 15 min, uma falha transitória do SMTP sai na primeira corrida depois da
   espera (≤ 20 min depois da 1.ª falha).
+- **Integridade fiscal** (`verificar-integridade-fiscal`, #571, ADR-0054): para cada tenant com acesso,
+  recalcula a cadeia `hashValidacao` de Factura, Factura-Recibo, Nota de Crédito e Nota de Débito, série a
+  série. Um documento divergente (`HASH_DIVERGENTE`: conteúdo ou hash alterado; `HASH_EM_FALTA`: hash
+  apagado depois de a cadeia começar) sai no registo a nível `error` com `evento:
+  'fiscal.integridade.divergencia'`, tenant, tipo, id e número, e a resposta é **500** — execução falhada
+  e **sem batimento**, que é o alerta. Não há retentativa útil: uma divergência não desaparece sozinha.
+  **Não se «corrige»**: um documento fiscal adulterado é um incidente de segurança (quem escreveu na base
+  sem passar pela aplicação e desligou o trigger `*_integridade_fiscal`); preservar a base, comparar com a
+  cópia de segurança e o `AuditLog` da emissão, e só depois decidir. Documentos anteriores ao hash (#336
+  para FT, #571 para NC/ND) contam como `semHash` e não alarmam.
 - **Falha parcial do `transporte-alertas`** (#755): um tenant que falhe não impede os outros, mas a
   resposta é **500** na mesma — retentativa, execução falhada e sem batimento. O corpo traz `data`
   com `nErro` e, em `resultados`, `erro` nos que falharam; o detalhe está no registo.

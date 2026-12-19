@@ -19,11 +19,10 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { DbIntegracao } from './helpers/db';
 import { Prisma } from '@prisma/client';
 import { nuitUnico } from './helpers/nuit';
 import { apagarEvidenciaDoCiclo, apagarTrilho } from '../helpers/apagar-trilho';
-
-type AnyDb = any;
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
@@ -35,7 +34,7 @@ const fimMes = (mes: number) => new Date(Date.UTC(2026, mes, 1) - 2 * 3600_000 -
 const FIM_ANO = fimMes(12);
 
 describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#138)', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   const TS = Date.now();
   const tenants: string[] = [];
   let seq = 0;
@@ -141,7 +140,7 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
 
     expect('impedimentos' in resultado ? resultado.impedimentos : []).toEqual([]);
     expect(resultado.ok).toBe(true);
-    const p13 = await db.periodoContabil.findFirst({ where: { id: periodos[13].id } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { id: periodos[13].id } }))!;
     expect(p13.estado).toBe('FECHADO');
   });
 
@@ -193,7 +192,7 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
 
     expect('impedimentos' in resultado ? resultado.impedimentos : []).toEqual([]);
     expect(resultado.ok).toBe(true);
-    const p13 = await db.periodoContabil.findFirst({ where: { id: periodos[13].id } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { id: periodos[13].id } }))!;
     expect(p13.estado).toBe('FECHADO');
   });
 
@@ -218,7 +217,7 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
 
     expect('impedimentos' in resultado ? resultado.impedimentos : []).toEqual([]);
     expect(resultado.ok).toBe(true);
-    const p13 = await db.periodoContabil.findFirst({ where: { id: periodos[13].id } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { id: periodos[13].id } }))!;
     expect(p13.estado).toBe('FECHADO');
   });
 
@@ -245,7 +244,7 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
 
     expect(resultado.ok).toBe(false);
     expect('impedimentos' in resultado ? resultado.impedimentos : []).toContain('IVA_NAO_APURADO');
-    const p12 = await db.periodoContabil.findFirst({ where: { id: periodos[12].id } });
+    const p12 = (await db.periodoContabil.findFirst({ where: { id: periodos[12].id } }))!;
     expect(p12.estado).toBe('ABERTO');
   });
 
@@ -257,7 +256,7 @@ describe.skipIf(skip)('Período 13 — encerramento sem IVA nem operações (#13
 
     expect(resultado.ok).toBe(false);
     expect('impedimentos' in resultado ? resultado.impedimentos : []).toContain('PERIODO_ANTERIOR_ABERTO');
-    const p13 = await db.periodoContabil.findFirst({ where: { id: periodos[13].id } });
+    const p13 = (await db.periodoContabil.findFirst({ where: { id: periodos[13].id } }))!;
     expect(p13.estado).toBe('ABERTO');
   });
 });

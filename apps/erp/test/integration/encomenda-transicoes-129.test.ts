@@ -43,15 +43,6 @@ vi.mock('@/lib/auth', () => ({
   auth: vi.fn(async () => ({ user: { emailVerificado: true } })),
 }));
 
-// O travão do e-mail (#563) faz `await import('@/lib/auth')`. No vitest 4.1.10, dois `import()`
-// concorrentes de um módulo com `vi.mock` devolvem o mock ao primeiro e o módulo REAL ao segundo
-// (o next-auth real não carrega aqui: ERR_MODULE_NOT_FOUND) — o 2d corre duas conversões ao mesmo
-// tempo. O travão não é o que este ficheiro prova (o 563 prova-o); dobra-se com e-mail confirmado.
-vi.mock('@/server/services/financas', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/server/services/financas')>()),
-  exigirEmailConfirmadoParaEmitir: async () => {},
-}));
-
 const RONDAS = 5;
 const QTD = 2;
 

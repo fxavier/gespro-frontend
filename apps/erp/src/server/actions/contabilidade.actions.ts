@@ -31,15 +31,20 @@ import {
   AplicarResultadoSchema,
   AnularAplicacaoResultadoSchema,
   DefinirContaMeioPagamentoPOSSchema,
+  DefinirIntegracaoVendasPOSSchema,
   DefinirContaNaturezaNotaDebitoSchema,
   ProcurarContasNaturezaNotaDebitoSchema,
+  DefinirContaVendasCategoriaSchema,
+  ProcurarContasVendasSchema,
   ProcurarContasLancamentoSchema,
   ProcurarContasMaeSchema,
 } from '@/lib/validations/contabilidade';
 import { CalendarioContabilisticoSchema } from '@/lib/validations/plataforma';
 import * as contabilidade from '@/server/services/financas/contabilidade.service';
 import * as meioPagamento from '@/server/services/financas/meio-pagamento.service';
+import * as integracaoPOS from '@/server/services/financas/integracao-pos';
 import * as naturezaNotaDebito from '@/server/services/financas/natureza-nota-debito.service';
+import * as contaVendas from '@/server/services/financas/conta-vendas.service';
 import { classeAdmitidaParaNatureza } from '@/lib/nota-debito';
 import * as encerramento from '@/server/services/financas/encerramento-exercicio.service';
 import * as aplicacaoResultado from '@/server/services/financas/aplicacao-resultado.service';
@@ -216,6 +221,15 @@ export const definirContaMeioPagamentoPOS = createSafeAction({
   handler: (input, ctx) => meioPagamento.definirContaMeioPagamentoPOS(input, ctx),
 });
 
+// Modo de integração contabilística das vendas POS (ADR-0057 §6, #334). Vale para as sessões POS
+// abertas a seguir; nunca recusa.
+export const definirIntegracaoVendasPOSAction = createSafeAction({
+  schema: DefinirIntegracaoVendasPOSSchema,
+  permission: 'financas:configurar',
+  revalidate: { paths: ['/contabilidade/configuracoes/integracao-pos', '/contabilidade/configuracoes'] },
+  handler: (input, ctx) => integracaoPOS.definirIntegracaoVendasPOS(input, ctx),
+});
+
 // Conta a crédito por natureza de nota de débito (ADR-0039 §1, issue #139)
 export const definirContaNaturezaNotaDebitoAction = createSafeAction({
   schema: DefinirContaNaturezaNotaDebitoSchema,
@@ -249,6 +263,25 @@ export const procurarContasNaturezaNotaDebitoAction = createSafeAction({
     );
     return pagina.items.map((c) => ({ id: c.id, codigo: c.codigo, nome: c.nome }));
   },
+});
+
+// Conta de vendas por família de produtos (#333; omissão 711)
+export const definirContaVendasCategoriaAction = createSafeAction({
+  schema: DefinirContaVendasCategoriaSchema,
+  permission: 'financas:configurar',
+  revalidate: { paths: ['/contabilidade/configuracoes/contas-vendas-familia'] },
+  handler: async (input, ctx) => {
+    await contaVendas.definirContaVendasCategoria(input, ctx);
+    return { categoriaProdutoId: input.categoriaProdutoId, contaId: input.contaId };
+  },
+});
+
+/** Pesquisa do `ComboboxRemoto`: contas de movimento activas do grupo 71. Leitura (ADR-0032). */
+export const procurarContasVendasAction = createSafeAction({
+  schema: ProcurarContasVendasSchema,
+  permission: 'financas:configurar',
+  permiteEmLeitura: true,
+  handler: (input, ctx) => contaVendas.procurarContasVendas(input.q, ctx),
 });
 
 export const criarContaBancaria = createSafeAction({

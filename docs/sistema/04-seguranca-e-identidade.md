@@ -35,10 +35,17 @@ Princípio: **o Keycloak responde «quem és»; o Postgres responde «o que pode
   Produção importa uma variante **sem** os utilizadores de demonstração (ADR-0050 §3, #572).
 - **Uma Identidade pertence a exactamente um tenant**; o e-mail é único em todo o sistema. Uma identidade
   preexistente no realm **nunca se reaproveita**: `garantirUtilizador` devolve `criado: false` e quem o
-  recebe recusa com `EMAIL_JA_REGISTADO` antes de escrever o que quer que seja (#549).
+  recebe recusa com `EMAIL_JA_REGISTADO` antes de escrever o que quer que seja (#549). Excepção única
+  (#581): no registo público, a retoma de uma `Idempotency-Key` com o **mesmo corpo** (fingerprint com a
+  palavra-passe) reclama a identidade que a tentativa anterior criou, se o `sub` devolvido for o gravado
+  em `ChaveIdempotencia.keycloakSubCriado`. Órfã sem retoma possível: runbook
+  [`identidade-orfa-registo.md`](../runbooks/identidade-orfa-registo.md).
 - Primeiro acesso: registo self-service com entrada imediata e e-mail por confirmar
   ([ADR-0031](../decisions/ADR-0031-entrada-imediata-registo-publico.md)); convite por e-mail; ou
   palavra-passe atribuída com troca obrigatória ([ADR-0030](../decisions/ADR-0030-palavra-passe-inicial-atribuida.md)).
+  Se o e-mail do convite falhar, **Reenviar convite** na ficha do utilizador volta a enviá-lo enquanto a
+  identidade tiver `VERIFY_EMAIL`/`UPDATE_PASSWORD` por cumprir; conta para o limite de convites (#583,
+  adenda ao ADR-0013).
   Recuperação de palavra-passe self-service (`/auth/recuperar`) leva o browser ao domínio público do
   Keycloak.
 - E-mail por confirmar bloqueia **emitir documentos fiscais e convidar colegas**
@@ -112,7 +119,14 @@ activo aceitava activo e peças de outro tenant), #865 e #659.
   do tenant antes de o criar (404).
 - **#659** — a contagem do inventário físico recusa uma `localizacaoEncontradaId` de outro tenant (404); a
   reconciliação ignora as que contagens antigas tenham deixado, em vez de mover o activo para lá; o abate e o
-  arquivo de activo filtram por `tenantId` na leitura e na escrita.
+  arquivo de activo filtram por `tenantId` na leitura e na escrita. Segunda parte: todas as FKs que o
+  inventário recebe do cliente (manutenção — técnico, responsável, fornecedor; activo — categoria, local,
+  fornecedor, responsável, departamento, projecto; categoria-mãe; categoria do produto; local-mãe e
+  responsável da localização; produto/variante/local da entrada de stock; local, categoria e responsável da
+  contagem; locais, categorias, responsável e equipa do inventário físico; «confirmada por» da movimentação)
+  passam por `exigirReferenciasDoTenant` (`services/inventario/referencias-tenant.ts`), que conta
+  `{ id, tenantId }` no modelo de destino e devolve 404. As escritas por id do domínio levam `tenantId` no
+  `where` mesmo quando uma leitura scoped as precede.
 
 Padrão destas correcções: um id que vem do cliente e aponta para outra entidade confirma-se com
 `findFirst({ id, tenantId })` antes de gravar; dados antigos já gravados não se apagam — quem os lê ignora-os.
@@ -127,10 +141,10 @@ nunca se travam ([ADR-0032](../decisions/ADR-0032-aplicacao-da-leitura.md)).
 
 | Controlo | Implementação |
 |---|---|
-| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (aplicada com `CSP_ENFORCE=true` em produção e na pilha local, #739; relatórios em `/api/csp-report`; excepção para o Turnstile em `/registo`), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
+| Headers | `src/proxy.ts` é o dono único: CSP com nonce por pedido (aplicada com `CSP_ENFORCE=true` em produção e na pilha local, #739; relatórios em `/api/csp-report`; excepção para o Turnstile em `/registo`; **nenhuma página é estática** — o nonce não cabe em HTML prerendered, e o job `build` do CI falha com uma página no `prerender-manifest.json`, [ADR-0053](../decisions/ADR-0053-csp-nonce-sem-paginas-estaticas.md), #61), HSTS, `X-Frame-Options`, `nosniff`, Referrer-Policy, Permissions-Policy |
 | Rotas públicas | `PUBLIC_PATHS` em `src/proxy.ts`: `/auth/`, `/api/auth/`, probes, `/api/publico/*`, webhooks, `/api/cron/` (com segredo próprio) |
 | CORS | Allowlist `ALLOWED_ORIGINS`; nunca wildcard |
-| IP do cliente | `ipDoCliente()` (`src/server/security/ip-cliente.ts`, #552): `X-Forwarded-For` lido **pela direita**, descontando `TRUSTED_PROXY_HOPS` (omissão 1); `x-real-ip` só sem XFF. Substituiu seis leituras do primeiro valor (forjável) em login, registo, recuperação, verificação de e-mail e webhook |
+| IP do cliente | `ipDoCliente()` (`src/server/security/ip-cliente.ts`, #552): `X-Forwarded-For` lido **pela direita**, descontando `TRUSTED_PROXY_HOPS` (omissão 1); `x-real-ip` só sem XFF. Substituiu seis leituras do primeiro valor (forjável) em login, registo, recuperação, verificação de e-mail e webhook. O site de marketing aplica a mesma regra (e a mesma variável) no limite do formulário de contacto — `identificarCliente()`, `apps/site/src/lib/rate-limit.ts` (#661) |
 | Limitação de tráfego | Porta com adaptador memória ou Valkey ([ADR-0014](../decisions/ADR-0014-cache-e-rate-limit-distribuido.md)). **Em produção o Valkey é obrigatório** (`verificarDriverRateLimit`, `src/server/security/arranque-rate-limit.ts`): sem `RATE_LIMIT_DRIVER=valkey` e `VALKEY_URL`, a instrumentação falha e **todos os pedidos respondem 500**, `/api/health` incluído — é o health check que impede a instância de entrar ao serviço. Excepção explícita `RATE_LIMIT_MEMORIA_EM_PRODUCAO=1` só no `perf.yml`. Detalhe em [API §1](05-api.md) |
 | Anti-abuso no registo | Campo-armadilha + rate-limit + Cloudflare Turnstile (`CAPTCHA_PROVIDER`; `none` é recusado em produção — *fail-closed*) ([ADR-0016](../decisions/ADR-0016-anti-abuso-registo.md)) |
 | Uploads | POST assinado com `content-length-range` e **SHA-256 do ficheiro** na política; o driver `s3` recusa assinar sem checksum na AWS real (#575, #643) |
@@ -165,6 +179,5 @@ contagens. Ver [purga-dados-pessoais](../runbooks/purga-dados-pessoais.md).
 | CSP em report-only (resolvido no #739) | XSS não bloqueado pelo browser | `CSP_ENFORCE=true` no Railway e na pilha local; violações em `/api/csp-report` |
 | Produção nunca exercida | Consola do Keycloak, borda e `X-Forwarded-For` só provados localmente | Provas `[HUMANO]` do runbook `deploy-railway` (`/admin` pelo domínio público não pode devolver a consola; XFF forjado não chega aos eventos) |
 | Credencial AWS da app por chave estática | Não cumpre o ADR-0022 §3 (federação) | Utilizador IAM dedicado, política mínima sem `BypassGovernanceRetention`, rotação `[HUMANO]` até haver OIDC Railway→AWS (ADR-0050 §2) |
-| Manutenção de activo grava `fornecedorId`, `tecnicoId` e `responsavelId` sem confirmar o tenant (#659) | Referências pendentes a outro tenant (não lêem dados alheios) | Validar exige leituras publicadas por compras, pessoas e auth; a parte da contagem e do abate já está fechada |
 | Residência dos dados na UE (D1) | Conformidade com a Lei 3/2017 e Convenção de Malabo não verificada | Parecer jurídico (#55, ADR-0050 §Riscos) |
 | Destino OTLP e alertas por decidir (D4, D5) | Incidentes de segurança sem alerta | ADR-0050 §7 |

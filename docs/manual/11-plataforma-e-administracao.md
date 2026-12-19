@@ -51,7 +51,7 @@ O objectivo é **governar a conta**: cada pessoa com o acesso de que precisa e n
 | Subscrição | Vínculo entre a empresa e o GestPro: plano, periodicidade e estado. Pagamento por cartão através do Stripe. |
 | Período de Teste | Os primeiros 14 dias, sem cartão, com o plano escolhido no registo. |
 | Modo de Leitura | 30 dias em que a empresa entra, consulta e exporta tudo, mas não grava. Qualquer fim de subscrição passa por aqui: fim do teste, cancelamento ou falta de pagamento. |
-| Acesso Fechado | Fim dos 30 dias de Modo de Leitura: só ADMIN e GESTOR entram, e apenas no ecrã **Subscrição**, para pagar. **Os dados não são apagados.** O selo do estado mostra «Fechada». |
+| Acesso Fechado | Fim dos 30 dias de Modo de Leitura: só ADMIN e GESTOR entram, e apenas no ecrã **Subscrição**, para pagar ou para **Exportar todos os dados**. **Os dados não são apagados.** O selo do estado mostra «Fechada». |
 
 ## Ecrãs
 
@@ -60,7 +60,7 @@ O objectivo é **governar a conta**: cada pessoa com o acesso de que precisa e n
 | Plataforma & Analytics › Analytics | `/analytics` | Indicadores de todos os módulos | `analytics:ver` |
 | Plataforma & Analytics › Core Tenancy | `/core-tenancy` | «Administração da Plataforma»: resumo e entrada para dados da empresa, utilizadores, papéis, auditoria | `core_tenancy:ver` |
 | Dados da empresa | `/definicoes/empresa` | Nome, NUIT, regime de IVA, morada e contactos do emitente. Sem entrada no menu: abre-se pelo cartão **Dados da Empresa** › **Editar Dados da Empresa** | `core_tenancy:configurar` (só ADMIN) |
-| Gerir Utilizadores | `/core-tenancy/utilizadores` | Lista; **Novo Utilizador** (`…/novo`); ficha `…/[id]` com **Repor palavra-passe**; `…/[id]/editar` para nome, estado e papéis | `admin:ver_utilizadores` (não OPERADOR); gerir: `admin:gerir_utilizadores` (ADMIN, GESTOR) |
+| Gerir Utilizadores | `/core-tenancy/utilizadores` | Lista; **Novo Utilizador** (`…/novo`); ficha `…/[id]` com **Repor palavra-passe** e, com o convite por aceitar, **Reenviar convite**; `…/[id]/editar` para nome, estado e papéis | `admin:ver_utilizadores` (não OPERADOR); gerir: `admin:gerir_utilizadores` (ADMIN, GESTOR) |
 | Gerir Papéis | `/core-tenancy/roles` | «Papéis e Permissões»; **Novo Papel** (`…/novo`); ficha `…/[id]`; `…/[id]/editar` | Gerir: `admin:gerir_roles` (ADMIN, GESTOR) |
 | Ver Auditoria | `/core-tenancy/auditoria` | Registo de Auditoria | `admin:ver_auditoria` (não OPERADOR) |
 | Plataforma & Analytics › Subscrição | `/definicoes/faturacao` | Estado, planos, pagamento, cancelamento | `assinatura:ver` (todos); gerir: `assinatura:gerir` (ADMIN, GESTOR) |
@@ -132,21 +132,32 @@ Em **Core Tenancy › Gerir Utilizadores**, use **Pesquisar por nome ou email…
 <!-- captura: 11-plataforma-e-administracao/utilizador-novo.png | /core-tenancy/utilizadores/novo -->
 ![Novo Utilizador](img/11-plataforma-e-administracao/utilizador-novo.png)
 
-**Resultado:** com convite, «Utilizador criado. O convite seguiu por e-mail.» e volta à lista. Com palavra-passe, abre **Utilizador criado** com **E-mail** e **Palavra-passe provisória**: **Copiar** ou anote e entregue ao próprio — **esta palavra-passe não volta a ser mostrada** (se sair sem a guardar, terá de a repor na ficha) — e clique **Já anotei — concluir**. A pessoa entra como em [Primeiros passos](00-primeiros-passos.md).
+**Resultado:** com convite, «Utilizador criado. O convite seguiu por e-mail.» e volta à lista. Com palavra-passe, abre **Utilizador criado** com **E-mail** e **Palavra-passe provisória**: **Copiar** ou anote e entregue ao próprio — **esta palavra-passe não volta a ser mostrada** (se sair sem a guardar, terá de lhe [repor a palavra-passe](#como-repor-a-palavra-passe-de-um-utilizador) na ficha — e aí a pessoa recebe uma ligação por e-mail, não uma nova provisória) — e clique **Já anotei — concluir**. A pessoa entra como em [Primeiros passos](00-primeiros-passos.md).
+
+### Como reenviar o convite a um utilizador
+
+Se a pessoa convidada não recebeu o e-mail do convite (veja também o spam), reenvie-o da ficha.
+
+**Antes de começar:** `admin:gerir_utilizadores` (ADMIN, GESTOR) e o seu próprio e-mail **confirmado**. O botão só aparece enquanto o convite estiver por aceitar e o utilizador estiver activo.
+
+1. Na ficha do utilizador, **Reenviar convite** › na janela **Reenviar o convite a …?**, **Reenviar convite**.
+
+**Resultado:** «Reenviámos o convite para …». O reenvio conta para o limite de convites da empresa (20 por hora); acima dele aparece «Demasiados convites enviados…». Se a pessoa já aceitou o convite, a mensagem diz para repor a palavra-passe.
 
 ### Como repor a palavra-passe de um utilizador
 
-Quem se esqueceu pode recuperá-la sozinho com **Esqueceu-se da palavra-passe?** no ecrã de entrada ([Primeiros passos](00-primeiros-passos.md#como-recuperar-a-palavra-passe)); a reposição pelo administrador não depende de e-mail.
+A reposição envia **ao próprio utilizador**, por e-mail, uma ligação para definir uma palavra-passe nova — a mesma mensagem que ele receberia com **Esqueceu-se da palavra-passe?** no ecrã de entrada ([Primeiros passos](00-primeiros-passos.md#como-recuperar-a-palavra-passe)). Quem repõe **não vê nem escolhe palavra-passe nenhuma**: assim ninguém fica a saber a palavra-passe de um colega nem pode entrar em nome dele.
 
-**Antes de começar:** `admin:gerir_utilizadores` (ADMIN, GESTOR).
+**Antes de começar:** `admin:gerir_utilizadores` (ADMIN, GESTOR) e ter, pelo menos, todas as permissões do utilizador (um GESTOR não repõe a palavra-passe de um ADMIN nem de um FINANCEIRO). O utilizador tem de estar **activo** e o endereço dele tem de receber e-mail. Não funciona em Modo de Leitura.
 
-1. Na ficha do utilizador, **Repor palavra-passe** › na janela **Repor a palavra-passe de …?**, **Repor palavra-passe**.
-2. Em **Palavra-passe reposta**, **Copiar** ou anote › **Já anotei**.
+1. Na ficha do utilizador, **Repor palavra-passe** › na janela **Repor a palavra-passe de …?**, **Enviar ligação**.
 
 <!-- captura: 11-plataforma-e-administracao/utilizador-detalhe.png | /core-tenancy/utilizadores >primeiro -->
 ![Ficha do utilizador](img/11-plataforma-e-administracao/utilizador-detalhe.png)
 
-**Resultado:** a antiga deixa de funcionar de imediato; a nova é provisória (troca obrigatória no próximo acesso) e não volta a ser mostrada. Repor não conclui um convite: quem foi criado por convite e não o concluiu vê ao entrar «O seu convite ainda não foi concluído…» e tem de usar a mensagem recebida.
+**Resultado:** «Enviámos a … a ligação para definir uma nova palavra-passe.» O utilizador segue a ligação (válida durante 12 horas, como a mensagem indica), escolhe a palavra-passe nova e entra com ela em `/auth/login`. **Até lá, a palavra-passe actual continua a funcionar** — repor não bloqueia a conta; para cortar o acesso de imediato, [desactive o utilizador](#como-alterar-desactivar-ou-reactivar-um-utilizador). A reposição fica no Registo de Auditoria e conta para um limite de 20 reposições por hora na empresa, separado do dos convites.
+
+Repor não conclui um convite: quem foi criado por convite e não o concluiu vê ao entrar «O seu convite ainda não foi concluído…» e tem de usar a mensagem do convite — se ela não chegou, [reenvie o convite](#como-reenviar-o-convite-a-um-utilizador).
 
 ### Como alterar, desactivar ou reactivar um utilizador
 
@@ -244,7 +255,7 @@ Módulos incluídos em cada plano (o **Núcleo** — contabilidade geral, IVA, c
 
 Ao mudar para um plano com menos módulos, os módulos que já usou passam a **Leitura** (vê e exporta, não grava) e nada se apaga; o ecrã **Subscrição** mostra-o em cada plano antes de mudar.
 
-Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém) são verificados: com o limite atingido, o GestPro recusa criar ou reactivar um utilizador e criar ou activar um armazém («O plano … permite até … e esse limite já foi atingido. …»). Contam só os activos; no Período de Teste valem os limites do plano escolhido; valem os limites que o plano tem **hoje**, também para subscrições existentes. Desactivar e mudar para um plano mais pequeno nunca são travados. A subscrição é cobrada em USD pelo Stripe e **não** é registada na contabilidade da sua empresa.
+Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém) são verificados: com o limite atingido, o GestPro recusa criar ou reactivar um utilizador e criar ou activar um armazém («O plano … permite até … e esse limite já foi atingido. …»). Contam só os activos; no Período de Teste valem os limites do plano escolhido; valem os limites que o plano tem **hoje**, também para subscrições existentes. Desactivar e mudar para um plano mais pequeno nunca são travados. Pedidos feitos ao mesmo tempo (por exemplo, dois administradores a convidar em simultâneo com um só lugar livre) não ultrapassam o limite: passa um e os outros recebem a mesma recusa. A subscrição é cobrada em USD pelo Stripe e **não** é registada na contabilidade da sua empresa.
 
 ### Como subscrever um plano (ou mudar de ciclo)
 
@@ -267,6 +278,15 @@ Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém)
 
 **Resultado:** com subscrição paga, «A subscrição será cancelada no fim do período já pago.» e Modo de Leitura depois desse fim; sem pagamento no Stripe (ex.: em teste), «Subscrição cancelada.» e Modo de Leitura imediato.
 
+### Como exportar todos os dados da empresa
+
+**Antes de começar:** `assinatura:gerir` (ADMIN, GESTOR). Funciona em qualquer estado: Período de Teste, Activa, Modo de Leitura e Acesso Fechado.
+
+1. No ecrã **Subscrição**, cartão **Os dados da empresa**, clique em **Exportar todos os dados**.
+2. Guarde o ficheiro `gestpro-exportacao-integral-<data>.zip`.
+
+**Resultado:** um ZIP com um ficheiro CSV por tipo de registo (`dados/Cliente.csv`, `dados/Fatura.csv`, `dados/Lancamento.csv`…) com **todos** os registos da empresa, incluindo os desactivados e apagados; um `manifesto.json` com o número de registos de cada ficheiro e um `LEIAME.txt` que explica o formato (separador `;`, UTF-8, ponto decimal, datas ISO). Os ficheiros anexados (documentos digitalizados) ainda não vêm no ZIP — só as suas referências. Pode exportar no máximo 10 vezes por minuto.
+
 ### O que pode e não pode fazer em cada estado da subscrição
 
 | | Período de Teste / Activa | Modo de Leitura (30 dias) | Acesso Fechado |
@@ -274,6 +294,7 @@ Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém)
 | Entrar no GestPro | Sim | Sim | **Só ADMIN e GESTOR**, e apenas no ecrã **Subscrição**; os restantes vêem «A subscrição da sua empresa está fechada. Só um administrador pode entrar para regularizar o pagamento.» |
 | Consultar listas, fichas, relatórios, Analytics | Sim | Sim | Não |
 | Exportar (CSV/XLSX) | Sim | **Sim** | Não |
+| Exportar todos os dados (ZIP, ecrã **Subscrição**) | Sim (ADMIN, GESTOR) | **Sim** (ADMIN, GESTOR) | **Sim** (ADMIN, GESTOR) |
 | Gravar (criar, editar, emitir, anular, aprovar, gerir utilizadores…) | Sim | **Não** — «A sua subscrição terminou e a conta está em modo de leitura…» | Não |
 | Marcar notificações como lidas e mudar preferências | Sim | **Sim** | Não |
 | Subscrever / pagar / gerir o cartão / cancelar | Sim | **Sim** | **Sim** (ADMIN, GESTOR, no ecrã **Subscrição**) |
@@ -393,7 +414,9 @@ Contas antigas podem ainda mostrar **Suspensa**, **Expirado** ou **Cancelada**; 
 | NUIT inválido (9 dígitos não repetidos) / Província inválida para Moçambique / Email inválido | Campos de **Dados da empresa** mal preenchidos. | Corrija o campo assinalado. |
 | Nome obrigatório / Email inválido | Campos por preencher ou mal escritos. | Corrija o campo assinalado. |
 | Demasiados convites enviados. Tente novamente dentro de N minutos. | Muitos utilizadores criados em pouco tempo. | Espere o tempo indicado. |
-| Demasiadas reposições seguidas. Tente novamente dentro de N minutos. | Muitas reposições seguidas. | Espere o tempo indicado. |
+| Demasiadas reposições seguidas. Tente novamente dentro de N minutos. | Mais de 20 reposições de palavra-passe na última hora, na empresa. | Espere o tempo indicado. |
+| Não foi possível enviar o e-mail de reposição. Tente novamente dentro de alguns minutos. | O e-mail com a ligação não saiu (serviço de e-mail indisponível, ou utilizador inactivo). | Confirme que o utilizador está activo e tente daí a pouco; se persistir, contacte o suporte GestPro. |
+| Não pode gerir um utilizador com permissões que não tem: … | O utilizador tem permissões que o seu perfil não tem (ao repor a palavra-passe, editar, desactivar ou reactivar). | Peça a um ADMIN. |
 | O navegador não deixou copiar. Anote a palavra-passe antes de sair. | O navegador bloqueou a cópia. | Anote à mão. |
 | Não pode desactivar o próprio utilizador | Tentou desactivar-se. | Peça a outro administrador. |
 | Não é possível desactivar o último administrador da empresa | É o único ADMIN activo. | Crie ou mantenha outro ADMIN primeiro. |
@@ -423,7 +446,7 @@ Contas antigas podem ainda mostrar **Suspensa**, **Expirado** ou **Cancelada**; 
 
 **Desactivei um utilizador por engano. Perdi-o?** Não: filtre **Estado** › Inactivo e use **⋯** › **Reactivar**.
 
-**Se a subscrição acabar, perco os dados?** Não. 30 dias de Modo de Leitura (pode exportar tudo), depois o acesso fecha mas os dados ficam; o administrador continua a poder entrar e subscrever, e tudo reabre como estava.
+**Se a subscrição acabar, perco os dados?** Não. 30 dias de Modo de Leitura (pode exportar tudo), depois o acesso fecha mas os dados ficam; o administrador continua a poder entrar para subscrever — e tudo reabre como estava — ou para **Exportar todos os dados**.
 
 **O plano que tenho deixou de aparecer na lista. Perdi-o?** Não: foi arquivado, mas quem o tem mantém-no, com os mesmos limites. Para renovar ou mudar de ciclo, escolha um dos disponíveis.
 

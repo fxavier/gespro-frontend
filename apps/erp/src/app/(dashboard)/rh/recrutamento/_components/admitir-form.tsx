@@ -75,7 +75,7 @@ export function AdmitirForm({ candidaturaId, candidato, vaga }: AdmitirFormProps
 
   return (
     <div className="space-y-8">
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={form.control} />
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
         <input type="hidden" {...register('candidaturaId')} />
 

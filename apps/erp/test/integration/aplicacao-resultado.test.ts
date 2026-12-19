@@ -39,12 +39,13 @@
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { Prisma } from '@prisma/client';
+import type { DbIntegracao } from './helpers/db';
+import { Prisma, type ExercicioContabil, type PartidaLancamento } from '@prisma/client';
+import type { DFC } from '@/server/services/financas/dfc.interface';
 import { nuitUnico } from './helpers/nuit';
 
 const skip = process.env.SKIP_INTEGRATION === 'true' || !process.env.INTEGRATION_DB_URL;
 
-type AnyDb = any;
 type Ctx = { tenantId: string; userId: string };
 
 type ResultadoEncerramento =
@@ -104,7 +105,7 @@ const inverter = (x: string) => {
 };
 
 describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) — DB efémera', () => {
-  let db: AnyDb;
+  let db: DbIntegracao;
   let runCtx: (typeof import('@/server/db/tenant-extension'))['runWithTenantContext'];
   let contab: typeof import('@/server/services/financas/contabilidade.service');
   let enc: typeof import('@/server/services/financas/encerramento-exercicio.service');
@@ -131,7 +132,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
     await db.user.create({
       data: { id: userId, tenantId, email: `${slug}@test.mz`, nome: 'Contabilista', keycloakSub: `kc-${slug}` },
     });
-    await db.$transaction((tx: AnyDb) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
+    await db.$transaction((tx) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
     const contas = await db.contaPGC.findMany({
       where: { tenantId, codigo: { in: [...CODIGOS] } },
@@ -146,7 +147,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
 
     const ctx = { tenantId, userId };
     await runCtx(ctx, () => contab.abrirExercicio({ ano: 2026 }, ctx));
-    const ex26 = await db.exercicioContabil.findFirst({ where: { tenantId, codigo: '2026' } });
+    const ex26 = (await db.exercicioContabil.findFirst({ where: { tenantId, codigo: '2026' } }))!;
     expect(ex26.anteriorId, 'pré-condição: 2026 é o primeiro exercício').toBeNull();
     return { ctx, conta, ex26 };
   }
@@ -154,7 +155,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   let doc = 0;
   async function lancar(ctx: Ctx, data: string, debito: string, credito: string, valor: string) {
     return runCtx(ctx, () =>
-      db.$transaction((tx: AnyDb) =>
+      db.$transaction((tx) =>
         contab.registarLancamentoContabilistico(
           tx,
           {
@@ -208,7 +209,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
 
   async function abrir2027(t: Tenant) {
     await runCtx(t.ctx, () => contab.abrirExercicio({ ano: 2027 }, t.ctx));
-    const ex = await db.exercicioContabil.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '2027' } });
+    const ex = (await db.exercicioContabil.findFirst({ where: { tenantId: t.ctx.tenantId, codigo: '2027' } }))!;
     expect(ex, 'pré-condição: o exercício 2027 existe').toBeTruthy();
     expect(ex.anteriorId, 'pré-condição: 2027 encadeia em 2026').toBe(t.ex26.id);
     return ex;
@@ -219,7 +220,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   }
 
   async function estadoExercicio(ctx: Ctx, exercicioId: string) {
-    return (await db.exercicioContabil.findFirst({ where: { id: exercicioId, tenantId: ctx.tenantId } })).estado;
+    return (await db.exercicioContabil.findFirst({ where: { id: exercicioId, tenantId: ctx.tenantId } }))!.estado;
   }
 
   async function encerrar2026(t: Tenant, estimativaImposto: string) {
@@ -243,12 +244,12 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   }
 
   /** Partidas agregadas por (conta, tipo), como `codigo:TIPO:valor`, ordenadas. */
-  async function partidasTexto(ctx: Ctx, partidas: AnyDb[]): Promise<string[]> {
+  async function partidasTexto(ctx: Ctx, partidas: PartidaLancamento[]): Promise<string[]> {
     const contas = await db.contaPGC.findMany({
       where: { tenantId: ctx.tenantId, id: { in: partidas.map((p) => p.contaId) } },
       select: { id: true, codigo: true },
     });
-    const codigo = new Map(contas.map((c: AnyDb) => [c.id, c.codigo]));
+    const codigo = new Map(contas.map((c) => [c.id, c.codigo]));
     const somas = new Map<string, Prisma.Decimal>();
     for (const p of partidas) {
       const k = `${codigo.get(p.contaId)}:${p.tipo}`;
@@ -302,18 +303,18 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   }
 
   /** O lançamento da aplicação, com a forma e os valores esperados. */
-  async function exigirLancamentoAplicacao(t: Tenant, ex27: AnyDb, ap: AplicacaoResultadoRow, esperado: string[]) {
-    const l = await db.lancamento.findFirst({
+  async function exigirLancamentoAplicacao(t: Tenant, ex27: ExercicioContabil, ap: AplicacaoResultadoRow, esperado: string[]) {
+    const l = (await db.lancamento.findFirst({
       where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId },
       include: { partidas: true, periodo: true, diario: true },
-    });
+    }))!;
     expect(l, 'o lançamento da aplicação existe').toBeTruthy();
     expect(l.status).toBe('LANCADO');
     expect(l.diario.tipo, 'diário regular de operações').toBe('OPERACOES');
     expect(l.documentoOrigemTipo).toBe('AplicacaoResultado');
     expect(l.data.getTime(), 'data = data da deliberação').toBe(DELIBERACAO.getTime());
     expect(l.periodo.exercicioId, 'o período é do exercício seguinte').toBe(ex27.id);
-    expect(l.periodoId, 'o período é o da data da deliberação (Abril de 2027)').toBe((await periodo(t.ctx, ex27.id, 4)).id);
+    expect(l.periodoId, 'o período é o da data da deliberação (Abril de 2027)').toBe((await periodo(t.ctx, ex27.id, 4))!.id);
     expect(await partidasTexto(t.ctx, l.partidas)).toEqual(esperado);
     return l;
   }
@@ -322,7 +323,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   async function cenarioLucro() {
     const t = await novoTenant();
     await cenarioLucro2026(t);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     await encerrar2026(t, '100');
     expect(await abEfectivos(t.ctx, ex27.id), 'pré-condição: 2027 tem AB efectivo').toHaveLength(1);
     expect(await saldoCredorNoExercicio(t.ctx, t.conta['88'], ex27.id), 'pré-condição: 88 credor 600 em 2027').toBe('600.00');
@@ -371,17 +372,17 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
     const bv = await runCtx(t.ctx, () =>
       contab.gerarBalanceteVerificacao({ exercicioId: ex27.id, periodoInicial: 1, periodoFinal: 12, incluir13: false }, t.ctx),
     );
-    const linha = (codigo: string) => (bv as AnyDb).linhas.find((l: AnyDb) => l.conta?.codigo === codigo);
+    const linha = (codigo: string) => bv.linhas.find((l) => l.conta?.codigo === codigo);
     expect(f2(linha('59')?.saldoCredor), '59 credor 600 no balancete').toBe('600.00');
     expect(f2(linha('88')?.saldoCredor ?? 0), '88 sem saldo credor').toBe('0.00');
     expect(f2(linha('88')?.saldoDevedor ?? 0), '88 sem saldo devedor').toBe('0.00');
-    expect((bv as AnyDb).equilibrio).toEqual({ movimento: true, acumulado: true, saldo: true });
+    expect(bv.equilibrio).toEqual({ movimento: true, acumulado: true, saldo: true });
   }, 120_000);
 
   it('prejuízo: aplicar transfere 500 de 88 devedor para 59 (C 88 / D 59)', async () => {
     const t = await novoTenant();
     await cenarioPrejuizo2026(t);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     await encerrar2026(t, '0');
     expect(await abEfectivos(t.ctx, ex27.id), 'pré-condição: 2027 tem AB efectivo').toHaveLength(1);
     expect(await saldoCredorNoExercicio(t.ctx, t.conta['88'], ex27.id), 'pré-condição: 88 devedor 500 em 2027').toBe('-500.00');
@@ -439,7 +440,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   it('2027 sem AB efectivo (2026 encerrado antes do #363) → ABERTURA_EM_FALTA', async () => {
     const t = await novoTenant();
     await cenarioLucro2026(t);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     await db.exercicioContabil.update({ where: { id: t.ex26.id }, data: { estado: 'ENCERRADO_PROVISORIO' } });
     expect(await abEfectivos(t.ctx, ex27.id), 'pré-condição: 2027 sem AB').toHaveLength(0);
     const antes = await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } });
@@ -500,7 +501,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   it('ano de resultado zero (88 sem saldo em 2027) → SEM_RESULTADO_A_APLICAR, sem escritas', async () => {
     const t = await novoTenant();
     await cenarioZero2026(t);
-    const ex27 = await abrir2027(t);
+    const ex27 = (await abrir2027(t))!;
     await encerrar2026(t, '0');
     expect(await abEfectivos(t.ctx, ex27.id), 'pré-condição: 2027 tem AB efectivo (capital)').toHaveLength(1);
     expect(await saldoCredorNoExercicio(t.ctx, t.conta['88'], ex27.id), 'pré-condição: 88 a zero').toBe('0.00');
@@ -532,9 +533,9 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
     await expect(anular(t, ap.id, MOTIVO_ANULAR, outro.ctx)).rejects.toMatchObject({ name: 'NotFoundError' });
 
     expect(await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } })).toBe(antesA);
-    const linha = await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } });
+    const linha = (await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } }))!;
     expect(linha.anuladaEm, 'a aplicação de A continua activa').toBeNull();
-    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } }))!.status).toBe('LANCADO');
     expect(await aplicacoes(outro.ctx)).toHaveLength(0);
   }, 120_000);
 
@@ -545,13 +546,13 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
   it('anular estorna o lançamento no MESMO período (Abril de 2027), marca anuladaEm e permite aplicar de novo', async () => {
     const { t, ex27 } = await cenarioLucro();
     const ap = await aplicar(t);
-    const original = await exigirLancamentoAplicacao(t, ex27, ap, ['59:CREDITO:600.00', '88:DEBITO:600.00']);
+    const original = (await exigirLancamentoAplicacao(t, ex27, ap, ['59:CREDITO:600.00', '88:DEBITO:600.00']))!;
 
     await anular(t, ap.id);
 
-    const linha = await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } });
+    const linha = (await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } }))!;
     expect(linha.anuladaEm, 'anuladaEm preenchido').toBeInstanceOf(Date);
-    expect((await db.lancamento.findFirst({ where: { id: original.id, tenantId: t.ctx.tenantId } })).status).toBe('ESTORNADO');
+    expect((await db.lancamento.findFirst({ where: { id: original.id, tenantId: t.ctx.tenantId } }))!.status).toBe('ESTORNADO');
 
     const estornos = await db.lancamento.findMany({
       where: { tenantId: t.ctx.tenantId, lancamentoEstornoId: original.id },
@@ -590,8 +591,8 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
     }
 
     expect(await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } })).toBe(antes);
-    expect((await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } })).anuladaEm).toBeNull();
-    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } }))!.anuladaEm).toBeNull();
+    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } }))!.status).toBe('LANCADO');
   }, 120_000);
 
   it('o estorno genérico do lançamento da aplicação → LANCAMENTO_DE_APLICACAO (só pela anulação)', async () => {
@@ -611,9 +612,9 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
       ).rejects.toMatchObject({ name: 'BusinessRuleError', code: 'LANCAMENTO_DE_APLICACAO' });
     }
 
-    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } }))!.status).toBe('LANCADO');
     expect(await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } })).toBe(antes);
-    expect((await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } })).anuladaEm).toBeNull();
+    expect((await db.aplicacaoResultado.findFirst({ where: { id: ap.id, tenantId: t.ctx.tenantId } }))!.anuladaEm).toBeNull();
   }, 120_000);
 
   // -------------------------------------------------------------------------
@@ -632,9 +633,9 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
     });
 
     expect(await estadoExercicio(t.ctx, t.ex26.id)).toBe('ENCERRADO_PROVISORIO');
-    expect((await periodo(t.ctx, t.ex26.id, 13)).estado).toBe('FECHADO');
-    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } })).status, 'o AB de 2027 intacto').toBe('LANCADO');
-    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } })).status).toBe('LANCADO');
+    expect((await periodo(t.ctx, t.ex26.id, 13))!.estado).toBe('FECHADO');
+    expect((await db.lancamento.findFirst({ where: { id: ab.id, tenantId: t.ctx.tenantId } }))!.status, 'o AB de 2027 intacto').toBe('LANCADO');
+    expect((await db.lancamento.findFirst({ where: { id: ap.lancamentoId, tenantId: t.ctx.tenantId } }))!.status).toBe('LANCADO');
     expect(await db.lancamento.count({ where: { tenantId: t.ctx.tenantId } }), 'nenhum lançamento novo').toBe(antes);
     expect(await db.reaberturaExercicio.count({ where: { tenantId: t.ctx.tenantId } })).toBe(0);
 
@@ -681,15 +682,15 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
     const { t, ex27 } = await cenarioLucro();
     await lancar(t.ctx, '2027-02-10T10:00:00Z', '111', '711', '200');
     const filtro = {
-      periodoInicioId: (await periodo(t.ctx, ex27.id, 1)).id,
-      periodoFimId: (await periodo(t.ctx, ex27.id, 12)).id,
+      periodoInicioId: (await periodo(t.ctx, ex27.id, 1))!.id,
+      periodoFimId: (await periodo(t.ctx, ex27.id, 12))!.id,
     };
     const gerar = async () => {
-      const r = (await runCtx(t.ctx, () => dfc.gerarDFC(filtro, t.ctx))) as AnyDb;
+      const r = (await runCtx(t.ctx, () => dfc.gerarDFC(filtro, t.ctx)));
       expect('impedimentos' in r ? r.impedimentos : [], 'a DFC de 2027 sai sem impedimentos').toEqual([]);
-      return r.atual.seccoes;
+      return (r as DFC).atual.seccoes;
     };
-    const totais = (s: AnyDb) => ({
+    const totais = (s: DFC['atual']['seccoes']) => ({
       resultadoLiquido: f2(s.resultadoLiquido),
       operacional: f2(s.operacional.total),
       investimento: f2(s.investimento.total),
@@ -708,7 +709,7 @@ describe.skipIf(skip)('Aplicação do resultado 88 → 59 (#364, ADR-0035 §5) �
     const depois = await gerar();
 
     expect(totais(depois), 'a aplicação 88 → 59 não muda nenhum total da DFC').toEqual(totais(antes));
-    const contasFin = depois.financiamento.rubricas.flatMap((l: AnyDb) => l.contas.map((c: AnyDb) => c.conta.codigo));
+    const contasFin = depois.financiamento.rubricas.flatMap((l) => l.contas.map((c) => c.conta.codigo));
     expect(contasFin, 'nenhuma linha FIN-* com 59 ou 88').not.toContain('59');
     expect(contasFin).not.toContain('88');
     for (const l of depois.financiamento.rubricas) {

@@ -301,6 +301,15 @@ export interface OpcoesEmissaoDocumento {
    * durante essas leituras (#754). Não pode trancar stock nem diário.
    */
   antesDeNumerar?: () => Promise<void>;
+  /**
+   * ADR-0057 §2. `DIFERIDO` (só a venda POS de uma sessão POR_SESSAO, com `pagamentos` e
+   * `sessaoPOSId`): o documento emite-se igual, mas em vez do lançamento gravam-se as partidas que
+   * ele teria (`PartidaVendaPOSDiferida`); `lancamentoId` fica nulo até ao fecho da sessão.
+   * Omissão: `IMEDIATO`.
+   */
+  lancamento?: 'IMEDIATO' | 'DIFERIDO';
+  /** Sessão POS do documento — obrigatória com `lancamento: 'DIFERIDO'`. */
+  sessaoPOSId?: string;
 }
 
 export interface IFaturacaoService {

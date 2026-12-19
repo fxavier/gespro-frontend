@@ -8,6 +8,7 @@
  *  converterEmVenda       → CONCLUIDA + confirmarConsumoStock (ou baixarStock fallback)
  *                           + documento fiscal pela via do POS (emitirDocumentoEmTx, #563)
  *                           + registarMovimentoCaixa só pela parte em DINHEIRO
+ *                           + comissão do vendedor, como no POS (#836)
  *  cancelar               → CANCELADA + libertarStock das reservas activas (contrato A)
  *
  * Toda a mutação com stock/caixa/contabilidade corre dentro de prismaBase.$transaction.
@@ -28,6 +29,8 @@ import { proximoNumeroSerie } from '@/server/services/financas/faturacao.service
 import { trancarSaldosStock } from '@/server/services/inventario/stock.service';
 import { trancarModulosPartilhado } from '@/server/modulos/trancar-partilhado';
 import { linhaDocumentoFiscal, saldosDosItens } from './venda.service';
+import type { IComissaoService } from './comissao.interface';
+import { itensComCategoriaParaComissao } from './comissao-ciclo';
 import { ESTADOS_ENCOMENDA_CONVERTIVEIS, TRANSICOES_ENCOMENDA } from '@/lib/state-machines';
 import type {
   CreateEncomendaInput,
@@ -324,6 +327,7 @@ export class EncomendaService {
     private readonly stockService: IStockService,
     private readonly caixaService: Pick<ICaixaService, 'registarMovimentoCaixa'>,
     private readonly faturacaoService: Pick<IFaturacaoService, 'emitirDocumentoEmTx' | 'motivoIsencaoAutomaticoEmTx'>,
+    private readonly comissaoService: Pick<IComissaoService, 'calcularComissao' | 'registarComissao'>,
   ) {}
 
   async criar(input: CreateEncomendaInput, ctx: Ctx): Promise<EncomendaRow> {
@@ -553,7 +557,8 @@ export class EncomendaService {
    * Dentro de prismaBase.$transaction:
    *  1. confirmarConsumoStock para cada reserva activa (contrato A)
    *     Fallback: baixarStock se não existirem reservas (edge case; requer localizacaoId)
-   *  2. Criar Venda com origem=ENCOMENDA e status=FATURADA
+   *  2. Criar Venda com origem=ENCOMENDA e status=FATURADA; vendedor = User do Vendedor da
+   *     encomenda (ou quem converte) e comissão registada como no POS (#836)
    *  3. Documento fiscal pela via do POS (ADR-0041, #563) — emitirDocumentoEmTx com lançamento
    *     D meio de pagamento / C 711 / C 44331, Venda.faturaId ↔ Fatura.vendaId:
    *     paga → Factura-Recibo; com parte a CREDITO → Factura
@@ -648,14 +653,29 @@ export class EncomendaService {
         }
       }
 
-      // 2. Numeração e totais
+      // 2. Quem vendeu (#836): `Encomenda.vendedorId` é um `Vendedor`; `Venda.vendedorId` e
+      //    `Comissao.vendedorId` são `User`. Sem vendedor, vende quem converte (como o operador do
+      //    POS). Vendedor sem utilizador: a venda fica de quem converte e não há comissão — nunca se
+      //    paga a quem converte uma venda que é de outro.
+      let vendedorUserId: string = ctx.userId;
+      let comissionado: string | null = ctx.userId;
+      if (encomenda.vendedorId) {
+        const vendedor = await tx.vendedor.findFirst({
+          where: { id: encomenda.vendedorId, tenantId: ctx.tenantId },
+          select: { userId: true },
+        });
+        vendedorUserId = vendedor?.userId ?? ctx.userId;
+        comissionado = vendedor?.userId ?? null;
+      }
+
+      // 3. Numeração e totais
       const dataVenda = new Date();
       const numeroVenda = await proximoNumeroSerie(tx, 'VENDA', ctx, dataVenda);
       const subtotal = encomenda.subtotal as Prisma.Decimal;
       const ivaTotal = encomenda.iva as Prisma.Decimal;
       const total = encomenda.total as Prisma.Decimal;
 
-      // 3. Criar Venda com status FATURADA (já confirmada e entregue)
+      // 4. Criar Venda com status FATURADA (já confirmada e entregue)
       const venda = await tx.venda.create({
         data: {
           tenantId: ctx.tenantId,
@@ -663,7 +683,7 @@ export class EncomendaService {
           origem: 'ENCOMENDA',
           status: 'FATURADA',
           clienteId: encomenda.clienteId,
-          vendedorId: encomenda.vendedorId ?? ctx.userId,
+          vendedorId: vendedorUserId,
           sessaoCaixaId: opts?.sessaoCaixaId ?? null,
           dataEntregaPrevista: encomenda.dataPrevista,
           enderecoEntregaId: encomenda.enderecoEntregaId,
@@ -700,7 +720,25 @@ export class EncomendaService {
         },
       });
 
-      // 4. Documento fiscal + lançamento na MESMA transacção, pela via do POS (ADR-0041, #563).
+      // 5. Comissão do vendedor na conversão, como na venda POS (#751, #836): base = total, linhas
+      //    pelo subtotal (regras por categoria). O ciclo do #751 acerta-a em NC/devolução/troca.
+      if (comissionado) {
+        const calculo = await this.comissaoService.calcularComissao(
+          comissionado,
+          venda.id,
+          total.toString(),
+          await itensComCategoriaParaComissao(
+            tx,
+            encomenda.itens.map((item) => ({ produtoId: item.produtoId, valor: item.subtotal.toString() })),
+            ctx,
+          ),
+          ctx,
+          tx,
+        );
+        await this.comissaoService.registarComissao(tx, calculo, ctx);
+      }
+
+      // 6. Documento fiscal + lançamento na MESMA transacção, pela via do POS (ADR-0041, #563).
       await emitirDocumentoVendaEncomendaEmTx(
         tx,
         this.faturacaoService,
@@ -715,7 +753,7 @@ export class EncomendaService {
         ctx,
       );
 
-      // 5. Só o dinheiro entra na gaveta (ADR-0041 §4).
+      // 7. Só o dinheiro entra na gaveta (ADR-0041 §4).
       const dinheiro = pagamentos
         .filter((p) => p.tipo === 'DINHEIRO')
         .reduce((a, p) => a.plus(String(p.valor)), new Prisma.Decimal(0));
@@ -731,7 +769,7 @@ export class EncomendaService {
         await this.caixaService.registarMovimentoCaixa(tx, movInput, ctx);
       }
 
-      // 6. Rastrear a venda (o estado CONCLUIDA já foi escrito pelo compare-and-set)
+      // 8. Rastrear a venda (o estado CONCLUIDA já foi escrito pelo compare-and-set)
       await tx.encomenda.update({
         where: { id: encomenda.id },
         data: { vendaId: venda.id },

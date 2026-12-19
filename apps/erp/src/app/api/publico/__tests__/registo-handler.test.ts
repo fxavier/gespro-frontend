@@ -44,6 +44,12 @@ vi.mock('@/server/provisioning/idempotencia', async () => {
     reservarChave: mocks.reservarChave,
     concluirChave: mocks.concluirChave,
     falharChave: mocks.falharChave,
+    // #581 — grava o `sub` criado; sem efeito observável neste envelope HTTP.
+    registarSubCriado: async () => {},
+    libertarSubCriado: async () => true,
+    reporSubCriado: async () => {},
+    exigirSubDaChaveNaTx: async () => {},
+    CODIGO_REGISTO_RETOMADO: real.CODIGO_REGISTO_RETOMADO,
   };
 });
 vi.mock('@/server/security/rate-limiter', () => ({
