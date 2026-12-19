@@ -130,6 +130,10 @@ jobs:
       - name: Paridade crontab local ↔ Railway (#736)
         run: sh infra/railway/cron/verificar-horarios.sh
 
+      # #572: uma variável lida pelo ERP entra no IaC do Railway (ou em OPCIONAIS, com o porquê).
+      - name: Variáveis do ERP ↔ IaC do Railway (#572)
+        run: node infra/railway/verificar-variaveis.mjs
+
       # #740: actions de terceiros só por SHA completo e workflows com permissions explícitas.
       - name: Cadeia de fornecimento das workflows (#740)
         run: |
