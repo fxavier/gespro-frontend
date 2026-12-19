@@ -26,6 +26,7 @@ import {
   type ReconciliacaoResultado,
 } from './contagem-stock.interface';
 import { transitar } from './state-machine';
+import { exigirReferenciasDoTenant } from './referencias-tenant';
 
 // ─── Mapeadores ───────────────────────────────────────────────────────────────
 
@@ -99,6 +100,12 @@ export async function abrirContagem(
   input: AbrirContagemInput,
   ctx: Ctx,
 ): Promise<{ id: string; numero: string }> {
+  // #659: local, categoria e responsável vêm do cliente — têm de ser do tenant.
+  await exigirReferenciasDoTenant([
+    { modelo: 'localizacao', ids: input.localizacaoId, mensagem: 'Localização não encontrada' },
+    { modelo: 'categoriaProduto', ids: input.categoriaId, mensagem: 'Categoria de produto não encontrada' },
+    { modelo: 'user', ids: input.responsavelId, mensagem: 'Responsável não encontrado' },
+  ], ctx);
   // Verifica se já existe contagem EM_CONTAGEM na mesma localização
   if (input.localizacaoId) {
     const existente = await prisma.contagemStock.findFirst({
@@ -225,7 +232,7 @@ export async function registarContagemItem(
   const diferenca = qtdContada.minus(saldoSist);
 
   await prisma.itemContagemStock.update({
-    where: { id: input.itemId },
+    where: { id: input.itemId, tenantId: ctx.tenantId },
     data: {
       quantidadeContada: qtdContada,
       diferenca,
@@ -263,7 +270,7 @@ export async function justificar(
   }
 
   await prisma.itemContagemStock.update({
-    where: { id: input.itemId },
+    where: { id: input.itemId, tenantId: ctx.tenantId },
     data: {
       justificativa: input.justificativa,
       status: 'JUSTIFICADO',
@@ -540,7 +547,7 @@ export async function concluir(
   transitar(TRANSICOES_CONTAGEM as never, contagem.status as never, 'CONCLUIDA' as never, 'contagem de stock');
 
   await prisma.contagemStock.update({
-    where: { id: contagemId },
+    where: { id: contagemId, tenantId: ctx.tenantId },
     data: {
       status: 'CONCLUIDA',
       dataConclusao: new Date(),
@@ -560,7 +567,7 @@ export async function cancelar(
   transitar(TRANSICOES_CONTAGEM as never, contagem.status as never, 'CANCELADA' as never, 'contagem de stock');
 
   await prisma.contagemStock.update({
-    where: { id: contagemId },
+    where: { id: contagemId, tenantId: ctx.tenantId },
     data: {
       status: 'CANCELADA',
       observacoes: motivo,

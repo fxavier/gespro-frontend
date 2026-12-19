@@ -290,7 +290,8 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   sem conta ou sem produto, 711) por `resolverContasVendas` (`conta-vendas.service`), o **único** resolvedor —
   a emissão (`emitirDocumentoEmTx`, logo também POS e encomenda) e a NC chamam-no; não o dupliques. A emissão grava a
   conta em cada `LinhaFatura.contaVendasCodigo` e a NC estorna cada produto **nessa** conta, não na do mapeamento de
-  hoje (#917, `contasVendasDaFatura`); a **encomenda convertida em venda** emite documento como o POS
+  hoje (#917, `contasVendasDaFatura`). A coluna é `NOT NULL` (#949): quem escreve `LinhaFatura` fora da emissão (seeds)
+  grava a conta que o lançamento dessa factura credita (711 nos seeds); a **encomenda convertida em venda** emite documento como o POS
   (`emitirDocumentoEmTx`, Factura-Recibo ou Factura, #563). A **nota de débito** credita a conta da sua **natureza**
   (ADR-0039 §1): `contaCreditoId` escolhida no acto ?? omissão do tenant (`ContaNaturezaNotaDebito`, ecrã
   `/contabilidade/configuracoes/naturezas-nota-debito`: 711 acerto de preço, 781 juros, 769 penalização; despesas

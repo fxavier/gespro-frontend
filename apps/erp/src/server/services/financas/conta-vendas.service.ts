@@ -184,7 +184,7 @@ export async function resolverContasVendas(
  * #917 — a conta de vendas que a factura creditou, por produto, tal como ficou gravada nas
  * linhas na emissão (`LinhaFatura.contaVendasCodigo`). A NC sobre essa factura estorna a receita
  * de cada produto nessa conta, não na que o mapeamento der no acto da NC. Produtos que a factura
- * não tem (ou linhas sem conta gravada) ficam de fora — seguem a regra em vigor.
+ * não tem ficam de fora — seguem a regra em vigor. A conta é obrigatória em todas as linhas (#949).
  */
 export async function contasVendasDaFatura(
   tx: Prisma.TransactionClient,
@@ -192,10 +192,10 @@ export async function contasVendasDaFatura(
   ctx: Ctx,
 ): Promise<Map<string, string>> {
   const linhas = await tx.linhaFatura.findMany({
-    where: { tenantId: ctx.tenantId, faturaId, produtoId: { not: null }, contaVendasCodigo: { not: null } },
+    where: { tenantId: ctx.tenantId, faturaId, produtoId: { not: null } },
     select: { produtoId: true, contaVendasCodigo: true },
   });
-  return new Map(linhas.map((l) => [l.produtoId!, l.contaVendasCodigo!]));
+  return new Map(linhas.map((l) => [l.produtoId!, l.contaVendasCodigo]));
 }
 
 /**
