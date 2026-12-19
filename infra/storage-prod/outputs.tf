@@ -57,3 +57,35 @@ output "trilho_s3" {
     retencao_dias = var.retencao_trilho_dias
   }
 }
+
+# Variáveis do serviço `copia-bd` no Railway (#716). As chaves e o destinatário
+# age não estão aqui: só o comando que as dá (a chave age gera-se fora — runbook).
+output "variaveis_railway_copia_bd" {
+  description = "Variáveis do serviço `copia-bd` no Railway: nome → valor (ou o comando que o dá)"
+  value = {
+    COPIAS_S3_BUCKET      = aws_s3_bucket.copias_bd.id
+    AWS_REGION            = var.aws_region
+    AWS_ACCESS_KEY_ID     = "terraform -chdir=infra/storage-prod output -raw copias_bd_access_key_id"
+    AWS_SECRET_ACCESS_KEY = "terraform -chdir=infra/storage-prod output -raw copias_bd_secret_access_key"
+  }
+}
+
+output "copias_bd" {
+  description = "Bucket das cópias lógicas das bases e a sua retenção (#716)"
+  value = {
+    bucket        = aws_s3_bucket.copias_bd.id
+    retencao_dias = var.retencao_copias_bd_dias
+  }
+}
+
+output "copias_bd_access_key_id" {
+  description = "Id da chave do serviço `copia-bd` (só escreve no bucket de cópias)"
+  value       = aws_iam_access_key.copias_bd.id
+  sensitive   = true
+}
+
+output "copias_bd_secret_access_key" {
+  description = "Segredo da chave do serviço `copia-bd` — directo para a variável selada. Nunca no repositório nem em logs."
+  value       = aws_iam_access_key.copias_bd.secret
+  sensitive   = true
+}
