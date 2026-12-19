@@ -356,12 +356,10 @@ O pedido é aprovado pelo seu chefe directo e executado pela administração em 
     titulo: 'Políticas de SLA do suporte',
     conteudo: `# Políticas de SLA do suporte
 
-| Prioridade | Resposta | Resolução |
-|---|---|---|
-| Crítica | 30 min | 4 h |
-| Alta | 1 h | 8 h |
-| Média | 4 h | 2 dias úteis |
-| Baixa | 1 dia útil | 5 dias úteis |
+- Crítica — resposta em 30 min, resolução em 4 h
+- Alta — resposta em 1 h, resolução em 8 h
+- Média — resposta em 4 h, resolução em 2 dias úteis
+- Baixa — resposta em 1 dia útil, resolução em 5 dias úteis
 
 O relógio do SLA pára enquanto o ticket está «Aguardando cliente».`,
     resumo: 'Tempos de resposta e resolução por prioridade.',
