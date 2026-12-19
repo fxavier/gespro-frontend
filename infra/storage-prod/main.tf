@@ -440,3 +440,132 @@ resource "aws_cloudtrail" "dados_s3" {
 
   depends_on = [aws_s3_bucket_policy.trilho]
 }
+
+# ==============================================================================
+# Cópias lógicas das bases, fora do Railway (#716, ADR-0020 §2)
+#
+# O serviço cron `copia-bd` (infra/railway/copia-bd) escreve aqui, uma vez por
+# dia, um pg_dump cifrado com age de `erp-db` e de `keycloak-db`. É a cópia que
+# sobrevive a um erro de operação no projecto Railway ou a um incidente do
+# fornecedor — o PITR vive no mesmo projecto.
+#   - Object Lock GOVERNANCE de `retencao_copias_bd_dias` (35): nenhuma cópia
+#     sai antes disso; as correntes expiram ao fim do mesmo prazo.
+#   - Credencial própria que SÓ escreve (PutObject). Restaurar lê com uma
+#     credencial humana — runbook restauro-bd §Cópia lógica.
+#   - Leva dados pessoais (são as bases): uma purga (ADR-0056) não chega a estas
+#     cópias, que expiram ao fim da retenção — registado no runbook.
+# ==============================================================================
+resource "aws_s3_bucket" "copias_bd" {
+  bucket              = "${local.project}-copias-bd-${local.environment}"
+  object_lock_enabled = true
+  tags                = merge(local.default_tags, { Purpose = "copias-logicas-das-bases", DadosPessoais = "sim" })
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "copias_bd" {
+  bucket = aws_s3_bucket.copias_bd.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "copias_bd" {
+  bucket = aws_s3_bucket.copias_bd.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "copias_bd" {
+  bucket = aws_s3_bucket.copias_bd.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_object_lock_configuration" "copias_bd" {
+  bucket = aws_s3_bucket.copias_bd.id
+
+  rule {
+    default_retention {
+      mode = "GOVERNANCE"
+      days = var.retencao_copias_bd_dias
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.copias_bd]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "copias_bd" {
+  bucket = aws_s3_bucket.copias_bd.id
+
+  rule {
+    id     = "expirar-copias"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = var.retencao_copias_bd_dias
+    }
+
+    # A versão só passa a não corrente no fim da retenção: sai no dia seguinte.
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.copias_bd]
+}
+
+locals {
+  politica_copias_bd = {
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "SoEscreverCopias"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject"]
+        Resource = ["${aws_s3_bucket.copias_bd.arn}/*"]
+      },
+      {
+        Sid      = "NuncaApagarNemMudarARetencao"
+        Effect   = "Deny"
+        Action   = concat(local.acoes_proibidas_app, ["s3:DeleteObject"])
+        Resource = [aws_s3_bucket.copias_bd.arn, "${aws_s3_bucket.copias_bd.arn}/*"]
+      },
+    ]
+  }
+}
+
+resource "aws_iam_user" "copias_bd" {
+  name = "${local.project}-copias-bd-${local.environment}"
+  path = "/${local.project}/"
+
+  tags = merge(local.default_tags, { Purpose = "credencial-do-servico-copia-bd-no-railway" })
+}
+
+resource "aws_iam_user_policy" "copias_bd" {
+  name   = "s3-copias-bd"
+  user   = aws_iam_user.copias_bd.name
+  policy = jsonencode(local.politica_copias_bd)
+}
+
+# Mesmo regime da chave da app (README): nasce no apply e sai só por
+# `terraform output -raw` para as variáveis seladas do serviço `copia-bd`.
+resource "aws_iam_access_key" "copias_bd" {
+  user = aws_iam_user.copias_bd.name
+}

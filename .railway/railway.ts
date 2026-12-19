@@ -21,7 +21,7 @@
  * onde o plano corre.
  */
 import { defineRailway, github, postgres, preserve, service } from "railway/iac";
-import { agendador, REGIAO, REPOSITORIO, servicosDeApoio } from "../infra/railway/servicos";
+import { agendador, copiaLogica, REGIAO, REPOSITORIO, servicosDeApoio } from "../infra/railway/servicos";
 
 /**
  * Dois ambientes do mesmo projecto, com a mesma topologia (ADR-0022 §1, #760):
@@ -51,6 +51,8 @@ export default defineRailway((ctx, project) => {
 
   // Base do ERP. O PITR liga-se à mão no separador Backups, porque o IaC não o
   // declara. É a rede de segurança das migrações (#574) — runbook §PITR.
+  // NUNCA sai deste ficheiro: o que o IaC omite é APAGADO no apply (o teste
+  // iac-bases-716 e o --confirm-destructive do Railway travam-no).
   const erpDb = postgres("erp-db", { region: REGIAO });
 
   const erp = service("erp", {
@@ -155,6 +157,13 @@ export default defineRailway((ctx, project) => {
   });
 
   return project("gespro", {
-    resources: [erpDb, erp, ...apoio.recursos, ...agendador({ ctx, erp, portaErp: String(PORTA_ERP), ramo: RAMO })],
+    resources: [
+      erpDb,
+      erp,
+      ...apoio.recursos,
+      ...agendador({ ctx, erp, portaErp: String(PORTA_ERP), ramo: RAMO }),
+      // #716: cópia diária das duas bases para fora do Railway.
+      copiaLogica({ erpDb, keycloakDb: apoio.keycloakDb, ramo: RAMO }),
+    ],
   });
 });
