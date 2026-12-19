@@ -95,7 +95,7 @@ export function NovoOrcamentoProjetoForm({ opcoesProjeto }: { opcoesProjeto: Com
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

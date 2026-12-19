@@ -133,7 +133,7 @@ export function EditarProdutoForm({ id, categorias, defaultValues }: Props) {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={form.control} />
       <FormPage
         actions={
           <>

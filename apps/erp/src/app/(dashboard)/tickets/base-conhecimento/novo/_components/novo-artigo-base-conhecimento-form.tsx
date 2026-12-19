@@ -29,6 +29,7 @@ export function NovoArtigoBaseConhecimentoForm() {
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, isDirty },
   } = useForm<FormValues>({
     resolver: zodResolver(FormSchema),
@@ -59,7 +60,7 @@ export function NovoArtigoBaseConhecimentoForm() {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

@@ -111,7 +111,7 @@ export function NovoFornecedorForm() {
 
   return (
     <Form {...form}>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={form.control} />
 
       <FormPage
         actions={

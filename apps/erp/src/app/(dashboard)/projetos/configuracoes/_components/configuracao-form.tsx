@@ -65,6 +65,7 @@ export function ConfiguracaoForm({ projetoId, configuracao }: ConfiguracaoFormPr
   const {
     register,
     handleSubmit,
+    control,
     setValue,
     watch,
     formState: { errors, isDirty },
@@ -97,7 +98,7 @@ export function ConfiguracaoForm({ projetoId, configuracao }: ConfiguracaoFormPr
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <Button type="submit" form="config-form" disabled={isPending}>
