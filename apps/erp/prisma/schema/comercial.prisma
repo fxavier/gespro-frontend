@@ -329,6 +329,8 @@ model SessaoPOS {
   fechadoEm     DateTime?
   totalVendas   Decimal         @db.Decimal(18, 2) @default(0)
   numeroPedidos Int             @default(0)
+  /// Modo de integração contabilística, fixado na abertura a partir da configuração (ADR-0057 §6). Imutável.
+  integracao    IntegracaoVendasPOS @default(IMEDIATA)
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 

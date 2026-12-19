@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { idEntidade, inicioDoDia, fimDoDia, erroDeTipo, parcial, duasCasas } from '@/lib/validations/common';
 import { METODOS_POS_CONFIGURAVEIS, MOEDA_CONTA_BANCARIA, MENSAGEM_MOEDA_CONTA_BANCARIA } from '@/lib/meios-pagamento';
 import { NATUREZAS_NOTA_DEBITO } from '@/lib/nota-debito';
+import { MODOS_INTEGRACAO_VENDAS_POS } from '@/lib/integracao-pos';
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -369,6 +370,13 @@ export type FiltroContaBancariaInput = z.infer<typeof FiltroContaBancariaSchema>
 // ---------------------------------------------------------------------------
 // Conta a débito por meio de pagamento do POS (ADR-0041 §4)
 // ---------------------------------------------------------------------------
+
+/** Modo de integração das vendas POS (ADR-0057 §6); vale para as sessões POS abertas a seguir. */
+export const DefinirIntegracaoVendasPOSSchema = z.object({
+  modo: z.enum(MODOS_INTEGRACAO_VENDAS_POS, erroDeTipo('Escolha um modo', 'Modo inválido')),
+});
+
+export type DefinirIntegracaoVendasPOSInput = z.infer<typeof DefinirIntegracaoVendasPOSSchema>;
 
 /** `contaBancariaId: null` retira a configuração (o meio volta a debitar 121). */
 export const DefinirContaMeioPagamentoPOSSchema = z.object({

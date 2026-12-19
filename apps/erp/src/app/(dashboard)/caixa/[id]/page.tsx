@@ -12,11 +12,12 @@ import { ArrowDownCircle, ArrowUpCircle, Lock, XCircle } from 'lucide-react';
 import { exigirSessaoDeTenant } from '@/server/auth/sessao-tenant';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as caixaService from '@/server/services/financas/caixa.service';
+import { integracoesDoCaixa } from '@/server/services/financas/integracao-pos';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { PageHeader, StatusBadge } from '@/components/patterns';
 import { formatMZN } from '@/lib/format-currency';
-import { formatarDataExtensa } from '@/lib/format-date';
+import { formatarData, formatarDataExtensa } from '@/lib/format-date';
 import { acoesSessaoCaixa } from '@/lib/caixa-acoes';
 import { MovimentosTable, type MovimentoCaixaResumo } from '../_components/movimentos-table';
 import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
@@ -35,11 +36,17 @@ export default async function SessaoCaixaDetalhePage({
   const dados = await runWithTenantContext(ctx, async () => {
     const sessao = await caixaService.obterSessao(id, ctx);
     if (!sessao) return null;
-    return { sessao, resumo: await caixaService.resumoSessao(sessao.id, ctx) };
+    return {
+      sessao,
+      resumo: await caixaService.resumoSessao(sessao.id, ctx),
+      sessoesPOS: await integracoesDoCaixa(sessao.id, ctx),
+    };
   });
   if (!dados) notFound();
 
   const { sessao, resumo } = dados;
+  // ADR-0057: só interessa mostrar quando alguma sessão POS deste caixa integra por sessão.
+  const sessoesPorSessao = dados.sessoesPOS.filter((s) => s.integracao === 'POR_SESSAO');
   const aberta = sessao.status === 'ABERTA';
   // #146: que acções aparecem é a função única, a mesma das rotas sangria/reforco/cancelar.
   const acoes = acoesSessaoCaixa({
@@ -157,6 +164,46 @@ export default async function SessaoCaixaDetalhePage({
           )}
         </CardContent>
       </Card>
+
+      {sessoesPorSessao.length > 0 && (
+        <section className="space-y-3" data-testid="integracao-sessoes-pos">
+          <h2 className="text-lg font-semibold tracking-tight">Integração contabilística das sessões POS</h2>
+          <ul className="space-y-2 text-sm">
+            {sessoesPorSessao.map((s) => (
+              <li key={s.sessaoPOSId} className="rounded-lg border p-3">
+                <p className="font-medium">
+                  Sessão POS de {s.vendedorNome ?? 'vendedor desconhecido'}{' '}
+                  <span className="text-muted-foreground font-normal">· {s.status === 'FECHADA' ? 'fechada' : s.status === 'SUSPENSA' ? 'suspensa' : 'aberta'}</span>
+                </p>
+                {s.lancamentos.length === 0 ? (
+                  <p className="text-muted-foreground">
+                    {s.status === 'FECHADA'
+                      ? 'Sem vendas a lançar.'
+                      : 'As vendas desta sessão são lançadas na contabilidade quando a sessão fechar.'}
+                  </p>
+                ) : (
+                  <ul className="mt-1 space-y-0.5">
+                    {s.lancamentos.map((l) => (
+                      <li key={l.id}>
+                        <Link
+                          href={`/contabilidade/lancamentos/${l.id}`}
+                          className="text-primary underline-offset-4 hover:underline"
+                        >
+                          Lançamento {l.numero}
+                        </Link>{' '}
+                        <span className="text-muted-foreground">
+                          de {formatarData(l.data)} · {l.numeroDocumentos}{' '}
+                          {l.numeroDocumentos === 1 ? 'documento' : 'documentos'} · {formatMZN(l.total)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold tracking-tight">

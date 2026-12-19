@@ -39,6 +39,7 @@ import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { Ctx, TxClient } from '@/server/services/types';
 import { resolverContaMeioPagamento } from '@/server/services/financas/meio-pagamento.service';
+import { integrarSessaoPOSEmTx, integrarSessoesPOSEmTx, obterIntegracaoVendasPOS } from '@/server/services/financas';
 import type { BaixaStockInput, IStockService, ReservaStockInput } from '@/server/services/inventario/stock.interface';
 import type { RegistarMovimentoCaixaInput, TipoSerieDocumento } from '@/server/services/financas';
 import type { IFaturacaoService } from '@/server/services/financas';
@@ -210,6 +211,7 @@ function mapSessaoPOSRow(s: PrismaSessaoPOS): SessaoPOSRow {
     fechadoEm: s.fechadoEm,
     totalVendas: dec(s.totalVendas),
     numeroPedidos: s.numeroPedidos,
+    integracao: s.integracao,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };
@@ -506,8 +508,16 @@ export class VendaService implements IVendaService {
     return prisma.$transaction(async (tx) => {
       let avisos: string[] = [];
       // 3. #730: sessão POS e caixa ainda abertos e de quem vende — sob tranca, antes do número.
+      //    ADR-0057: o modo de integração é o que a sessão fixou na abertura.
+      let lancamento: 'IMEDIATO' | 'DIFERIDO' = 'IMEDIATO';
       if (input.sessaoPOSId) {
-        await exigirSessoesDaVendaPOSEmTx(tx as TxClient, input.sessaoPOSId, input.sessaoCaixaId ?? '', ctx);
+        const { integracao } = await exigirSessoesDaVendaPOSEmTx(
+          tx as TxClient,
+          input.sessaoPOSId,
+          input.sessaoCaixaId ?? '',
+          ctx,
+        );
+        if (integracao === 'POR_SESSAO') lancamento = 'DIFERIDO';
       }
       // 3a. Crédito exige cliente identificado (ADR-0041 §4) — antes de gastar qualquer número.
       const clienteCredito = posACredito ? await _clienteDoCredito(tx as Prisma.TransactionClient, input, ctx) : null;
@@ -643,6 +653,7 @@ export class VendaService implements IVendaService {
           clienteCredito,
           numerar,
           ctx,
+          lancamento,
         );
         if (venda.numero === vendaId) throw new Error(`Venda ${vendaId} emitiu documento sem receber o seu número`);
         venda.faturaId = fatura.id;
@@ -701,6 +712,7 @@ export class VendaService implements IVendaService {
     clienteCredito: { id: string; diasPagamento: number } | null,
     antesDeNumerar: () => Promise<void>,
     ctx: Ctx,
+    lancamento: 'IMEDIATO' | 'DIFERIDO' = 'IMEDIATO',
   ) {
     const clienteId = clienteCredito?.id || input.clienteId || (await _consumidorFinal(tx, ctx));
     const motivoIsencao = await this.faturacaoService.motivoIsencaoAutomaticoEmTx(tx, ctx);
@@ -722,7 +734,14 @@ export class VendaService implements IVendaService {
       ctx,
       // O núcleo deriva dos pagamentos o estado (FR PAGA §1; Factura com o recebido fora do
       // crédito §4) e o lançamento, com a conta de cada meio configurada pelo tenant.
-      { tipoSerie: clienteCredito ? 'FATURA' : 'FATURA_RECIBO', pagamentos, antesDeNumerar },
+      // ADR-0057: numa sessão POR_SESSAO o lançamento fica para o fecho da sessão.
+      {
+        tipoSerie: clienteCredito ? 'FATURA' : 'FATURA_RECIBO',
+        pagamentos,
+        antesDeNumerar,
+        lancamento,
+        ...(lancamento === 'DIFERIDO' ? { sessaoPOSId: input.sessaoPOSId ?? undefined } : {}),
+      },
     );
   }
 
@@ -1159,6 +1178,8 @@ export class SessaoPOSService implements ISessaoPOSService {
       const caixasAbertas = await this.caixasAbertas(abertas.map((s) => s.sessaoCaixaId), ctx, tx);
       const orfas = abertas.filter((s) => !caixasAbertas.has(s.sessaoCaixaId));
       if (orfas.length > 0) {
+        // ADR-0057: fechar é integrar — também as órfãs, todas de uma vez (SessaoPOS → Fatura → diário).
+        await integrarSessoesPOSEmTx(tx as TxClient, orfas.map((s) => s.id), ctx);
         await tx.sessaoPOS.updateMany({
           where: { tenantId: ctx.tenantId, id: { in: orfas.map((s) => s.id) }, status: 'ABERTA' },
           data: { status: 'FECHADA', fechadoEm: new Date() },
@@ -1177,11 +1198,15 @@ export class SessaoPOSService implements ISessaoPOSService {
         );
       }
 
+      // ADR-0057 §6: o modo fixa-se aqui, da configuração, e não muda com ela depois.
+      const integracao = await obterIntegracaoVendasPOS(ctx, tx as TxClient);
+
       const nova = await tx.sessaoPOS.create({
         data: {
           tenantId: ctx.tenantId,
           vendedorId: ctx.userId,
           sessaoCaixaId: input.sessaoCaixaId,
+          integracao,
           status: 'ABERTA',
           abertoEm: new Date(),
           totalVendas: new Prisma.Decimal(0),
@@ -1194,64 +1219,67 @@ export class SessaoPOSService implements ISessaoPOSService {
   }
 
   async fechar(input: FecharSessaoPOSInput, ctx: Ctx): Promise<SessaoPOSRow> {
-    const sessao = await prisma.sessaoPOS.findUnique({ where: { id: input.sessaoPOSId } });
+    // ADR-0057 §5: tranca a sessão e decide pelo estado lido sob a tranca — um duplo fecho integrava
+    // duas vezes. Ordem: SessaoPOS → Fatura (integração) → período; nunca a SessaoCaixa.
+    return prisma.$transaction(async (tx) => {
+      const [trancada] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "SessaoPOS" WHERE id = ${input.sessaoPOSId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+      if (!trancada) throw new NotFoundError(`Sessão POS ${input.sessaoPOSId} não encontrada`);
+      const sessao = await tx.sessaoPOS.findFirst({ where: { id: input.sessaoPOSId, tenantId: ctx.tenantId } });
+      if (!sessao) throw new NotFoundError(`Sessão POS ${input.sessaoPOSId} não encontrada`);
 
-    if (!sessao || sessao.tenantId !== ctx.tenantId) {
-      throw new NotFoundError(`Sessão POS ${input.sessaoPOSId} não encontrada`);
-    }
+      transitarSessaoPOS(sessao.status as StatusSessaoPOS, 'FECHADA');
 
-    transitarSessaoPOS(sessao.status as StatusSessaoPOS, 'FECHADA');
+      // Verificar vendas pendentes
+      const vendasPendentes = await tx.venda.count({
+        where: { tenantId: ctx.tenantId, sessaoPOSId: sessao.id, status: 'PENDENTE' },
+      });
 
-    // Verificar vendas pendentes
-    const vendasPendentes = await prisma.venda.count({
-      where: { sessaoPOSId: sessao.id, status: 'PENDENTE' },
+      if (vendasPendentes > 0) {
+        throw new BusinessRuleError(
+          'SESSAO_COM_VENDAS_PENDENTES',
+          `Existem ${vendasPendentes} vendas pendentes. Feche-as antes de encerrar a sessão.`,
+        );
+      }
+
+      // Sessão FECHADA ⇔ sessão integrada (ADR-0057 §1).
+      await integrarSessaoPOSEmTx(tx as TxClient, sessao.id, ctx);
+
+      const fechada = await tx.sessaoPOS.update({
+        where: { id: sessao.id },
+        data: { status: 'FECHADA', fechadoEm: new Date() },
+      });
+
+      return mapSessaoPOSRow(fechada);
     });
-
-    if (vendasPendentes > 0) {
-      throw new BusinessRuleError(
-        'SESSAO_COM_VENDAS_PENDENTES',
-        `Existem ${vendasPendentes} vendas pendentes. Feche-as antes de encerrar a sessão.`,
-      );
-    }
-
-    const fechada = await prisma.sessaoPOS.update({
-      where: { id: sessao.id },
-      data: { status: 'FECHADA', fechadoEm: new Date() },
-    });
-
-    return mapSessaoPOSRow(fechada);
   }
 
   async suspender(sessaoPOSId: string, ctx: Ctx): Promise<SessaoPOSRow> {
-    const sessao = await prisma.sessaoPOS.findUnique({ where: { id: sessaoPOSId } });
-    if (!sessao || sessao.tenantId !== ctx.tenantId) {
-      throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
-    }
-
-    transitarSessaoPOS(sessao.status as StatusSessaoPOS, 'SUSPENSA');
-
-    const suspensa = await prisma.sessaoPOS.update({
-      where: { id: sessaoPOSId },
-      data: { status: 'SUSPENSA' },
-    });
-
-    return mapSessaoPOSRow(suspensa);
+    return this.transitarTrancada(sessaoPOSId, 'SUSPENSA', ctx);
   }
 
   async retomar(sessaoPOSId: string, ctx: Ctx): Promise<SessaoPOSRow> {
-    const sessao = await prisma.sessaoPOS.findUnique({ where: { id: sessaoPOSId } });
-    if (!sessao || sessao.tenantId !== ctx.tenantId) {
-      throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
-    }
+    return this.transitarTrancada(sessaoPOSId, 'ABERTA', ctx);
+  }
 
-    transitarSessaoPOS(sessao.status as StatusSessaoPOS, 'ABERTA');
+  /**
+   * Suspender/retomar sob a tranca da SessaoPOS, decidindo pelo estado lido DEPOIS dela: um
+   * `retomar` que lesse SUSPENSA antes de um `fechar` concorrente reabria uma sessão já integrada
+   * (FECHADA → ABERTA), e o fecho seguinte batia no @@unique da IntegracaoSessaoPOS para sempre.
+   */
+  private transitarTrancada(sessaoPOSId: string, alvo: 'ABERTA' | 'SUSPENSA', ctx: Ctx): Promise<SessaoPOSRow> {
+    return prisma.$transaction(async (tx) => {
+      const [trancada] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "SessaoPOS" WHERE id = ${sessaoPOSId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+      if (!trancada) throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
+      const sessao = await tx.sessaoPOS.findFirst({ where: { id: sessaoPOSId, tenantId: ctx.tenantId } });
+      if (!sessao) throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
 
-    const retomada = await prisma.sessaoPOS.update({
-      where: { id: sessaoPOSId },
-      data: { status: 'ABERTA' },
+      transitarSessaoPOS(sessao.status as StatusSessaoPOS, alvo);
+
+      const actualizada = await tx.sessaoPOS.update({ where: { id: sessaoPOSId }, data: { status: alvo } });
+      return mapSessaoPOSRow(actualizada);
     });
-
-    return mapSessaoPOSRow(retomada);
   }
 
   async obterAtual(ctx: Ctx, opcoes?: { terminalId?: string }): Promise<SessaoPOSRow | null> {

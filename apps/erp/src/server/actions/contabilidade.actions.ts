@@ -31,6 +31,7 @@ import {
   AplicarResultadoSchema,
   AnularAplicacaoResultadoSchema,
   DefinirContaMeioPagamentoPOSSchema,
+  DefinirIntegracaoVendasPOSSchema,
   DefinirContaNaturezaNotaDebitoSchema,
   ProcurarContasNaturezaNotaDebitoSchema,
   DefinirContaVendasCategoriaSchema,
@@ -41,6 +42,7 @@ import {
 import { CalendarioContabilisticoSchema } from '@/lib/validations/plataforma';
 import * as contabilidade from '@/server/services/financas/contabilidade.service';
 import * as meioPagamento from '@/server/services/financas/meio-pagamento.service';
+import * as integracaoPOS from '@/server/services/financas/integracao-pos';
 import * as naturezaNotaDebito from '@/server/services/financas/natureza-nota-debito.service';
 import * as contaVendas from '@/server/services/financas/conta-vendas.service';
 import { classeAdmitidaParaNatureza } from '@/lib/nota-debito';
@@ -217,6 +219,15 @@ export const definirContaMeioPagamentoPOS = createSafeAction({
   permission: 'financas:configurar',
   revalidate: { paths: ['/contabilidade/configuracoes/meios-pagamento-pos'] },
   handler: (input, ctx) => meioPagamento.definirContaMeioPagamentoPOS(input, ctx),
+});
+
+// Modo de integração contabilística das vendas POS (ADR-0057 §6, #334). Vale para as sessões POS
+// abertas a seguir; nunca recusa.
+export const definirIntegracaoVendasPOSAction = createSafeAction({
+  schema: DefinirIntegracaoVendasPOSSchema,
+  permission: 'financas:configurar',
+  revalidate: { paths: ['/contabilidade/configuracoes/integracao-pos', '/contabilidade/configuracoes'] },
+  handler: (input, ctx) => integracaoPOS.definirIntegracaoVendasPOS(input, ctx),
 });
 
 // Conta a crédito por natureza de nota de débito (ADR-0039 §1, issue #139)

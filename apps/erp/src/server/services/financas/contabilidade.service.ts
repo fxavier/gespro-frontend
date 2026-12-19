@@ -95,6 +95,11 @@ export const FILTRO_LANCAMENTO_MAPA = { in: ['LANCADO', 'ESTORNADO'] as StatusLa
 // Predicados dos leitores por DATAS (#363) — vivem num módulo próprio, sem dependências,
 // para os serviços de outros domínios (reconciliação) os importarem sem arrastar este.
 import { FORA_DE_FECHO_E_ABERTURA, ORIGEM_ABERTURA, SEM_ABERTURA_REAFIRMADA } from './fora-de-fecho-e-abertura';
+import {
+  faturasPOSPorIntegrarEmTx,
+  sessoesPOSPorIntegrarEmTx,
+  type SessaoPOSPorIntegrar,
+} from './integracao-pos-pendentes';
 
 /**
  * `documentoOrigemTipo` do lançamento da aplicação do resultado (#364, ADR-0035 §5) e do estorno
@@ -104,6 +109,11 @@ import { FORA_DE_FECHO_E_ABERTURA, ORIGEM_ABERTURA, SEM_ABERTURA_REAFIRMADA } fr
 export const ORIGEM_APLICACAO_RESULTADO = 'AplicacaoResultado';
 /** `documentoOrigemTipo` do lançamento da regularização de inventário (ADR-0042, #764). */
 export const ORIGEM_REGULARIZACAO_INVENTARIO = 'RegularizacaoInventario';
+/**
+ * `documentoOrigemTipo` do lançamento de integração de uma sessão POS (ADR-0057 §3);
+ * `documentoOrigemId` = a `SessaoPOS`. Só `integrarSessaoPOSEmTx` o escreve.
+ */
+export const ORIGEM_INTEGRACAO_SESSAO_POS = 'SessaoPOS';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -710,6 +720,18 @@ export async function criarConta(input: CriarContaPGCInput, ctx: Ctx): Promise<C
  */
 const CAMPOS_TRANCADOS = ['codigo', 'classe', 'natureza', 'nivel', 'tipo', 'contaMaeId'] as const;
 
+/**
+ * Partidas da conta, incluindo as congeladas das vendas POS à espera do fecho da sessão (ADR-0057 §2):
+ * desactivar ou renumerar a conta delas fazia o fecho da sessão falhar ao resolver a conta.
+ */
+async function movimentosDaConta(contaId: string, ctx: Ctx): Promise<number> {
+  const [lancadas, congeladas] = await Promise.all([
+    prisma.partidaLancamento.count({ where: { contaId, tenantId: ctx.tenantId } }),
+    prisma.partidaVendaPOSDiferida.count({ where: { contaId, tenantId: ctx.tenantId } }),
+  ]);
+  return lancadas + congeladas;
+}
+
 export async function atualizarConta(input: AtualizarContaPGCInput, ctx: Ctx): Promise<ContaPGC> {
   const { id, ...data } = input;
   const conta = await prisma.contaPGC.findFirst({ where: { id, tenantId: ctx.tenantId } });
@@ -720,9 +742,7 @@ export async function atualizarConta(input: AtualizarContaPGCInput, ctx: Ctx): P
   );
 
   if (alteraTrancado.length > 0) {
-    const comUso = await prisma.partidaLancamento.count({
-      where: { contaId: id, tenantId: ctx.tenantId },
-    });
+    const comUso = await movimentosDaConta(id, ctx);
     if (comUso > 0) {
       throw new BusinessRuleError(
         'CONTA_COM_LANCAMENTOS',
@@ -740,7 +760,7 @@ export async function atualizarConta(input: AtualizarContaPGCInput, ctx: Ctx): P
 export async function desativarConta(id: string, ctx: Ctx): Promise<ContaPGC> {
   const conta = await prisma.contaPGC.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!conta) throw new NotFoundError('Conta não encontrada');
-  const comUso = await prisma.partidaLancamento.count({ where: { contaId: id, tenantId: ctx.tenantId } });
+  const comUso = await movimentosDaConta(id, ctx);
   if (comUso > 0) {
     throw new BusinessRuleError('CONTA_COM_LANCAMENTOS', 'Conta tem lançamentos — não pode ser desativada');
   }
@@ -1154,6 +1174,14 @@ export async function estornarLancamentoEmTx(
     throw new BusinessRuleError(
       'LANCAMENTO_DE_REGULARIZACAO',
       'O lançamento da regularização de inventário só se estorna estornando a regularização, em Contabilidade › Regularização de inventário.',
+    );
+  }
+  // ADR-0057 §3 (#334): o lançamento agregado de uma sessão POS é o de N documentos emitidos;
+  // estorná-lo deixava-os sem receita nem IVA no razão. Uma venda corrige-se por nota de crédito.
+  if (lancamento.documentoOrigemTipo === ORIGEM_INTEGRACAO_SESSAO_POS) {
+    throw new BusinessRuleError(
+      'LANCAMENTO_DE_INTEGRACAO_POS',
+      'Este lançamento integra as vendas de uma sessão POS e não se estorna à mão. Para corrigir uma venda, emita uma nota de crédito (anular a venda ou registar uma devolução).',
     );
   }
   transitarEstado(lancamento.status as StatusLancamento, 'ESTORNADO');
@@ -2283,7 +2311,8 @@ async function impedimentoDeInventario(
  * 1. RASCUNHOS_NO_PERIODO  — nenhum lançamento em RASCUNHO no período
  * 2. SESSAO_CAIXA_ABERTA   — nenhuma sessão de caixa por fechar no período
  * 3. RECONCILIACAO_EM_ANDAMENTO — nenhuma reconciliação bancária em curso
- * 4. DOCUMENTO_SEM_LANCAMENTO  — todo documento fiscal emitido tem lancamentoId
+ * 4. VENDAS_POS_POR_INTEGRAR — nenhuma venda POS à espera do fecho da sua sessão (ADR-0057 §4)
+ *    DOCUMENTO_SEM_LANCAMENTO  — todo o outro documento fiscal emitido tem lancamentoId
  * 5. BALANCETE_DESEQUILIBRADO  — total débitos === total créditos no período
  * 6. PERIODO_ANTERIOR_ABERTO   — o período anterior está fechado (ordem estrita)
  *
@@ -2324,6 +2353,7 @@ export async function fecharPeriodo(
     }
 
     const impedimentos: string[] = [];
+    let sessoesPOSPorIntegrar: SessaoPOSPorIntegrar[] | undefined;
 
     // 1. Nenhum lançamento em RASCUNHO no período
     const rascunhos = await tx.lancamento.count({
@@ -2366,12 +2396,24 @@ export async function fecharPeriodo(
         if (periodosReconciliacao > 0) impedimentos.push('RECONCILIACAO_EM_ANDAMENTO');
       }
 
-      // 4. Todo documento fiscal emitido (Fatura, NotaCredito, NotaDebito) tem lancamentoId
+      // 4. Todo documento fiscal emitido (Fatura, NotaCredito, NotaDebito) tem lancamentoId.
+      //    ADR-0057 §4: os que esperam pelo fecho da sua sessão POS (partidas diferidas) são
+      //    VENDAS_POS_POR_INTEGRAR, com as sessões no detalhe; o resto é DOCUMENTO_SEM_LANCAMENTO.
       periodoFiltro = perDb ? { gte: perDb.data_inicio, lte: perDb.data_fim } : undefined;
+      const porIntegrar = await faturasPOSPorIntegrarEmTx(tx, ctx.tenantId, periodoFiltro);
+      if (porIntegrar.total > 0) {
+        impedimentos.push('VENDAS_POS_POR_INTEGRAR');
+        sessoesPOSPorIntegrar = await sessoesPOSPorIntegrarEmTx(tx, ctx.tenantId, periodoFiltro);
+      }
       const [faturasSL, ncSL, ndSL] = await Promise.all([
         tx.fatura.count({
-          where: { tenantId: ctx.tenantId, status: { in: ['EMITIDA', 'PAGA', 'PARCIALMENTE_PAGA', 'VENCIDA'] }, lancamentoId: null, dataEmissao: periodoFiltro },
-        }),
+          where: {
+            tenantId: ctx.tenantId,
+            status: { in: ['EMITIDA', 'PAGA', 'PARCIALMENTE_PAGA', 'VENCIDA'] },
+            lancamentoId: null,
+            dataEmissao: periodoFiltro,
+          },
+        }).then((n) => n - porIntegrar.emitidas), // as por integrar não são «sem lançamento»
         tx.notaCredito.count({
           where: { tenantId: ctx.tenantId, status: { in: ['EMITIDA', 'LIQUIDADA'] }, lancamentoId: null, dataEmissao: periodoFiltro },
         }),
@@ -2419,7 +2461,7 @@ export async function fecharPeriodo(
     }
 
     if (impedimentos.length > 0) {
-      return { ok: false, impedimentos };
+      return { ok: false, impedimentos, ...(sessoesPOSPorIntegrar ? { sessoesPOSPorIntegrar } : {}) };
     }
 
     // Todos os impedimentos passaram → fechar o período

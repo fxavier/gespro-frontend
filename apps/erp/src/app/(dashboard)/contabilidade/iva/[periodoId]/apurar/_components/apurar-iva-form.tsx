@@ -23,6 +23,10 @@ import {
   type InfoRecusaApuramento,
 } from '@/lib/textos-recusa-contabilidade';
 import type { DocumentoSemLancamento } from '@/server/services/financas/apuramento-iva.interface';
+import {
+  SessoesPOSPorIntegrar,
+  type SessaoPOSPorIntegrarVista,
+} from '../../../../_components/sessoes-pos-por-integrar';
 
 const ROTULO_TIPO: Record<DocumentoSemLancamento['tipo'], string> = {
   FATURA: 'Factura',
@@ -34,10 +38,12 @@ function TextoRecusa({
   codigo,
   info,
   documentos,
+  sessoes,
 }: {
   codigo: string;
   info: InfoRecusaApuramento;
   documentos?: DocumentoSemLancamento[];
+  sessoes?: SessaoPOSPorIntegrarVista[];
 }) {
   return (
     <div
@@ -75,6 +81,7 @@ function TextoRecusa({
             ))}
           </ul>
         ) : null}
+        {sessoes?.length ? <SessoesPOSPorIntegrar sessoes={sessoes} /> : null}
         <p className="text-xs text-muted-foreground font-mono">Código: {codigo}</p>
       </div>
     </div>
@@ -95,21 +102,25 @@ export function ApurarIvaForm({ periodoId, periodoCodigo }: ApurarIvaFormProps) 
   const [erroCode, setErroCode] = useState<string | null>(null);
   const [erroMsg, setErroMsg] = useState<string | null>(null);
   const [documentos, setDocumentos] = useState<DocumentoSemLancamento[] | undefined>();
+  const [sessoes, setSessoes] = useState<SessaoPOSPorIntegrarVista[] | undefined>();
   const router = useRouter();
 
   function apurar() {
     setErroCode(null);
     setErroMsg(null);
     setDocumentos(undefined);
+    setSessoes(undefined);
     iniciarTransicao(async () => {
       const res = await apurarIvaAction({ periodoId });
       if (!res.ok) {
         const code = (res.error as { code?: string })?.code ?? '';
         setErroCode(code);
         setErroMsg(res.error?.message ?? 'Erro ao apurar IVA');
-        setDocumentos(
-          (res.error?.details as { documentos?: DocumentoSemLancamento[] } | undefined)?.documentos,
-        );
+        const detalhe = res.error?.details as
+          | { documentos?: DocumentoSemLancamento[]; sessoes?: SessaoPOSPorIntegrarVista[] }
+          | undefined;
+        setDocumentos(detalhe?.documentos);
+        setSessoes(detalhe?.sessoes);
         return;
       }
       toast.success(`IVA apurado com sucesso para o período ${periodoCodigo}`);
@@ -151,7 +162,7 @@ export function ApurarIvaForm({ periodoId, periodoCodigo }: ApurarIvaFormProps) 
 
       {/* Resultado de erro */}
       {erroCode && infoRecusa ? (
-        <TextoRecusa codigo={erroCode} info={infoRecusa} documentos={documentos} />
+        <TextoRecusa codigo={erroCode} info={infoRecusa} documentos={documentos} sessoes={sessoes} />
       ) : erroMsg ? (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm">
           <p className="font-medium text-destructive">Erro ao apurar</p>

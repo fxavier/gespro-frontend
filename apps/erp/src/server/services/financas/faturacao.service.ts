@@ -32,6 +32,7 @@ import {
   resolverContasVendas,
 } from './conta-vendas.service';
 import { registarMovimentoCaixa } from './caixa.service';
+import { congelarPartidasVendaPOSEmTx, debitosCongeladosDaFaturaEmTx } from './integracao-pos';
 import { ganchosFaturacao } from './ganchos.interface';
 import { registarAuditoriaEmTx } from '@/server/db/auditoria-em-tx';
 import type { RegistarLancamentoContabilisticoInput } from './contabilidade.interface';
@@ -1098,7 +1099,11 @@ export async function emitirDocumentoEmTx(
   ctx: Ctx,
   opcoes: OpcoesEmissaoDocumento = {},
 ): Promise<FaturaCompleta> {
-  const { tipoSerie = 'FATURA', pagamentos, antesDeNumerar } = opcoes;
+  const { tipoSerie = 'FATURA', pagamentos, antesDeNumerar, lancamento = 'IMEDIATO', sessaoPOSId } = opcoes;
+  // ADR-0057 §2: só a venda POS de uma sessão POR_SESSAO adia o lançamento.
+  if (lancamento === 'DIFERIDO' && (!pagamentos || !sessaoPOSId)) {
+    throw new Error('Emissão com lançamento DIFERIDO exige os pagamentos e a sessão POS (ADR-0057 §2).');
+  }
   exigirMoedaSuportada(input.moeda);
   exigirMotivoIsencao(input.linhas);
   exigirTotaisDasLinhas(input.linhas);
@@ -1221,11 +1226,32 @@ export async function emitirDocumentoEmTx(
   // O retorno é guardado para ligar Fatura.lancamentoId — sem esta ligação
   // a pré-condição DOCUMENTO_SEM_LANCAMENTO impede o apuramento de IVA e o
   // fecho do período em TODOS os meses com actividade (verificado em prod).
-  const lancamentoFatura = await registarLancamentoContabilistico(tx, construirLancamento(fatura), ctx, preparado);
-  await tx.fatura.update({
-    where: { id: fatura.id },
-    data: { lancamentoId: lancamentoFatura.id },
-  });
+  if (lancamento === 'DIFERIDO') {
+    // ADR-0057 §2: o lançamento adia-se para o fecho da sessão POS. As contas já foram validadas
+    // por `prepararLancamentoEmTx` (a venda falha ao balcão, não no fecho) e as partidas que teria
+    // lançado ficam congeladas, com as contas resolvidas agora. `lancamentoId` fica nulo até à
+    // integração (`integrarSessaoPOSEmTx`).
+    const { partidas } = construirLancamento(fatura);
+    await congelarPartidasVendaPOSEmTx(
+      tx,
+      {
+        faturaId: fatura.id,
+        sessaoPOSId: sessaoPOSId!,
+        partidas: partidas.map((p) => {
+          const contaId = preparado.contaIdPorCodigo.get(p.contaCodigo);
+          if (!contaId) throw new Error(`Conta "${p.contaCodigo}" fora do lançamento preparado`);
+          return { contaId, tipo: p.tipo, valor: p.valor };
+        }),
+      },
+      ctx,
+    );
+  } else {
+    const lancamentoFatura = await registarLancamentoContabilistico(tx, construirLancamento(fatura), ctx, preparado);
+    await tx.fatura.update({
+      where: { id: fatura.id },
+      data: { lancamentoId: lancamentoFatura.id },
+    });
+  }
 
   // #134 — a ficha do cliente: uma entrada por documento, no estado com que nasce.
   await ganchosFaturacao().registarHistoricoTransacaoEmTx(
@@ -2065,7 +2091,10 @@ export async function devolverNotaCreditoPelosMeiosOriginaisEmTx(
       select: { numero: true, total: true, lancamentoId: true },
     });
     if (!fatura) throw new NotFoundError('Factura original não encontrada');
-    if (!fatura.lancamentoId) {
+    // ADR-0057 §3: um documento de sessão POR_SESSAO tem os seus débitos congelados — integrada
+    // ou não a sessão. O `lancamentoId` dele é o agregado da sessão: devolveria pelos meios de todas.
+    const congelados = await debitosCongeladosDaFaturaEmTx(tx, nc.faturaOriginalId, ctx);
+    if (!congelados && !fatura.lancamentoId) {
       throw new BusinessRuleError(
         'DOCUMENTO_SEM_LANCAMENTO',
         `A factura ${fatura.numero} não tem lançamento: não se sabe por que meios foi recebida.`,
@@ -2079,11 +2108,13 @@ export async function devolverNotaCreditoPelosMeiosOriginaisEmTx(
       );
     }
 
-    const partidas = await tx.partidaLancamento.findMany({
-      where: { lancamentoId: fatura.lancamentoId, tenantId: ctx.tenantId, tipo: 'DEBITO' },
-      select: { tipo: true, valor: true, conta: { select: { codigo: true } } },
-      orderBy: { id: 'asc' },
-    });
+    const partidas =
+      congelados ??
+      (await tx.partidaLancamento.findMany({
+        where: { lancamentoId: fatura.lancamentoId!, tenantId: ctx.tenantId, tipo: 'DEBITO' },
+        select: { tipo: true, valor: true, conta: { select: { codigo: true } } },
+        orderBy: { id: 'asc' },
+      }));
     // Parte a crédito (#322): a 411 que a factura debitou não se devolve — compensa-se contra o
     // saldo em aberto da própria factura, sem lançamento (a NC já creditou a 411). Se a factura já
     // recebeu pagamentos em Facturação, o saldo não chega e recusa (NC_COMPENSACAO_EXCEDE_SALDO).

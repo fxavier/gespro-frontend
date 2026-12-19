@@ -11,6 +11,7 @@ import { permissoesDoPedido } from '@/server/modulos/permissoes-do-pedido';
 import { runWithTenantContext } from '@/server/db/tenant-extension';
 import * as faturacaoService from '@/server/services/financas/faturacao.service';
 import { ESTADOS_FATURA_PAGAVEL } from '@/server/services/financas/faturacao.interface';
+import { integracaoDaFatura } from '@/server/services/financas/integracao-pos';
 import { clienteService } from '@/server/services/comercial/cliente.service';
 import { Button } from '@/components/ui/button';
 import {
@@ -59,6 +60,9 @@ export default async function FaturaDetalhePage({ params }: Props) {
   } catch {
     // cliente removido / cross-tenant — mantém o id como fallback
   }
+
+  // ADR-0057 §3: venda POS de uma sessão integrada por sessão — o lançamento é o da sessão.
+  const integracao = await runWithTenantContext(ctx, () => integracaoDaFatura(fatura.id, ctx));
 
   const pendente = n(fatura.total) - n(fatura.totalPago);
   // Na moeda da factura: uma factura antiga em USD não pode aparecer com «MT» (#827).
@@ -167,6 +171,23 @@ export default async function FaturaDetalhePage({ params }: Props) {
     },
     fatura.dataPagamento
       ? { label: 'Data de Pagamento', value: fmtData(fatura.dataPagamento) }
+      : null,
+    integracao
+      ? {
+          label: 'Lançamento',
+          value: integracao.lancamento ? (
+            <Link
+              href={`/contabilidade/lancamentos/${integracao.lancamento.id}`}
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              Lançamento de integração da sessão POS ({integracao.lancamento.numero})
+            </Link>
+          ) : (
+            <span className="text-muted-foreground">
+              Por integrar — é lançado quando a sessão POS fechar
+            </span>
+          ),
+        }
       : null,
   ].filter(Boolean) as Array<{ label: string; value: React.ReactNode }>;
 

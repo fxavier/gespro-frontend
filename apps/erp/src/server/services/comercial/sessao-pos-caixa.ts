@@ -3,6 +3,8 @@
  * cancelada, as SessaoPOS ABERTA/SUSPENSA que vivem sobre ela fecham na mesma transacção — senão
  * ficam órfãs e o /pos mostra um terminal onde todas as vendas falham com SESSAO_CAIXA_FECHADA.
  *
+ * Integra cada uma (ADR-0057) antes de a marcar FECHADA.
+ *
  * Conservador: se alguma delas tiver vendas PENDENTE, recusa tudo com
  * SESSAO_COM_VENDAS_PENDENTES (o mesmo código de `sessaoPOSService.fechar`) e não escreve nada.
  * Corre na tx do chamador (cliente cru) — o tenantId vai explícito em todas as leituras/escritas.
@@ -22,6 +24,7 @@ export async function fecharSessoesPOSDoCaixaEmTx(
     SELECT id FROM "SessaoPOS"
     WHERE "tenantId" = ${ctx.tenantId} AND "sessaoCaixaId" = ${sessaoCaixaId}
       AND status IN ('ABERTA', 'SUSPENSA')
+    ORDER BY id
     FOR UPDATE`;
   if (vivas.length === 0) return 0;
   const ids = vivas.map((s) => s.id);
@@ -35,6 +38,14 @@ export async function fecharSessoesPOSDoCaixaEmTx(
       `Existem ${pendentes} vendas pendentes nas sessões POS deste caixa. Conclua-as ou anule-as antes de encerrar o caixa.`,
     );
   }
+
+  // ADR-0057 §1, §5: sessão FECHADA ⇔ sessão integrada. Integram aqui, todas de uma vez (as facturas
+  // de TODAS trancadas antes do primeiro lançamento), ANTES de o caixa trancar a SessaoCaixa
+  // (SessaoPOS → Fatura → período/diário → SessaoCaixa).
+  // Import tardio: este módulo entra na composição (`src/server/composicao.ts`), que tem de ficar
+  // leve — carregar finanças aqui prendia o cliente Prisma real antes dos `vi.mock` dos unitários.
+  const { integrarSessoesPOSEmTx } = await import('@/server/services/financas');
+  await integrarSessoesPOSEmTx(tx, ids, ctx);
 
   const { count } = await tx.sessaoPOS.updateMany({
     where: { tenantId: ctx.tenantId, id: { in: ids }, status: { in: ['ABERTA', 'SUSPENSA'] } },
@@ -58,9 +69,11 @@ export async function exigirSessoesDaVendaPOSEmTx(
   sessaoPOSId: string,
   sessaoCaixaId: string,
   ctx: Ctx,
-): Promise<void> {
-  const [pos] = await tx.$queryRaw<{ status: string; vendedorId: string; sessaoCaixaId: string }[]>`
-    SELECT status::text AS status, "vendedorId", "sessaoCaixaId" FROM "SessaoPOS"
+): Promise<{ integracao: 'IMEDIATA' | 'POR_SESSAO' }> {
+  const [pos] = await tx.$queryRaw<
+    { status: string; vendedorId: string; sessaoCaixaId: string; integracao: 'IMEDIATA' | 'POR_SESSAO' }[]
+  >`
+    SELECT status::text AS status, "vendedorId", "sessaoCaixaId", integracao::text AS integracao FROM "SessaoPOS"
     WHERE id = ${sessaoPOSId} AND "tenantId" = ${ctx.tenantId}
     FOR SHARE`;
   if (!pos) throw new NotFoundError('Sessão POS não encontrada');
@@ -91,4 +104,6 @@ export async function exigirSessoesDaVendaPOSEmTx(
       'A sessão de caixa pertence a outro utilizador — quem vende presta contas do seu próprio caixa.',
     );
   }
+  // ADR-0057 §6: o modo fixado na abertura, lido sob a mesma tranca.
+  return { integracao: pos.integracao };
 }
