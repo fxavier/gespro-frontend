@@ -10,10 +10,10 @@
  *       1    |  8%, parcela 0      | 15%, parcela   500
  *       2    |  5%, parcela 0      | 10%, parcela   200
  *
- *   Três colaboradores com salário 20 000 (bruto 20 000 · INSS 600 · base IRPS 19 400):
- *     0 dependentes → coluna 0: 19 400 × 20% − 1 000 = 2 880 · líquido 16 520
- *     2 dependentes → coluna 2: 19 400 × 10% −   200 = 1 740 · líquido 17 660
- *     5 dependentes → coluna 2 (a maior carregada ≤ 5):  1 740 · líquido 17 660
+ *   Três colaboradores com salário 20 000 (bruto 20 000 · INSS 600 · base IRPS = bruto 20 000, #710):
+ *     0 dependentes → coluna 0: 20 000 × 20% − 1 000 = 3 000 · líquido 16 400
+ *     2 dependentes → coluna 2: 20 000 × 10% −   200 = 1 800 · líquido 17 600
+ *     5 dependentes → coluna 2 (a maior carregada ≤ 5):  1 800 · líquido 17 600
  *
  * Contrato:
  *   (C) criar e editar o colaborador pela Server Action grava `numeroDependentes`; -1 é recusado
@@ -57,9 +57,9 @@ const ANO = 2025;
 const MES = 3;
 
 const ESPERADO = {
-  D0: { dependentes: 0, irps: '2880.00', liquido: '16520.00' },
-  D2: { dependentes: 2, irps: '1740.00', liquido: '17660.00' },
-  D5: { dependentes: 5, irps: '1740.00', liquido: '17660.00' },
+  D0: { dependentes: 0, irps: '3000.00', liquido: '16400.00' },
+  D2: { dependentes: 2, irps: '1800.00', liquido: '17600.00' },
+  D5: { dependentes: 5, irps: '1800.00', liquido: '17600.00' },
 } as const;
 type Tag = keyof typeof ESPERADO;
 
@@ -300,8 +300,8 @@ describe.skipIf(skip)('#710 — IRPS pela coluna de dependentes — DB efémera 
       const res: Response = await GET(req, { params: Promise.resolve({ id: p.id }) });
       expect(res.status, `recibo ${tag}`).toBe(200);
       const texto = Buffer.from(await res.arrayBuffer()).toString('latin1');
-      // «MT 2880,00» (pt-PT não agrupa 4 dígitos); o outro valor não pode aparecer
-      const [esperado, outro] = tag === 'D0' ? ['2880,00', '1740,00'] : ['1740,00', '2880,00'];
+      // «MT 3000,00» (pt-PT não agrupa 4 dígitos); o outro valor não pode aparecer
+      const [esperado, outro] = tag === 'D0' ? ['3000,00', '1800,00'] : ['1800,00', '3000,00'];
       expect(texto, `PDF ${tag} sem ${esperado}`).toContain(`MT ${esperado}`);
       expect(texto, `PDF ${tag} com o IRPS de outra coluna`).not.toContain(`MT ${outro}`);
     }

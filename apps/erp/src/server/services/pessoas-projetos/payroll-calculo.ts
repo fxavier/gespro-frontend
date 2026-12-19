@@ -14,7 +14,8 @@
  *  - INSS: trabalhador 3% / entidade 4% (Lei 4/2007; Decreto 51/2017) — taxas
  *    vêm SEMPRE da TabelaINSS vigente, nunca hardcoded aqui.
  *  - IRPS: progressivo por escalões: imposto = base × taxa − parcelaAbater,
- *    no escalão da base tributável (base = bruto − INSS trabalhador).
+ *    no escalão da base tributável (base = bruto; o INSS do trabalhador NÃO
+ *    se deduz antes da tabela de retenção — art. 65-A CIRPS, Lei 11/2025, #710).
  *
  * NOTA: este módulo NÃO importa 'server-only' de propósito — é puro e é
  * importado pelo seed (`prisma/seed/payroll.ts`) fora do contexto react-server.
@@ -231,7 +232,7 @@ export function calcularDescontoFalta(salarioBase: Decimal, dias: number): Decim
  *  2. baseInss = min(bruto, tetoIncidencia) — regra de incidência da tabela;
  *  3. inssTrabalhador = baseInss × taxaTrabalhador (desconto);
  *     inssEntidade = baseInss × taxaEntidade (ENCARGO da entidade);
- *  4. baseIrps = bruto − inssTrabalhador; irps pela tabela progressiva;
+ *  4. baseIrps = bruto (sem deduzir o INSS, #710); irps pela tabela de retenção;
  *  5. liquido = bruto − inssTrabalhador − irps − outrosDescontos (identidade exacta);
  *  6. custoTotalEntidade = bruto + inssEntidade.
  */
@@ -265,8 +266,8 @@ export function calcularPayroll(e: EntradaCalculoPayroll): ResultadoCalculoPayro
   const inssTrabalhador = arredondar2(baseInss.times(e.tabelaInss.taxaTrabalhador));
   const inssEntidade = arredondar2(baseInss.times(e.tabelaInss.taxaEntidade));
 
-  // IRPS — base tributável = bruto − INSS trabalhador
-  const baseIrps = bruto.minus(inssTrabalhador);
+  // IRPS — a tabela de retenção (art. 65-A CIRPS) aplica-se ao bruto; o INSS não se deduz antes (#710)
+  const baseIrps = bruto;
   const irps = calcularIRPS(baseIrps, e.escaloesIrps);
 
   // Outros descontos (faltas, adiantamentos, penhoras…)

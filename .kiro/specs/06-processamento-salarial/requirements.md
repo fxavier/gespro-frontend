@@ -42,8 +42,8 @@ Este spec implementa o **motor de folha salarial** para Moçambique.
 1. **INSS (trabalhador):** `descontoInss = base_inss × taxaTrabalhador` (3% por
    omissão), onde `base_inss` segue a regra de incidência da tabela vigente.
 2. **IRPS:** `descontoIrps` calculado pela tabela progressiva vigente (escalão →
-   taxa → parcela a abater), sobre a base tributável (bruto − INSS − deduções
-   aplicáveis), considerando a situação familiar/dependentes quando aplicável.
+   taxa → parcela a abater), sobre o bruto — o INSS não se deduz antes da tabela
+   de retenção (art. 65-A CIRPS, #710) —, na coluna dos dependentes do colaborador.
 3. Outros descontos (adiantamentos, faltas não remuneradas de `Ausencia`,
    penhoras) DEVEM ser suportados como linhas configuráveis.
 4. `salarioLiquido = bruto − INSS − IRPS − outrosDescontos`. Todos os valores em

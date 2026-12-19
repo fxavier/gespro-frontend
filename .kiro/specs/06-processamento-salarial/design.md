@@ -101,7 +101,7 @@ export function calcularPayroll(e: EntradaCalculoPayroll): ResultadoCalculoPayro
     .plus(sum(e.subsidios)).plus(sum(e.variaveis));
   const inssTrabalhador = baseInss(e).times(e.tabelaInss.taxaTrabalhador);
   const inssEntidade    = baseInss(e).times(e.tabelaInss.taxaEntidade);
-  const baseIrps = bruto.minus(inssTrabalhador);           // regra da tabela vigente
+  const baseIrps = bruto;                                   // art. 65-A: o INSS não se deduz (#710)
   const irps = calcularIRPS(baseIrps, e.escaloesIrps);      // escalão → taxa − parcela
   const outros = e.descontosDiversos.reduce((s, d) => s.plus(d.valor), new Decimal(0));
   const liquido = bruto.minus(inssTrabalhador).minus(irps).minus(outros);

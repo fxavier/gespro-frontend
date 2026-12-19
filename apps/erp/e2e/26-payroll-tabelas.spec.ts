@@ -20,7 +20,7 @@
  *   DELETE não apagaria nada e o UPDATE não reabriria nada.
  *   Após a limpeza, o tenant demo deve ter exactamente:
  *     - 1 linha TabelaINSS com vigenciaFim NULL (a de 2018-01-01)
- *     - 5 linhas EscalaoIRPS com vigenciaFim NULL (a de 2024-01-01)
+ *     - 50 linhas EscalaoIRPS com vigenciaFim NULL (a de 2026-01-01: 10 escalões × colunas 0..4, #710)
  *
  * Determinismo: sem sleeps arbitrários; usa expect com auto-retry e waitForURL.
  *
@@ -187,9 +187,9 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
           `STOP: após limpeza, INSS tem ${nInss} linhas vigentes (esperava 1). ` +
           'A base pode ter resíduos de outra corrida. Corre pnpm db:seed.',
         );
-      if (nIrps !== 5)
+      if (nIrps !== 50)
         throw new Error(
-          `STOP: após limpeza, IRPS tem ${nIrps} linhas vigentes (esperava 5). ` +
+          `STOP: após limpeza, IRPS tem ${nIrps} linhas vigentes (esperava 50 — 2026, colunas 0..4). ` +
           'A base pode ter resíduos de outra corrida. Corre pnpm db:seed.',
         );
     });
@@ -344,9 +344,9 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
     });
   });
 
-  // ── AC3: formulário IRPS — pré-preenchido; guardar; 5 escalões na BD ──────────
+  // ── AC3: formulário IRPS — pré-preenchido; guardar só a geral; 10 escalões na BD ──
 
-  test('AC3 — IRPS: pré-preenchido (5 escalões); guardar Janeiro 2099; lista e BD correctas', async ({
+  test('AC3 — IRPS: pré-preenchido (5 colunas × 10 escalões); guardar só a geral em Janeiro 2099; lista e BD correctas', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -367,13 +367,18 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
       page.getByRole('button', { name: 'Guardar vigência', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
-    // D4: 5 linhas de escalão pré-preenchidas (uma por vigência 2024-01-01)
+    // D4: pré-preenche as cinco colunas vigentes (2026-01-01, #710: 10 escalões cada)
     const linhasEscalao = page.locator('[data-escalao-linha]').or(
       page.locator('fieldset[data-escalao]'),
     );
-    await expect(linhasEscalao).toHaveCount(5, { timeout: 10_000 });
+    await expect(linhasEscalao).toHaveCount(50, { timeout: 10_000 });
+    // Fica só a tabela geral (o AC5 acrescenta a coluna de 1 dependente); só a última coluna se remove
+    for (const n of ['4 dependentes', '3 dependentes', '2 dependentes', '1 dependente']) {
+      await page.getByRole('button', { name: `Remover tabela de ${n}`, exact: true }).click();
+    }
+    await expect(linhasEscalao).toHaveCount(10, { timeout: 10_000 });
 
-    // Preenche vigência Janeiro 2099; escalões ficam como estão (D3: só tabela geral)
+    // Preenche vigência Janeiro 2099; escalões da geral ficam como estão
     await escolherOpcao(page, 'Mês', MES_LABEL);
     await page.getByLabel('Ano', { exact: true }).fill(String(ANO_TESTE));
     await page.getByLabel('Descrição', { exact: true }).fill(descricaoIRPS);
@@ -383,15 +388,15 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
     // Redirige para a lista
     await page.waitForURL(/\/rh\/payroll\/tabelas$/, { timeout: 30_000 });
 
-    // Novo grupo IRPS «Em vigor» com 5 linhas de escalão
+    // Novo grupo IRPS «Em vigor» com 10 linhas de escalão
     const secaoIRPS = page.locator('section', { hasText: 'IRPS' }).first();
     await expect(secaoIRPS).toContainText('Em vigor', { timeout: 15_000 });
-    // 5 linhas de escalão sob o grupo «Em vigor».
+    // 10 linhas de escalão sob o grupo «Em vigor».
     // Contrato de dados-atributo: o implementador deve marcar cada linha de
     // escalão vigente com data-vigente (ex.: <tr data-vigente>). O selector
     // tr[data-vigente] conta apenas linhas de dados; não inclui cabeçalhos.
     const linhasGrupoVigente = secaoIRPS.locator('tr[data-vigente]');
-    await expect(linhasGrupoVigente).toHaveCount(5, { timeout: 10_000 });
+    await expect(linhasGrupoVigente).toHaveCount(10, { timeout: 10_000 });
 
     // Verificação BD: usa literal timestamp para comparar vigenciaInicio.
     await withPg(async (c) => {
@@ -402,7 +407,7 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
            AND "vigenciaFim" IS NULL`,
         [tenantId],
       );
-      expect(Number(r.rows[0].n), '5 escalões IRPS esperados para 2099-01').toBe(5);
+      expect(Number(r.rows[0].n), '10 escalões IRPS esperados para 2099-01').toBe(10);
     });
   });
 
@@ -498,16 +503,16 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
 
     await page.goto(IRPS_NOVA);
     await esperarPaginaPronta(page);
-    // Após AC3, a vigência em vigor é 2099-01 só com a tabela geral (5 escalões)
-    await expect(page.locator('[data-escalao-linha]')).toHaveCount(5, { timeout: 20_000 });
+    // Após AC3, a vigência em vigor é 2099-01 só com a tabela geral (10 escalões)
+    await expect(page.locator('[data-escalao-linha]')).toHaveCount(10, { timeout: 20_000 });
 
     await page.getByRole('button', { name: 'Adicionar tabela para 1 dependente', exact: true }).click();
     const coluna1 = page.locator('[data-coluna-dependentes="1"] [data-escalao-linha]');
-    await expect(coluna1).toHaveCount(5, { timeout: 10_000 });
-    // A coluna 1 começa como cópia da geral; baixa a taxa do último escalão
-    const taxa5 = page.getByLabel('1 dependente — escalão 5 taxa', { exact: true });
-    await taxa5.fill('30');
-    await expect(taxa5).toHaveValue('30');
+    await expect(coluna1).toHaveCount(10, { timeout: 10_000 });
+    // A coluna 1 começa como cópia da geral; baixa a taxa do último escalão (32% → 30%)
+    const taxaUltimo = page.getByLabel('1 dependente — escalão 10 taxa', { exact: true });
+    await taxaUltimo.fill('30');
+    await expect(taxaUltimo).toHaveValue('30');
 
     await escolherOpcao(page, 'Mês', 'Março');
     await page.getByLabel('Ano', { exact: true }).fill(String(ANO_TESTE));
@@ -524,7 +529,7 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
     await page.waitForURL(/\/rh\/payroll\/tabelas$/, { timeout: 30_000 });
 
     const secaoIRPS = page.locator('section', { hasText: 'IRPS' }).first();
-    await expect(secaoIRPS.locator('tr[data-vigente]')).toHaveCount(10, { timeout: 15_000 });
+    await expect(secaoIRPS.locator('tr[data-vigente]')).toHaveCount(20, { timeout: 15_000 });
     await expect(secaoIRPS).toContainText(`Fonte: ${fonte}`);
 
     await withPg(async (c) => {
@@ -537,14 +542,14 @@ test.describe('/rh/payroll — tabelas INSS/IRPS por vigência (#158)', () => {
          GROUP BY 1 ORDER BY 1`,
         [tenantId],
       );
-      expect(r.rows.map((l) => [l.dep, Number(l.n)])).toEqual([[0, 5], [1, 5]]);
+      expect(r.rows.map((l) => [l.dep, Number(l.n)])).toEqual([[0, 10], [1, 10]]);
       expect(parseFloat(r.rows[1].taxa_max)).toBeCloseTo(0.3, 6);
     });
 
     // A vigência seguinte parte das DUAS colunas — não apaga a dos dependentes
     await page.goto(IRPS_NOVA);
     await esperarPaginaPronta(page);
-    await expect(page.locator('[data-escalao-linha]')).toHaveCount(10, { timeout: 20_000 });
-    await expect(page.getByLabel('1 dependente — escalão 5 taxa', { exact: true })).toHaveValue('30');
+    await expect(page.locator('[data-escalao-linha]')).toHaveCount(20, { timeout: 20_000 });
+    await expect(page.getByLabel('1 dependente — escalão 10 taxa', { exact: true })).toHaveValue('30');
   });
 });
