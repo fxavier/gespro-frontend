@@ -27,10 +27,11 @@ Alterar uma lei = novo registo de tabela, **nunca** alterar código.
 
 - Imposto progressivo por escalões: `imposto = base × taxaEscalao − parcelaAbater`,
   onde o escalão é o da base tributável.
-- Base tributável = bruto − INSS trabalhador − deduções aplicáveis (conforme o
-  Código do IRPS vigente e a situação familiar/dependentes quando aplicável).
-- A reforma de 2026 alterou mínimos e isenções — **confirmar os escalões no
-  Boletim da República aplicável antes de seedar**. Não assumir tabelas antigas.
+- A tabela de retenção mensal (art. 65-A CIRPS, Lei 11/2025, desde 2026-01-01)
+  aplica-se ao **bruto**: o INSS do trabalhador **não** se deduz antes (#710).
+  Os dependentes escolhem a coluna da tabela (0..4+, `Colaborador.numeroDependentes`).
+- Tabela de 2026 em `docs/tabela_irps_mocambique_2026.csv` e
+  `prisma/seed/data/irps-2026.ts`; uma tabela nova é sempre uma vigência nova.
 - Fontes: Autoridade Tributária —
   https://www.at.gov.mz/por/Processos-Fiscais/Imposto-sobre-o-Rendimento-de-Pessoas-Singulares-IRPS
   e https://www.at.gov.mz/por/Comercio-Internacional/Procedimento-Fiscais/Taxas-IRPS
