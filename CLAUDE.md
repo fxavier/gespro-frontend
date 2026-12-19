@@ -330,6 +330,18 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
   - `emitirDocumentoEmTx`, `emitirNotaCreditoEmTx` e `liquidarNotaCreditoEmTx` (e `devolverNotaCreditoPelosMeiosOriginaisEmTx`)
     são os **núcleos** em tx: não verificam o e-mail. O travão `exigirEmailConfirmadoParaEmitir` fica com o chamador que
     tem sessão, **antes** da tx (abertura da sessão POS, `vendaService.anular`, `devolucaoService.processar`, `trocaService.criar`, os wrappers públicos).
+  - **Integração diferida (ADR-0057)**: `ConfiguracaoFiscal.integracaoVendasPOS` (`IMEDIATA` por omissão, ecrã
+    `/contabilidade/configuracoes/integracao-pos`) fixa-se na abertura em `SessaoPOS.integracao` — mudar a configuração
+    só vale para as sessões seguintes. Numa sessão `POR_SESSAO` o documento sai igual, mas `emitirDocumentoEmTx`
+    (`lancamento: 'DIFERIDO'`) grava `PartidaVendaPOSDiferida` em vez do lançamento e `Fatura.lancamentoId` fica nulo.
+    **Fechar a sessão POS é integrá-la** (`integrarSessaoPOSEmTx`, em `sessaoPOSService.fechar`, `fecharSessoesPOSDoCaixaEmTx`
+    e nas órfãs do `abrir`): um lançamento por período (`documentoOrigemTipo 'SessaoPOS'`, data do último documento),
+    N facturas → 1 `lancamentoId`, `IntegracaoSessaoPOS` única por (sessão, período); não se estorna à mão
+    (`LANCAMENTO_DE_INTEGRACAO_POS`). Trancas `SessaoPOS → Fatura (ORDER BY id) → período`, sempre antes da
+    `SessaoCaixa`; anulação/devolução/troca nunca trancam a `SessaoPOS`. Quem precisa das partidas **do documento** lê
+    `PartidaVendaPOSDiferida` primeiro (`debitosCongeladosDaFaturaEmTx`), nunca o `lancamentoId` (é o agregado). Só a emissão
+    se adia: NC, liquidação e recebimentos lançam no acto. Factura sem lançamento **com** partidas diferidas é
+    `VENDAS_POS_POR_INTEGRAR` (fecho e apuramento, com as sessões no detalhe); sem elas continua `DOCUMENTO_SEM_LANCAMENTO`.
 
 ### Camadas transversais (envelopam, não alteram contratos)
 - **Observabilidade** (`src/server/observability/*`, `src/instrumentation.ts`) — logger estruturado com redacção de segredos/PII, `requestId` num `AsyncLocalStorage` **separado** do tenant, métricas RED. `withApi`/`createSafeAction` estão envelopados: erros inesperados devolvem `traceId` sem stack ao cliente. `/api/health` (liveness), `/api/ready` (SELECT 1), `/api/metrics` (protegido por `METRICS_SECRET`).
