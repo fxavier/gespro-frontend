@@ -19,6 +19,7 @@ import { seedDemoOperacoes } from './demo-operacoes';
 import { seedDemoFinancasExtra } from './demo-financas-extra';
 import { seedDemoPessoasProjetos, seedDemoChecklistsViaturas } from './demo-pessoas-projetos';
 import { seedDemoCompras } from './demo-compras';
+import { seedDemoComercialExtra } from './demo-comercial-extra';
 import { seedDemoInventarioExtra } from './demo-inventario-extra';
 import { PROVINCIAS_MOCAMBIQUE } from '../../src/lib/provincias-mocambique';
 import { bootstrapConsumidorFinal } from '../../src/server/provisioning/tenant-bootstrap';
@@ -135,6 +136,8 @@ async function main() {
   //           factura contra ele. Depois do funil, para não lhe mudar a escolha de clientes.
   await bootstrapConsumidorFinal(prisma, tenant.id);
 
+  // 5-quinquies. Comercial/facturação/POS/caixa que o funil não cobre (NC, ND, proformas, devoluções…).
+  await seedDemoComercialExtra(prisma, tenant.id);
   // 5-quinquies. Operações, serviços e notificações de demonstração (frota, transporte, tickets).
   await seedDemoOperacoes(prisma, tenant.id);
   await seedDemoFinancasExtra(prisma, tenant.id);
