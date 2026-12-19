@@ -23,6 +23,7 @@ import {
   CONTAS_IVA_FILTRO,
 } from './contabilidade.service';
 import { SEM_ABERTURA_REAFIRMADA } from './fora-de-fecho-e-abertura';
+import { faturasPOSPorIntegrarEmTx, sessoesPOSPorIntegrarEmTx } from './integracao-pos-pendentes';
 import type {
   ApuramentoIvaComLinhas,
   ApuramentoIva,
@@ -320,11 +321,25 @@ export async function apurarIva(
       );
     }
 
-    // 4. DOCUMENTO_SEM_LANCAMENTO (ADR-0034 §4)
+    // 4a. VENDAS_POS_POR_INTEGRAR (ADR-0057 §4): vendas POS à espera do fecho da sua sessão.
+    //     A acção é fechar a sessão — por isso o detalhe lista as sessões, não os documentos.
+    const janela = { gte: periodo.dataInicio, lte: periodo.dataFim };
+    const porIntegrar = await faturasPOSPorIntegrarEmTx(tx, ctx.tenantId, janela);
+    if (porIntegrar.length > 0) {
+      const sessoes = await sessoesPOSPorIntegrarEmTx(tx, ctx.tenantId, janela);
+      throw new BusinessRuleError(
+        'VENDAS_POS_POR_INTEGRAR',
+        `O período ${periodo.codigo} tem ${porIntegrar.length} venda(s) POS à espera da integração ` +
+          `contabilística de ${sessoes.length} sessão(ões) POS ainda aberta(s). Feche as sessões POS ` +
+          '(ou o caixa delas) e volte a apurar.',
+        { sessoes: sessoes.map((x) => ({ ...x, abertoEm: x.abertoEm.toISOString() })) },
+      );
+    }
+
+    // 4b. DOCUMENTO_SEM_LANCAMENTO (ADR-0034 §4)
     //    Devolve QUAIS são os documentos, não só quantos: «tem 3 documentos sem
     //    lançamento» obriga o utilizador a procurá-los à mão num período inteiro.
     const seleccao = { select: { id: true, numero: true, dataEmissao: true } } as const;
-    const janela = { gte: periodo.dataInicio, lte: periodo.dataFim };
     const [faturasSL, ncSL, ndSL] = await Promise.all([
       tx.fatura.findMany({
         where: {
