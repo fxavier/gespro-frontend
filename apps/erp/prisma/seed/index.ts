@@ -8,7 +8,7 @@ import { seedInventario } from './inventario';
 import { seedCompras } from './compras';
 import { seedContasPagar } from './contas-pagar';
 import { seedComercial } from './comercial';
-import { seedFinancas } from './financas';
+import { seedFinancas, seedFaturasDemo } from './financas';
 import { seedPessoasProjetos } from './pessoas-projetos';
 import { seedPayroll } from './payroll';
 import { seedOperacoes } from './operacoes';
@@ -95,6 +95,9 @@ async function main() {
   await seedCompras(prisma, tenant.id);
   await seedContasPagar(prisma, tenant.id, adminUserId);
   await seedComercial(prisma, tenant.id);
+  // As duas facturas de demonstração são de clientes do seed de comercial (#969) e
+  // numeram antes do funil, que continua a série.
+  await seedFaturasDemo(prisma, tenant.id);
   await seedPessoasProjetos(prisma, tenant.id);
   await seedPayroll(prisma, tenant.id); // Spec 06 — tabelas INSS/IRPS + folha demo
   await seedOperacoes(prisma, tenant.id);

@@ -174,16 +174,19 @@ const CLIENTES: ReadonlyArray<readonly [string, string, 'FISICA' | 'JURIDICA' | 
  * deixar a série atrás dos documentos criados faria o primeiro documento da UI
  * colidir no `@@unique([tenantId, numero])`.
  */
-async function reservarNumeros(
+export async function reservarNumeros(
   prisma: PrismaClient,
   tenantId: string,
   tipo: string,
   quantidade: number,
+  // A série é por ano e, em Dezembro, o bootstrap já cria a do ano seguinte: sem o ano no
+  // filtro, o `findFirst` podia dar a série errada a documentos deste ano (#969).
+  ano: number = new Date().getFullYear(),
 ): Promise<{ serieId: string; numeros: string[] }> {
   const serie = await prisma.serieDocumento.findFirst({
-    where: { tenantId, tipo: tipo as never, ativo: true },
+    where: { tenantId, tipo: tipo as never, ano, ativo: true },
   });
-  if (!serie) throw new Error(`[seed:demo-vendas] série ${tipo} activa não encontrada.`);
+  if (!serie) throw new Error(`[seed] série ${tipo} ${ano} activa não encontrada.`);
 
   const inicio = serie.proximoNumero;
   await prisma.serieDocumento.update({
@@ -317,7 +320,6 @@ export async function seedDemoVendas(
     prisma, tenantId, adminUserId, armazem.id, produtos, clientes, vendedores,
   );
   await seedStock(prisma, tenantId, adminUserId, armazem.id, produtos, saidas);
-  await repararFaturasOrfas(prisma, tenantId, clientes);
 
   console.log('[seed:demo-vendas] concluído.');
 }
@@ -1053,35 +1055,4 @@ async function seedStock(
   }
 
   console.log(`[seed:demo-vendas] stock: ${produtos.length} produtos no armazém principal.`);
-}
-
-// ─── 8. Reparação ─────────────────────────────────────────────────────────────
-
-/**
- * As duas facturas de demonstração antigas foram gravadas com
- * `clienteId: 'DEMO-CLIENTE-001'` — um identificador que nunca existiu, porque o
- * seed de finanças corre antes do de clientes. A ficha abria sem cliente.
- * Aponta-as a clientes reais.
- */
-async function repararFaturasOrfas(
-  prisma: PrismaClient,
-  tenantId: string,
-  clientes: Array<{ id: string }>,
-): Promise<void> {
-  if (clientes.length === 0) return;
-  const validos = new Set(clientes.map((c) => c.id));
-
-  const orfas = await prisma.fatura.findMany({
-    where: { tenantId, clienteId: { notIn: [...validos] } },
-    select: { id: true, numero: true },
-  });
-  if (orfas.length === 0) return;
-
-  for (const [i, f] of orfas.entries()) {
-    await prisma.fatura.update({
-      where: { id: f.id },
-      data: { clienteId: clientes[i % clientes.length]!.id },
-    });
-  }
-  console.log(`[seed:demo-vendas] facturas órfãs reatribuídas: ${orfas.length}.`);
 }
