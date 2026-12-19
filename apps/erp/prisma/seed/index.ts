@@ -15,6 +15,7 @@ import { seedOperacoes } from './operacoes';
 import { seedRecrutamento } from './recrutamento';
 import { seedDemoVendas } from './demo-vendas';
 import { seedDemoContabilidade } from './demo-contabilidade';
+import { seedDemoFinancasExtra } from './demo-financas-extra';
 import { seedDemoPessoasProjetos, seedDemoChecklistsViaturas } from './demo-pessoas-projetos';
 import { seedDemoCompras } from './demo-compras';
 import { PROVINCIAS_MOCAMBIQUE } from '../../src/lib/provincias-mocambique';
@@ -129,6 +130,7 @@ async function main() {
   //           factura contra ele. Depois do funil, para não lhe mudar a escolha de clientes.
   await bootstrapConsumidorFinal(prisma, tenant.id);
 
+  await seedDemoFinancasExtra(prisma, tenant.id);
   await seedDemoChecklistsViaturas(prisma, tenant.id); // inspecções das viaturas do seedOperacoes
 
   // 6. Províncias (referência, sem tabela DB na Wave 0)
