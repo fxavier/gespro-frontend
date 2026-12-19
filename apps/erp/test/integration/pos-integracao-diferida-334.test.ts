@@ -109,8 +109,9 @@ describe.skipIf(skip)('ADR-0057 — integração contabilística diferida da ven
   async function criarMundo(rotulo: string): Promise<Mundo> {
     seqTenant += 1;
     const tenantId = `tenant-pos334-${rotulo}-${sufixo}-${seqTenant}`;
+    // createdAt do relógio real: o teste 5 falseia o Date e um tenant «de Junho» parte o #42 e o tenant-isolation.
     await db.tenant.create({
-      data: { id: tenantId, nome: `Tenant #334 ${rotulo}`, slug: `pos334-${rotulo}-${sufixo}-${seqTenant}`, nuit: await nuitUnico(db) },
+      data: { id: tenantId, nome: `Tenant #334 ${rotulo}`, createdAt: new Date(vi.getRealSystemTime()), slug: `pos334-${rotulo}-${sufixo}-${seqTenant}`, nuit: await nuitUnico(db) },
     });
     await db.$transaction((tx: any) => bootstrapContabilidade(tx, tenantId), { timeout: 60_000 });
 
