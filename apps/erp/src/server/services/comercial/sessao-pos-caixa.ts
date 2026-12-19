@@ -13,7 +13,6 @@ import 'server-only';
 
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { Ctx, TxClient } from '@/server/services/types';
-import { integrarSessaoPOSEmTx } from '@/server/services/financas';
 
 export async function fecharSessoesPOSDoCaixaEmTx(
   tx: TxClient,
@@ -42,6 +41,9 @@ export async function fecharSessoesPOSDoCaixaEmTx(
 
   // ADR-0057 §1, §5: sessão FECHADA ⇔ sessão integrada. Cada uma integra aqui, ANTES de o caixa
   // trancar a SessaoCaixa (SessaoPOS → Fatura → período → SessaoCaixa).
+  // Import tardio: este módulo entra na composição (`src/server/composicao.ts`), que tem de ficar
+  // leve — carregar finanças aqui prendia o cliente Prisma real antes dos `vi.mock` dos unitários.
+  const { integrarSessaoPOSEmTx } = await import('@/server/services/financas');
   for (const id of ids) await integrarSessaoPOSEmTx(tx, id, ctx);
 
   const { count } = await tx.sessaoPOS.updateMany({
