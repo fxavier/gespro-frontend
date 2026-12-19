@@ -39,7 +39,7 @@ import { paginate } from '@/server/db/paginate';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import type { Ctx, TxClient } from '@/server/services/types';
 import { resolverContaMeioPagamento } from '@/server/services/financas/meio-pagamento.service';
-import { integrarSessaoPOSEmTx, obterIntegracaoVendasPOS } from '@/server/services/financas';
+import { integrarSessaoPOSEmTx, integrarSessoesPOSEmTx, obterIntegracaoVendasPOS } from '@/server/services/financas';
 import type { BaixaStockInput, IStockService, ReservaStockInput } from '@/server/services/inventario/stock.interface';
 import type { RegistarMovimentoCaixaInput, TipoSerieDocumento } from '@/server/services/financas';
 import type { IFaturacaoService } from '@/server/services/financas';
@@ -1178,10 +1178,8 @@ export class SessaoPOSService implements ISessaoPOSService {
       const caixasAbertas = await this.caixasAbertas(abertas.map((s) => s.sessaoCaixaId), ctx, tx);
       const orfas = abertas.filter((s) => !caixasAbertas.has(s.sessaoCaixaId));
       if (orfas.length > 0) {
-        // ADR-0057: fechar é integrar — também as órfãs (por ordem de id: SessaoPOS → Fatura).
-        for (const orfa of [...orfas].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-          await integrarSessaoPOSEmTx(tx as TxClient, orfa.id, ctx);
-        }
+        // ADR-0057: fechar é integrar — também as órfãs, todas de uma vez (SessaoPOS → Fatura → diário).
+        await integrarSessoesPOSEmTx(tx as TxClient, orfas.map((s) => s.id), ctx);
         await tx.sessaoPOS.updateMany({
           where: { tenantId: ctx.tenantId, id: { in: orfas.map((s) => s.id) }, status: 'ABERTA' },
           data: { status: 'FECHADA', fechadoEm: new Date() },
@@ -1257,35 +1255,31 @@ export class SessaoPOSService implements ISessaoPOSService {
   }
 
   async suspender(sessaoPOSId: string, ctx: Ctx): Promise<SessaoPOSRow> {
-    const sessao = await prisma.sessaoPOS.findUnique({ where: { id: sessaoPOSId } });
-    if (!sessao || sessao.tenantId !== ctx.tenantId) {
-      throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
-    }
-
-    transitarSessaoPOS(sessao.status as StatusSessaoPOS, 'SUSPENSA');
-
-    const suspensa = await prisma.sessaoPOS.update({
-      where: { id: sessaoPOSId },
-      data: { status: 'SUSPENSA' },
-    });
-
-    return mapSessaoPOSRow(suspensa);
+    return this.transitarTrancada(sessaoPOSId, 'SUSPENSA', ctx);
   }
 
   async retomar(sessaoPOSId: string, ctx: Ctx): Promise<SessaoPOSRow> {
-    const sessao = await prisma.sessaoPOS.findUnique({ where: { id: sessaoPOSId } });
-    if (!sessao || sessao.tenantId !== ctx.tenantId) {
-      throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
-    }
+    return this.transitarTrancada(sessaoPOSId, 'ABERTA', ctx);
+  }
 
-    transitarSessaoPOS(sessao.status as StatusSessaoPOS, 'ABERTA');
+  /**
+   * Suspender/retomar sob a tranca da SessaoPOS, decidindo pelo estado lido DEPOIS dela: um
+   * `retomar` que lesse SUSPENSA antes de um `fechar` concorrente reabria uma sessão já integrada
+   * (FECHADA → ABERTA), e o fecho seguinte batia no @@unique da IntegracaoSessaoPOS para sempre.
+   */
+  private transitarTrancada(sessaoPOSId: string, alvo: 'ABERTA' | 'SUSPENSA', ctx: Ctx): Promise<SessaoPOSRow> {
+    return prisma.$transaction(async (tx) => {
+      const [trancada] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "SessaoPOS" WHERE id = ${sessaoPOSId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+      if (!trancada) throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
+      const sessao = await tx.sessaoPOS.findFirst({ where: { id: sessaoPOSId, tenantId: ctx.tenantId } });
+      if (!sessao) throw new NotFoundError(`Sessão POS ${sessaoPOSId} não encontrada`);
 
-    const retomada = await prisma.sessaoPOS.update({
-      where: { id: sessaoPOSId },
-      data: { status: 'ABERTA' },
+      transitarSessaoPOS(sessao.status as StatusSessaoPOS, alvo);
+
+      const actualizada = await tx.sessaoPOS.update({ where: { id: sessaoPOSId }, data: { status: alvo } });
+      return mapSessaoPOSRow(actualizada);
     });
-
-    return mapSessaoPOSRow(retomada);
   }
 
   async obterAtual(ctx: Ctx, opcoes?: { terminalId?: string }): Promise<SessaoPOSRow | null> {

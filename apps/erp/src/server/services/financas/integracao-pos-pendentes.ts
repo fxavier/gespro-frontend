@@ -23,20 +23,28 @@ export interface SessaoPOSPorIntegrar {
 
 type Janela = { gte: Date; lte: Date };
 
-/** Ids das facturas do intervalo com partidas diferidas e sem lançamento. */
+/**
+ * Quantas facturas do intervalo têm partidas diferidas e não têm lançamento: `total`, e `emitidas`
+ * (as que, sem partidas diferidas, contariam para `DOCUMENTO_SEM_LANCAMENTO`). Contagem no SQL, não
+ * uma lista de ids: o número de vendas de uma sessão não tem tecto.
+ */
 export async function faturasPOSPorIntegrarEmTx(
   tx: Prisma.TransactionClient,
   tenantId: string,
   janela: Janela | undefined,
-): Promise<string[]> {
+): Promise<{ total: number; emitidas: number }> {
   const filtroData = janela
     ? Prisma.sql`AND f."dataEmissao" >= ${janela.gte} AND f."dataEmissao" <= ${janela.lte}`
     : Prisma.empty;
-  const linhas = await tx.$queryRaw<{ id: string }[]>`
-    SELECT DISTINCT f.id FROM "Fatura" f
-    JOIN "PartidaVendaPOSDiferida" p ON p."faturaId" = f.id AND p."tenantId" = f."tenantId"
-    WHERE f."tenantId" = ${tenantId} AND f."lancamentoId" IS NULL ${filtroData}`;
-  return linhas.map((l) => l.id);
+  const [linha] = await tx.$queryRaw<{ total: number; emitidas: number }[]>`
+    SELECT count(*)::int AS total,
+      (count(*) FILTER (WHERE f.status::text IN ('EMITIDA', 'PAGA', 'PARCIALMENTE_PAGA', 'VENCIDA')))::int AS emitidas
+    FROM "Fatura" f
+    WHERE f."tenantId" = ${tenantId} AND f."lancamentoId" IS NULL ${filtroData}
+      AND EXISTS (
+        SELECT 1 FROM "PartidaVendaPOSDiferida" p WHERE p."faturaId" = f.id AND p."tenantId" = f."tenantId"
+      )`;
+  return { total: linha?.total ?? 0, emitidas: linha?.emitidas ?? 0 };
 }
 
 /** As sessões POS dessas facturas, pela ordem de abertura. */

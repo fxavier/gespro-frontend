@@ -720,6 +720,18 @@ export async function criarConta(input: CriarContaPGCInput, ctx: Ctx): Promise<C
  */
 const CAMPOS_TRANCADOS = ['codigo', 'classe', 'natureza', 'nivel', 'tipo', 'contaMaeId'] as const;
 
+/**
+ * Partidas da conta, incluindo as congeladas das vendas POS à espera do fecho da sessão (ADR-0057 §2):
+ * desactivar ou renumerar a conta delas fazia o fecho da sessão falhar ao resolver a conta.
+ */
+async function movimentosDaConta(contaId: string, ctx: Ctx): Promise<number> {
+  const [lancadas, congeladas] = await Promise.all([
+    prisma.partidaLancamento.count({ where: { contaId, tenantId: ctx.tenantId } }),
+    prisma.partidaVendaPOSDiferida.count({ where: { contaId, tenantId: ctx.tenantId } }),
+  ]);
+  return lancadas + congeladas;
+}
+
 export async function atualizarConta(input: AtualizarContaPGCInput, ctx: Ctx): Promise<ContaPGC> {
   const { id, ...data } = input;
   const conta = await prisma.contaPGC.findFirst({ where: { id, tenantId: ctx.tenantId } });
@@ -730,9 +742,7 @@ export async function atualizarConta(input: AtualizarContaPGCInput, ctx: Ctx): P
   );
 
   if (alteraTrancado.length > 0) {
-    const comUso = await prisma.partidaLancamento.count({
-      where: { contaId: id, tenantId: ctx.tenantId },
-    });
+    const comUso = await movimentosDaConta(id, ctx);
     if (comUso > 0) {
       throw new BusinessRuleError(
         'CONTA_COM_LANCAMENTOS',
@@ -750,7 +760,7 @@ export async function atualizarConta(input: AtualizarContaPGCInput, ctx: Ctx): P
 export async function desativarConta(id: string, ctx: Ctx): Promise<ContaPGC> {
   const conta = await prisma.contaPGC.findFirst({ where: { id, tenantId: ctx.tenantId } });
   if (!conta) throw new NotFoundError('Conta não encontrada');
-  const comUso = await prisma.partidaLancamento.count({ where: { contaId: id, tenantId: ctx.tenantId } });
+  const comUso = await movimentosDaConta(id, ctx);
   if (comUso > 0) {
     throw new BusinessRuleError('CONTA_COM_LANCAMENTOS', 'Conta tem lançamentos — não pode ser desativada');
   }
@@ -2391,7 +2401,7 @@ export async function fecharPeriodo(
       //    VENDAS_POS_POR_INTEGRAR, com as sessões no detalhe; o resto é DOCUMENTO_SEM_LANCAMENTO.
       periodoFiltro = perDb ? { gte: perDb.data_inicio, lte: perDb.data_fim } : undefined;
       const porIntegrar = await faturasPOSPorIntegrarEmTx(tx, ctx.tenantId, periodoFiltro);
-      if (porIntegrar.length > 0) {
+      if (porIntegrar.total > 0) {
         impedimentos.push('VENDAS_POS_POR_INTEGRAR');
         sessoesPOSPorIntegrar = await sessoesPOSPorIntegrarEmTx(tx, ctx.tenantId, periodoFiltro);
       }
@@ -2402,9 +2412,8 @@ export async function fecharPeriodo(
             status: { in: ['EMITIDA', 'PAGA', 'PARCIALMENTE_PAGA', 'VENCIDA'] },
             lancamentoId: null,
             dataEmissao: periodoFiltro,
-            ...(porIntegrar.length > 0 ? { id: { notIn: porIntegrar } } : {}),
           },
-        }),
+        }).then((n) => n - porIntegrar.emitidas), // as por integrar não são «sem lançamento»
         tx.notaCredito.count({
           where: { tenantId: ctx.tenantId, status: { in: ['EMITIDA', 'LIQUIDADA'] }, lancamentoId: null, dataEmissao: periodoFiltro },
         }),

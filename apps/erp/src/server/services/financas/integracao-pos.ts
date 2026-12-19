@@ -165,45 +165,68 @@ export interface IntegracaoFeita {
  * documentos diferidos (IMEDIATA, ou sem vendas) não lança nada.
  */
 export async function integrarSessaoPOSEmTx(tx: TxClient, sessaoPOSId: string, ctx: Ctx): Promise<IntegracaoFeita[]> {
-  // 1. A sessão primeiro (o chamador já a trancou; re-trancar na mesma tx não espera).
-  await tx.$queryRaw`
-    SELECT id FROM "SessaoPOS" WHERE id = ${sessaoPOSId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+  return integrarSessoesPOSEmTx(tx, [sessaoPOSId], ctx);
+}
 
-  // 2. As facturas por integrar, trancadas por ordem de id, com o período de cada uma.
-  const candidatas = await tx.$queryRaw<{ faturaId: string }[]>`
-    SELECT DISTINCT "faturaId" FROM "PartidaVendaPOSDiferida"
-    WHERE "tenantId" = ${ctx.tenantId} AND "sessaoPOSId" = ${sessaoPOSId}`;
-  if (candidatas.length === 0) return [];
+/**
+ * Integra várias sessões na mesma tx (fecho do caixa, órfãs na abertura). Tranca TODAS as sessões e
+ * depois TODAS as facturas (por id) antes do primeiro lançamento: o lançamento tranca o diário VENDAS,
+ * e a anulação e a devolução trancam Fatura → diário. Trancar as facturas da sessão B depois de lançar
+ * a sessão A era um deadlock com a anulação de uma venda de B.
+ */
+export async function integrarSessoesPOSEmTx(tx: TxClient, sessaoPOSIds: string[], ctx: Ctx): Promise<IntegracaoFeita[]> {
+  if (sessaoPOSIds.length === 0) return [];
+  const ids = [...new Set(sessaoPOSIds)].sort();
+
+  // 1. As sessões primeiro, por id (o chamador já as trancou; re-trancar na mesma tx não espera).
+  await tx.$queryRaw`
+    SELECT id FROM "SessaoPOS"
+    WHERE "tenantId" = ${ctx.tenantId} AND id = ANY(${ids}::text[])
+    ORDER BY id FOR UPDATE`;
+
+  // 2. As facturas por integrar de todas as sessões, trancadas por ordem de id, com a sessão e o
+  //    período de cada uma (`FOR UPDATE OF f`: o período não se tranca aqui — o lançamento toma-o FOR SHARE).
   const faturas = await tx.$queryRaw<
-    { id: string; numero: string; dataEmissao: Date; total: Prisma.Decimal }[]
+    {
+      id: string;
+      numero: string;
+      dataEmissao: Date;
+      total: Prisma.Decimal;
+      sessaoPOSId: string;
+      periodoId: string | null;
+      dataInicio: Date | null;
+    }[]
   >`
-    SELECT id, numero, "dataEmissao", total FROM "Fatura"
-    WHERE "tenantId" = ${ctx.tenantId} AND "lancamentoId" IS NULL
-      AND id IN (${Prisma.join(candidatas.map((c) => c.faturaId))})
-    ORDER BY id
-    FOR UPDATE`;
+    SELECT f.id, f.numero, f."dataEmissao", f.total,
+      (SELECT d."sessaoPOSId" FROM "PartidaVendaPOSDiferida" d
+        WHERE d."tenantId" = f."tenantId" AND d."faturaId" = f.id LIMIT 1) AS "sessaoPOSId",
+      p.id AS "periodoId", p."dataInicio"
+    FROM "Fatura" f
+    LEFT JOIN "PeriodoContabil" p ON p."tenantId" = f."tenantId" AND p.ordem <> 13
+      AND f."dataEmissao" >= p."dataInicio" AND f."dataEmissao" <= p."dataFim"
+    WHERE f."tenantId" = ${ctx.tenantId} AND f."lancamentoId" IS NULL
+      AND f.id IN (
+        SELECT d."faturaId" FROM "PartidaVendaPOSDiferida" d
+        WHERE d."tenantId" = ${ctx.tenantId} AND d."sessaoPOSId" = ANY(${ids}::text[])
+      )
+    ORDER BY f.id
+    FOR UPDATE OF f`;
   if (faturas.length === 0) return [];
 
-  const periodos = await tx.$queryRaw<{ faturaId: string; periodoId: string; dataInicio: Date }[]>`
-    SELECT f.id AS "faturaId", p.id AS "periodoId", p."dataInicio"
-    FROM "Fatura" f
-    JOIN "PeriodoContabil" p ON p."tenantId" = f."tenantId" AND p.ordem <> 13
-      AND f."dataEmissao" >= p."dataInicio" AND f."dataEmissao" <= p."dataFim"
-    WHERE f."tenantId" = ${ctx.tenantId} AND f.id IN (${Prisma.join(faturas.map((f) => f.id))})`;
-  const periodoDe = new Map(periodos.map((p) => [p.faturaId, p]));
-  const grupos = new Map<string, { dataInicio: Date; faturas: typeof faturas }>();
-  for (const f of faturas) {
-    const p = periodoDe.get(f.id);
-    if (!p) throw new Error(`Factura ${f.numero} sem período contabilístico`);
-    const g = grupos.get(p.periodoId) ?? { dataInicio: p.dataInicio, faturas: [] };
-    g.faturas.push(f);
-    grupos.set(p.periodoId, g);
-  }
-
+  // 3. Por sessão (por id) e, dentro dela, por período (cronológico).
   const feitas: IntegracaoFeita[] = [];
-  const ordenados = [...grupos.entries()].sort(([, a], [, b]) => a.dataInicio.getTime() - b.dataInicio.getTime());
-  for (const [periodoId, grupo] of ordenados) {
-    feitas.push(await integrarGrupo(tx, sessaoPOSId, periodoId, grupo.faturas, ctx));
+  for (const sessaoPOSId of ids) {
+    const grupos = new Map<string, { dataInicio: Date; faturas: typeof faturas }>();
+    for (const f of faturas.filter((x) => x.sessaoPOSId === sessaoPOSId)) {
+      if (!f.periodoId || !f.dataInicio) throw new Error(`Factura ${f.numero} sem período contabilístico`);
+      const g = grupos.get(f.periodoId) ?? { dataInicio: f.dataInicio, faturas: [] };
+      g.faturas.push(f);
+      grupos.set(f.periodoId, g);
+    }
+    const ordenados = [...grupos.entries()].sort(([, a], [, b]) => a.dataInicio.getTime() - b.dataInicio.getTime());
+    for (const [periodoId, grupo] of ordenados) {
+      feitas.push(await integrarGrupo(tx, sessaoPOSId, periodoId, grupo.faturas, ctx));
+    }
   }
   return feitas;
 }

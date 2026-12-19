@@ -325,11 +325,11 @@ export async function apurarIva(
     //     A acção é fechar a sessão — por isso o detalhe lista as sessões, não os documentos.
     const janela = { gte: periodo.dataInicio, lte: periodo.dataFim };
     const porIntegrar = await faturasPOSPorIntegrarEmTx(tx, ctx.tenantId, janela);
-    if (porIntegrar.length > 0) {
+    if (porIntegrar.total > 0) {
       const sessoes = await sessoesPOSPorIntegrarEmTx(tx, ctx.tenantId, janela);
       throw new BusinessRuleError(
         'VENDAS_POS_POR_INTEGRAR',
-        `O período ${periodo.codigo} tem ${porIntegrar.length} venda(s) POS à espera da integração ` +
+        `O período ${periodo.codigo} tem ${porIntegrar.total} venda(s) POS à espera da integração ` +
           `contabilística de ${sessoes.length} sessão(ões) POS ainda aberta(s). Feche as sessões POS ` +
           '(ou o caixa delas) e volte a apurar.',
         { sessoes: sessoes.map((x) => ({ ...x, abertoEm: x.abertoEm.toISOString() })) },

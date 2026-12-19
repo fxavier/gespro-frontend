@@ -173,7 +173,7 @@ export default async function SessaoCaixaDetalhePage({
               <li key={s.sessaoPOSId} className="rounded-lg border p-3">
                 <p className="font-medium">
                   Sessão POS de {s.vendedorNome ?? 'vendedor desconhecido'}{' '}
-                  <span className="text-muted-foreground font-normal">· {s.status === 'FECHADA' ? 'fechada' : 'aberta'}</span>
+                  <span className="text-muted-foreground font-normal">· {s.status === 'FECHADA' ? 'fechada' : s.status === 'SUSPENSA' ? 'suspensa' : 'aberta'}</span>
                 </p>
                 {s.lancamentos.length === 0 ? (
                   <p className="text-muted-foreground">

@@ -39,12 +39,13 @@ export async function fecharSessoesPOSDoCaixaEmTx(
     );
   }
 
-  // ADR-0057 §1, §5: sessão FECHADA ⇔ sessão integrada. Cada uma integra aqui, ANTES de o caixa
-  // trancar a SessaoCaixa (SessaoPOS → Fatura → período → SessaoCaixa).
+  // ADR-0057 §1, §5: sessão FECHADA ⇔ sessão integrada. Integram aqui, todas de uma vez (as facturas
+  // de TODAS trancadas antes do primeiro lançamento), ANTES de o caixa trancar a SessaoCaixa
+  // (SessaoPOS → Fatura → período/diário → SessaoCaixa).
   // Import tardio: este módulo entra na composição (`src/server/composicao.ts`), que tem de ficar
   // leve — carregar finanças aqui prendia o cliente Prisma real antes dos `vi.mock` dos unitários.
-  const { integrarSessaoPOSEmTx } = await import('@/server/services/financas');
-  for (const id of ids) await integrarSessaoPOSEmTx(tx, id, ctx);
+  const { integrarSessoesPOSEmTx } = await import('@/server/services/financas');
+  await integrarSessoesPOSEmTx(tx, ids, ctx);
 
   const { count } = await tx.sessaoPOS.updateMany({
     where: { tenantId: ctx.tenantId, id: { in: ids }, status: { in: ['ABERTA', 'SUSPENSA'] } },

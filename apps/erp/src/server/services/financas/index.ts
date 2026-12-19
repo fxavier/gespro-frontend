@@ -103,4 +103,4 @@ export { creditoUtilizadoDoCliente, creditoUtilizadoPorCliente } from './faturac
 
 // Integração contabilística diferida das vendas POS, por sessão (ADR-0057 — WS C): o modo que a
 // sessão fixa na abertura e a integração que o fecho da sessão (isolado ou com o caixa) corre na sua tx.
-export { integrarSessaoPOSEmTx, obterIntegracaoVendasPOS } from './integracao-pos';
+export { integrarSessaoPOSEmTx, integrarSessoesPOSEmTx, obterIntegracaoVendasPOS } from './integracao-pos';

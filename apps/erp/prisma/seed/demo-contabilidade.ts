@@ -43,7 +43,7 @@ export async function seedDemoContabilidade(
     where: { tenantId },
     select: {
       id: true, numero: true, total: true, baseIva: true, ivaTotal: true,
-      totalPago: true, dataEmissao: true, dataPagamento: true, status: true,
+      totalPago: true, dataEmissao: true, dataPagamento: true, status: true, lancamentoId: true,
     },
     orderBy: { dataEmissao: 'asc' },
   });
@@ -69,6 +69,26 @@ export async function seedDemoContabilidade(
       .filter((l) => l.origem === 'RECEBIMENTO' || l.origem === 'PAGAMENTO')
       .map((l) => l.documentoOrigemId),
   );
+  // ADR-0057: a venda POS de uma sessão POR_SESSAO não tem lançamento com o id dela como origem — o
+  // agregado da sessão aponta para a SessaoPOS. Emitida é a que tem `lancamentoId` (este seed nunca
+  // o escreve) ou partidas congeladas à espera do fecho; o débito dessas partidas é o meio por onde
+  // foi recebida, logo também não leva recebimento.
+  const diferidas = new Set(
+    (
+      await prisma.partidaVendaPOSDiferida.findMany({
+        where: { tenantId },
+        distinct: ['faturaId'],
+        select: { faturaId: true },
+      })
+    ).map((p) => p.faturaId),
+  );
+  for (const f of faturas) {
+    if (f.lancamentoId) emitida.add(f.id);
+    if (diferidas.has(f.id)) {
+      emitida.add(f.id);
+      recebida.add(f.id);
+    }
+  }
 
   let emissoes = 0;
   let recebimentos = 0;
