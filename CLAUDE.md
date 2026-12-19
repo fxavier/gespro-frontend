@@ -76,10 +76,13 @@ com uma sessão fresca; depois de qualquer corrida, `git checkout -- apps/erp/pl
 O ficheiro versionado tem uma sessão expirada — um script ad-hoc com esse `storageState` cai no login;
 corre `npx playwright test --project=setup` primeiro, **numa invocação à parte** — juntar ficheiros a um
 comando com `--project=setup` corre só o setup («No tests found»).
-Para correr os E2E contra outro servidor (ex.: worktree na 3109, ou um `next start`) o `BASE_URL` sozinho não chega:
-o `webServer.url` está fixo em `:3000` e o `reuseExistingServer` só olha para essa porta. Com `E2E_SERVIDOR_EXTERNO=1`
-o `playwright.config.ts` não tem `webServer` — `E2E_SERVIDOR_EXTERNO=1 BASE_URL=http://localhost:3109 npx playwright
-test --project=e2e …` (o projecto `e2e` corre o `setup` como dependência); sem servidor à escuta, falha logo.
+Para correr os E2E contra outro servidor (ex.: worktree na 3109, ou um `next start`) não é preciso config temporário:
+`E2E_SERVIDOR_EXTERNO=1 BASE_URL=http://localhost:3109 npx playwright test --project=e2e …`. Com a bandeira, o
+`playwright.config.ts` fica sem `webServer` e corre contra o `BASE_URL` (por omissão `:3000`); sem servidor à escuta,
+falha logo em vez de arrancar um `pnpm dev`. O `BASE_URL` sozinho não chega: o `webServer.url` está fixo em `:3000` e o
+`reuseExistingServer` só olha para essa porta. O projecto `e2e` (e o `a11y`) corre o `setup` como dependência, contra o
+mesmo `BASE_URL`. O `AUTH_SESSION_MAX_AGE=8`, o `RATE_LIMIT_REGISTO_DESLIGADO=1` e o `CSP_ENFORCE=true` só os põe o
+`webServer`, quando é o Playwright a arrancar o servidor: um servidor externo tem de os receber no próprio arranque.
 `E2E_RELATORIO=<pasta>` muda a pasta do relatório (HTML + `results.json`; por omissão `playwright-report`). O `next dev` gera `apps/erp/AGENTS.md` e `apps/erp/CLAUDE.md`
 não versionados — não os commites. Relatório HTML com trace
 de cada passo: `npx playwright show-report` (em `apps/erp/playwright-report/`). Os E2E que concluem vendas
@@ -377,6 +380,14 @@ FKs cross-domínio são **escalares** (`clienteId String` + índice), **nunca `@
 - Definições de colunas com funções (`render`/`rowHref`) vivem sempre num módulo `'use client'` (funções não atravessam a fronteira RSC).
 - `dynamic(..., { ssr: false })` só dentro de um Client Component, nunca num Server Component.
 - `page.tsx` de listagem/detalhe é **sempre** Server Component (interactividade em componentes-folha).
+- Um provider **não muda o valor do contexto durante a hidratação** (#909). Uma mudança de contexto marca todas as
+  fronteiras `<Suspense>` ainda desidratadas por baixo (o React não sabe que consumidores lá estão), e as que ainda
+  esperam revelação passam a render no cliente. Foi o `SessionProvider`, que arrancava sem sessão e pedia
+  `/api/auth/session` ao montar: o conteúdo do `loading.tsx` ficava duas vezes no DOM (a cópia do servidor no
+  `<div hidden id="S:n">` do streaming, a do cliente no `<main>`) e o modo estrito do Playwright falhava — só no CI,
+  onde a resposta cai dentro da janela. Os providers arrancam com o valor do servidor (o root layout passa o `auth()`
+  ao `Providers`) e nunca escrevem estado de contexto ao montar; um pedido que tenha de acontecer (renovar o cookie)
+  corre num efeito que não toca no contexto.
 
 **Multi-tenancy** — `tenantId` **nunca** vem do cliente; vem do contexto. A extensão injecta em `create`/`findMany`/etc., mas **`findUnique`/`update`/`delete`/`upsert` NÃO são scoped** → os serviços filtram por `tenantId` explicitamente; cross-tenant devolve `NotFoundError` (404), nunca 403. Dentro de `prismaBase.$transaction` (client cru) inclui sempre `tenantId` nas escritas.
 
