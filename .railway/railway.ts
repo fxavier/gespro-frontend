@@ -142,6 +142,9 @@ export default defineRailway((ctx, project) => {
       // Bucket, região e credenciais IAM são outputs desse stack.
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),
+      // Documentos pessoais, sem Object Lock (ADR-0056, #834); o arranque em
+      // produção recusa-se sem ela (#735).
+      S3_PESSOAL_BUCKET: preserve(),
       S3_REGION: preserve(),
       AWS_ACCESS_KEY_ID: preserve(),
       AWS_SECRET_ACCESS_KEY: preserve(),
