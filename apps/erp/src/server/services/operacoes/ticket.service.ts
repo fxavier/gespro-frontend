@@ -14,7 +14,7 @@ import { TRANSICOES_TICKET, SLA_PADRAO_MIN } from './ticket.interface';
 import type {
   ITicketService, ICategoriaTicketService, IEquipeSuporteService, IBaseConhecimentoService,
   EstadoTicket, TicketDetalhe, TicketResumo, AtividadeTicketRef,
-  CategoriaTicketResumo, BaseConhecimentoResumo, CalcularSlaFn, RecalcularSlaEmAtrasaFn, SlaCalculado,
+  CategoriaTicketResumo, BaseConhecimentoResumo, BaseConhecimentoDetalhe, CalcularSlaFn, RecalcularSlaEmAtrasaFn, SlaCalculado,
 } from './ticket.interface';
 import type { Ctx, PaginatedResult } from '@/server/services/types';
 import type {
@@ -700,6 +700,12 @@ async function listarArtigos(
   return { items: page.items.map(mapArtigo), nextCursor: page.nextCursor };
 }
 
+async function obterArtigo(id: string, ctx: Ctx): Promise<BaseConhecimentoDetalhe | null> {
+  const a = await prisma.baseConhecimento.findFirst({ where: { id, tenantId: ctx.tenantId } });
+  if (!a) return null;
+  return { ...mapArtigo(a), conteudo: a.conteudo, tags: a.tags, naoUtil: a.naoUtil, autorNome: a.autorNome, updatedAt: a.updatedAt };
+}
+
 async function registarVisualizacao(id: string, ctx: Ctx): Promise<void> {
   // updateMany com tenantId — garante que só o artigo do tenant correcto é incrementado
   await prisma.baseConhecimento.updateMany({
@@ -725,6 +731,7 @@ export const baseConhecimentoService: IBaseConhecimentoService = {
   criarArtigo,
   atualizarArtigo,
   listarArtigos,
+  obterArtigo,
   registarVisualizacao,
   votarArtigo,
 };
