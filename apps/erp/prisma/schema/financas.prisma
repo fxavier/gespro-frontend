@@ -1376,3 +1376,38 @@ model VersaoMapeamentoFluxo {
   @@unique([tenantId, numero])
   @@index([tenantId, estado])
 }
+
+/// Partidas que a emissão de uma venda POS em modo POR_SESSAO teria lançado (ADR-0057 §2),
+/// congeladas no acto com as contas resolvidas nessa altura. APPEND-ONLY. Não é razão: o fecho
+/// da sessão POS soma-as num lançamento por período (`IntegracaoSessaoPOS`), e a devolução pelos
+/// meios originais lê daqui os débitos do documento. `faturaId`, `sessaoPOSId` e `contaId` são
+/// FKs escalares.
+model PartidaVendaPOSDiferida {
+  id          String      @id @default(cuid())
+  tenantId    String
+  faturaId    String
+  sessaoPOSId String
+  contaId     String
+  tipo        TipoPartida
+  valor       Decimal     @db.Decimal(18, 2)
+  createdAt   DateTime    @default(now())
+
+  @@index([tenantId, faturaId])
+  @@index([tenantId, sessaoPOSId])
+}
+
+/// Prova de que a sessão POS foi integrada num período (ADR-0057 §3): um lançamento agregado por
+/// (sessão, período). FKs escalares.
+model IntegracaoSessaoPOS {
+  id               String   @id @default(cuid())
+  tenantId         String
+  sessaoPOSId      String
+  periodoId        String
+  lancamentoId     String
+  numeroDocumentos Int
+  total            Decimal  @db.Decimal(18, 2)
+  createdAt        DateTime @default(now())
+
+  @@unique([tenantId, sessaoPOSId, periodoId])
+  @@index([tenantId, lancamentoId])
+}
