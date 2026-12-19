@@ -16,6 +16,7 @@ import { seedRecrutamento } from './recrutamento';
 import { seedDemoVendas } from './demo-vendas';
 import { seedDemoContabilidade } from './demo-contabilidade';
 import { seedDemoFinancasExtra } from './demo-financas-extra';
+import { seedDemoPessoasProjetos, seedDemoChecklistsViaturas } from './demo-pessoas-projetos';
 import { seedDemoCompras } from './demo-compras';
 import { PROVINCIAS_MOCAMBIQUE } from '../../src/lib/provincias-mocambique';
 import { bootstrapConsumidorFinal } from '../../src/server/provisioning/tenant-bootstrap';
@@ -101,6 +102,7 @@ async function main() {
   // numeram antes do funil, que continua a série.
   await seedFaturasDemo(prisma, tenant.id);
   await seedPessoasProjetos(prisma, tenant.id);
+  await seedDemoPessoasProjetos(prisma, tenant.id); // equipa de 14 + RH e projectos, antes da folha demo
   await seedPayroll(prisma, tenant.id); // Spec 06 — tabelas INSS/IRPS + folha demo
   await seedOperacoes(prisma, tenant.id);
   // Recrutamento (spec 07) — tabelas novas, seed após migrations
@@ -129,6 +131,7 @@ async function main() {
   await bootstrapConsumidorFinal(prisma, tenant.id);
 
   await seedDemoFinancasExtra(prisma, tenant.id);
+  await seedDemoChecklistsViaturas(prisma, tenant.id); // inspecções das viaturas do seedOperacoes
 
   // 6. Províncias (referência, sem tabela DB na Wave 0)
   await seedProvincias();
