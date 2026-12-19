@@ -46,7 +46,7 @@ o histórico).
 | ADR | Título | Estado | Depende de |
 |---|---|---|---|
 | [0010](./ADR-0010-keycloak-fornecedor-identidade.md) | Keycloak como fornecedor de identidade | Proposto | — |
-| [0011](./ADR-0011-fronteira-autorizacao.md) | Fronteira de autorização: Keycloak autentica, a BD autoriza | Proposto | 0010 |
+| [0011](./ADR-0011-fronteira-autorizacao.md) | Fronteira de autorização: Keycloak autentica, a BD autoriza | Aceite | 0010 |
 | [0012](./ADR-0012-alojamento-keycloak.md) | Alojamento e operação do Keycloak | Proposto³ ⁴ | 0010 |
 | [0013](./ADR-0013-migracao-identidade.md) | Migração da identidade e provisionamento de tenants | Proposto⁷ | 0010, 0011, 0012 |
 
@@ -65,8 +65,8 @@ o histórico).
 | [0028](./ADR-0028-ecra-de-entrada-templates-do-tema.md) | O ecrã de entrada: templates próprios no tema do Keycloak | Proposto⁵ | substitui 0012 §8 (tecto) |
 | [0029](./ADR-0029-login-no-erp-direct-grant.md) | **O início de sessão volta ao ERP (Direct Access Grant)** | Proposto⁶ | substitui 0012 §8 e 0028 §2 |
 | [0030](./ADR-0030-palavra-passe-inicial-atribuida.md) | **A palavra-passe inicial é atribuída pelo ERP** | Proposto | substitui 0029 §5; revê 0013 §5-bis |
-| [0031](./ADR-0031-entrada-imediata-registo-publico.md) | **Entrada imediata: o registo público volta a ter palavra-passe** | Proposto | substitui 0013 §4 e §5; 0027, 0029, 0030 |
-| [0049](./ADR-0049-catalogo-planos-administrador-plataforma.md) | **Catálogo de planos na base de dados e administrador de plataforma** | Proposto | emenda 0027 (fonte do catálogo); concretiza 0011 §5; 0009, 0029, 0032 |
+| [0031](./ADR-0031-entrada-imediata-registo-publico.md) | **Entrada imediata: o registo público volta a ter palavra-passe** | Aceite | substitui 0013 §4 e §5; 0027, 0029, 0030 |
+| [0049](./ADR-0049-catalogo-planos-administrador-plataforma.md) | **Catálogo de planos na base de dados e administrador de plataforma** | Aceite | emenda 0027 (fonte do catálogo); concretiza 0011 §5; 0009, 0029, 0032 |
 | [0051](./ADR-0051-modulos-por-tenant.md) | **Módulos por tenant: direito, ligação e estado efectivo** | Aceite | emenda 0049 §2 e 0027 §1; concretiza 0011; 0009, 0014, 0024, 0032, 0033, 0034, 0041 |
 | [0052](./ADR-0052-modelo-comercial-quatro-planos-precos-na-plataforma.md) | **Modelo comercial: quatro planos, plano Custom e preços na plataforma** | Aceite | reabre 0049 §4 e 0051 §7; mantém 0009 (USD); 0021, 0027 |
 | [0055](./ADR-0055-obrigacoes-regulatorias-fornecedor.md) | **Obrigações regulatórias da GestPro como fornecedor: licenciamento (taxa de 1 %) e cibersegurança** | **Proposto — requer confirmação jurídica** | 0052, 0021; cruza 0019, 0050 |
@@ -109,7 +109,7 @@ o histórico).
 | ADR | Título | Estado | Depende de |
 |---|---|---|---|
 | [0033](./ADR-0033-exercicio-contabilistico.md) | **Exercício contabilístico: abertura, períodos e trancamento** | Proposto | 0015, 0011 (§3, D9), 0032 (§2) |
-| [0034](./ADR-0034-apuramento-iva.md) | **Apuramento periódico do IVA** | Proposto⁸ | 0033, 0015; cruza 0021 |
+| [0034](./ADR-0034-apuramento-iva.md) | **Apuramento periódico do IVA** | Aceite⁸ | 0033, 0015; cruza 0021 |
 | [0035](./ADR-0035-encerramento-exercicio.md) | **Encerramento do exercício contabilístico** | Proposto | 0033, 0034, 0017, 0005-a |
 
 **Fluxo de caixa**
@@ -121,10 +121,10 @@ o histórico).
 | [0038](./ADR-0038-reconciliacao-bancaria-automatica.md) | **Reconciliação bancária automática** | Proposto | 0033, 0015, 0011; cruza 0018, 0036 |
 | [0039](./ADR-0039-nota-debito-contabilidade.md) | **Nota de débito em contabilidade e finanças** | Proposto | 0033, 0034, 0015; cruza 0036 |
 | [0040](./ADR-0040-balancete-verificacao-phc.md) | **Balancete de verificação no modelo PHC: período, acumulado e abertura implícita** | Proposto | 0033, 0018; cruza 0035, 0037 |
-| [0041](./ADR-0041-pos-documento-fiscal-contabilidade.md) | **Venda POS emite documento fiscal e lança na contabilidade** | Proposto | 0033, 0034; cruza 0037, 0039 |
+| [0041](./ADR-0041-pos-documento-fiscal-contabilidade.md) | **Venda POS emite documento fiscal e lança na contabilidade** | Aceite | 0033, 0034; cruza 0037, 0039 |
 | [0042](./ADR-0042-custo-das-vendas-inventario.md) | **Custo das vendas: inventário periódico primeiro, permanente depois** | Proposto | 0033, 0041; cruza 0034, 0035, 0037 |
-| [0054](./ADR-0054-integridade-documentos-fiscais.md) | **Integridade dos documentos fiscais: cadeia de hash em FT, FR, NC e ND, trigger e verificador** | Proposto (§5 espera parecer legal) | 0041, 0039, 0015; cruza 0050 |
-| [0057](./ADR-0057-pos-integracao-contabilistica-diferida.md) | **Venda POS: integração contabilística diferida, por sessão POS** | Proposto | 0041, 0033, 0034; cruza 0054, 0035, 0037 |
+| [0054](./ADR-0054-integridade-documentos-fiscais.md) | **Integridade dos documentos fiscais: cadeia de hash em FT, FR, NC e ND, trigger e verificador** | Aceite (§5 espera parecer legal) | 0041, 0039, 0015; cruza 0050 |
+| [0057](./ADR-0057-pos-integracao-contabilistica-diferida.md) | **Venda POS: integração contabilística diferida, por sessão POS** | Aceite | 0041, 0033, 0034; cruza 0054, 0035, 0037 |
 
 > O 0036 olha para a frente (o que está prestes a mover-se) e o 0037 para trás (o que se moveu, e
 > porquê). Partilham `prisma/schema/financas.prisma` e a FK `CompromissoTesouraria.rubricaId`, por

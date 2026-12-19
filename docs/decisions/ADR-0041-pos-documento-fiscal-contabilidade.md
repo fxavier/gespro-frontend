@@ -1,6 +1,6 @@
 # ADR-0041 — Venda POS emite documento fiscal e lança na contabilidade
 
-- **Estado**: Proposto (a decisão 1 espera confirmação legal, como a #64 para o ADR-0034)
+- **Estado**: Aceite (2026-12-19) — a decisão 1 continua à espera de confirmação legal (#64)
 - **Data**: 2026-10-02
 - **Contexto**: Uma venda POS dá baixa ao stock e regista caixa, mas não emite documento fiscal nem lança na contabilidade — o IVA liquidado, o caixa (111) e a receita (711) das vendas de balcão não existem para o apuramento, o balancete, a DRE nem a DFC
 - **Depende de**: [ADR-0033](./ADR-0033-exercicio-contabilistico.md) (períodos), [ADR-0034](./ADR-0034-apuramento-iva.md) (apuramento do IVA)
