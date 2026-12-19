@@ -149,6 +149,247 @@ A equipe de transporte responderá em até 1 hora em dias úteis.`,
     categoria: 'Transporte',
     tags: ['viatura', 'transporte', 'incidente'],
     visibilidade: 'PUBLICA' as const,
+    visualizacoes: 342,
+    util: 51,
+    naoUtil: 2,
+  },
+  {
+    titulo: 'Repor a palavra-passe da sua conta',
+    conteudo: `# Repor a palavra-passe da sua conta
+
+1. No ecrã de entrada, clique em «Esqueci-me da palavra-passe».
+2. Indique o e-mail com que foi registado.
+3. Abra a mensagem recebida (veja também a pasta de spam) e siga a ligação — é válida durante 30 minutos.
+4. Escolha uma palavra-passe com pelo menos 8 caracteres, uma maiúscula e um número.
+
+Se não receber o e-mail em 10 minutos, abra um ticket na categoria «Acesso».`,
+    resumo: 'Passo a passo para recuperar o acesso quando se esqueceu da palavra-passe.',
+    categoria: 'Acesso',
+    tags: ['palavra-passe', 'login', 'conta'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 412,
+    util: 58,
+    naoUtil: 3,
+  },
+  {
+    titulo: 'Configurar a impressora térmica do POS',
+    conteudo: `# Configurar a impressora térmica do POS
+
+1. Ligue a impressora por USB e confirme que a luz verde fica fixa.
+2. No computador, instale o controlador do fabricante (modelo 80 mm).
+3. Defina-a como impressora predefinida do navegador.
+4. No POS, faça uma venda de teste e imprima o talão.
+
+Talão em branco: o rolo está ao contrário — o lado térmico fica virado para a cabeça de impressão.`,
+    resumo: 'Ligar e testar a impressora de talões no terminal de ponto de venda.',
+    categoria: 'Hardware',
+    tags: ['pos', 'impressora', 'talão'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 287,
+    util: 41,
+    naoUtil: 5,
+  },
+  {
+    titulo: 'Ligar à rede Wi-Fi do escritório',
+    conteudo: `# Ligar à rede Wi-Fi do escritório
+
+- Rede de trabalho: **Escritorio-Corp** (pede utilizador e palavra-passe da empresa).
+- Rede de visitantes: **Escritorio-Visitas** (código na recepção, renovado todas as semanas).
+
+Se o portátil não liga: esqueça a rede, reinicie o Wi-Fi e volte a ligar. Persistindo, abra um ticket «Rede».`,
+    resumo: 'Credenciais e passos para ligar portáteis e telemóveis à rede interna.',
+    categoria: 'Rede',
+    tags: ['wi-fi', 'rede', 'internet'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 356,
+    util: 47,
+    naoUtil: 2,
+  },
+  {
+    titulo: 'VPN: aceder ao sistema fora do escritório',
+    conteudo: `# VPN: aceder ao sistema fora do escritório
+
+1. Peça o acesso VPN ao seu chefe directo (ticket «Acesso»).
+2. Instale o cliente indicado no e-mail de boas-vindas.
+3. Entre com as credenciais da empresa e o código do autenticador.
+
+Erro «tempo esgotado»: confirme que a hora do telemóvel está certa — o código depende dela.`,
+    resumo: 'Instalação do cliente VPN e resolução dos erros mais comuns.',
+    categoria: 'Rede',
+    tags: ['vpn', 'teletrabalho', 'rede'],
+    visibilidade: 'INTERNA' as const,
+    visualizacoes: 198,
+    util: 29,
+    naoUtil: 4,
+  },
+  {
+    titulo: 'Pedir um novo equipamento informático',
+    conteudo: `# Pedir um novo equipamento informático
+
+Os pedidos de equipamento fazem-se por requisição de compra em **Compras → Requisições**, com a justificação e o centro de custo.
+
+Prazos habituais: periféricos 3 dias úteis; portáteis 2 a 3 semanas (sujeito a aprovação da direcção financeira acima de 100 000 MT).`,
+    resumo: 'Como pedir portátil, monitor ou periféricos e quanto tempo demora.',
+    categoria: 'Hardware',
+    tags: ['equipamento', 'portátil', 'pedido'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 164,
+    util: 22,
+    naoUtil: 1,
+  },
+  {
+    titulo: 'Instalar e actualizar software autorizado',
+    conteudo: `# Instalar e actualizar software autorizado
+
+Só a equipa de TI instala software nos equipamentos da empresa. Programas já autorizados: navegador, suíte de escritório, leitor de PDF, cliente VPN.
+
+Para outro programa, abra um ticket «Software» com o nome, a versão e para que precisa dele. A licença é verificada antes da instalação.`,
+    resumo: 'Lista de programas autorizados e como pedir instalação.',
+    categoria: 'Software',
+    tags: ['software', 'instalação', 'licenças'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 141,
+    util: 18,
+    naoUtil: 6,
+  },
+  {
+    titulo: 'O sistema está lento: o que verificar primeiro',
+    conteudo: `# O sistema está lento: o que verificar primeiro
+
+1. Teste outra página da internet — se tudo está lento, o problema é a rede.
+2. Feche separadores que não está a usar e actualize o navegador.
+3. Limpe a cache (Ctrl+Shift+Del, últimas 24 horas).
+4. Experimente noutro navegador.
+
+Ao abrir o ticket, indique a página, a hora e quantos utilizadores foram afectados.`,
+    resumo: 'Verificações rápidas antes de abrir um ticket por lentidão.',
+    categoria: 'Software',
+    tags: ['desempenho', 'lentidão', 'navegador'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 233,
+    util: 36,
+    naoUtil: 9,
+  },
+  {
+    titulo: 'Emitir uma nota de crédito a partir de uma factura',
+    conteudo: `# Emitir uma nota de crédito a partir de uma factura
+
+Uma factura emitida não se edita nem se apaga — corrige-se com nota de crédito.
+
+1. Abra a factura em **Facturação** e escolha «Emitir nota de crédito».
+2. Indique as linhas e quantidades a creditar e o motivo.
+3. Confirme: a nota recebe número da série e o lançamento é criado automaticamente.
+
+Para devolução de mercadoria use **Vendas → Devoluções**, que também repõe o stock.`,
+    resumo: 'Corrigir uma factura emitida sem a alterar: a nota de crédito.',
+    categoria: 'Software',
+    tags: ['faturação', 'nota de crédito', 'fiscal'],
+    visibilidade: 'INTERNA' as const,
+    visualizacoes: 176,
+    util: 31,
+    naoUtil: 2,
+  },
+  {
+    titulo: 'Fechar a caixa no fim do turno',
+    conteudo: `# Fechar a caixa no fim do turno
+
+1. Feche primeiro as sessões de POS abertas na caixa.
+2. Conte o numerário por denominação e registe o valor contado.
+3. Se houver diferença, escreva a justificação — fica no histórico da sessão.
+4. Confirme o fecho; o relatório da sessão fica disponível para impressão.
+
+Uma caixa fechada não volta a abrir: abra uma sessão nova no turno seguinte.`,
+    resumo: 'Contagem, diferenças e fecho da sessão de caixa.',
+    categoria: 'Software',
+    tags: ['caixa', 'pos', 'fecho'],
+    visibilidade: 'INTERNA' as const,
+    visualizacoes: 258,
+    util: 44,
+    naoUtil: 3,
+  },
+  {
+    titulo: 'Registar o abastecimento de uma viatura',
+    conteudo: `# Registar o abastecimento de uma viatura
+
+Em **Transporte → Viaturas**, abra a viatura e escolha «Registar abastecimento». Indique litros, valor, posto e a quilometragem do conta-quilómetros.
+
+A quilometragem tem de ser maior que a do último registo — é com ela que se calcula o consumo médio.`,
+    resumo: 'Como lançar abastecimentos e porque o quilometragem importa.',
+    categoria: 'Transporte',
+    tags: ['viatura', 'combustível', 'frota'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 119,
+    util: 15,
+    naoUtil: 1,
+  },
+  {
+    titulo: 'Documentos da viatura a expirar',
+    conteudo: `# Documentos da viatura a expirar
+
+O sistema avisa 30 dias antes de um documento da viatura expirar. Depois de expirado, a viatura deixa de poder ser atribuída a actividades ou rotas.
+
+Renove o documento e carregue a nova versão na ficha da viatura; o bloqueio levanta-se de imediato.`,
+    resumo: 'Seguro, inspecção e taxa de rádio: avisos e bloqueios.',
+    categoria: 'Transporte',
+    tags: ['viatura', 'documentos', 'inspecção'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 97,
+    util: 12,
+    naoUtil: 0,
+  },
+  {
+    titulo: 'Pedir acesso a um módulo do sistema',
+    conteudo: `# Pedir acesso a um módulo do sistema
+
+Abra um ticket «Acesso» com o módulo pretendido (ex.: Contabilidade, Compras) e o tipo de acesso (consulta ou edição).
+
+O pedido é aprovado pelo seu chefe directo e executado pela administração em 1 dia útil. Se vir «Sem permissão» numa página que usava, confirme primeiro com a administração se o seu papel mudou.`,
+    resumo: 'Quem aprova o acesso e o que indicar no pedido.',
+    categoria: 'Acesso',
+    tags: ['permissões', 'acesso', 'módulos'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 188,
+    util: 24,
+    naoUtil: 2,
+  },
+  {
+    titulo: 'Políticas de SLA do suporte',
+    conteudo: `# Políticas de SLA do suporte
+
+| Prioridade | Resposta | Resolução |
+|---|---|---|
+| Crítica | 30 min | 4 h |
+| Alta | 1 h | 8 h |
+| Média | 4 h | 2 dias úteis |
+| Baixa | 1 dia útil | 5 dias úteis |
+
+O relógio do SLA pára enquanto o ticket está «Aguardando cliente».`,
+    resumo: 'Tempos de resposta e resolução por prioridade.',
+    categoria: 'Suporte',
+    tags: ['sla', 'prioridade', 'prazos'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 305,
+    util: 52,
+    naoUtil: 4,
+  },
+  {
+    titulo: 'Boas práticas de segurança: e-mails suspeitos',
+    conteudo: `# Boas práticas de segurança: e-mails suspeitos
+
+Desconfie de mensagens que pedem palavras-passe, códigos ou pagamentos urgentes, mesmo que pareçam vir da direcção.
+
+- Nunca clique em ligações de remetentes que não conhece.
+- Confirme pedidos de pagamento por telefone.
+- Reencaminhe o e-mail suspeito para a equipa de TI e apague-o.
+
+A equipa de TI nunca pede a sua palavra-passe.`,
+    resumo: 'Como reconhecer e reportar tentativas de phishing.',
+    categoria: 'Acesso',
+    tags: ['segurança', 'phishing', 'e-mail'],
+    visibilidade: 'PUBLICA' as const,
+    visualizacoes: 221,
+    util: 39,
+    naoUtil: 1,
   },
 ] as const;
 
@@ -279,6 +520,9 @@ export async function seedOperacoes(
             autorId: autor.id,
             autorNome: autor.nome,
             estado: 'PUBLICADO',
+            visualizacoes: artigo.visualizacoes,
+            util: artigo.util,
+            naoUtil: artigo.naoUtil,
           },
         });
       }
