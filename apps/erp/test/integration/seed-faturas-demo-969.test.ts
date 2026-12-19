@@ -53,9 +53,10 @@ describe.skipIf(skip)('#969 — seedFaturasDemo numera pela série e factura a c
       });
     }
 
-    // Série já usada: o próximo número a dar é o 5.
+    // Série já usada: o próximo número a dar é o 5. A do ano das facturas (o seed data-as do
+    // ano corrente): em Dezembro o bootstrap já cria também a do ano seguinte.
     serie = await db.serieDocumento.findFirstOrThrow({
-      where: { tenantId: TENANT, tipo: 'FATURA', ativo: true },
+      where: { tenantId: TENANT, tipo: 'FATURA', ano: new Date().getFullYear(), ativo: true },
       select: { id: true, prefixo: true, ano: true },
     });
     await db.serieDocumento.update({ where: { id: serie.id }, data: { proximoNumero: 5 } });

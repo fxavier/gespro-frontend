@@ -179,11 +179,14 @@ export async function reservarNumeros(
   tenantId: string,
   tipo: string,
   quantidade: number,
+  // A série é por ano e, em Dezembro, o bootstrap já cria a do ano seguinte: sem o ano no
+  // filtro, o `findFirst` podia dar a série errada a documentos deste ano (#969).
+  ano: number = new Date().getFullYear(),
 ): Promise<{ serieId: string; numeros: string[] }> {
   const serie = await prisma.serieDocumento.findFirst({
-    where: { tenantId, tipo: tipo as never, ativo: true },
+    where: { tenantId, tipo: tipo as never, ano, ativo: true },
   });
-  if (!serie) throw new Error(`[seed] série ${tipo} activa não encontrada.`);
+  if (!serie) throw new Error(`[seed] série ${tipo} ${ano} activa não encontrada.`);
 
   const inicio = serie.proximoNumero;
   await prisma.serieDocumento.update({

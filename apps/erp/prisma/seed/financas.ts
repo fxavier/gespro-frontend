@@ -262,7 +262,7 @@ export async function seedFaturasDemo(prisma: PrismaClient, tenantId: string): P
     return;
   }
 
-  const { serieId, numeros } = await reservarNumeros(prisma, tenantId, 'FATURA', faturasDemo.length);
+  const { serieId, numeros } = await reservarNumeros(prisma, tenantId, 'FATURA', faturasDemo.length, ANO);
 
   for (const [i, f] of faturasDemo.entries()) {
     const { linhas, ...dadosFatura } = f;
