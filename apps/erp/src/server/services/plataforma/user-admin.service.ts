@@ -368,6 +368,63 @@ async function findUser(userId: string, ctx: Ctx): Promise<PrismaUserWithRoles> 
   return user as unknown as PrismaUserWithRoles;
 }
 
+/** Voltas máximas da reconciliação: só se repete se outro pedido mexeu no `ativo` ou no realm. */
+const VOLTAS_ALINHAR_IDENTIDADE = 3;
+
+/**
+ * #974 — põe a identidade do Keycloak no estado que a base COMMITOU, sem tranca nenhuma
+ * durante as chamadas HTTP.
+ *
+ * As chamadas ao Keycloak antes da tx não chegam sozinhas: com uma reactivação e uma
+ * desactivação do mesmo utilizador em simultâneo, a ordem das chamadas ao realm e a ordem dos
+ * commits cruzam-se, e o realm podia ficar ligado com a base `ativo: false`. Aqui, em cada
+ * volta: lê o `ativo` commitado, lê o `enabled` do realm; se batem, acabou; senão escreve o da
+ * base e volta a verificar. Converge: a última escrita no realm é de quem, a seguir, releu a
+ * base e o realm e os viu iguais; e quem commitou por último lê a base depois do seu commit —
+ * se o realm discordasse, escrevia ele, mais tarde. Logo, terminadas as operações, realm =
+ * `ativo` final. Ler antes de escrever poupa a escrita (e o logout das sessões) no caso normal.
+ *
+ * Nunca lança: corre depois de a base ter commitado, ou no `catch` de quem já vai lançar.
+ * Se o Keycloak falhar aqui, uma desactivação continua fechada — `resolverUtilizadorLocal`
+ * (`lib/auth.ts`) recusa `ativo: false` no login e na re-resolução (ADR-0011), com o realm
+ * ligado ou não; uma reactivação fica sem entrar até alguém a repetir. Fica `logger.error`.
+ */
+async function alinharIdentidadeComBase(
+  userId: string,
+  tenantId: string,
+  keycloakSub: string,
+  /** No `catch` de uma escrita falhada o realm já mudou de certeza: escreve sem ler antes. */
+  { escreverJa = false }: { escreverJa?: boolean } = {},
+) {
+  let escrever = escreverJa;
+  try {
+    for (let volta = 0; volta < VOLTAS_ALINHAR_IDENTIDADE; volta++) {
+      const u = await prismaBase.user.findFirst({
+        where: { id: userId, tenantId },
+        select: { ativo: true, deletedAt: true },
+      });
+      // Sem linha ou eliminado: a identidade fica desligada.
+      const ativo = u ? u.ativo && !u.deletedAt : false;
+      if (!escrever) {
+        const identidade = await obterIdentidade(keycloakSub);
+        if (!identidade) return; // o realm não a conhece: nada a alinhar
+        if (identidade.enabled === ativo) return;
+      }
+      await definirActivo(keycloakSub, ativo);
+      escrever = false;
+    }
+    logger.error(
+      { userId, keycloakSub },
+      '[utilizadores] identidade não alinhada com a base: o estado mudou em todas as voltas',
+    );
+  } catch (e) {
+    logger.error(
+      { err: (e as Error)?.message, userId, keycloakSub },
+      '[utilizadores] identidade não alinhada com a base: Keycloak falhou',
+    );
+  }
+}
+
 async function findRole(roleId: string, ctx: Ctx): Promise<PrismaRoleWithPerms> {
   const role = await prismaBase.role.findFirst({
     where: { id: roleId, tenantId: ctx.tenantId },
@@ -728,8 +785,8 @@ export const userAdminService: IUserAdminService = {
     // primeiro. Na desactivação qualquer ordem é segura (falhe o lado que
     // falhar, o acesso fica fechado); na reactivação a ordem Keycloak-primeiro
     // evita um User local activo cuja identidade continua desligada.
-    const reactivar = input.ativo === true && !actual.ativo;
-    if (input.ativo !== undefined && input.ativo !== actual.ativo) {
+    const tocaKeycloak = input.ativo !== undefined && input.ativo !== actual.ativo;
+    if (tocaKeycloak) {
       // Reactivar é dar entrada nova no produto e conta como criar (ADR-0031).
       // Desactivar NÃO é travado: um estado de onde o cliente não pode sair é
       // uma armadilha, e fechar uma conta nunca pode depender de um e-mail.
@@ -737,7 +794,13 @@ export const userAdminService: IUserAdminService = {
         await exigirEmailConfirmadoParaGerirUtilizadores('reactivar');
         await exigirLugarDeUtilizador(ctx.tenantId); // #98: reactivar ocupa um lugar
       }
-      await definirActivo(actual.keycloakSub, input.ativo);
+      try {
+        await definirActivo(actual.keycloakSub, input.ativo === true);
+      } catch (erro) {
+        // A escrita pode ter chegado ao realm antes de falhar: volta ao que a base tem (#974).
+        await alinharIdentidadeComBase(userId, ctx.tenantId, actual.keycloakSub, { escreverJa: true });
+        throw erro;
+      }
     }
 
     const data: Record<string, unknown> = {};
@@ -745,9 +808,6 @@ export const userAdminService: IUserAdminService = {
     if (input.ativo !== undefined) data.ativo = input.ativo;
 
     if (Object.keys(data).length > 0) {
-      // #961: «já estava activo» relido com a linha trancada. Fica `true` quando outra
-      // reactivação simultânea ganhou: então esta não ocupa lugar nem compensa o Keycloak.
-      let jaActivoNaTx = false;
       try {
         await prismaBase.$transaction(async (tx) => {
           // #961 (gémeo do #957): a decisão «ocupa um lugar» lê-se com a linha TRANCADA e
@@ -764,7 +824,6 @@ export const userAdminService: IUserAdminService = {
             select: { ativo: true },
           });
           if (!relido) throw new NotFoundError('Utilizador não encontrado');
-          jaActivoNaTx = relido.ativo;
           const antes = { ...retratoUtilizador(actual), ativo: relido.ativo };
           // #737: a operação diz a intenção — (des)activar pesa mais do que mudar o nome.
           const operacao =
@@ -793,20 +852,18 @@ export const userAdminService: IUserAdminService = {
           );
         });
       } catch (erro) {
-        // #560: a identidade já foi ligada no Keycloak e o `User` local ficou inactivo —
-        // volta a desligá-la, para os dois lados não divergirem. Se a linha já estava
-        // activa (#961), o lugar é de outra reactivação que ganhou: não se desliga nada.
-        if (reactivar && !jaActivoNaTx) {
-          try {
-            await definirActivo(actual.keycloakSub, false);
-          } catch (e) {
-            logger.error(
-              { err: (e as Error)?.message, keycloakSub: actual.keycloakSub },
-              '[utilizadores] identidade reactivada no Keycloak por desligar',
-            );
-          }
+        // #560/#961/#974: a identidade já mudou no Keycloak e a tx não commitou — o realm
+        // volta ao `ativo` que a base TEM (não a um «desligado» cego: se outra reactivação
+        // simultânea ganhou, a linha está activa e a identidade fica ligada).
+        if (tocaKeycloak) {
+          await alinharIdentidadeComBase(userId, ctx.tenantId, actual.keycloakSub, { escreverJa: true });
         }
         throw erro;
+      }
+      // #974: com uma (des)activação simultânea, a ordem das chamadas ao realm e a dos commits
+      // podem cruzar-se — depois do commit, o realm fica com o `ativo` final da base.
+      if (input.ativo !== undefined) {
+        await alinharIdentidadeComBase(userId, ctx.tenantId, actual.keycloakSub);
       }
     }
     return mapUser(await findUser(userId, ctx));
@@ -838,25 +895,35 @@ export const userAdminService: IUserAdminService = {
     // dos 15 minutos (ADR-0011) apanha quem tinha sessão aberta.
     // Reversível (#179): só `ativo = false` — `deletedAt` é eliminação, e as
     // leituras que o filtram tornariam o utilizador inalcançável para sempre.
-    await definirActivo(user.keycloakSub, false);
-    await prismaBase.$transaction(async (tx) => {
-      const u = await tx.user.update({
-        where: { id: userId },
-        data: { ativo: false },
+    try {
+      await definirActivo(user.keycloakSub, false);
+      await prismaBase.$transaction(async (tx) => {
+        const u = await tx.user.update({
+          where: { id: userId },
+          data: { ativo: false },
+        });
+        await registarAuditoriaEmTx(
+          tx,
+          {
+            entidade: 'User',
+            entidadeId: userId,
+            accao: 'UPDATE',
+            operacao: 'DESACTIVAR',
+            antes: retratoUtilizador(user),
+            depois: { ...retratoUtilizador(user), ativo: u.ativo },
+          },
+          ctx,
+        );
       });
-      await registarAuditoriaEmTx(
-        tx,
-        {
-          entidade: 'User',
-          entidadeId: userId,
-          accao: 'UPDATE',
-          operacao: 'DESACTIVAR',
-          antes: retratoUtilizador(user),
-          depois: { ...retratoUtilizador(user), ativo: u.ativo },
-        },
-        ctx,
-      );
-    });
+    } catch (erro) {
+      // #974: nada commitou (o realm pode ter desligado antes de a tx falhar) — o realm volta
+      // ao `ativo` que a base tem.
+      await alinharIdentidadeComBase(userId, ctx.tenantId, user.keycloakSub, { escreverJa: true });
+      throw erro;
+    }
+    // #974: uma reactivação simultânea pode ter religado o realm depois do nosso
+    // `definirActivo(false)` e commitado antes de nós — o realm fica com o `ativo` final.
+    await alinharIdentidadeComBase(userId, ctx.tenantId, user.keycloakSub);
   },
 
   /**
