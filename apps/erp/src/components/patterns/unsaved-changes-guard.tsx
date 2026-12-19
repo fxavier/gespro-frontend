@@ -1,16 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useFormContext, useFormState, useWatch, type Control } from 'react-hook-form';
+import { useFormContext, useFormState, useWatch, type Control, type FieldValues } from 'react-hook-form';
 
-interface UnsavedChangesGuardProps {
+// Genérico: o react-hook-form 7.93 deixou de aceitar um `Control<X, …>` concreto onde se pede `Control<any, any, any>`.
+interface UnsavedChangesGuardProps<T extends FieldValues = FieldValues, C = any, R = any> {
   isDirty: boolean;
   message?: string;
   /**
    * O `control` do react-hook-form, para quem renderiza o guarda FORA de `<Form>`. Dentro de
    * `<Form>` lê-se do contexto. Com um dos dois o guarda desarma-se sozinho na submissão (#977).
    */
-  control?: Control<any, any, any>;
+  control?: Control<T, C, R>;
 }
 
 /**
@@ -36,17 +37,21 @@ export function guardaArmada(s: {
  * Com react-hook-form (dentro de `<Form>` ou com `control`) desarma-se sozinho durante e depois de
  * uma submissão válida — os chamadores não precisam de `isDirty && !isPending`.
  */
-export function UnsavedChangesGuard({ control, ...props }: UnsavedChangesGuardProps) {
+export function UnsavedChangesGuard<T extends FieldValues, C, R>({
+  control,
+  ...props
+}: UnsavedChangesGuardProps<T, C, R>) {
   const contexto = useFormContext();
-  const c = control ?? contexto?.control;
-  return c ? <GuardaDoFormulario control={c} {...props} /> : <Guarda {...props} />;
+  if (control) return <GuardaDoFormulario control={control} {...props} />;
+  if (contexto?.control) return <GuardaDoFormulario control={contexto.control} {...props} />;
+  return <Guarda {...props} />;
 }
 
-function GuardaDoFormulario({
+function GuardaDoFormulario<T extends FieldValues, C, R>({
   control,
   isDirty,
   message,
-}: UnsavedChangesGuardProps & { control: NonNullable<UnsavedChangesGuardProps['control']> }) {
+}: UnsavedChangesGuardProps<T, C, R> & { control: Control<T, C, R> }) {
   const { isSubmitting, isSubmitSuccessful, submitCount } = useFormState({ control });
   const valores = JSON.stringify(useWatch({ control }));
   // Valores à data da última submissão (ajuste de estado durante o render, não useEffect).
