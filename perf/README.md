@@ -186,3 +186,19 @@ perfil `ci` do seed, build de produção standalone. O
 `perf/baseline.json` — e corre em **modo permissivo** enquanto esse ficheiro
 não existir (só nasce na re-medição pós-Keycloak). Alterar uma linha de base
 versionada exige PR com justificação.
+
+**Tecto absoluto, já bloqueante (#757).** O `ci-smoke.js` falha a corrida (e o
+job) com p95 de `ci_read` ≥ 1 500 ms. Calibração: 25 corridas verdes do runner
+entre 2026-12-18 e 2026-12-19 deram p95 de **246 a 596 ms** (mediana 368 ms; a pior
+corrida é 2,4× a melhor, com código de PRs sem relação com desempenho). Daí duas consequências:
+
+- o tecto de 1 500 ms (2,5× o pior observado) apanha regressões grosseiras sem
+  oscilar;
+- o gate **relativo de 20 %** contra `baseline.json` **oscilaria** neste runner:
+  a própria variação entre corridas chega a +140 %. Versionar a `baseline.json` a
+  partir do runner partilhado não chega — é precisa uma decisão humana: runner
+  dedicado/self-hosted, mediana de N corridas por PR, ou limiar mais largo.
+
+Sem threshold `http_req_duration{operation:…}` no cenário, o k6 não exporta a
+submétrica e o `compare-baseline.mjs` não tinha nada para comparar; agora, com
+linha de base e zero operações comparadas, falha em vez de passar em silêncio.
