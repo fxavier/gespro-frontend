@@ -40,6 +40,7 @@ function ListSkeleton() {
 
 function ArtigoCard({ artigo }: { artigo: BaseConhecimentoResumo }) {
   return (
+    <Link href={`/tickets/base-conhecimento/${artigo.id}`} className="block">
     <Card className="hover:border-primary/40 transition-colors">
       <CardContent className="p-4">
         <div className="flex items-start gap-3">
@@ -63,6 +64,7 @@ function ArtigoCard({ artigo }: { artigo: BaseConhecimentoResumo }) {
         </div>
       </CardContent>
     </Card>
+    </Link>
   );
 }
 

@@ -374,6 +374,7 @@ export const ROTAS_COM_PAGINA: readonly string[] = [
   '/tickets/[id]',
   '/tickets/[id]/editar',
   '/tickets/base-conhecimento',
+  '/tickets/base-conhecimento/[id]',
   '/tickets/base-conhecimento/novo',
   '/tickets/caixa-entrada',
   '/tickets/categorias',
