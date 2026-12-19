@@ -15,6 +15,7 @@ import { seedOperacoes } from './operacoes';
 import { seedRecrutamento } from './recrutamento';
 import { seedDemoVendas } from './demo-vendas';
 import { seedDemoContabilidade } from './demo-contabilidade';
+import { seedDemoPessoasProjetos, seedDemoChecklistsViaturas } from './demo-pessoas-projetos';
 import { PROVINCIAS_MOCAMBIQUE } from '../../src/lib/provincias-mocambique';
 import { bootstrapConsumidorFinal } from '../../src/server/provisioning/tenant-bootstrap';
 
@@ -99,6 +100,7 @@ async function main() {
   // numeram antes do funil, que continua a série.
   await seedFaturasDemo(prisma, tenant.id);
   await seedPessoasProjetos(prisma, tenant.id);
+  await seedDemoPessoasProjetos(prisma, tenant.id); // equipa de 14 + RH e projectos, antes da folha demo
   await seedPayroll(prisma, tenant.id); // Spec 06 — tabelas INSS/IRPS + folha demo
   await seedOperacoes(prisma, tenant.id);
   // Recrutamento (spec 07) — tabelas novas, seed após migrations
@@ -121,6 +123,8 @@ async function main() {
   // 5-quater. Cliente técnico Consumidor Final (ADR-0041 §2): a venda POS anónima
   //           factura contra ele. Depois do funil, para não lhe mudar a escolha de clientes.
   await bootstrapConsumidorFinal(prisma, tenant.id);
+
+  await seedDemoChecklistsViaturas(prisma, tenant.id); // inspecções das viaturas do seedOperacoes
 
   // 6. Províncias (referência, sem tabela DB na Wave 0)
   await seedProvincias();
