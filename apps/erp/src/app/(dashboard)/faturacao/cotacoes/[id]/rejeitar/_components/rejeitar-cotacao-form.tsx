@@ -62,7 +62,7 @@ export function RejeitarCotacaoForm({ cotacaoId, numero }: { cotacaoId: string; 
 
   return (
     <Form {...form}>
-      <UnsavedChangesGuard isDirty={form.formState.isDirty} />
+      <UnsavedChangesGuard isDirty={form.formState.isDirty && !aCorrer} />
 
       <FormPage
         actions={
