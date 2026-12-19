@@ -12,7 +12,8 @@
  *
  *   npx tsx -C react-server scripts/backfill-lancamento-fatura.ts <tenantSlug> <numero…>
  *
- * Idempotente: uma factura que já tenha `lancamentoId` é saltada.
+ * Idempotente: uma factura que já tenha `lancamentoId` é saltada. Uma venda POS de sessão
+ * POR_SESSAO (partidas diferidas, ADR-0057) também: integra-a o fecho da sessão.
  */
 import { prismaBase } from '../src/server/db/client';
 import { runWithTenantContext } from '../src/server/db/tenant-extension';
@@ -43,6 +44,11 @@ async function main() {
         if (!f) throw new Error(`Factura ${numero} não encontrada`);
         if (f.lancamentoId) {
           console.log(`· ${numero} já tem lançamento (${f.lancamentoId}) — saltado`);
+          return;
+        }
+        // ADR-0057: uma venda POS de sessão POR_SESSAO espera pelo fecho da sessão, que a integra.
+        if (await tx.partidaVendaPOSDiferida.count({ where: { tenantId: ctx.tenantId, faturaId: f.id } })) {
+          console.log(`· ${numero} espera pela integração da sua sessão POS — feche a sessão; saltado`);
           return;
         }
 
