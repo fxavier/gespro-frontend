@@ -127,6 +127,7 @@ const APROVADO: Record<string, string> = {
   'contabilidade:procurarContasNaturezaNotaDebitoAction': 'financas:configurar',
   'contabilidade:definirContaVendasCategoriaAction': 'financas:configurar',
   'contabilidade:procurarContasVendasAction': 'financas:configurar',
+  'contabilidade:definirIntegracaoVendasPOSAction': 'financas:configurar', // ADR-0057 §6 (#334)
   'contabilidade:criarContaBancaria': 'financas:banca:contas:escrita',
   'contabilidade:atualizarContaBancaria': 'financas:banca:contas:escrita',
   'contabilidade:definirContaBancariaActiva': 'financas:banca:contas:escrita',

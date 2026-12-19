@@ -56,7 +56,7 @@ vi.mock('@/server/db/client', () => {
     movimentoStock:     { count: mocks.movimentoStockCount },
     regularizacaoInventario: { findFirst: mocks.regularizacaoInventarioFindFirst },
     auditLog:           { createMany: mocks.auditLogCreateMany }, // #838
-    $queryRaw:          mocks.queryRaw,
+    $queryRaw:          queryRawSemPendentesPOS,
     $executeRaw:        mocks.executeRaw,
   };
   return {
@@ -83,7 +83,7 @@ const CTX = { tenantId: 'tenant-test', userId: 'user-test' };
 const TX_PARA_TESTES = {
   periodoContabil:   { findFirst: mocks.periodoFindFirst, upsert: mocks.periodoUpsert, update: mocks.periodoUpdate },
   exercicioContabil: { upsert: mocks.exercicioUpsert, findFirst: mocks.exercicioFindFirst },
-  $queryRaw:         mocks.queryRaw,
+  $queryRaw:         queryRawSemPendentesPOS,
   $executeRaw:       mocks.executeRaw, // #589
 } as unknown as import('@prisma/client').Prisma.TransactionClient;
 
@@ -118,7 +118,7 @@ beforeEach(() => {
       movimentoStock:     { count: mocks.movimentoStockCount },
       regularizacaoInventario: { findFirst: mocks.regularizacaoInventarioFindFirst },
       auditLog:           { createMany: mocks.auditLogCreateMany }, // #838
-      $queryRaw:          mocks.queryRaw,
+      $queryRaw:          queryRawSemPendentesPOS,
       $executeRaw:        mocks.executeRaw, // #589
     }),
   );
@@ -764,3 +764,11 @@ describe('reabrirPeriodo', () => {
     expect(mocks.auditLogCreateMany).not.toHaveBeenCalled();
   });
 });
+
+// ADR-0057 (#334): o fecho do período passou a perguntar pelas vendas POS por integrar
+// (`faturasPOSPorIntegrarEmTx`). Este duplo responde «nenhuma» a essa consulta e
+// deixa a sequência de `mocks.queryRaw` dos casos acima intacta.
+function queryRawSemPendentesPOS(sql: unknown, ...valores: unknown[]) {
+  if (Array.isArray(sql) && sql.join('').includes('PartidaVendaPOSDiferida')) return Promise.resolve([]);
+  return mocks.queryRaw(sql, ...valores);
+}
