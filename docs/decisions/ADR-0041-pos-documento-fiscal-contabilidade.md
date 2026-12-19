@@ -140,7 +140,7 @@ A anulação POS (acima) devolve pelos meios originais; a devolução, pelo que 
   preenchidas na migração pelo lançamento de emissão (`Fatura.lancamentoId`) quando este credita uma só conta 71x
   e, havendo várias, pela regra em vigor; o resto, 711. Com o #949 a coluna passou a obrigatória: os seeds gravam a
   conta que o lançamento de emissão deles credita (711).
-- **Modo de integração diferido**: só o modo imediato é implementado.
+- **Modo de integração diferido**: só o modo imediato é implementado. *Especificado no [ADR-0057](./ADR-0057-pos-integracao-contabilistica-diferida.md) (#334, Proposto): um lançamento por sessão POS e período, no fecho da sessão.*
 - **Vendas POS históricas sem documento**: lacuna aceite e documentada; a regularização por script é
   issue própria. O seed de demonstração não muda (as golden da DFC e da projecção dependem dele).
 - **QR/hash** do documento fiscal: nenhuma `Fatura` os tem hoje; é transversal.
