@@ -55,7 +55,8 @@ describe('#56 — índice e modelo comercial', () => {
   it('o índice lista o 0055 e avança o próximo número livre', () => {
     const t = ler('docs/decisions/README.md');
     expect(t).toContain('./ADR-0055-obrigacoes-regulatorias-fornecedor.md');
-    expect(t).toMatch(/próximo número livre é \*\*0057\*\*/);
+    // O número exacto é do `docs-adr-numeracao-unica.test.ts` (maior + 1); aqui só se prova que avançou.
+    expect(Number(/próximo número livre é \*\*(\d{4})\*\*/.exec(t)?.[1])).toBeGreaterThan(56);
   });
 
   it('o modelo comercial (ADR-0052) remete para a taxa do ADR-0055', () => {
