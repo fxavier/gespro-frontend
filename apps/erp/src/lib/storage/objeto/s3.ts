@@ -5,6 +5,8 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  ListObjectsV2Command,
+  NoSuchKey,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ValidationError } from '@/lib/errors';
@@ -116,6 +118,30 @@ async function assinarPost(
   };
 }
 
+/**
+ * `ListObjectsV2` paginado em cada bucket distinto (geral e, se definido, o pessoal — #834). Só as
+ * versões correntes: um documento apagado (marcador de apagamento, versão retida pelo Object Lock
+ * ou à espera de expirar no bucket pessoal) não aparece. De cada bucket, só as keys que o
+ * `bucketDaKey` lá põe: um resíduo pessoal no bucket geral, de antes do #834, a aplicação já não
+ * o serve — e o `get` iria procurá-lo ao bucket pessoal.
+ */
+async function* listarObjetosS3(prefixo: string): AsyncGenerator<string> {
+  const geral = process.env.S3_BUCKET;
+  if (!geral) throw new Error('S3_BUCKET não definido (STORAGE_DRIVER=s3)');
+  const pessoal = process.env.S3_PESSOAL_BUCKET?.trim();
+  const buckets = pessoal && pessoal !== geral ? [geral, pessoal] : [geral];
+  for (const b of buckets) {
+    let ContinuationToken: string | undefined;
+    do {
+      const r = await cliente().send(new ListObjectsV2Command({ Bucket: b, Prefix: prefixo, ContinuationToken }));
+      for (const o of r.Contents ?? []) {
+        if (o.Key && bucketDaKey(o.Key) === b) yield o.Key;
+      }
+      ContinuationToken = r.IsTruncated ? r.NextContinuationToken : undefined;
+    } while (ContinuationToken);
+  }
+}
+
 export function criarS3Storage(): ObjectStorage {
   return {
     async presignPut(key, { contentType, maxBytes, checksumSha256 }) {
@@ -135,6 +161,18 @@ export function criarS3Storage(): ObjectStorage {
 
     async delete(key) {
       await cliente().send(new DeleteObjectCommand({ Bucket: bucket(key), Key: key }));
+    },
+
+    listar: listarObjetosS3,
+
+    async get(key) {
+      try {
+        const r = await cliente().send(new GetObjectCommand({ Bucket: bucket(key), Key: key }));
+        return r.Body ? await r.Body.transformToByteArray() : new Uint8Array(0);
+      } catch (e) {
+        if (e instanceof NoSuchKey || (e as { name?: string })?.name === 'NoSuchKey') return null;
+        throw e;
+      }
     },
   };
 }

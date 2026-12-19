@@ -12,6 +12,7 @@
  */
 import type { PrismaClient } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import { CONTA_VENDAS_OMISSAO } from '../../src/server/services/financas/conta-vendas.service';
 import {
   bootstrapPlanoContas,
   bootstrapDiarios,
@@ -272,7 +273,9 @@ async function seedFaturasDemo(prisma: PrismaClient, tenantId: string): Promise<
 
     for (const l of linhas) {
       await prisma.linhaFatura.create({
-        data: { tenantId, faturaId: fatura.id, ...l },
+        // #949 — o `demo-contabilidade` lança a emissão destas facturas a 711 (sem receitas por
+        // conta); a linha grava a mesma conta, que é a que uma NC estorna (#917).
+        data: { tenantId, faturaId: fatura.id, ...l, contaVendasCodigo: CONTA_VENDAS_OMISSAO },
       });
     }
 

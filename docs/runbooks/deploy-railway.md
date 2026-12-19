@@ -11,8 +11,8 @@ segredos em falta), #576 (alertas).
 
 ## Topologia
 
-Um projecto, um ambiente `production`, região **`europe-west4-drams3a`** (EU West, Amesterdão) em
-todos os serviços e bases.
+Um projecto, dois ambientes com a mesma topologia — `staging` e `production` (§Ambientes) —, região
+**`europe-west4-drams3a`** (EU West, Amesterdão) em todos os serviços e bases.
 
 | Serviço | O que é | Domínio público | Na rede privada | Definido em |
 |---|---|---|---|---|
@@ -71,11 +71,44 @@ Segredos **nunca** no ficheiro: ou variáveis **partilhadas** do ambiente (`ctx.
 para `${{shared.X}}` — referencia, não cria), ou `preserve()` («mantém o valor que já lá está»),
 postos à mão. Por isso o primeiro `apply` vem **depois** de criar as variáveis partilhadas.
 
+## Ambientes: staging e promoção a produção (#760)
+
+ADR-0022 §1: nada chega a produção sem ter passado por um ambiente igual. O `.railway/railway.ts`
+declara os dois em `AMBIENTES`; a única diferença é o ramo e os domínios:
+
+| Ambiente | Constrói de | Domínios | Deploy |
+|---|---|---|---|
+| `staging` | `main` | `app.staging.<domínio>`, `auth.staging.<domínio>` | automático, a cada merge com checks verdes |
+| `production` | `producao` | `app.<domínio>`, `auth.<domínio>` | só quando o `producao` avança — pela workflow abaixo |
+
+Um ambiente que não esteja em `AMBIENTES` (ex.: ambientes de PR) faz o plano falhar em vez de herdar
+os domínios de outro.
+
+**Promover** — depois de o staging servir o commit e do smoke autenticado lá (§Verificação em
+produção, passos 1–3, contra `staging`) — **[HUMANO]**: Actions → *Promover a produção* → SHA completo.
+A workflow recusa um SHA fora do `main`, um staging que sirva outra versão (`/api/health` →
+`version`) ou que não esteja pronto (`/api/ready`), e avança o `producao` só por fast-forward.
+Voltar atrás é um deploy anterior no painel (§Migrações), não um `force` no ramo.
+
+**[HUMANO], uma vez:**
+
+1. Criar o ambiente `staging` no projecto (Project → Environments → *New*, vazio — o `apply` cria
+   os serviços) e repetir nele os passos 2, 5, 6 e 7 do primeiro deploy, com **segredos próprios**
+   (`openssl rand` novos, chaves Stripe e Turnstile de teste, um bucket S3 que não seja o de
+   produção). Nunca copiar os segredos de produção.
+2. `git push origin <sha do main>:refs/heads/producao` — cria o ramo (a workflow só o avança).
+3. Proteger o `producao` (Settings → Rules): só a workflow escreve nele; sem *force push* nem
+   apagamento. O `GITHUB_TOKEN` da workflow tem de poder passar a regra (lista de excepções).
+4. Settings → Environments → `producao` → *Required reviewers*: a promoção pede aprovação.
+5. No primeiro deploy do `production` a partir do `producao`, confirmar que o Railway aceita os
+   checks do commit (já correram no `main`; o `checkSuites` olha para o SHA, não para o ramo).
+
 ## Primeiro deploy — por esta ordem
 
 1. **[HUMANO] Conta e projecto.** Plano **Pro** (monitores e PITR com retenção útil). Criar o
    projecto `gespro`, ambiente `production`, ligar o repositório `fxavier/gespro-frontend` (GitHub
-   App do Railway). `railway login && railway link` na raiz.
+   App do Railway). `railway login && railway link` na raiz. O ambiente `staging` faz-se primeiro,
+   pelos mesmos passos (§Ambientes); o `plan`/`apply` corre no ambiente ligado (`railway environment`).
 2. **[HUMANO] Variáveis partilhadas do ambiente** (Project → Settings → Shared Variables), todas
    **seladas** (*sealed*):
 
@@ -391,7 +424,7 @@ Montar — **[HUMANO]**:
 
 `/api/ready` a 503 durante 5 min tem de chegar ao canal em ≤ 10 min.
 
-1. Anotar **T0** e tornar a BD inacessível ao ERP sem o matar — num ambiente de ensaio, não em
+1. Anotar **T0** e tornar a BD inacessível ao ERP sem o matar — no `staging`, não em
    `production`: parar o serviço `erp-db` desse ambiente (ou, para só ensaiar a entrega, apontar
    temporariamente o monitor de `/api/ready` a uma URL que devolva 503).
 2. `curl -s -o /dev/null -w '%{http_code}\n' https://<host>/api/ready` → `503`; `/api/health` →
