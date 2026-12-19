@@ -67,6 +67,7 @@ export function NovoRiscoForm({ projetos }: NovoRiscoFormProps) {
   const {
     register,
     handleSubmit,
+    control,
     setValue,
     watch,
     formState: { errors, isDirty },
@@ -92,7 +93,7 @@ export function NovoRiscoForm({ projetos }: NovoRiscoFormProps) {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

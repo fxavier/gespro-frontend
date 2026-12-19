@@ -93,7 +93,7 @@ export function NovoCentroCustoForm() {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={form.control} />
       <Form {...form}>
         <FormPage
           actions={

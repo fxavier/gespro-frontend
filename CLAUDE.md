@@ -442,12 +442,14 @@ renderizar noutro ramo (conta já cancelada, já liquidada), o formulário é de
 `state` de `useActionState` nunca corre: sem toast, sem redirecção. Padrão da casa (`EstornarForm`,
 `RegistarPagamentoForm`): `useTransition`, chamar a action, `router.push` de imediato.
 
-**`UnsavedChangesGuard` desarma-se durante a submissão** — `isDirty={isDirty && !isPending}`, nunca só `isDirty`. O
-guarda é um `beforeunload`; o `router.push` passa a carregamento completo (MPA) sempre que o pedido RSC falha, e aí o
-browser pergunta «sair da página?» por um documento **já gravado** — o Playwright dispensa o diálogo, a navegação é
-cancelada e o formulário fica em «A emitir…» até o `waitForURL` estourar (#973: era a instabilidade do
-`e2e/21-nc-proforma-cotacao`, nas emissões de NC). Prova: `e2e/75-emissao-navegacao-completa-973.spec.ts`, que faz o
-RSC falhar de propósito. Ainda há formulários fora de `faturacao/` com o guarda só em `isDirty`.
+**`UnsavedChangesGuard` desarma-se sozinho na submissão (#977)** — o guarda é um `beforeunload`; o `router.push` passa
+a carregamento completo (MPA) sempre que o pedido RSC falha, e aí o browser perguntaria «sair da página?» por um registo
+**já gravado** — o Playwright dispensa o diálogo, a navegação é cancelada e o formulário fica parado até o `waitForURL`
+estourar (#973: era a instabilidade do `e2e/21-nc-proforma-cotacao`). O guarda lê o react-hook-form — do contexto
+quando está **dentro** de `<Form>`, ou de `control={form.control}` quando está fora — e desarma durante e depois de uma
+submissão válida, até o utilizador voltar a editar. Basta `isDirty`; fora de `<Form>` passa o `control`. Sem RHF,
+desarma à mão (`isDirty && !aGravar`). O `unsaved-changes-guard-977.test.ts` recusa um chamador sem nenhum dos três.
+Prova: `e2e/75-emissao-navegacao-completa-973.spec.ts`, que faz o RSC falhar de propósito.
 
 **Server Action que redirecciona, chamada pelo `handleSubmit`** — o `handleSubmit` do
 react-hook-form corre a validação do cliente e chama o callback **fora de uma transição**. Um

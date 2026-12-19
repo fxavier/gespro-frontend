@@ -98,7 +98,7 @@ export function NovaCotacaoForm({ requisicoesIniciais, fornecedoresIniciais }: P
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

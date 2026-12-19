@@ -140,7 +140,7 @@ export function NovoPedidoForm({ fornecedoresIniciais, requisicoesIniciais, cota
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>

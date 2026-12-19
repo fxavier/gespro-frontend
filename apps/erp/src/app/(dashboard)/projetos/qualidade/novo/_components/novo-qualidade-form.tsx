@@ -53,6 +53,7 @@ export function NovoQualidadeForm({ projetos }: NovoQualidadeFormProps) {
   const {
     register,
     handleSubmit,
+    control,
     setValue,
     watch,
     formState: { errors, isDirty },
@@ -72,7 +73,7 @@ export function NovoQualidadeForm({ projetos }: NovoQualidadeFormProps) {
 
   return (
     <>
-      <UnsavedChangesGuard isDirty={isDirty} />
+      <UnsavedChangesGuard isDirty={isDirty} control={control} />
       <FormPage
         actions={
           <>
