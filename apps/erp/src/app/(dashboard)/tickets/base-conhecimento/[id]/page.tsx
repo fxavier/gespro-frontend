@@ -18,8 +18,8 @@ interface PageProps {
 
 export default async function ArtigoBaseConhecimentoPage({ params }: PageProps) {
   const { id } = await params;
-  const { session } = await exigirSessaoDeTenant();
-  const ctx = { tenantId: session.user.tenantId, userId: session.user.id };
+  const { tenantId, userId } = await exigirSessaoDeTenant();
+  const ctx = { tenantId, userId };
 
   const artigo = await runWithTenantContext(ctx, () => baseConhecimentoService.obterArtigo(id, ctx));
   if (!artigo) notFound();
