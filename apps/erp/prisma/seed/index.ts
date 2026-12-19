@@ -16,6 +16,9 @@ import { seedRecrutamento } from './recrutamento';
 import { seedDemoVendas } from './demo-vendas';
 import { seedDemoContabilidade } from './demo-contabilidade';
 import { seedDemoOperacoes } from './demo-operacoes';
+import { seedDemoFinancasExtra } from './demo-financas-extra';
+import { seedDemoPessoasProjetos, seedDemoChecklistsViaturas } from './demo-pessoas-projetos';
+import { seedDemoCompras } from './demo-compras';
 import { PROVINCIAS_MOCAMBIQUE } from '../../src/lib/provincias-mocambique';
 import { bootstrapConsumidorFinal } from '../../src/server/provisioning/tenant-bootstrap';
 
@@ -100,6 +103,7 @@ async function main() {
   // numeram antes do funil, que continua a série.
   await seedFaturasDemo(prisma, tenant.id);
   await seedPessoasProjetos(prisma, tenant.id);
+  await seedDemoPessoasProjetos(prisma, tenant.id); // equipa de 14 + RH e projectos, antes da folha demo
   await seedPayroll(prisma, tenant.id); // Spec 06 — tabelas INSS/IRPS + folha demo
   await seedOperacoes(prisma, tenant.id);
   // Recrutamento (spec 07) — tabelas novas, seed após migrations
@@ -119,12 +123,18 @@ async function main() {
   //        balancete e a DRE ignoram a receita toda.
   await seedDemoContabilidade(prisma, tenant.id, adminUserId);
 
+  // 5-ter-bis. Circuitos de aprovação, requisições, cotações e pedidos de compra pelos
+  //            serviços — usa o catálogo do funil e os utilizadores demo como aprovadores.
+  await seedDemoCompras(prisma, tenant.id);
+
   // 5-quater. Cliente técnico Consumidor Final (ADR-0041 §2): a venda POS anónima
   //           factura contra ele. Depois do funil, para não lhe mudar a escolha de clientes.
   await bootstrapConsumidorFinal(prisma, tenant.id);
 
   // 5-quinquies. Operações, serviços e notificações de demonstração (frota, transporte, tickets).
   await seedDemoOperacoes(prisma, tenant.id);
+  await seedDemoFinancasExtra(prisma, tenant.id);
+  await seedDemoChecklistsViaturas(prisma, tenant.id); // inspecções das viaturas do seedOperacoes
 
   // 6. Províncias (referência, sem tabela DB na Wave 0)
   await seedProvincias();
