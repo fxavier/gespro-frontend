@@ -19,6 +19,7 @@ import { seedDemoOperacoes } from './demo-operacoes';
 import { seedDemoFinancasExtra } from './demo-financas-extra';
 import { seedDemoPessoasProjetos, seedDemoChecklistsViaturas } from './demo-pessoas-projetos';
 import { seedDemoCompras } from './demo-compras';
+import { seedDemoInventarioExtra } from './demo-inventario-extra';
 import { PROVINCIAS_MOCAMBIQUE } from '../../src/lib/provincias-mocambique';
 import { bootstrapConsumidorFinal } from '../../src/server/provisioning/tenant-bootstrap';
 
@@ -126,6 +127,9 @@ async function main() {
   // 5-ter-bis. Circuitos de aprovação, requisições, cotações e pedidos de compra pelos
   //            serviços — usa o catálogo do funil e os utilizadores demo como aprovadores.
   await seedDemoCompras(prisma, tenant.id);
+
+  // 5-ter-ter. Inventário físico, contagens, activos, produção e recepção (sem lançamentos).
+  await seedDemoInventarioExtra(prisma, tenant.id);
 
   // 5-quater. Cliente técnico Consumidor Final (ADR-0041 §2): a venda POS anónima
   //           factura contra ele. Depois do funil, para não lhe mudar a escolha de clientes.
