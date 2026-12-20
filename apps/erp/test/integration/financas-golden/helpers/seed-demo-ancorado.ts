@@ -106,7 +106,8 @@ export async function garantirSeedDemoAncorado(): Promise<void> {
   const preload = path.join(raiz, 'test/integration/financas-golden/helpers/relogio-ancorado.mjs');
   execFileSync('npx', ['tsx', '-C', 'react-server', '--import', preload, 'prisma/seed/index.ts'], {
     cwd: raiz,
-    env: { ...env, RELOGIO_ANCORA: ANCORA_SEED },
+    // Sem compromissos de tesouraria: a projecção exige `compromissosManuais: 0` (demo-financas-extra.ts).
+    env: { ...env, RELOGIO_ANCORA: ANCORA_SEED, SEED_SEM_COMPROMISSOS: '1' },
     stdio: 'pipe',
     maxBuffer: 64 * 1024 * 1024,
   });
