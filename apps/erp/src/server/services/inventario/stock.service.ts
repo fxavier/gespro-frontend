@@ -525,6 +525,52 @@ async function _upsertSaldo(
 // garantindo que apenas uma tx ganha quando o saldo é insuficiente.
 
 /**
+ * `STOCK_INSUFICIENTE` com o nome do produto (e da variante) na mensagem: quem vende vários
+ * produtos de uma vez precisa de saber qual corrigir. `details` leva `produtoId` e `disponivel`
+ * para a UI marcar a linha (POS).
+ */
+async function _erroStockInsuficiente(
+  tx: TxClient,
+  ctx: Ctx,
+  produtoId: string,
+  varianteProdutoId: string | undefined,
+  localizacaoId: string,
+  quantidade: Prisma.Decimal,
+): Promise<BusinessRuleError> {
+  const vid = varianteProdutoId ?? VARIANTE_SEM;
+  const [row, produto, variante] = await Promise.all([
+    tx.saldoStock.findUnique({
+      where: {
+        tenantId_produtoId_varianteProdutoId_localizacaoId: {
+          tenantId: ctx.tenantId, produtoId, varianteProdutoId: vid, localizacaoId,
+        },
+      },
+      select: { saldo: true, saldoReservado: true },
+    }),
+    tx.produto.findFirst({ where: { id: produtoId, tenantId: ctx.tenantId }, select: { nome: true } }),
+    varianteProdutoId
+      ? tx.varianteProduto.findFirst({ where: { id: varianteProdutoId, tenantId: ctx.tenantId }, select: { nome: true } })
+      : null,
+  ]);
+  const saldo = new Prisma.Decimal(row?.saldo?.toString() ?? '0');
+  const reservado = new Prisma.Decimal(row?.saldoReservado?.toString() ?? '0');
+  const disponivel = Prisma.Decimal.max(saldo.minus(reservado), 0);
+  const nome = [produto?.nome ?? 'produto', variante?.nome].filter(Boolean).join(' — ');
+  return new BusinessRuleError(
+    'STOCK_INSUFICIENTE',
+    `Stock insuficiente de «${nome}»: disponível ${disponivel}, pedido ${quantidade}.`,
+    {
+      disponivel: disponivel.toString(),
+      solicitado: quantidade.toString(),
+      produtoId,
+      varianteProdutoId: varianteProdutoId ?? null,
+      produtoNome: nome,
+      localizacaoId,
+    },
+  );
+}
+
+/**
  * Decrementa `saldo` de forma atómica apenas se `saldo - saldoReservado >= quantidade`:
  * o reservado não está disponível para baixas directas (#556). Garante o invariante
  * "saldo nunca negativo" mesmo com transações concorrentes (o CHECK
@@ -552,24 +598,7 @@ async function _baixarSaldoAtomico(
       AND "localizacaoId" = ${localizacaoId}
       AND "saldo" - "saldoReservado" >= ${quantidade}
   `;
-  if (count === 0) {
-    const row = await tx.saldoStock.findUnique({
-      where: {
-        tenantId_produtoId_varianteProdutoId_localizacaoId: {
-          tenantId: ctx.tenantId, produtoId, varianteProdutoId: vid, localizacaoId,
-        },
-      },
-      select: { saldo: true, saldoReservado: true },
-    });
-    const saldo = new Prisma.Decimal(row?.saldo?.toString() ?? '0');
-    const reservado = new Prisma.Decimal(row?.saldoReservado?.toString() ?? '0');
-    const disponivel = saldo.minus(reservado);
-    throw new BusinessRuleError(
-      'STOCK_INSUFICIENTE',
-      `Stock insuficiente. Disponível: ${disponivel}, solicitado: ${quantidade}.`,
-      { disponivel: disponivel.toString(), solicitado: quantidade.toString(), produtoId, localizacaoId },
-    );
-  }
+  if (count === 0) throw await _erroStockInsuficiente(tx, ctx, produtoId, varianteProdutoId, localizacaoId, quantidade);
 }
 
 /**
@@ -595,24 +624,7 @@ async function _reservarSaldoAtomico(
       AND "localizacaoId" = ${localizacaoId}
       AND "saldo" - "saldoReservado" >= ${quantidade}
   `;
-  if (count === 0) {
-    const row = await tx.saldoStock.findUnique({
-      where: {
-        tenantId_produtoId_varianteProdutoId_localizacaoId: {
-          tenantId: ctx.tenantId, produtoId, varianteProdutoId: vid, localizacaoId,
-        },
-      },
-      select: { saldo: true, saldoReservado: true },
-    });
-    const saldo = new Prisma.Decimal(row?.saldo?.toString() ?? '0');
-    const reservado = new Prisma.Decimal(row?.saldoReservado?.toString() ?? '0');
-    const disponivel = saldo.minus(reservado);
-    throw new BusinessRuleError(
-      'STOCK_INSUFICIENTE',
-      `Stock disponível insuficiente. Disponível: ${disponivel}, solicitado: ${quantidade}.`,
-      { disponivel: disponivel.toString(), solicitado: quantidade.toString(), produtoId, localizacaoId },
-    );
-  }
+  if (count === 0) throw await _erroStockInsuficiente(tx, ctx, produtoId, varianteProdutoId, localizacaoId, quantidade);
 }
 
 /**

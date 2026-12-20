@@ -167,6 +167,8 @@ export function POSTerminal({ sessaoPOS, produtos, vendedorId }: POSTerminalProp
   const [linhasPagamento, setLinhasPagamento] = useState<LinhaPagamento[]>([]);
   const [clienteId, setClienteId] = useState('');
   const [etapa, setEtapa] = useState<'carrinho' | 'pagamento'>('carrinho');
+  // Última recusa por falta de stock: a linha fica marcada enquanto pedir mais do que há.
+  const [semStock, setSemStock] = useState<{ produtoId: string; disponivel: number } | null>(null);
   const [pending, startTransition] = useTransition();
   const [fecharPending, startFechar] = useTransition();
 
@@ -378,6 +380,12 @@ export function POSTerminal({ sessaoPOS, produtos, vendedorId }: POSTerminalProp
         router.refresh();
       } else {
         toast.error(result.error.message ?? 'Erro ao registar a venda.');
+        // Falta de stock: volta ao carrinho para o operador baixar a quantidade ou tirar o produto.
+        const d = result.error.details as { produtoId?: string; disponivel?: string } | undefined;
+        if (result.error.code === 'STOCK_INSUFICIENTE' && d?.produtoId) {
+          setSemStock({ produtoId: d.produtoId, disponivel: Number(d.disponivel ?? 0) });
+          setEtapa('carrinho');
+        }
       }
     });
   };
@@ -496,13 +504,25 @@ export function POSTerminal({ sessaoPOS, produtos, vendedorId }: POSTerminalProp
                   <p className="text-xs">Clique num produto ou use o teclado</p>
                 </div>
               ) : (
-                carrinho.map((item) => (
-                  <div key={item.produtoId} className="flex items-center gap-2 rounded-md border bg-background p-2">
+                carrinho.map((item) => {
+                  const excede =
+                    semStock?.produtoId === item.produtoId && item.quantidade > semStock.disponivel;
+                  return (
+                  <div
+                    key={item.produtoId}
+                    data-sem-stock={excede || undefined}
+                    className={`flex items-center gap-2 rounded-md border bg-background p-2 ${excede ? 'border-destructive' : ''}`}
+                  >
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-medium truncate">{item.nomeProduto}</p>
                       <p className="text-xs text-muted-foreground tabular-nums">
                         MT {item.precoUnitario.toLocaleString('pt-MZ', { minimumFractionDigits: 2 })} × {item.quantidade}
                       </p>
+                      {excede && (
+                        <p className="text-xs text-destructive" role="alert">
+                          Stock insuficiente: só há {semStock.disponivel} disponível. Reduza a quantidade ou remova.
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-0.5">
                       <Button
@@ -535,7 +555,8 @@ export function POSTerminal({ sessaoPOS, produtos, vendedorId }: POSTerminalProp
                       MT {(item.precoUnitario * item.quantidade).toLocaleString('pt-MZ', { minimumFractionDigits: 2 })}
                     </span>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
