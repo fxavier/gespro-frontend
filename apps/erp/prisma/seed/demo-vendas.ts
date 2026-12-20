@@ -992,7 +992,16 @@ async function seedStock(
   saidas: Saidas,
 ): Promise<void> {
   const rnd = gerador(0x570c);
-  const dataEntrada = diasAtras(MESES_HISTORICO * 30 + 5);
+  // O stock inicial é o inventário de ABERTURA do exercício: a 1 de Janeiro (Maputo), ou antes da
+  // janela de vendas se ela começar no ano anterior. Datado a meio do ano, a regularização de
+  // inventário (sistema periódico, que começa no primeiro período) via-o como mercadoria sem
+  // compra e o CMV desse mês saía negativo.
+  const anoCorrente = Number(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo', year: 'numeric' }).format(HOJE),
+  );
+  const aberturaDoExercicio = new Date(Date.UTC(anoCorrente, 0, 1, 8)); // 10:00 em Maputo
+  const antesDasVendas = diasAtras(MESES_HISTORICO * 30 + 5);
+  const dataEntrada = antesDasVendas < aberturaDoExercicio ? antesDasVendas : aberturaDoExercicio;
 
   await prisma.movimentoStock.createMany({
     data: produtos.map((p) => {
