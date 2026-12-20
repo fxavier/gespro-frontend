@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desenvolvimento — GestPro — Manual técnico</title>
+<script>try{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}catch(_){document.documentElement.dataset.tema="claro"}</script>
+<link rel="stylesheet" href="assets/estilo.css">
+</head>
+<body>
+<a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+<header class="topo">
+  <button class="botao-menu" type="button" aria-label="Abrir o índice" aria-expanded="false" aria-controls="lateral">☰</button>
+  <a class="marca" href="index.html"><span class="logo" aria-hidden="true">G</span><span>GestPro <em>Manual técnico</em></span></a>
+  <div class="pesquisa" role="search">
+    <input id="pesquisa" type="search" placeholder="Pesquisar ( / )" autocomplete="off" aria-label="Pesquisar no manual" aria-controls="resultados">
+    <ol id="resultados" class="resultados" hidden></ol>
+  </div>
+  <button class="botao-tema" type="button" aria-label="Alternar tema claro/escuro"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</header>
+<div class="grelha">
+  <aside id="lateral" class="lateral"><nav aria-label="Capítulos"><ul><li><a href="index.html">Início</a></li><li><a href="01-visao-geral.html">1. Visão geral</a></li><li><a href="02-arquitectura.html">2. Arquitectura</a></li><li><a href="03-dominios-e-dados.html">3. Domínios e dados</a></li><li><a href="04-seguranca-e-identidade.html">4. Segurança e identidade</a></li><li><a href="05-api.html">5. API HTTP</a></li><li><a href="06-operacao.html">6. Operação</a></li><li class=actual><a href="07-desenvolvimento.html" aria-current=page>7. Desenvolvimento</a><ul><li><a href="#arranque">Arranque</a></li><li><a href="#estrutura">Estrutura</a></li><li><a href="#comandos">Comandos</a></li><li><a href="#verificação">Verificação</a></li><li><a href="#convenções">Convenções</a></li><li><a href="#receita-funcionalidade-nova-num-domínio">Receita: funcionalidade nova num domínio</a></li><li><a href="#migrações">Migrações</a></li><li><a href="#trabalho-com-agentes">Trabalho com agentes</a></li></ul></li><li><a href="08-lacunas-conhecidas.html">8. Lacunas conhecidas</a></li></ul></nav></aside>
+  <main id="conteudo">
+    <article class="documento"><h1 id="7-desenvolvimento">7. Desenvolvimento</h1>
+<blockquote class="estado">
+<p><strong>Estado a 2026-10-24</strong> — <code>origin/main</code> em <code>c00b3e2</code>. Este capítulo resume e encaminha; as fontes
+normativas são o <a href="../../../CLAUDE.md" class="fonte" title="Ficheiro no repositório"><code>CLAUDE.md</code></a> (regras invioláveis, comandos, armadilhas),
+o <a href="../../../Usage.md" class="fonte" title="Ficheiro no repositório"><code>Usage.md</code></a> (cadeia ideia → ADR → tickets → código) e as skills em
+<code>.claude/skills/*</code>. Em conflito, ganham elas.</p>
+</blockquote>
+<h2 id="arranque">Arranque<a class="ancora" href="#arranque" aria-label="Ligação para esta secção">#</a></h2>
+<p>Requisitos: Node 22 LTS (o mesmo da imagem), pnpm 12 (<code>packageManager</code> fixado), Docker.</p>
+<pre><code class="language-bash">pnpm install                       # sem TTY: CI=true pnpm install
+docker compose up -d               # Postgres 17 (porta 5432, WAL arquivado) + Keycloak 26.7 (realm gespro)
+pnpm db:migrate:dev                # só em terminal interactivo; em CI/scripts: npx prisma migrate deploy
+pnpm db:seed                       # tenant demo + dados dos domínios + exercício
+pnpm dev                           # ERP em http://localhost:3000 (Turbopack)
+pnpm dev:site                      # site de marketing em http://localhost:3100
+</code></pre>
+<p>Utilizadores do seed: <code>admin@demo.mz</code> / <code>demo1234</code> (e <code>gestor@</code>, <code>financeiro@</code>, <code>operador@</code>,
+<code>leitura@</code>). Administrador de plataforma: <code>plataforma@gespro.mz</code> (só no realm de desenvolvimento).
+Pilha completa igual à de produção: <a href="06-operacao.html#ambiente-local-de-referência">Operação › Ambiente local</a>.</p>
+<h2 id="estrutura">Estrutura<a class="ancora" href="#estrutura" aria-label="Ligação para esta secção">#</a></h2>
+<pre><code>apps/erp/                    ERP (Next 16.4, React 19, Prisma 7, Auth.js 5 beta, Zod 4)
+  prisma/schema/             11 ficheiros (auth, comercial, compras, financas, inventario, operacoes,
+                             pessoas-projetos, plataforma, reconciliacao, tenant, schema)
+  prisma/migrations/         66 migrações;  prisma/seed/  seeds e rbac.ts (catálogo de permissões)
+  src/app/(dashboard)/       páginas autenticadas por módulo;  src/app/api/  route handlers
+  src/server/services/       domínio;  src/server/actions/  mutações;  src/server/db/  cliente + extensões
+  src/lib/                   validações Zod, state-machines, format-*, api, storage, reporting
+  src/components/patterns/   biblioteca de UI a usar
+  e2e/                       Playwright;  scripts/  gates e scripts operacionais
+apps/site/                   site de marketing (sem base de dados)
+packages/                    brand, tsconfig, eslint-config
+infra/  .railway/  perf/  docs/
+wt/                          worktrees git-ignoradas (muitas pré-monorepo — não editar)
+</code></pre>
+<blockquote class="nota">
+<p><code>find</code>/<code>grep -r</code> a partir da raiz entram em <code>wt/</code> e devolvem ficheiros fantasma. Usa <code>git grep</code>/<code>rg</code>
+ou parte de <code>apps/erp/</code>.</p>
+</blockquote>
+<h2 id="comandos">Comandos<a class="ancora" href="#comandos" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Comando (raiz)</th>
+<th>Faz</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pnpm check</code></td>
+<td><code>prisma validate &amp;&amp; tsc --noEmit &amp;&amp; eslint . &amp;&amp; vitest run</code> no ERP</td>
+</tr>
+<tr>
+<td><code>pnpm gates</code></td>
+<td>Os cinco gates de arquitectura (abaixo)</td>
+</tr>
+<tr>
+<td><code>pnpm build</code></td>
+<td><code>turbo run build</code> — <code>next build</code> standalone do ERP e do site</td>
+</tr>
+<tr>
+<td><code>pnpm test</code> / <code>pnpm typecheck</code> / <code>pnpm lint</code></td>
+<td>via Turbo, em todos os pacotes</td>
+</tr>
+<tr>
+<td><code>pnpm test:integration</code></td>
+<td>Vitest com <code>vitest.integration.config.ts</code> (Testcontainers, Postgres real)</td>
+</tr>
+<tr>
+<td><code>pnpm e2e</code> · <code>pnpm e2e:a11y</code></td>
+<td>Playwright, projectos <code>e2e</code> e <code>a11y</code> (ERP e site)</td>
+</tr>
+<tr>
+<td><code>pnpm --filter erp e2e:manual</code></td>
+<td>Capturas do manual de utilizador</td>
+</tr>
+<tr>
+<td><code>pnpm db:generate</code> · <code>db:seed</code> · <code>db:seed:volume</code> · <code>db:studio</code></td>
+<td>Prisma</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="verificação">Verificação<a class="ancora" href="#verificação" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Gate</th>
+<th>Apanha</th>
+<th>Não apanha</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pnpm check</code></td>
+<td>schema, tipos, lint, unitários (inclui goldens contra a BD local)</td>
+<td>erros RSC em runtime, erros só do build, formulários que não submetem</td>
+</tr>
+<tr>
+<td><code>pnpm gates</code></td>
+<td><code>dialog</code> (Dialog fora de AlertDialog em <code>src/app</code>), <code>use-client</code> (páginas de listagem/detalhe têm de ser Server Components), <code>data-imports</code> (<code>@/data/</code> em <code>src/app</code>), <code>leitura</code> (action sem <code>revalidate</code> e sem <code>permiteEmLeitura</code>), <code>periodo</code> (escrita em <code>Lancamento</code>/<code>PartidaLancamento</code> fora de <code>contabilidade.service.ts</code>)</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>pnpm build</code></td>
+<td>prerender, <code>useSearchParams</code> sem <code>Suspense</code>, standalone</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>pnpm test:integration</code></td>
+<td>trancas, concorrência, contratos entre domínios contra Postgres real</td>
+<td><strong>nada</strong> se o Testcontainers não arrancar (sai 0 em silêncio) — no CI é status check obrigatório</td>
+</tr>
+<tr>
+<td><code>pnpm e2e</code> / <code>e2e:a11y</code></td>
+<td>fluxos críticos com Keycloak real; WCAG AA</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Smoke autenticado</td>
+<td>o que só se vê no browser</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p>O CI corre tudo isto e mais <code>sca</code>, <code>image</code> e <code>terraform</code> (<a href="06-operacao.html#ci">Operação › CI</a>).</p>
+<p>Em produção (<code>next start</code>/standalone) o processo responde 500 a tudo sem <code>RATE_LIMIT_DRIVER=valkey</code> +
+<code>VALKEY_URL</code> (#552); para smoke numa só instância: <code>RATE_LIMIT_MEMORIA_EM_PRODUCAO=1 npx next start -p &lt;porta&gt;</code>.</p>
+<h3 id="e2e">E2E<a class="ancora" href="#e2e" aria-label="Ligação para esta secção">#</a></h3>
+<ul>
+<li>O projecto <code>setup</code> reescreve <code>apps/erp/playwright/.auth/admin.json</code>; no fim:
+<code>git checkout -- apps/erp/playwright/.auth/admin.json</code>. Para scripts ad-hoc, corre
+<code>npx playwright test --project=setup</code> <strong>numa invocação à parte</strong>.</li>
+<li><strong>Outra porta</strong> (worktree, segundo ERP): o <code>webServer.url</code> está fixo em <code>:3000</code> e o
+<code>reuseExistingServer</code> só olha para essa porta, por isso <code>BASE_URL</code> não chega. Usa um config temporário
+em <code>apps/erp/</code> (<code>{ ...base, webServer: undefined }</code>) e <code>BASE_URL=http://localhost:3109 npx playwright test -c &lt;cfg&gt; --project=e2e</code>. O segundo ERP precisa de <code>.env</code> copiado, <code>npx prisma generate</code> e
+<code>AUTH_URL</code>/<code>NEXTAUTH_URL</code>/<code>NEXT_PUBLIC_APP_URL</code> apontados à porta nova.</li>
+<li>O servidor dos E2E arranca com <code>RATE_LIMIT_REGISTO_DESLIGADO=1</code> (ignorado com <code>NODE_ENV=production</code>)
+— o E2E 36 regista um tenant por corrida.</li>
+<li>Vários specs deixam documentos no tenant <code>demo</code> (cada cabeçalho diz o quê); a sentinela do
+<code>projecao.golden</code> acusa-os.</li>
+</ul>
+<h2 id="convenções">Convenções<a class="ancora" href="#convenções" aria-label="Ligação para esta secção">#</a></h2>
+<p>Não se copiam aqui — vivem nas skills, que o CI e a revisão aplicam:</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Área</th>
+<th>Skill</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prisma: <code>tenantId</code>, <code>Decimal</code>, enums, índices, soft delete, migrações</td>
+<td><code>prisma-conventions</code></td>
+</tr>
+<tr>
+<td>Server Actions, serviços, <code>withApi</code>, Zod, <code>AppError</code></td>
+<td><code>api-conventions</code></td>
+</tr>
+<tr>
+<td>UI sem modais, patterns, tokens, Server Components, formulários</td>
+<td><code>ui-conventions</code></td>
+</tr>
+<tr>
+<td>INSS, IRPS, tabelas por vigência, payroll → contabilidade</td>
+<td><code>fiscalidade-mz</code></td>
+</tr>
+<tr>
+<td>Tesouraria vs caixa, projecção, DFC</td>
+<td><code>fluxo-de-caixa-conventions</code></td>
+</tr>
+<tr>
+<td>Método</td>
+<td><code>tdd</code>, <code>diagnosing-bugs</code>, <code>domain-modeling</code>, <code>revisao-dois-eixos</code>, <code>tracer-bullet-tickets</code></td>
+</tr>
+<tr>
+<td>Estado lido por uma decisão tem escritor em produção</td>
+<td><code>estado-com-escritor</code> (skill de conta, não está em <code>.claude/skills/</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="armadilhas-que-já-custaram-caro">Armadilhas que já custaram caro<a class="ancora" href="#armadilhas-que-já-custaram-caro" aria-label="Ligação para esta secção">#</a></h3>
+<ul>
+<li><strong>Zod 4 (#625).</strong> <code>required_error</code>/<code>invalid_type_error</code>/<code>errorMap</code> são ignorados — usa
+<code>erroDeTipo(…)</code>; <code>.partial()</code> aplica os <code>.default()</code> — usa <code>parcial(schema)</code>; <code>.multipleOf(0.01)</code>
+aceita <code>0.1 + 0.2</code> — dinheiro é <code>dinheiro()</code>/<code>duasCasas()</code>. Tudo em <code>src/lib/validations/common.ts</code>;
+oráculo em <code>__tests__/zod4-oraculo-625.test.ts</code>. Formulário com transform:
+<code>useForm&lt;z.input&lt;typeof S&gt;, unknown, z.output&lt;typeof S&gt;&gt;</code>.</li>
+<li><strong>Trancas nas transições</strong> (#554, #555, #557, #558, #559). Um duplo clique é uma corrida. Dentro da
+<code>$transaction</code>: primeiro <code>SELECT id FROM &quot;&lt;Tabela&gt;&quot; WHERE id = … AND &quot;tenantId&quot; = … FOR UPDATE</code>,
+<strong>depois</strong> ler o estado e decidir (<code>FOR SHARE</code> se só precisas que a linha não mude). Ordem fixa para
+não haver deadlock: documento de origem → <code>Venda → Comissao → Fatura</code>/notas →
+<code>SaldoStock</code> → séries → diários (a regra completa está no CLAUDE.md, «Ordem global de trancas»). Teste
+determinista: tranca no teste, <code>Promise.all</code> das duas chamadas, espera por <code>wait_event_type = 'Lock'</code> em <code>pg_stat_activity</code>. Os unitários que dobram o <code>tx</code> à mão
+partem com <code>tx.$queryRaw is not a function</code> — corre os unitários do módulo, não só a integração.</li>
+<li><strong>Séries de documento.</strong> Tipo novo em <code>TipoSerieDocumento</code> → <code>SERIES_INICIAIS</code>
+(<code>tenant-bootstrap.ts</code>); sem isso a emissão falha em <strong>todos</strong> os tenants.</li>
+<li><strong>Datas.</strong> Dia civil de Maputo (<code>inicioDoDia</code>/<code>fimDoDia</code>, <code>diaIsoMaputo</code>); nunca
+<code>toLocaleDateString</code> no servidor. Em testes com <code>pg</code> directo, <code>timestamp</code> sem fuso é lido na hora
+local da máquina — compara com literais SQL.</li>
+<li><strong>WAL local a encher o disco.</strong> O <code>gespro-db</code> arquiva WAL sem retenção; uma cópia falhada pára a
+reciclagem e o <code>pg_wal</code> cresce (já chegou a 247 GB). Sintoma «archive command failed»; diagnóstico e
+limpeza (<code>pg_archivecleanup</code>) no <code>CLAUDE.md</code>.</li>
+<li><strong>Merge com conflitos</strong> pode deixar o <code>main</code> sem compilar com os dois lados verdes: <code>tsc --noEmit</code>
+antes do push.</li>
+</ul>
+<h2 id="receita-funcionalidade-nova-num-domínio">Receita: funcionalidade nova num domínio<a class="ancora" href="#receita-funcionalidade-nova-num-domínio" aria-label="Ligação para esta secção">#</a></h2>
+<ol>
+<li>Termos novos em <a href="../../../CONTEXT.md" class="fonte" title="Ficheiro no repositório"><code>CONTEXT.md</code></a>; decisão não trivial → ADR (próximo número no
+<a href="../../decisions/README.md" class="fonte" title="Ficheiro no repositório">índice</a>, actualizado no mesmo PR).</li>
+<li>Modelo em <code>prisma/schema/&lt;dominio&gt;.prisma</code>: <code>tenantId</code>, índices, <code>Decimal</code> para dinheiro; FKs para
+outros domínios <strong>escalares</strong>.</li>
+<li>Migração (abaixo). Configuração por tenant nova → omissão em <code>tenant-bootstrap.ts</code> <strong>e</strong>
+<code>INSERT … SELECT</code> na migração para os existentes. Permissão nova → <code>rbac.ts</code>, <code>pnpm db:seed</code> e
+migração de dados para os papéis existentes.</li>
+<li>Serviço com <code>Ctx</code>; regras em <code>BusinessRuleError</code> com código estável; transições validadas na
+máquina de estados e <strong>trancadas</strong> antes de decidir; efeitos noutro domínio só por função de contrato
+dentro da mesma <code>$transaction</code>.</li>
+<li>Schema Zod em <code>src/lib/validations/&lt;modulo&gt;.ts</code> (ids com <code>idEntidade()</code>, helpers Zod 4).</li>
+<li>Server Action com <code>permission</code>, <code>revalidate</code> e, se for leitura, <code>permiteEmLeitura: true</code>.</li>
+<li>Página Server Component + folhas cliente; estados novos no mapa do <code>StatusBadge</code>; mensagens sem
+jargão (teste <code>mensagens-jargao-107</code>).</li>
+<li>Testes: unitários/propriedade no serviço, integração para trancas e contratos, E2E se for fluxo
+crítico. <code>check</code> + <code>gates</code> + <code>build</code> + smoke autenticado.</li>
+<li>Um estado que decide o que o utilizador vê <strong>tem de ter escritor em produção</strong> e teste da
+transição — a maior parte das lacunas históricas era isto.</li>
+</ol>
+<h2 id="migrações">Migrações<a class="ancora" href="#migrações" aria-label="Ligação para esta secção">#</a></h2>
+<pre><code class="language-bash">cd apps/erp
+mig=&quot;prisma/migrations/$(date +%Y%m%d%H%M%S)_&lt;nome&gt;&quot;; mkdir -p &quot;$mig&quot;
+npx prisma migrate diff --from-config-datasource --to-schema prisma/schema --script &gt; &quot;$mig/migration.sql&quot;
+npx prisma migrate deploy
+</code></pre>
+<ul>
+<li>Renomear coluna ou valor de enum: o diff gera drop+create (perde dados). Escreve <code>ALTER … RENAME …</code>
+à mão (constraints incluídas) e <code>prisma migrate resolve --applied &lt;migração&gt;</code>.</li>
+<li>No fim, o mesmo <code>migrate diff</code> tem de devolver <em>empty migration</em>.</li>
+<li><strong>Não</strong> corras <code>prisma format</code> (reformata os onze ficheiros). Valida com <code>npx prisma validate</code>.</li>
+<li>Depois de <code>prisma generate</code>, reinicia o <code>pnpm dev</code> (<code>touch apps/erp/next.config.ts</code>).</li>
+<li>Em produção as migrações correm no <strong>pre-deploy</strong> do Railway, uma vez por deploy
+(<a href="06-operacao.html#migrações-pre-deploy-nunca-no-arranque-574">Operação</a>). Migração longa → rever o
+<code>preDeployTimeoutSeconds</code> (900 s). Destrutiva → duas fases (ADR-0022 §6).</li>
+</ul>
+<h2 id="trabalho-com-agentes">Trabalho com agentes<a class="ancora" href="#trabalho-com-agentes" aria-label="Ligação para esta secção">#</a></h2>
+<p>Doutrina em <a href="../../agentic/00-doutrina-loop-e-grafo.md" class="fonte" title="Ficheiro no repositório"><code>agentic/00-doutrina-loop-e-grafo.md</code></a>; grafos
+por ADR em <code>.claude/grafos/</code>; registos de corrida em <code>.scratch/sdlc/&lt;run&gt;/RUN.md</code>; handoffs em
+<a href="../../handoff/" class="fonte" title="Ficheiro no repositório"><code>handoff/</code></a>. Issues no GitHub (<code>fxavier/gespro-frontend</code>) com as etiquetas de
+<code>docs/agents/triage-labels.md</code>.</p>
+</article>
+    <nav class="paginacao" aria-label="Capítulos"><a class="ant" href="06-operacao.html"><span>Anterior</span>6. Operação</a><a class="seg" href="08-lacunas-conhecidas.html"><span>Seguinte</span>8. Lacunas conhecidas</a></nav>
+    <footer class="rodape">Fonte: <a class="fonte" href="../07-desenvolvimento.md">docs/sistema/07-desenvolvimento.md</a> · gerado em 20 de Dezembro de 2026 a partir de d6037bdc · Gerado por <code>docs/sistema/tools/build_site.py</code> — não editar à mão.</footer>
+  </main>
+  <aside class="nesta-pagina" aria-label="Nesta página"><p>Nesta página</p><ul><li class="n2"><a href="#arranque">Arranque</a></li><li class="n2"><a href="#estrutura">Estrutura</a></li><li class="n2"><a href="#comandos">Comandos</a></li><li class="n2"><a href="#verificação">Verificação</a></li><li class="n3"><a href="#e2e">E2E</a></li><li class="n2"><a href="#convenções">Convenções</a></li><li class="n3"><a href="#armadilhas-que-já-custaram-caro">Armadilhas que já custaram caro</a></li><li class="n2"><a href="#receita-funcionalidade-nova-num-domínio">Receita: funcionalidade nova num domínio</a></li><li class="n2"><a href="#migrações">Migrações</a></li><li class="n2"><a href="#trabalho-com-agentes">Trabalho com agentes</a></li></ul></aside>
+</div>
+<script src="assets/pesquisa.js"></script>
+<script src="assets/site.js"></script>
+
+</body>
+</html>

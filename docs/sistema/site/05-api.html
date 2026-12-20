@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API HTTP — GestPro — Manual técnico</title>
+<script>try{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}catch(_){document.documentElement.dataset.tema="claro"}</script>
+<link rel="stylesheet" href="assets/estilo.css">
+</head>
+<body>
+<a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+<header class="topo">
+  <button class="botao-menu" type="button" aria-label="Abrir o índice" aria-expanded="false" aria-controls="lateral">☰</button>
+  <a class="marca" href="index.html"><span class="logo" aria-hidden="true">G</span><span>GestPro <em>Manual técnico</em></span></a>
+  <div class="pesquisa" role="search">
+    <input id="pesquisa" type="search" placeholder="Pesquisar ( / )" autocomplete="off" aria-label="Pesquisar no manual" aria-controls="resultados">
+    <ol id="resultados" class="resultados" hidden></ol>
+  </div>
+  <button class="botao-tema" type="button" aria-label="Alternar tema claro/escuro"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</header>
+<div class="grelha">
+  <aside id="lateral" class="lateral"><nav aria-label="Capítulos"><ul><li><a href="index.html">Início</a></li><li><a href="01-visao-geral.html">1. Visão geral</a></li><li><a href="02-arquitectura.html">2. Arquitectura</a></li><li><a href="03-dominios-e-dados.html">3. Domínios e dados</a></li><li><a href="04-seguranca-e-identidade.html">4. Segurança e identidade</a></li><li class=actual><a href="05-api.html" aria-current=page>5. API HTTP</a><ul><li><a href="#1-modelo">1. Modelo</a></li><li><a href="#2-inventário-de-rotas">2. Inventário de rotas</a></li><li><a href="#3-referência-por-grupo">3. Referência por grupo</a></li><li><a href="#4-server-actions">4. Server Actions</a></li><li><a href="#5-acrescentar-um-endpoint">5. Acrescentar um endpoint</a></li><li><a href="#6-incoerências-conhecidas-2026-10-24">6. Incoerências conhecidas (2026-10-24)</a></li></ul></li><li><a href="06-operacao.html">6. Operação</a></li><li><a href="07-desenvolvimento.html">7. Desenvolvimento</a></li><li><a href="08-lacunas-conhecidas.html">8. Lacunas conhecidas</a></li></ul></nav></aside>
+  <main id="conteudo">
+    <article class="documento"><h1 id="5-api-http">5. API HTTP</h1>
+<blockquote class="estado">
+<p><strong>Estado a 2026-10-24</strong> — <code>origin/main</code> em <code>c00b3e2</code>. Regenerado a cada fecho de <em>wave</em> (ADR-0023 §4);
+se contradisser o código, o código ganha.</p>
+<p><strong>Para quem:</strong> engenheiros que mantêm o ERP, integram com ele ou operam a plataforma.
+<strong>Código:</strong> <code>apps/erp/src/app/api/**/route.ts</code> (<strong>29</strong> ficheiros), <code>src/lib/api/with-api.ts</code>,
+<code>src/lib/api/with-cron.ts</code>, <code>src/server/safe-action.ts</code>, <code>src/proxy.ts</code>,
+<code>src/server/security/rate-limiter.ts</code>, <code>src/lib/errors.ts</code>.</p>
+</blockquote>
+<h2 id="1-modelo">1. Modelo<a class="ancora" href="#1-modelo" aria-label="Ligação para esta secção">#</a></h2>
+<h3 id="11-duas-portas-duas-finalidades">1.1 Duas portas, duas finalidades<a class="ancora" href="#11-duas-portas-duas-finalidades" aria-label="Ligação para esta secção">#</a></h3>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Necessidade</th>
+<th>Mecanismo</th>
+<th>Onde</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mutação a partir da UI</td>
+<td><strong>Server Action</strong> (<code>createSafeAction</code>)</td>
+<td><code>src/server/actions/&lt;modulo&gt;.actions.ts</code></td>
+</tr>
+<tr>
+<td>Leitura de página</td>
+<td>Server Component chama o serviço dentro de <code>runWithTenantContext</code></td>
+<td><code>src/app/(dashboard)/**/page.tsx</code></td>
+</tr>
+<tr>
+<td>Exportação (CSV/XLSX/PDF), download de anexos, webhook, cron, sondas, funil público</td>
+<td><strong>Route Handler</strong> (<code>withApi</code>)</td>
+<td><code>src/app/api/**/route.ts</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Nenhuma das duas é uma API pública de domínio.</strong> As Server Actions são chamadas pelo protocolo
+interno do Next.js (POST com cabeçalho <code>Next-Action</code>, identificador gerado no build e instável entre
+versões). Os Route Handlers são um conjunto fechado de endpoints de finalidade única: não há CRUD por
+HTTP — não se criam facturas, clientes ou lançamentos por aqui. Um integrador externo que precise de
+escrever no ERP precisa de um ADR primeiro.</p>
+<h3 id="12-pipeline-withapi">1.2 Pipeline <code>withApi</code><a class="ancora" href="#12-pipeline-withapi" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>withApi(handler, opts?)</code> envolve todos os Route Handlers excepto <code>/api/auth/[...nextauth]</code>.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Opção</th>
+<th>Efeito</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>permission</code></td>
+<td>Permissão <strong>estática</strong> exigida (código de <code>prisma/seed/rbac.ts</code>). Permissões dinâmicas (por módulo ou recurso) verificam-se no handler com <code>ctx.permissions.has(…)</code></td>
+</tr>
+<tr>
+<td><code>public: true</code></td>
+<td>Sem sessão nem contexto de tenant (sondas, crons, webhook, funil). <code>ctx.tenantId</code>/<code>ctx.userId</code> = <code>''</code></td>
+</tr>
+<tr>
+<td><code>permiteEmLeitura</code></td>
+<td>Deixa um método de escrita passar com o tenant em Leitura (§1.5). Nenhuma rota a usa hoje</td>
+</tr>
+<tr>
+<td><code>limitarExportacao</code></td>
+<td>Passa pelo <code>exportLimiter</code> com a chave <code>${userId}::export::${rota normalizada}</code> antes do handler (#196)</td>
+</tr>
+<tr>
+<td><code>query</code> / <code>params</code></td>
+<td>Schemas Zod da query string e dos parâmetros de rota (#188); resultado em <code>ctx.query</code>/<code>ctx.params</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Ordem por pedido: <code>requestId</code> (UUID v4) e rota normalizada (<code>/api/faturacao/[id]/pdf</code>) → <strong>sessão</strong>
+(<code>auth()</code>; sem utilizador → 401) → <strong>permissão</strong> estática (403) → <strong>Leitura</strong> (método de escrita sem
+<code>permiteEmLeitura</code> → 409 <code>ACESSO_LEITURA</code>) → <strong>limite de exportação</strong> (429) → <strong>validação</strong> Zod de
+<code>query</code>/<code>params</code> (422) → contexto (<code>runWithRequestContext</code> e, fora das públicas,
+<code>runWithTenantContext</code>, que activa o isolamento da extensão Prisma) → <strong>handler</strong> → logs
+<code>request start/end</code>, métricas RED e <code>http_requests_total</code>/<code>http_request_duration_ms</code> → cabeçalho
+<strong><code>x-request-id</code></strong> em todas as respostas, erros incluídos.</p>
+<p><code>withCron(handler)</code> (<code>src/lib/api/with-cron.ts</code>) é <code>withApi({ public: true })</code> mais a verificação de
+<code>Authorization: Bearer &lt;CRON_SECRET&gt;</code>. As seis rotas <code>/api/cron/*</code> usam-no (#186).</p>
+<h3 id="13-envelopes">1.3 Envelopes<a class="ancora" href="#13-envelopes" aria-label="Ligação para esta secção">#</a></h3>
+<pre><code class="language-json">{ &quot;data&quot;: { &quot;…&quot;: &quot;…&quot; } }
+{ &quot;error&quot;: { &quot;code&quot;: &quot;VALIDACAO&quot;, &quot;message&quot;: &quot;Parâmetros inválidos&quot;, &quot;details&quot;: { &quot;fieldErrors&quot;: {} } } }
+{ &quot;error&quot;: { &quot;code&quot;: &quot;ERRO_INTERNO&quot;, &quot;message&quot;: &quot;Erro interno&quot;, &quot;traceId&quot;: &quot;&lt;x-request-id&gt;&quot; } }
+</code></pre>
+<ul>
+<li><code>details</code> só aparece quando o erro o traz (em <code>VALIDACAO</code> é o <code>flatten()</code> do Zod).</li>
+<li>Num 5xx o corpo leva <code>error.traceId</code> = <code>x-request-id</code> = <code>requestId</code> dos logs (#187); a stack fica só
+no log.</li>
+<li>Excepções ao envelope: ficheiros (CSV/XLSX/PDF), redireccionamentos (302/303), <code>health</code>/<code>ready</code>
+(formato próprio) e <code>publico/registo</code> (contrato publicado próprio, com <code>data</code>/<code>error</code> acrescentados
+— §3.7).</li>
+</ul>
+<h3 id="14-apperror--http-srcliberrorsts">1.4 <code>AppError</code> → HTTP (<code>src/lib/errors.ts</code>)<a class="ancora" href="#14-apperror--http-srcliberrorsts" aria-label="Ligação para esta secção">#</a></h3>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Classe</th>
+<th><code>code</code></th>
+<th>HTTP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ValidationError</code></td>
+<td><code>VALIDACAO</code></td>
+<td>422</td>
+</tr>
+<tr>
+<td><code>UnauthorizedError</code></td>
+<td><code>NAO_AUTENTICADO</code></td>
+<td>401</td>
+</tr>
+<tr>
+<td><code>ForbiddenError</code></td>
+<td><code>SEM_PERMISSAO</code></td>
+<td>403</td>
+</tr>
+<tr>
+<td><code>NotFoundError</code></td>
+<td><code>NAO_ENCONTRADO</code></td>
+<td>404</td>
+</tr>
+<tr>
+<td><code>AcessoLeituraError</code></td>
+<td><code>ACESSO_LEITURA</code></td>
+<td>409</td>
+</tr>
+<tr>
+<td><code>BusinessRuleError</code></td>
+<td>código estável do domínio (<code>TRANSICAO_INVALIDA</code>, <code>PERIODO_IVA_APURADO</code>, <code>MES_REFERENCIA_FUTURO</code>, …)</td>
+<td>409</td>
+</tr>
+<tr>
+<td><code>AppError</code> (base)</td>
+<td>livre</td>
+<td>o do construtor (400 por omissão)</td>
+</tr>
+<tr>
+<td>qualquer outro</td>
+<td><code>ERRO_INTERNO</code></td>
+<td>500</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Cross-tenant é 404, nunca 403</strong> — um id de outra empresa responde como um id inexistente.</li>
+<li><strong><code>ACESSO_LEITURA</code> é 409, não 403</strong>: é o estado da subscrição, não falta de permissão.</li>
+<li><strong>Sem sessão, uma rota autenticada responde 307</strong> para <code>/auth/login?callbackUrl=…</code> (o <code>proxy</code> actua
+antes do handler); o 401 do <code>withApi</code> só se vê com cookie presente mas inválido.</li>
+</ul>
+<h3 id="15-modo-de-leitura">1.5 Modo de Leitura<a class="ancora" href="#15-modo-de-leitura" aria-label="Ligação para esta secção">#</a></h3>
+<p>Uma <code>Assinatura</code> que sai de <code>TRIAL</code>/<code>ATIVA</code> passa 30 dias em <code>LEITURA</code> (ADR-0027 §6, ADR-0032). O
+estado vem de <code>session.user.acesso</code> (re-resolvido no intervalo do ADR-0011), nunca de uma leitura da
+<code>Assinatura</code> por pedido.</p>
+<ul>
+<li>No <code>withApi</code>, <code>GET</code> passa sempre — <strong>exportar nunca se trava</strong> (#33). Rotas <code>public</code> não têm sessão:
+o webhook do Stripe e os crons continuam a escrever (é assim que o cliente sai da Leitura).</li>
+<li>Rotas autenticadas com método de escrita (bloqueadas em Leitura): <code>POST /api/documentos/presign</code> e
+<code>PUT /api/documentos/local/{key}</code>.</li>
+<li>No <code>createSafeAction</code> a regra é outra (§4.3): <strong>nenhuma</strong> action corre sem <code>permiteEmLeitura</code>.</li>
+</ul>
+<h3 id="16-limitação-de-tráfego">1.6 Limitação de tráfego<a class="ancora" href="#16-limitação-de-tráfego" aria-label="Ligação para esta secção">#</a></h3>
+<p>Porta em <code>src/server/security/rate-limiter.ts</code>; adaptador por <code>RATE_LIMIT_DRIVER</code> (<code>memory</code> por
+processo, ou <code>valkey</code> partilhado com <code>VALKEY_URL</code>). <strong>Em produção o driver <code>valkey</code> é obrigatório</strong>
+(#552): sem ele o hook de instrumentação lança e o processo responde 500 a todos os pedidos — o
+health check impede a instância de entrar ao serviço (<code>RATE_LIMIT_MEMORIA_EM_PRODUCAO=1</code> só para
+smoke de instância única).</p>
+<p>Resposta: <code>429</code> com <code>Retry-After</code> e <code>{&quot;error&quot;:{&quot;code&quot;:&quot;RATE_LIMIT_EXCEEDED&quot;,&quot;message&quot;:&quot;Demasiados pedidos. Tente mais tarde.&quot;}}</code>.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Limitador</th>
+<th>Janela / máx.</th>
+<th>Valkey em baixo</th>
+<th>Chave</th>
+<th>Usado por</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exportLimiter</code></td>
+<td>10 / 1 min</td>
+<td>aberta</td>
+<td><code>${userId}::export::${rota}</code></td>
+<td>as 13 rotas com <code>limitarExportacao</code> (tabela §2) — um balde <strong>por rota</strong></td>
+</tr>
+<tr>
+<td><code>presignLimiter</code></td>
+<td>30 / 1 min</td>
+<td>aberta</td>
+<td><code>${userId}::presign</code></td>
+<td><code>documentos/presign</code></td>
+</tr>
+<tr>
+<td><code>registoLimiter</code></td>
+<td>3 / 1 h</td>
+<td><strong>fechada</strong></td>
+<td><code>${ip}::registo</code>, depois <code>${email}::registo</code></td>
+<td><code>publico/registo</code> e <code>/registo</code></td>
+</tr>
+<tr>
+<td><code>verificacaoEmailLimiter</code></td>
+<td>20 / 15 min</td>
+<td>aberta</td>
+<td><code>${ip}::verificar-email</code></td>
+<td><code>publico/verificar-email</code></td>
+</tr>
+<tr>
+<td><code>webhookLimiter</code></td>
+<td>100 / 1 min</td>
+<td>aberta</td>
+<td><code>${ip}::stripe-webhook</code></td>
+<td><code>webhooks/stripe</code></td>
+</tr>
+<tr>
+<td><code>loginLimiter</code></td>
+<td>10 / 15 min (conta <strong>falhas</strong>)</td>
+<td>aberta</td>
+<td><code>${ip}::login</code> e <code>${identificador}::login</code></td>
+<td><code>authorize</code> do provider Credentials (<code>src/lib/auth.ts</code>)</td>
+</tr>
+<tr>
+<td><code>recuperacaoIpLimiter</code> / <code>recuperacaoEmailLimiter</code></td>
+<td>10 / 1 h · 5 / 1 h</td>
+<td><strong>fechada</strong></td>
+<td><code>${ip}::recuperacao</code> · <code>${email}::recuperacao</code></td>
+<td><code>/auth/recuperar</code> (Server Action)</td>
+</tr>
+<tr>
+<td><code>inviteLimiter</code>, <code>extractoLimiter</code>, <code>reenvioVerificacaoLimiter</code></td>
+<td>20 / 1 h · 10 / 1 min · 3 / 1 h</td>
+<td>aberta</td>
+<td>—</td>
+<td>Server Actions</td>
+</tr>
+</tbody>
+</table></div>
+<p>O IP sai de <code>ipDoCliente</code> (<code>src/server/security/ip-cliente.ts</code>, #552): <code>x-forwarded-for</code> lido <strong>pela
+direita</strong>, descontando <code>TRUSTED_PROXY_HOPS</code> (omissão 1); <code>x-real-ip</code> só sem XFF; sem nenhum, <code>unknown</code>.</p>
+<h3 id="17-cors">1.7 CORS<a class="ancora" href="#17-cors" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>src/lib/api/cors.ts</code>, só nas rotas do funil (<code>publico/planos</code>, <code>publico/registo</code>). Allowlist em
+<code>ALLOWED_ORIGINS</code>; nunca <code>*</code>; <code>Vary: Origin</code> e <code>Access-Control-Max-Age: 86400</code> sempre. As duas rotas
+passam <code>credentials: false</code>; o preflight anuncia exactamente o que o método principal aceita
+(<code>GET, OPTIONS</code> nos planos — #197; <code>POST, OPTIONS</code> + <code>Content-Type, Idempotency-Key</code> no registo). As
+rotas autenticadas não emitem CORS.</p>
+<h3 id="18-proxyts-e-public_paths">1.8 <code>proxy.ts</code> e <code>PUBLIC_PATHS</code><a class="ancora" href="#18-proxyts-e-public_paths" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>src/proxy.ts</code> (convenção <code>proxy</code> do Next 16, runtime Node) corre em tudo excepto <code>_next/static</code>,
+<code>_next/image</code> e <code>favicon.ico</code>. É o <strong>único</strong> dono dos cabeçalhos de segurança (CSP com nonce, HSTS,
+X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy) e dos caminhos públicos. Fora de
+<code>PUBLIC_PATHS</code>, sem JWT válido → 307 para o login. A <code>callbackUrl</code> só aceita caminhos da mesma origem
+(<code>src/lib/destino-seguro.ts</code>, #551: recusa <code>//</code>, <code>/\</code> e esquemas). Sessão em <code>pagamento</code> (assinatura
+<code>FECHADA</code> por falta de pagamento, #99) só vê a página da subscrição.</p>
+<p><code>PUBLIC_PATHS</code> (prefixo): <code>/auth/</code>, <code>/api/auth/</code>, <code>/api/health</code>, <code>/api/ready</code>, <code>/api/metrics</code>,
+<code>/api/publico/registo</code>, <code>/api/publico/planos</code>, <code>/api/publico/verificar-email</code>, <code>/api/webhooks/stripe</code>,
+<code>/registo</code>, <code>/api/cron/</code>, <code>/contactos</code>, <code>/_next/</code>, <code>/favicon.ico</code>. Uma rota nova sem sessão <strong>tem</strong> de
+entrar aqui, senão o chamador recebe 307.</p>
+<h3 id="19-credenciais-próprias">1.9 Credenciais próprias<a class="ancora" href="#19-credenciais-próprias" aria-label="Ligação para esta secção">#</a></h3>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Mecanismo</th>
+<th>Rotas</th>
+<th>Verificação</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sessão Auth.js (cookie JWT) + permissão</td>
+<td>todas as de negócio</td>
+<td><code>withApi</code></td>
+</tr>
+<tr>
+<td><code>Bearer &lt;CRON_SECRET&gt;</code></td>
+<td><code>/api/cron/*</code></td>
+<td><code>withCron</code>; <code>CRON_SECRET</code> ausente → 401 sempre</td>
+</tr>
+<tr>
+<td><code>Bearer &lt;METRICS_SECRET&gt;</code></td>
+<td><code>/api/metrics</code></td>
+<td>comparação timing-safe; sem segredo → <strong>503</strong> (fail-closed, #191)</td>
+</tr>
+<tr>
+<td><code>Stripe-Signature</code></td>
+<td><code>/api/webhooks/stripe</code></td>
+<td><code>constructEvent</code> sobre o corpo cru com <code>STRIPE_WEBHOOK_SECRET</code></td>
+</tr>
+<tr>
+<td>HMAC-SHA256 em <code>?t=</code></td>
+<td><code>/api/publico/verificar-email</code></td>
+<td><code>EMAIL_VERIFY_SECRET</code>, prazo 24 h</td>
+</tr>
+<tr>
+<td>Nenhuma (+ captcha, limite, <code>Idempotency-Key</code>)</td>
+<td><code>publico/registo</code>, <code>publico/planos</code>, <code>health</code>, <code>ready</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="2-inventário-de-rotas">2. Inventário de rotas<a class="ancora" href="#2-inventário-de-rotas" aria-label="Ligação para esta secção">#</a></h2>
+<p>Gerado a partir do código (<code>grep</code> dos <code>export const &lt;MÉTODO&gt;</code> e das opções de <code>withApi</code> em cada
+<code>route.ts</code>). <strong>Exp.</strong> = <code>limitarExportacao</code> (§1.6). <strong>L</strong> = passa em modo Leitura.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Método</th>
+<th>Caminho</th>
+<th>Autenticação · permissão</th>
+<th>Limite</th>
+<th style="text-align:center">L</th>
+<th>Finalidade</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/api/audit</code></td>
+<td>sessão · <code>admin:ver_auditoria</code></td>
+<td>—</td>
+<td style="text-align:center">✓</td>
+<td>Trilho de auditoria paginado</td>
+</tr>
+<tr>
+<td>GET, POST</td>
+<td><code>/api/auth/[...nextauth]</code></td>
+<td>público (Auth.js; fora do <code>withApi</code>)</td>
+<td><code>loginLimiter</code></td>
+<td style="text-align:center">—</td>
+<td>Sessão (callback, csrf, session, signout)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/contabilidade/balancete/export</code></td>
+<td>sessão · <code>financas:exportar</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Balancete de verificação CSV/XLSX/PDF (ADR-0040)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/contabilidade/balanco/export</code></td>
+<td>sessão · <code>financas:exportar</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Balanço por classes em PDF (ADR-0035 §8)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/contabilidade/dfc/export</code></td>
+<td>sessão · <code>financas:exportar</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Demonstração de fluxos de caixa em PDF (ADR-0037)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/contabilidade/dre/export</code></td>
+<td>sessão · <code>financas:exportar</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>DRE em PDF (ADR-0035 §8)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/contabilidade/exercicios/[id]/encerramento/[documento]</code></td>
+<td>sessão · <code>financas:exportar</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>302 para o PDF arquivado no encerramento</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/conta/exportacao-integral</code></td>
+<td>sessão · <code>assinatura:gerir</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Todos os dados do tenant num ZIP de CSV (#709); responde também com a Assinatura <code>FECHADA</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/cron/abrir-exercicio</code></td>
+<td><code>CRON_SECRET</code></td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Abertura do exercício por tenant</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/cron/expirar-registos-nao-verificados</code></td>
+<td><code>CRON_SECRET</code></td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Expurgo de registos não verificados &gt; 7 dias</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/cron/expirar-trials</code></td>
+<td><code>CRON_SECRET</code></td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Ciclo de vida das subscrições</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/cron/reconciliar-identidades</code></td>
+<td><code>CRON_SECRET</code></td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Divergências Keycloak ↔ <code>User</code> (só reporta)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/cron/transporte-alertas</code></td>
+<td><code>CRON_SECRET</code></td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Estado dos documentos de frota + notificações</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/cron/despachar-notificacoes</code></td>
+<td><code>CRON_SECRET</code></td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Reenvio dos e-mails de notificação por entregar (#758)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/documentos/[id]/download</code></td>
+<td>sessão · leitura do recurso (dinâmica)</td>
+<td>—</td>
+<td style="text-align:center">✓</td>
+<td>302 para URL assinada (300 s)</td>
+</tr>
+<tr>
+<td>PUT, GET</td>
+<td><code>/api/documentos/local/[...key]</code></td>
+<td>sessão · escrita do recurso no PUT (só <code>STORAGE_DRIVER=local</code>)</td>
+<td>—</td>
+<td style="text-align:center">GET</td>
+<td>Armazenamento local (dev/CI)</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/documentos/presign</code></td>
+<td>sessão · escrita do recurso (dinâmica)</td>
+<td><code>presignLimiter</code></td>
+<td style="text-align:center">✗</td>
+<td>Assina upload directo</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/export/[modulo]</code></td>
+<td>sessão · por módulo (dinâmica)</td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Exportação CSV/XLSX genérica</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/faturacao/[id]/pdf</code></td>
+<td>sessão · <code>faturacao:leitura</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>PDF fiscal da factura</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/financas/iva/mapas/[periodo]</code></td>
+<td>sessão · <code>financas:iva:mapas</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Mapas de suporte ao IVA (CSV)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/health</code></td>
+<td>público</td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Liveness</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/metrics</code></td>
+<td><code>METRICS_SECRET</code></td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Métricas Prometheus</td>
+</tr>
+<tr>
+<td>GET, OPTIONS</td>
+<td><code>/api/publico/planos</code></td>
+<td>público (CORS)</td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Catálogo de planos para o site</td>
+</tr>
+<tr>
+<td>POST, OPTIONS</td>
+<td><code>/api/publico/registo</code></td>
+<td>público (CORS, captcha, <code>Idempotency-Key</code>)</td>
+<td><code>registoLimiter</code></td>
+<td style="text-align:center">—</td>
+<td>Registo self-service de uma empresa</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/publico/verificar-email</code></td>
+<td>token HMAC</td>
+<td><code>verificacaoEmailLimiter</code></td>
+<td style="text-align:center">—</td>
+<td>Confirma o e-mail do administrador</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/ready</code></td>
+<td>público</td>
+<td>—</td>
+<td style="text-align:center">—</td>
+<td>Readiness (<code>SELECT 1</code>)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/reconciliacao/periodos/[id]/export</code></td>
+<td>sessão · <code>financas:banca:reconciliacao</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Mapa de fecho da reconciliação bancária</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/rh/payroll/[id]/recibo</code></td>
+<td>sessão · <code>rh:payroll:read</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Recibo de vencimento em PDF</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/rh/payroll/mapas/inss</code></td>
+<td>sessão · <code>rh:payroll:read</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Mapa mensal INSS (CSV)</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/rh/payroll/mapas/irps</code></td>
+<td>sessão · <code>rh:payroll:read</code></td>
+<td>Exp.</td>
+<td style="text-align:center">✓</td>
+<td>Mapa mensal IRPS (CSV)</td>
+</tr>
+<tr>
+<td>POST</td>
+<td><code>/api/webhooks/stripe</code></td>
+<td>assinatura Stripe</td>
+<td><code>webhookLimiter</code></td>
+<td style="text-align:center">—</td>
+<td>Estado da subscrição</td>
+</tr>
+</tbody>
+</table></div>
+<p>Nos exemplos, <code>$ERP</code> é a origem (<code>http://localhost:3000</code>; <code>:8080</code> atrás do proxy da pilha completa) e
+<code>$COOKIE</code> o cookie de sessão copiado de um browser (<code>authjs.session-token=…</code>; em HTTPS
+<code>__Secure-authjs.session-token</code>).</p>
+<hr />
+<h2 id="3-referência-por-grupo">3. Referência por grupo<a class="ancora" href="#3-referência-por-grupo" aria-label="Ligação para esta secção">#</a></h2>
+<h3 id="31-sessão--apiauthnextauth">3.1 Sessão — <code>/api/auth/[...nextauth]</code><a class="ancora" href="#31-sessão--apiauthnextauth" aria-label="Ligação para esta secção">#</a></h3>
+<p>Reexporta os <code>handlers</code> do Auth.js v5 (<code>src/lib/auth.ts</code>); sem <code>x-request-id</code> nem métricas do pipeline.
+Um só provider, <code>Credentials</code>, que faz <strong>Direct Access Grant</strong> ao Keycloak (ADR-0029) com
+<code>identificador</code> + <code>palavraPasse</code>; <code>strategy: 'jwt'</code>, <code>maxAge</code> = <em>SSO Session Max</em> do Keycloak,
+<code>pages.signIn = '/auth/login'</code>, <code>pages.error = '/auth/erro'</code>.</p>
+<p><strong>Login por Server Action (#657).</strong> O formulário <code>/auth/login</code> já <strong>não</strong> chama o <code>signIn</code> do cliente
+(<code>next-auth/react</code>): esse caminho lê <code>GET /api/auth/csrf</code> e envia o token ao lado do cookie
+<code>authjs.csrf-token</code>, que os <code>GET /api/auth/session</code> concorrentes do <code>SessionProvider</code> reemitiam —
+resultado <code>MissingCSRF</code> com credenciais certas. Hoje <code>entrarComPalavraPasse</code>
+(<code>src/app/(auth)/auth/login/actions.ts</code>) chama o <code>signIn</code> <strong>do servidor</strong>, que escreve o cookie na
+resposta da action; o <code>authorize</code> não muda (Keycloak, <code>loginLimiter</code> por IP e por conta com os
+cabeçalhos do pedido original). Devolve <code>{ ok: true }</code> ou <code>{ ok: false, codigo }</code> (o
+<code>MotivoRecusaLogin</code>); depois do êxito a página faz carregamento completo do destino (já filtrado pelo
+<code>destinoSeguro</code>). <code>next.config.ts</code> desliga <code>logging.serverFunctions</code> para que o <code>next dev</code> não registe
+palavras-passe. O contrato das sub-rotas (<code>/api/auth/session</code>, <code>/api/auth/signout</code>, …) é o da
+biblioteca.</p>
+<h3 id="32-get-apiaudit">3.2 <code>GET /api/audit</code><a class="ancora" href="#32-get-apiaudit" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>AuditLog</code> do tenant, paginado por cursor, ordem <code>createdAt desc</code>. Query (Zod, <code>opts.query</code>):
+<code>cursor</code>, <code>take</code> (omissão 20, tecto 100; não numérico → 422), <code>entity</code>, <code>userId</code>. Resposta
+<code>{ data: { items, nextCursor } }</code>; cada item <code>id, entity, entityId, action, data, ip, createdAt, userId, user{id,nome,email}</code>.</p>
+<h3 id="33-tarefas-agendadas--apicron">3.3 Tarefas agendadas — <code>/api/cron/*</code><a class="ancora" href="#33-tarefas-agendadas--apicron" aria-label="Ligação para esta secção">#</a></h3>
+<p>Contrato (detalhe operacional no <a href="../../runbooks/agendador.md" class="fonte" title="Ficheiro no repositório">runbook do agendador</a>): <code>GET</code> +
+<code>Authorization: Bearer &lt;CRON_SECRET&gt;</code>; sem cabeçalho, valor errado <strong>ou segredo por definir</strong> →
+<code>401 {&quot;error&quot;:{&quot;code&quot;:&quot;NAO_AUTENTICADO&quot;,&quot;message&quot;:&quot;Token inválido.&quot;}}</code>. Todas idempotentes e todas por
+<code>withCron</code>. Falha inesperada → 500 <code>ERRO_INTERNO</code>. Os tenants percorridos vêm de
+<code>listarTenantsComAcesso()</code> (com assinatura em <code>TRIAL</code>/<code>ATIVA</code>/<code>LEITURA</code>, não apagados — #198, #429).</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Rota</th>
+<th>Horário (UTC)</th>
+<th>Efeito</th>
+<th>Resposta <code>data</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>abrir-exercicio</code></td>
+<td><code>0 2 * * *</code></td>
+<td>Por tenant, no dia/mês de <code>ConfiguracaoFiscal</code> (omissão 1/12, <code>aberturaExercicioAutomatica</code>), abre o exercício do ano de Maputo <strong>e</strong> o seguinte: <code>ExercicioContabil</code> + 13 períodos + séries (ADR-0033 §3). <code>?ano=AAAA</code> (2020–2099) força esse ano em todos — recuperação; inválido → 400 <code>ANO_INVALIDO</code></td>
+<td><code>anoForcado, anoMaputo, totalTenants, nOk, nErro, nSaltouConfig, nSaltouData, resultados[]</code></td>
+</tr>
+<tr>
+<td><code>expirar-trials</code></td>
+<td><code>0 3 * * *</code></td>
+<td>Fim do Trial → Leitura; aviso a 7 dias do fecho; fim da Leitura → Fechada (ADR-0032). Para o fecho da Leitura é o <strong>único</strong> mecanismo</td>
+<td><code>trialsEmLeitura, fechadas, avisos, avaliadas</code></td>
+</tr>
+<tr>
+<td><code>expirar-registos-nao-verificados</code></td>
+<td><code>10 3 * * *</code></td>
+<td>Expurga, em Postgres e no Keycloak, tenants registados há &gt; 7 dias sem e-mail confirmado (ADR-0016)</td>
+<td><code>elegiveisEncontrados, expurgados, falhas</code></td>
+</tr>
+<tr>
+<td><code>reconciliar-identidades</code></td>
+<td><code>15 3 * * *</code></td>
+<td>Compara utilizadores do realm <code>gespro</code> com <code>User</code>; <strong>reporta, nunca repara</strong> (ADR-0013 §3). <code>localSemKeycloak &gt; 0</code> = utilizadores que não conseguem entrar</td>
+<td><code>keycloakSemLocal, localSemKeycloak, sinteticosIgnorados, totalKeycloak, totalLocal, alerta</code></td>
+</tr>
+<tr>
+<td><code>transporte-alertas</code></td>
+<td><code>30 3 * * *</code></td>
+<td>Recalcula <code>VALIDO</code>/<code>PROXIMO_EXPIRAR</code>/<code>EXPIRADO</code> dos documentos de viatura e motorista e notifica quem tem <code>transporte:viatura:listar</code>. Os e-mails saem depois da resposta. Se algum tenant falhar, os outros correm e a resposta é 500 <code>ERRO_INTERNO</code> <strong>com</strong> <code>data</code> (#755)</td>
+<td><code>tenants, nErro, totalViaturasActualizadas, totalMotoristasActualizados, totalNotificacoesEmitidas, resultados[]</code> (+ aliases obsoletos <code>…Motoistas…</code>, #201)</td>
+</tr>
+<tr>
+<td><code>despachar-notificacoes</code></td>
+<td><code>*/15 * * * *</code></td>
+<td>Reenvia e-mails de notificação por entregar: <code>PENDENTE</code> sem reserva há &gt; 10 min ou com a reserva (30 min) expirada, e <code>FALHA</code> com espera vencida e &lt; 5 tentativas. Reserva atómica (<code>FOR UPDATE SKIP LOCKED</code>); os e-mails saem antes da resposta, até 500 por corrida. 500 se algum desfecho ficou por gravar (#758)</td>
+<td><code>reservadas, enviadas, falhadas, porRegistar</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Os horários são a fonte única <code>infra/local/cron/crontab</code>, espelhada em <code>ROTAS_CRON</code>
+(<code>infra/railway/servicos.ts</code>) — um serviço <code>cron-&lt;rota&gt;</code> por rota em produção (ver
+<a href="06-operacao.html#agendador">Operação</a>). Uma rota nova entra nos dois sítios <strong>e</strong> no runbook.</p>
+<pre><code class="language-bash">curl -s &quot;$ERP/api/cron/abrir-exercicio?ano=2027&quot; -H &quot;Authorization: Bearer $CRON_SECRET&quot;
+</code></pre>
+<h3 id="34-anexos--armazenamento-de-objectos">3.4 Anexos — armazenamento de objectos<a class="ancora" href="#34-anexos--armazenamento-de-objectos" aria-label="Ligação para esta secção">#</a></h3>
+<p>Configuração única em <code>src/lib/storage/documento-config.ts</code>:</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Recurso</th>
+<th>Upload (presign + PUT local)</th>
+<th>Download</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fornecedor</code></td>
+<td><code>fornecedores:editar</code></td>
+<td><code>fornecedores:ver</code></td>
+</tr>
+<tr>
+<td><code>ativo</code></td>
+<td><code>ativos:write</code></td>
+<td><code>ativos:read</code></td>
+</tr>
+<tr>
+<td><code>viatura</code></td>
+<td><code>transporte:viatura:documentos</code></td>
+<td><code>transporte:viatura:listar</code></td>
+</tr>
+<tr>
+<td><code>motorista</code></td>
+<td><code>transporte:motorista:documentos</code></td>
+<td><code>transporte:motorista:listar</code></td>
+</tr>
+<tr>
+<td><code>colaborador</code></td>
+<td><code>rh:colaboradores:update</code></td>
+<td><code>rh:colaboradores:read</code></td>
+</tr>
+<tr>
+<td><code>encerramento</code></td>
+<td><strong>só servidor</strong> (<code>RECURSOS_SO_SERVIDOR</code>; o presign recusa)</td>
+<td><code>financas:exportar</code> (via rota do encerramento)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Máximo 10 MB (<code>MAX_DOCUMENTO_BYTES</code>); tipos: PDF, PNG, JPEG, WebP, DOCX, XLSX, PPTX, texto. A key é
+<strong>sempre</strong> derivada no servidor — <code>tenant/&lt;tenantId&gt;/&lt;recurso&gt;/&lt;recursoId&gt;/&lt;uuid&gt;-&lt;nome&gt;</code>; o cliente
+nunca envia key nem prefixo. Driver por <code>STORAGE_DRIVER</code> (<code>s3</code> ou <code>local</code>).</p>
+<p><strong><code>POST /api/documentos/presign</code></strong> — corpo <code>recurso</code>, <code>recursoId</code> (<code>idEntidade()</code>: cuid ou uuid,
+#195), <code>nome</code> (1–200), <code>contentType</code> (allowlist), <code>tamanho</code> (≤ 10 MB) e <strong><code>checksumSha256</code></strong> (SHA-256
+do ficheiro em base64, 44 caracteres; opcional no schema). Resposta:</p>
+<pre><code class="language-json">{ &quot;data&quot;: { &quot;uploadUrl&quot;: &quot;…&quot;, &quot;uploadMethod&quot;: &quot;POST&quot;, &quot;uploadFields&quot;: { &quot;…&quot;: &quot;…&quot; },
+            &quot;key&quot;: &quot;tenant/…/fornecedor/…/5b1f…-alvara.pdf&quot;, &quot;requiredHeaders&quot;: { &quot;Content-Type&quot;: &quot;application/pdf&quot; },
+            &quot;urlRef&quot;: &quot;gestpro-storage:tenant/…&quot; } }
+</code></pre>
+<ul>
+<li><strong>Driver <code>s3</code></strong>: <strong>POST multipart com política assinada</strong> (ADR-0017 §1, #430), com
+<code>content-length-range</code> até 10 MB e, quando enviado, <code>x-amz-checksum-algorithm=SHA256</code> +
+<code>x-amz-checksum-sha256</code> presos na política (#575). O S3 recusa bytes que não batam com o checksum, e
+um bucket com Object Lock recusa escritas sem checksum — por isso, <strong>na AWS real o driver recusa
+assinar sem checksum</strong>, com mensagem pt-PT (#643). O componente <code>upload-documento.tsx</code> calcula
+sempre o SHA-256 no browser (em <code>https</code>/<code>localhost</code>).</li>
+<li><strong>Driver <code>local</code></strong>: <code>uploadMethod: &quot;PUT&quot;</code> para <code>/api/documentos/local/&lt;key&gt;</code>.</li>
+<li>Erros: 422 <code>VALIDACAO</code> («Pedido de upload inválido» / «Recurso sem upload directo») · 403 · 429 ·
+409 <code>ACESSO_LEITURA</code>. Sem efeito persistente: o registo do anexo é uma Server Action com <code>urlRef</code>.</li>
+</ul>
+<p><strong><code>GET /api/documentos/[id]/download[?recurso=…]</code></strong> — procura o metadado <strong>no tenant do contexto</strong>
+(nas tabelas de <code>fornecedor</code>, <code>ativo</code>, <code>viatura</code>, <code>motorista</code>, <code>colaborador</code>, por esta ordem sem
+<code>recurso</code>), exige a <strong>permissão de leitura</strong> do recurso (#193), reafirma a key sob
+<code>tenant/&lt;tenantId&gt;/</code> e responde 302 para uma URL assinada de 300 s. 404 para outro tenant, key fora do
+prefixo ou documento sem ficheiro.</p>
+<p><strong><code>PUT|GET /api/documentos/local/[...key]</code></strong> — só com <code>STORAGE_DRIVER=local</code> (senão 404). Key sem
+<code>..</code> e sob o tenant do contexto. <code>PUT</code> (≤ 10 MB, permissão de escrita do recurso por
+<code>permissaoUploadDirecto</code>, #194) responde 200 vazio; <code>GET</code> devolve os bytes com <code>Cache-Control: no-store</code>.</p>
+<h3 id="35-exportações-e-documentos-fiscais">3.5 Exportações e documentos fiscais<a class="ancora" href="#35-exportações-e-documentos-fiscais" aria-label="Ligação para esta secção">#</a></h3>
+<p>Todas <code>GET</code> (passam em Leitura) e todas com <code>limitarExportacao</code>. CSV com BOM UTF-8, separador <code>;</code>,
+<code>\r\n</code>, <code>Decimal</code> como string com ponto; células de texto começadas por <code>= + - @</code> TAB ou CR levam <code>'</code>
+(CSV injection, #294). XLSX grava decimais como número formatado (#300). <code>Content-Disposition: attachment</code> e <code>Cache-Control: no-store</code>.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Rota</th>
+<th>Parâmetros</th>
+<th>Saída</th>
+<th>Notas</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>export/[modulo]</code></td>
+<td><code>formato=csv|xlsx</code>; <code>clientes</code> · <code>producao-ordens</code> (<code>status</code> opcional) · <code>cliente-historico</code> (<code>clienteId</code> obrigatório)</td>
+<td><code>&lt;nome&gt;.csv/.xlsx</code></td>
+<td>Registo <code>EXPORT_REGISTRY</code> (<code>export.service.ts</code>); permissão por módulo (<code>clientes:ver</code>, <code>producao:ordens:read</code>); 100 por página até <strong>5000 linhas</strong></td>
+</tr>
+<tr>
+<td><code>conta/exportacao-integral</code></td>
+<td>—</td>
+<td><code>gestpro-exportacao-integral-&lt;AAAA-MM-DD&gt;.zip</code></td>
+<td>Exportação integral (#709, Termos §5): <code>dados/&lt;Modelo&gt;.csv</code> por cada modelo com <code>tenantId</code> no <code>Prisma.dmmf</code> (mais <code>Tenant</code>, <code>UserRole</code>, <code>RolePermission</code>; fora só <code>EventoWebhookStripe</code> e <code>ChaveIdempotencia</code>), <code>manifesto.json</code> (linhas e colunas por ficheiro) e <code>LEIAME.txt</code>. Lê pelo <code>prismaBase</code> com <code>tenantId</code> explícito, <strong>inclui</strong> o apagado por soft delete, numa só transacção <code>REPEATABLE READ</code> só de leitura. Cabeçalhos = nomes dos campos; booleanos <code>true</code>/<code>false</code>, datas ISO UTC, JSON como texto. Permissão <code>assinatura:gerir</code> — a única com que se entra em <code>FECHADA</code> (#99). Os ficheiros carregados (objectos) ainda não vão no ZIP, só as chaves</td>
+</tr>
+<tr>
+<td><code>faturacao/[id]/pdf</code></td>
+<td>—</td>
+<td><code>&lt;designacao&gt;-&lt;numero&gt;.pdf</code></td>
+<td><code>@react-pdf/renderer</code> a partir do documento <strong>emitido</strong> (<code>obterModeloFatura</code>), nunca recalculado</td>
+</tr>
+<tr>
+<td><code>financas/iva/mapas/[periodo]</code></td>
+<td><code>periodo=AAAA-MM</code>; <code>tipo=declaracao|clientes|fornecedores|antiguidade</code></td>
+<td><code>mapa-iva-&lt;tipo&gt;-…csv</code></td>
+<td>A partir do <code>ApuramentoIva</code> gravado (<code>APURADO</code>/<code>DECLARADO</code>); a declaração inclui resumo e avisos e usa o código do período no nome (#199); <code>antiguidade</code> não exige apuramento do período</td>
+</tr>
+<tr>
+<td><code>contabilidade/balancete/export</code></td>
+<td><code>formato=csv|xlsx|pdf</code> + os parâmetros da página</td>
+<td>balancete</td>
+<td>Mesma regra da página (<code>lerParametrosBalancete</code>/<code>balanceteApresentado</code>); PDF A4 horizontal recusado (422) acima de <code>MAX_LINHAS_PDF_BALANCETE</code></td>
+</tr>
+<tr>
+<td><code>contabilidade/balanco/export</code></td>
+<td><code>exercicioId</code>, <code>periodoFinal</code> (1–13)</td>
+<td>PDF</td>
+<td>Só PDF</td>
+</tr>
+<tr>
+<td><code>contabilidade/dre/export</code></td>
+<td><code>dataInicio</code>, <code>dataFim</code>, <code>centroCustoId</code></td>
+<td>PDF</td>
+<td><code>FiltroDRESchema</code>: dia civil de Maputo inteiro</td>
+</tr>
+<tr>
+<td><code>contabilidade/dfc/export</code></td>
+<td><code>dataInicio</code>, <code>dataFim</code></td>
+<td>PDF</td>
+<td>Intervalo resolvido para períodos como a página; contas com movimento sem mapeamento → 422 com a lista (impedimento I7)</td>
+</tr>
+<tr>
+<td><code>contabilidade/exercicios/[id]/encerramento/[documento]</code></td>
+<td><code>documento=balanco|dre|balancete</code></td>
+<td>302 (300 s)</td>
+<td>Só o encerramento <strong>em vigor</strong>; 404 se nunca encerrado, reaberto ou por arquivar</td>
+</tr>
+<tr>
+<td><code>reconciliacao/periodos/[id]/export</code></td>
+<td><code>formato=csv|xlsx</code></td>
+<td><code>reconciliacao-&lt;id&gt;.*</code></td>
+<td>12 rubricas + metadados (mapa gravado no fecho ou calculado)</td>
+</tr>
+<tr>
+<td><code>rh/payroll/[id]/recibo</code></td>
+<td>—</td>
+<td><code>recibo-&lt;codigo&gt;-&lt;AAAA&gt;-&lt;MM&gt;.pdf</code></td>
+<td>Data de pagamento em fuso de Maputo (#200)</td>
+</tr>
+<tr>
+<td><code>rh/payroll/mapas/inss</code> · <code>…/irps</code></td>
+<td><code>mes</code> 1–12, <code>ano</code> 2020–2100</td>
+<td>`mapa-inss</td>
+<td>irps-<AAAA>-<MM>.csv`</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="36-sondas">3.6 Sondas<a class="ancora" href="#36-sondas" aria-label="Ligação para esta secção">#</a></h3>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Rota</th>
+<th>Comportamento</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/health</code></td>
+<td>Liveness: <code>200 {status:&quot;ok&quot;, version, timestamp}</code> sem tocar na base. <code>version</code> = <code>APP_VERSION</code> (em produção o SHA do commit). É o <code>HEALTHCHECK</code> do Docker</td>
+</tr>
+<tr>
+<td><code>GET /api/ready</code></td>
+<td>Readiness: <code>SELECT 1</code> por <code>prismaBase</code>. <code>200 {status:&quot;ready&quot;, db:&quot;ok&quot;}</code> ou <code>503 {status:&quot;not_ready&quot;, db:&quot;error&quot;}</code>; o erro do driver vai só para o log com o <code>requestId</code> (#190). É o <code>healthcheckPath</code> do deploy no Railway e o alvo do monitor externo</td>
+</tr>
+<tr>
+<td><code>GET /api/metrics</code></td>
+<td>Prometheus (<code>prom-client</code>). <code>Bearer &lt;METRICS_SECRET&gt;</code> (401 se errado; <strong>503 <code>METRICAS_DESACTIVADAS</code></strong> sem segredo). Séries: <code>http_requests_total</code>, <code>http_request_duration_ms</code> (por <code>method, route, status_code, tenant_id</code>), <code>keycloak_*</code>, <code>valkey_*</code>, <code>negocio_vendas_total</code>, <code>negocio_faturas_emitidas_total</code>, <code>negocio_stripe_webhook_falhas_total</code>, <code>negocio_tarefas_agendadas_em_falta</code>, mais as de processo. <code>userId</code>/<code>requestId</code> nunca são etiquetas</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="37-funil-público">3.7 Funil público<a class="ancora" href="#37-funil-público" aria-label="Ligação para esta secção">#</a></h3>
+<p><strong><code>GET /api/publico/planos</code></strong> — catálogo para <code>apps/site</code>, lido da tabela global <code>Plano</code> (ADR-0049;
+planos arquivados ficam de fora). <code>200 { data: { trialDias, planos[] } }</code>, cada plano com <code>id</code>,
+<code>nome</code>, <code>descricao</code>, <code>limites</code> (<code>-1</code> = ilimitado), <code>funcionalidades</code>, <code>precoMensal</code>/<code>precoAnual</code>
+<code>{valor, moeda}</code>, <code>destaque</code>. <code>Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=600</code>.</p>
+<p><strong><code>POST /api/publico/registo</code></strong> (ADR-0031) — adaptador HTTP de <code>registarTenant()</code>
+(<code>src/server/provisioning/registo-publico.ts</code>), a mesma função do ecrã <code>/registo</code>. Contrato publicado
+em <a href="../../handoff/site-provisionamento.md" class="fonte" title="Ficheiro no repositório"><code>handoff/site-provisionamento.md</code></a> §2. Defesas por ordem:
+limite por IP → <code>Idempotency-Key</code> → JSON → Zod → idempotência → limite por e-mail → captcha (Turnstile)
+→ identidade no Keycloak → transacção Postgres (Tenant, ConfiguracaoFiscal, Assinatura <code>TRIAL</code>, RBAC,
+User, PGC, séries, Notificação).</p>
+<ul>
+<li>Corpo (<code>RegistoTenantSchema</code>): <code>empresa{nome, nuit}</code>, <code>admin{nome, email}</code>, <code>senha</code> (10–200),
+<code>confirmacao</code>, <code>planoId</code>, <code>provincia</code>, <code>captchaToken</code>. Cabeçalho <strong><code>Idempotency-Key</code></strong> (8–200).</li>
+<li><code>201 { tenantSlug, mensagem, data: { tenantSlug, mensagem } }</code>; o e-mail de verificação sai fora do
+caminho da resposta.</li>
+<li>Erros, com <code>traceId</code> no topo, <code>erro</code> (texto) e <code>error{code,message,details?,traceId}</code>:</li>
+</ul>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th><code>code</code></th>
+<th>Quando</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>429</td>
+<td><code>LIMITE_EXCEDIDO_IP</code> / <code>LIMITE_EXCEDIDO_EMAIL</code></td>
+<td>&gt; 3/h por IP / por e-mail (com <code>Retry-After</code>)</td>
+</tr>
+<tr>
+<td>400</td>
+<td><code>IDEMPOTENCY_KEY_OBRIGATORIA</code> · <code>JSON_INVALIDO</code></td>
+<td>cabeçalho em falta · corpo ilegível</td>
+</tr>
+<tr>
+<td>422</td>
+<td><code>VALIDACAO</code></td>
+<td>Zod</td>
+</tr>
+<tr>
+<td>409</td>
+<td><code>REGISTO_EM_CURSO</code> · <code>IDEMPOTENCY_KEY_REUTILIZADA</code></td>
+<td>mesma chave a correr · mesma chave, corpo diferente (SHA-256 do corpo)</td>
+</tr>
+<tr>
+<td>403</td>
+<td><code>CAPTCHA_INVALIDO</code></td>
+<td>captcha inválido ou não configurado (Turnstile inacessível → modo degradado, ADR-0016)</td>
+</tr>
+<tr>
+<td>4xx/5xx</td>
+<td>código do <code>AppError</code></td>
+<td>recusa determinística (NUIT/e-mail já registados, …)</td>
+</tr>
+<tr>
+<td>500</td>
+<td><code>ERRO_INTERNO</code></td>
+<td>«Não foi possível concluir o registo.»</td>
+</tr>
+</tbody>
+</table></div>
+<p>A reentrega com a mesma chave e corpo devolve o 201 gravado (e reenvia o e-mail de propósito). O
+<code>registoLimiter</code> falha <strong>fechado</strong>: sem Valkey, o registo público pára.</p>
+<p><strong><code>GET /api/publico/verificar-email?t=…</code></strong> (ADR-0031 §5) — responde <strong>sempre 303</strong>, para
+<code>/dashboard?verificacao=&lt;desfecho&gt;</code> com sessão ou <code>/auth/login?verificacao=&lt;desfecho&gt;</code> sem ela;
+<code>desfecho</code> ∈ <code>ok</code>, <code>expirada</code>, <code>invalida</code>, <code>erro</code>, <code>limitada</code>. Efeito: <code>emailVerified = true</code> no
+Keycloak (idempotente, sem sessão concedida, sem estado).</p>
+<h3 id="38-post-apiwebhooksstripe">3.8 <code>POST /api/webhooks/stripe</code><a class="ancora" href="#38-post-apiwebhooksstripe" aria-label="Ligação para esta secção">#</a></h3>
+<p>Autenticação = assinatura do evento: corpo cru (<code>req.text()</code>) + <code>Stripe-Signature</code> +
+<code>STRIPE_WEBHOOK_SECRET</code>. O tenant resolve-se pelos <code>stripeCustomerId</code>/<code>stripeSubscriptionId</code> que <strong>nós</strong>
+guardámos, nunca pela metadata. Eventos (<code>processarEventoWebhook</code>, <code>assinatura.service.ts</code>):
+<code>checkout.session.completed</code>, <code>customer.subscription.created|updated|deleted</code>, <code>invoice.paid</code>,
+<code>invoice.payment_failed</code>, <code>customer.subscription.trial_will_end</code>.</p>
+<ul>
+<li><strong>Idempotência</strong>: <code>EventoWebhookStripe.stripeEventId</code> <code>@unique</code>, inserido na transacção da lógica;
+reentrega → 200 <code>duplicado: true</code>.</li>
+<li><strong>Ordem (#561)</strong>: o Stripe não garante ordem de entrega. <code>Assinatura.ultimoEventoStripeEm</code> guarda o
+<code>created</code> do último evento de estado aplicado (migração
+<code>20261022170000_assinatura_ultimo_evento_stripe</code>); a transição só escreve se a marca não for
+posterior ao evento (empates aplicam-se — <code>created</code> é ao segundo). Um evento <strong>antigo</strong> é registado
+(200) e ignorado; se o estado mudou entretanto, a decisão refaz-se contra o estado actual. Sem isto,
+um <code>subscription.updated (active)</code> atrasado reactivava uma subscrição já apagada.
+Seguimento (#660): o contador de <em>dunning</em> (<code>invoice.payment_failed</code>) só conta dentro da mesma trava
+e avança a marca (uma falha antiga não soma; um <code>invoice.paid</code> antigo não a apaga); um evento recente
+recusado por transição inválida (ex.: <code>subscription.deleted</code> sobre FECHADA) avança a marca na mesma; e
+na retentativa o <em>patch</em> e o aviso calculam-se a partir do estado relido (<code>invoice.paid</code> que encontra
+LEITURA grava <code>dataAtivacao</code> e avisa «Subscrição reactivada»).</li>
+</ul>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>HTTP</th>
+<th>Corpo</th>
+<th>Quando</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>200</td>
+<td><code>{ data: { recebido: true, duplicado } }</code></td>
+<td>processado, duplicado ou antigo</td>
+</tr>
+<tr>
+<td>400</td>
+<td><code>ASSINATURA_AUSENTE</code> / <code>ASSINATURA_INVALIDA</code></td>
+<td>sem cabeçalho / assinatura não confere (o Stripe não reentrega)</td>
+</tr>
+<tr>
+<td>429</td>
+<td><code>RATE_LIMIT_EXCEEDED</code></td>
+<td>&gt; 100/min do mesmo IP</td>
+</tr>
+<tr>
+<td>503</td>
+<td><code>STRIPE_WEBHOOK_NAO_CONFIGURADO</code></td>
+<td>segredo em falta — 503 para o Stripe continuar a reentregar</td>
+</tr>
+<tr>
+<td>503</td>
+<td><code>TENANT_NAO_RESOLVIDO</code> + <code>Retry-After: 30</code></td>
+<td>evento de faturação ainda sem tenant associado</td>
+</tr>
+<tr>
+<td>500</td>
+<td><code>WEBHOOK_FALHOU</code></td>
+<td>erro no processamento (guardado em <code>EventoWebhookStripe.erro</code>; o Stripe reentrega)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Os 5xx são deliberados: um evento perdido é um cliente que pagou e continua bloqueado. Localmente:
+<code>stripe listen --forward-to &quot;$ERP/api/webhooks/stripe&quot;</code>.</p>
+<hr />
+<h2 id="4-server-actions">4. Server Actions<a class="ancora" href="#4-server-actions" aria-label="Ligação para esta secção">#</a></h2>
+<p>A porta de <strong>todas</strong> as mutações da UI e de leituras interactivas (comboboxes remotas, KPIs). O
+contrato é igual para todas; o que varia está na declaração. Convenções normativas: skill
+<code>api-conventions</code>.</p>
+<h3 id="41-createsafeaction-e-actionresultt">4.1 <code>createSafeAction</code> e <code>ActionResult&lt;T&gt;</code><a class="ancora" href="#41-createsafeaction-e-actionresultt" aria-label="Ligação para esta secção">#</a></h3>
+<pre><code class="language-ts">type ActionResult&lt;T&gt; =
+  | { ok: true; data: T }
+  | { ok: false; error: { code: string; message: string; details?: unknown } };
+
+createSafeAction({ schema, permission, revalidate, permiteEmLeitura, handler })   // de tenant
+createSafeAction({ plataforma: true, schema, revalidate, handler })               // de plataforma
+</code></pre>
+<p>Pipeline: <code>requestId</code> → sessão (401) → permissão (403) → <strong>Leitura</strong> (409, depois da permissão de
+propósito) → Zod (422, <code>flatten()</code> em <code>details</code>) → <code>runWithRequestContext</code> + <code>runWithTenantContext</code> →
+handler → <code>revalidate</code> → <code>serializarDecimais</code>. <strong>Nunca lança para o cliente</strong>: um <code>AppError</code> vira
+<code>{ ok: false, error }</code> com o código estável; outro erro vira <code>ERRO_INTERNO</code> com <code>details.traceId</code>. O
+HTTP do <code>AppError</code> não viaja (o protocolo responde 200); o cliente decide pelo <code>code</code>.</p>
+<p><strong>Actions de plataforma</strong> (<code>plataforma: true</code>, ADR-0049): exigem o papel de realm <code>plataforma-admin</code>
+numa sessão <strong>sem tenant</strong> (outro caso → 404), não estabelecem contexto de tenant, recusam <code>tenantId</code>
+no input e registam em <code>AuditoriaPlataforma</code> (<code>keycloakSub</code>, acção, entidade, antes/depois,
+<code>requestId</code>). Desde o #41 a gestão de tenants (criar, actualizar, desactivar, reactivar em
+<code>plataforma.actions.ts</code>) só existe por este caminho.</p>
+<h3 id="42-decimal-na-fronteira">4.2 <code>Decimal</code> na fronteira<a class="ancora" href="#42-decimal-na-fronteira" aria-label="Ligação para esta secção">#</a></h3>
+<p>O retorno atravessa a fronteira RSC; um <code>Prisma.Decimal</code> rebentaria a serialização <strong>depois</strong> do
+commit. <code>serializarDecimais</code> (<code>src/server/serializar.ts</code>) converte <code>Decimal</code> → <code>string</code>
+(<code>.toString()</code>) em profundidade; o tipo acompanha (<code>ActionResult&lt;Serializado&lt;T&gt;&gt;</code>). No cliente, dinheiro
+devolvido por uma action é <strong>sempre</strong> string.</p>
+<h3 id="43-permiteemleitura">4.3 <code>permiteEmLeitura</code><a class="ancora" href="#43-permiteemleitura" aria-label="Ligação para esta secção">#</a></h3>
+<p>Com o tenant em Leitura nenhuma action corre (409), também leituras. Declaram a bandeira só:
+<strong>leituras</strong> (<code>listar*</code>, <code>obter*</code>, <code>procurar*</code>, <code>gerar*</code> de mapas) e <strong>as três de subscrição</strong>
+(<code>iniciarCheckout</code>, <code>abrirPortalCliente</code>, <code>cancelarSubscricao</code>) — pagar nunca se trava. O gate
+<code>gate-leitura</code> recusa qualquer action <strong>sem <code>revalidate</code></strong> que também não declare a bandeira.</p>
+<h3 id="44-inventário">4.4 Inventário<a class="ancora" href="#44-inventário" aria-label="Ligação para esta secção">#</a></h3>
+<p>27 ficheiros em <code>src/server/actions/</code>, <strong>455</strong> actions (<code>^export const \w+ = createSafeAction</code>), <strong>95</strong>
+com <code>permiteEmLeitura: true</code>, <strong>13</strong> de plataforma.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Ficheiro</th>
+<th style="text-align:right">Actions</th>
+<th style="text-align:right">Leitura</th>
+<th>Domínio</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>beneficios</code></td>
+<td style="text-align:right">9</td>
+<td style="text-align:right">2</td>
+<td>RH — benefícios e atribuições</td>
+</tr>
+<tr>
+<td><code>caixa</code></td>
+<td style="text-align:right">10</td>
+<td style="text-align:right">5</td>
+<td>Caixa — sessões, sangria, reforço</td>
+</tr>
+<tr>
+<td><code>clientes</code></td>
+<td style="text-align:right">12</td>
+<td style="text-align:right">1</td>
+<td>Comercial — clientes, endereços, contactos</td>
+</tr>
+<tr>
+<td><code>comissoes</code></td>
+<td style="text-align:right">6</td>
+<td style="text-align:right">0</td>
+<td>Comercial — regras, aprovação e pagamento de comissões</td>
+</tr>
+<tr>
+<td><code>compras</code></td>
+<td style="text-align:right">25</td>
+<td style="text-align:right">3</td>
+<td>Compras — circuitos, requisições, cotações, pedidos, recepção</td>
+</tr>
+<tr>
+<td><code>contabilidade</code></td>
+<td style="text-align:right">43</td>
+<td style="text-align:right">15</td>
+<td>Finanças — PGC, diários, lançamentos, exercícios, encerramento, mapas</td>
+</tr>
+<tr>
+<td><code>faturacao</code></td>
+<td style="text-align:right">38</td>
+<td style="text-align:right">12</td>
+<td>Finanças — séries, facturas, NC/ND, pró-formas, pagamentos</td>
+</tr>
+<tr>
+<td><code>financas-iva</code></td>
+<td style="text-align:right">4</td>
+<td style="text-align:right">1</td>
+<td>Finanças — apuramento do IVA</td>
+</tr>
+<tr>
+<td><code>fluxo-caixa</code></td>
+<td style="text-align:right">9</td>
+<td style="text-align:right">3</td>
+<td>Finanças — DFC: rubricas, mapeamento, validação de versão</td>
+</tr>
+<tr>
+<td><code>fornecedores</code></td>
+<td style="text-align:right">14</td>
+<td style="text-align:right">1</td>
+<td>Compras — fornecedores, documentos, contas a pagar</td>
+</tr>
+<tr>
+<td><code>inventario</code></td>
+<td style="text-align:right">47</td>
+<td style="text-align:right">3</td>
+<td>Inventário — produtos, localizações, movimentos, contagens, activos</td>
+</tr>
+<tr>
+<td><code>notificacoes</code></td>
+<td style="text-align:right">3</td>
+<td style="text-align:right">4*</td>
+<td>Plataforma — notificações e preferências</td>
+</tr>
+<tr>
+<td><code>onboarding</code></td>
+<td style="text-align:right">3</td>
+<td style="text-align:right">3</td>
+<td>Plataforma — checkout, portal Stripe, cancelamento</td>
+</tr>
+<tr>
+<td><code>payroll</code></td>
+<td style="text-align:right">11</td>
+<td style="text-align:right">3</td>
+<td>RH — folhas, tabelas INSS/IRPS</td>
+</tr>
+<tr>
+<td><code>plataforma-planos</code></td>
+<td style="text-align:right">6</td>
+<td style="text-align:right">0</td>
+<td>Plataforma (<code>plataforma: true</code>) — catálogo de planos</td>
+</tr>
+<tr>
+<td><code>plataforma</code></td>
+<td style="text-align:right">15</td>
+<td style="text-align:right">0</td>
+<td>Tenant, configuração fiscal, utilizadores, papéis; gestão de tenants (<code>plataforma: true</code>)</td>
+</tr>
+<tr>
+<td><code>producao</code></td>
+<td style="text-align:right">22</td>
+<td style="text-align:right">5</td>
+<td>Produção — centros, BOM, roteiros, ordens, qualidade</td>
+</tr>
+<tr>
+<td><code>projetos</code></td>
+<td style="text-align:right">32</td>
+<td style="text-align:right">7</td>
+<td>Projectos — equipas, tarefas, timesheets, marcos</td>
+</tr>
+<tr>
+<td><code>reconciliacao</code></td>
+<td style="text-align:right">16</td>
+<td style="text-align:right">3</td>
+<td>Finanças — extractos, períodos, correspondências</td>
+</tr>
+<tr>
+<td><code>recrutamento</code></td>
+<td style="text-align:right">12</td>
+<td style="text-align:right">2</td>
+<td>RH — vagas, candidatos, admissão</td>
+</tr>
+<tr>
+<td><code>rh</code></td>
+<td style="text-align:right">23</td>
+<td style="text-align:right">3</td>
+<td>RH — colaboradores, férias, ausências, assiduidade, avaliações</td>
+</tr>
+<tr>
+<td><code>servicos</code></td>
+<td style="text-align:right">14</td>
+<td style="text-align:right">0</td>
+<td>Serviços — catálogo, técnicos, agendamentos, contratos</td>
+</tr>
+<tr>
+<td><code>tesouraria</code></td>
+<td style="text-align:right">6</td>
+<td style="text-align:right">4*</td>
+<td>Tesouraria — projecção e compromissos</td>
+</tr>
+<tr>
+<td><code>tickets</code></td>
+<td style="text-align:right">15</td>
+<td style="text-align:right">3</td>
+<td>Suporte — tickets, equipas, base de conhecimento</td>
+</tr>
+<tr>
+<td><code>transporte</code></td>
+<td style="text-align:right">29</td>
+<td style="text-align:right">6</td>
+<td>Transporte — viaturas, motoristas, documentos, actividades</td>
+</tr>
+<tr>
+<td><code>vendas</code></td>
+<td style="text-align:right">30</td>
+<td style="text-align:right">5</td>
+<td>Vendas — POS, terminais, encomendas, devoluções, trocas</td>
+</tr>
+<tr>
+<td><code>verificacao-email</code></td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">1</td>
+<td>Plataforma — reenvio da verificação</td>
+</tr>
+</tbody>
+</table></div>
+<p>* A contagem de <code>permiteEmLeitura: true</code> inclui ocorrências fora das declarações exportadas
+(helpers/comentários) — por isso pode exceder o número de actions.</p>
+<p>Fora do <code>createSafeAction</code>, por correrem <strong>sem sessão</strong>: <code>src/app/(auth)/auth/login/actions.ts</code>
+(<code>entrarComPalavraPasse</code>, #657), <code>src/app/(auth)/auth/recuperar/actions.ts</code>,
+<code>src/app/(auth)/auth/mudar-palavra-passe/actions.ts</code> e <code>src/app/registo/actions.ts</code>
+(<code>registarTenantPublico</code> → <code>registarTenant()</code>).</p>
+<hr />
+<h2 id="5-acrescentar-um-endpoint">5. Acrescentar um endpoint<a class="ancora" href="#5-acrescentar-um-endpoint" aria-label="Ligação para esta secção">#</a></h2>
+<ol>
+<li>Confirmar que é um Route Handler (ficheiro, webhook, cron, consumidor externo). Mutação da UI é
+Server Action.</li>
+<li><code>export const GET = withApi(handler, { permission, limitarExportacao?, query?, params? })</code>;
+<code>export const runtime = 'nodejs'</code> se tocar em PDF, S3, Stripe ou <code>node:crypto</code>.</li>
+<li>Query e parâmetros com <code>opts.query</code>/<code>opts.params</code>; corpo com um schema de <code>src/lib/validations/</code>;
+ids com <code>idEntidade()</code>.</li>
+<li>Permissão nova → <code>prisma/seed/rbac.ts</code> <strong>e</strong> <code>pnpm db:seed</code> (e migração de dados para tenants
+existentes).</li>
+<li>Exportação, PDF ou mapa → <code>limitarExportacao: true</code>.</li>
+<li>Sem sessão → <code>PUBLIC_PATHS</code> em <code>src/proxy.ts</code> e credencial própria.</li>
+<li><code>/api/cron/*</code> → <code>withCron</code>, <code>infra/local/cron/crontab</code>, <code>ROTAS_CRON</code> e runbook do agendador.</li>
+<li>Escrita que tenha de passar em Leitura → <code>permiteEmLeitura: true</code>, justificado no PR.</li>
+</ol>
+<h2 id="6-incoerências-conhecidas-2026-10-24">6. Incoerências conhecidas (2026-10-24)<a class="ancora" href="#6-incoerências-conhecidas-2026-10-24" aria-label="Ligação para esta secção">#</a></h2>
+<p>As da edição de 2026-09-24 foram quase todas corrigidas (#186–#201, #430, #551, #552, #575, #643, #657)
+e saíram desta lista. Ficam:</p>
+<ul>
+<li><strong>Envelope <code>{ data }</code> não é universal</strong>: <code>health</code>/<code>ready</code> e o contrato de <code>publico/registo</code> têm
+formato próprio (deliberado).</li>
+<li><strong>307 em vez de 401</strong> para chamadores sem cookie (o <code>proxy</code> actua primeiro) — um consumidor
+programático tem de tratar o redireccionamento.</li>
+<li><strong><code>cron/abrir-exercicio</code> valida <code>?ano</code> à mão</strong> em vez de <code>opts.query</code> (400 <code>ANO_INVALIDO</code>, não 422).</li>
+<li><strong><code>checksumSha256</code> é opcional no schema</strong> do presign; a garantia na AWS real é a recusa do driver
+(#643), não o contrato HTTP.</li>
+<li><strong>Sem tranca entre corridas sobrepostas do mesmo cron</strong> (<code>pg_try_advisory_lock</code> no <code>withCron</code>,
+#572) — o Railway não sobrepõe corridas, mas uma retentativa após 5xx pode.</li>
+<li><strong><code>apps/site</code> ainda lê o primeiro <code>x-forwarded-for</code></strong> no seu limitador (<code>apps/site/src/lib/rate-limit.ts</code>;
+#661) — o ERP já lê pela direita.</li>
+<li><code>faturacao:ver</code> e <code>faturacao:leitura</code> coexistem no catálogo; o PDF da factura exige a segunda.</li>
+</ul>
+</article>
+    <nav class="paginacao" aria-label="Capítulos"><a class="ant" href="04-seguranca-e-identidade.html"><span>Anterior</span>4. Segurança e identidade</a><a class="seg" href="06-operacao.html"><span>Seguinte</span>6. Operação</a></nav>
+    <footer class="rodape">Fonte: <a class="fonte" href="../05-api.md">docs/sistema/05-api.md</a> · gerado em 20 de Dezembro de 2026 a partir de d6037bdc · Gerado por <code>docs/sistema/tools/build_site.py</code> — não editar à mão.</footer>
+  </main>
+  <aside class="nesta-pagina" aria-label="Nesta página"><p>Nesta página</p><ul><li class="n2"><a href="#1-modelo">1. Modelo</a></li><li class="n3"><a href="#11-duas-portas-duas-finalidades">1.1 Duas portas, duas finalidades</a></li><li class="n3"><a href="#12-pipeline-withapi">1.2 Pipeline withApi</a></li><li class="n3"><a href="#13-envelopes">1.3 Envelopes</a></li><li class="n3"><a href="#14-apperror--http-srcliberrorsts">1.4 AppError → HTTP ( src/lib/errors.ts )</a></li><li class="n3"><a href="#15-modo-de-leitura">1.5 Modo de Leitura</a></li><li class="n3"><a href="#16-limitação-de-tráfego">1.6 Limitação de tráfego</a></li><li class="n3"><a href="#17-cors">1.7 CORS</a></li><li class="n3"><a href="#18-proxyts-e-public_paths">1.8 proxy.ts e PUBLIC_PATHS</a></li><li class="n3"><a href="#19-credenciais-próprias">1.9 Credenciais próprias</a></li><li class="n2"><a href="#2-inventário-de-rotas">2. Inventário de rotas</a></li><li class="n2"><a href="#3-referência-por-grupo">3. Referência por grupo</a></li><li class="n3"><a href="#31-sessão--apiauthnextauth">3.1 Sessão — /api/auth/[...nextauth]</a></li><li class="n3"><a href="#32-get-apiaudit">3.2 GET /api/audit</a></li><li class="n3"><a href="#33-tarefas-agendadas--apicron">3.3 Tarefas agendadas — /api/cron/*</a></li><li class="n3"><a href="#34-anexos--armazenamento-de-objectos">3.4 Anexos — armazenamento de objectos</a></li><li class="n3"><a href="#35-exportações-e-documentos-fiscais">3.5 Exportações e documentos fiscais</a></li><li class="n3"><a href="#36-sondas">3.6 Sondas</a></li><li class="n3"><a href="#37-funil-público">3.7 Funil público</a></li><li class="n3"><a href="#38-post-apiwebhooksstripe">3.8 POST /api/webhooks/stripe</a></li><li class="n2"><a href="#4-server-actions">4. Server Actions</a></li><li class="n3"><a href="#41-createsafeaction-e-actionresultt">4.1 createSafeAction e ActionResult&lt;T&gt;</a></li><li class="n3"><a href="#42-decimal-na-fronteira">4.2 Decimal na fronteira</a></li><li class="n3"><a href="#43-permiteemleitura">4.3 permiteEmLeitura</a></li><li class="n3"><a href="#44-inventário">4.4 Inventário</a></li><li class="n2"><a href="#5-acrescentar-um-endpoint">5. Acrescentar um endpoint</a></li><li class="n2"><a href="#6-incoerências-conhecidas-2026-10-24">6. Incoerências conhecidas (2026-10-24)</a></li></ul></aside>
+</div>
+<script src="assets/pesquisa.js"></script>
+<script src="assets/site.js"></script>
+
+</body>
+</html>
