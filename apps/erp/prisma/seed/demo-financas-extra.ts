@@ -12,7 +12,9 @@
  * O QUE FICA DE FORA, E PORQUÊ — os oráculos golden (`test/integration/financas-golden/`)
  * semeiam este tenant com o relógio ancorado em 2026-09-23 e conferem sentinelas que estes
  * dados partiriam:
- *  - CompromissoTesouraria: a projecção exige `compromissosManuais: 0` e lê-os nos números.
+ *  - CompromissoTesouraria NO SEED DAS GOLDENS: a projecção exige `compromissosManuais: 0` e lê-os
+ *    nos números. O helper das goldens corre o seed com `SEED_SEM_COMPROMISSOS=1`; o `pnpm db:seed`
+ *    cria-os (`seedCompromissos`, pelo `criarCompromisso` do serviço).
  *  - Lançamentos de qualquer espécie (apuramento do IVA, fecho/reabertura de período, que exige
  *    o IVA apurado e o período anterior fechado, encerramento e aplicação do resultado):
  *    a DFC confere o movimento LANCADO+ESTORNADO de 2026-01 a 2026-09 lançamento a lançamento,
@@ -41,6 +43,7 @@ import {
 } from '../../src/server/services/financas/contabilidade.service';
 import { importarExtracto } from '../../src/server/services/reconciliacao/importacao.service';
 import { abrirPeriodo, executarReconciliacao } from '../../src/server/services/reconciliacao/reconciliacao.service';
+import { criarCompromisso } from '../../src/server/services/financas/projecao.service';
 
 const LOG = '[seed:demo-financas-extra]';
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
@@ -252,6 +255,58 @@ function extractoStandard(hoje: Dia): { linhas: LinhaCsv[]; inicio: Dia; fim: Di
 }
 
 // ---------------------------------------------------------------------------
+// Compromissos de tesouraria (entradas e saídas previstas que nenhum documento mostra)
+// ---------------------------------------------------------------------------
+
+type Recorrencia = 'UNICA' | 'MENSAL' | 'TRIMESTRAL' | 'ANUAL';
+interface Compromisso {
+  descricao: string;
+  tipo: 'ENTRADA' | 'SAIDA';
+  valor: number;
+  /** Dias a partir de hoje até à primeira ocorrência. */
+  emDias: number;
+  recorrencia: Recorrencia;
+  /** Dias a partir de hoje até à última ocorrência (só recorrentes). */
+  fimEmDias?: number;
+  observacoes?: string;
+}
+
+const COMPROMISSOS: Compromisso[] = [
+  { descricao: 'Renda do escritório da Av. Julius Nyerere', tipo: 'SAIDA', valor: 85000, emDias: 8, recorrencia: 'MENSAL', observacoes: 'Contrato de arrendamento até ao fim de 2027.' },
+  { descricao: 'Prestação do empréstimo BCI de equipamento', tipo: 'SAIDA', valor: 120000, emDias: 15, recorrencia: 'MENSAL', fimEmDias: 365, observacoes: 'Capital + juros; última prestação daqui a um ano.' },
+  { descricao: 'Internet e telefone (TMcel Empresas)', tipo: 'SAIDA', valor: 12500, emDias: 3, recorrencia: 'MENSAL' },
+  { descricao: 'Pagamento por conta do IRPC', tipo: 'SAIDA', valor: 150000, emDias: 40, recorrencia: 'TRIMESTRAL' },
+  { descricao: 'Seguro multirriscos das instalações', tipo: 'SAIDA', valor: 48000, emDias: 60, recorrencia: 'ANUAL' },
+  { descricao: 'Aquisição de viatura de distribuição', tipo: 'SAIDA', valor: 1350000, emDias: 50, recorrencia: 'UNICA', observacoes: 'Proposta aprovada; pagamento na entrega.' },
+  { descricao: 'Contrato de manutenção — Hotel Polana', tipo: 'ENTRADA', valor: 220000, emDias: 10, recorrencia: 'MENSAL', fimEmDias: 300 },
+  { descricao: 'Venda da viatura usada (Toyota Hilux 2018)', tipo: 'ENTRADA', valor: 650000, emDias: 45, recorrencia: 'UNICA' },
+  { descricao: 'Subsídio do INEFP à formação profissional', tipo: 'ENTRADA', valor: 95000, emDias: 75, recorrencia: 'UNICA', observacoes: 'Aprovado; data de transferência estimada.' },
+];
+
+/** Idempotente pela descrição (entre os não apagados). */
+async function seedCompromissos(prisma: PrismaClient, tenantId: string, hoje: Dia, ctx: { tenantId: string; userId: string }) {
+  let criados = 0;
+  for (const c of COMPROMISSOS) {
+    const existe = await prisma.compromissoTesouraria.count({ where: { tenantId, descricao: c.descricao, deletedAt: null } });
+    if (existe) continue;
+    await criarCompromisso(
+      {
+        descricao: c.descricao,
+        tipo: c.tipo,
+        valor: c.valor,
+        dataPrevista: meioDia(somarDias(hoje, c.emDias)),
+        recorrencia: c.recorrencia,
+        dataFimRecorrencia: c.fimEmDias === undefined ? undefined : meioDia(somarDias(hoje, c.fimEmDias)),
+        observacoes: c.observacoes,
+      },
+      ctx,
+    );
+    criados++;
+  }
+  return criados;
+}
+
+// ---------------------------------------------------------------------------
 // Entrada
 // ---------------------------------------------------------------------------
 
@@ -315,6 +370,13 @@ export async function seedDemoFinancasExtra(prisma: PrismaClient, tenantId: stri
     // movimentos do banco sem contrapartida no razão ficam nas excepções.
     if (standardMexido) await executarReconciliacao(standard, ctx);
 
-    console.log(`${LOG} centros de custo: ${centros} criados; movimentos bancários importados: ${importados}.`);
+    // As goldens da projecção exigem zero compromissos (ver cabeçalho).
+    const compromissos =
+      process.env.SEED_SEM_COMPROMISSOS === '1' ? 0 : await seedCompromissos(prisma, tenantId, hoje, ctx);
+
+    console.log(
+      `${LOG} centros de custo: ${centros} criados; movimentos bancários importados: ${importados}; ` +
+        `compromissos de tesouraria: ${compromissos} criados.`,
+    );
   });
 }
