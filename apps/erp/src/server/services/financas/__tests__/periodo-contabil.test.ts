@@ -43,9 +43,9 @@ vi.mock('@/server/db/client', () => {
     lancamento:         { count: mocks.lancamentoCount },
     sessaoCaixa:        { count: mocks.sessaoCaixaCount },
     periodoReconciliacao: { count: mocks.periodoReconciliacaoCount }, // ADR-0038
-    fatura:             { count: mocks.faturaCount },
-    notaCredito:        { count: mocks.notaCreditoCount },
-    notaDebito:         { count: mocks.notaDebitoCount },
+    fatura:             { findMany: mocks.faturaCount },
+    notaCredito:        { findMany: mocks.notaCreditoCount },
+    notaDebito:         { findMany: mocks.notaDebitoCount },
     partidaLancamento:  { groupBy: mocks.partidaGroupBy, count: mocks.partidaCount },
     user:               { findFirst: mocks.userFindFirst },
     reaberturaPeriodo:  { create: mocks.reaberturaPeriodoCreate },
@@ -91,8 +91,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   // $transaction chama o callback com o tx completo (o mesmo que está no mock)
   mocks.exercicioFindFirst.mockResolvedValue(null); // default: no previous exercise
-  mocks.notaCreditoCount.mockResolvedValue(0);      // default: no NC without lancamento
-  mocks.notaDebitoCount.mockResolvedValue(0);       // default: no ND without lancamento
+  mocks.notaCreditoCount.mockResolvedValue([]);      // default: no NC without lancamento
+  mocks.notaDebitoCount.mockResolvedValue([]);       // default: no ND without lancamento
   mocks.apuramentoIvaFindFirst.mockResolvedValue(null); // default: sem apuramento
   mocks.configuracaoFiscalFindFirst.mockResolvedValue(null); // #764: sem sistema de inventário escolhido…
   mocks.movimentoStockCount.mockResolvedValue(0);           // …e sem stock movimentado: o impedimento 8 cala-se
@@ -105,9 +105,9 @@ beforeEach(() => {
       lancamento:         { count: mocks.lancamentoCount },
       sessaoCaixa:        { count: mocks.sessaoCaixaCount },
         periodoReconciliacao: { count: mocks.periodoReconciliacaoCount }, // ADR-0038
-      fatura:             { count: mocks.faturaCount },
-      notaCredito:        { count: mocks.notaCreditoCount },
-      notaDebito:         { count: mocks.notaDebitoCount },
+      fatura:             { findMany: mocks.faturaCount },
+      notaCredito:        { findMany: mocks.notaCreditoCount },
+      notaDebito:         { findMany: mocks.notaDebitoCount },
       partidaLancamento:  { groupBy: mocks.partidaGroupBy, count: mocks.partidaCount },
       user:               { findFirst: mocks.userFindFirst },
       reaberturaPeriodo:  { create: mocks.reaberturaPeriodoCreate },
@@ -230,10 +230,16 @@ function setupFechoOk(overrides: Partial<{
   mocks.sessaoCaixaCount.mockResolvedValue(sessoesCaixa);
   // ADR-0038: a reconciliação em curso é um PeriodoReconciliacao activo (o modelo antigo saiu).
   mocks.periodoReconciliacaoCount.mockResolvedValue(reconciliacoes);
-  mocks.faturaCount.mockResolvedValue(faturasSem);
+  mocks.faturaCount.mockResolvedValue(
+    Array.from({ length: faturasSem }, (_, i) => ({
+      id: `fat-${i + 1}`,
+      numero: `FT 2026/${i + 1}`,
+      dataEmissao: new Date('2026-06-10T10:00:00Z'),
+    })),
+  );
   // M5: notaCredito e notaDebito sem lancamento — default 0 (sobreposto pelos testes que precisam)
-  mocks.notaCreditoCount.mockResolvedValue(0);
-  mocks.notaDebitoCount.mockResolvedValue(0);
+  mocks.notaCreditoCount.mockResolvedValue([]);
+  mocks.notaDebitoCount.mockResolvedValue([]);
   // #752: o agregado passou a ser por conta e tipo — a fotografia sai da leitura do impedimento 5.
   mocks.partidaGroupBy.mockResolvedValue([
     { contaId: 'conta-d', tipo: 'DEBITO',  _sum: { valor: new Prisma.Decimal(debitos)  } },
@@ -303,6 +309,17 @@ describe('fecharPeriodo — pré-condição 4: DOCUMENTO_SEM_LANCAMENTO', () => 
     const r = await fecharPeriodo({ id: 'per-1' }, CTX);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.impedimentos).toContain('DOCUMENTO_SEM_LANCAMENTO');
+  });
+
+  it('devolve quais são os documentos, com id para a ligação no ecrã', async () => {
+    setupFechoOk({ faturasSem: 1 });
+    const r = await fecharPeriodo({ id: 'per-1' }, CTX);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.documentosSemLancamento).toEqual([
+        { tipo: 'FATURA', id: 'fat-1', numero: 'FT 2026/1', dataEmissao: '2026-06-10T10:00:00.000Z' },
+      ]);
+    }
   });
 });
 

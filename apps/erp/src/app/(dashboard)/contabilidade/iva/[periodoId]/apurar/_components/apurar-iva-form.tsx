@@ -16,7 +16,6 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { AlertTriangle, Loader2, PercentCircle, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { formatarData } from '@/lib/format-date';
 import { apurarIvaAction } from '@/server/actions/financas-iva.actions';
 import {
   TEXTOS_RECUSA_APURAMENTO,
@@ -27,12 +26,7 @@ import {
   SessoesPOSPorIntegrar,
   type SessaoPOSPorIntegrarVista,
 } from '../../../../_components/sessoes-pos-por-integrar';
-
-const ROTULO_TIPO: Record<DocumentoSemLancamento['tipo'], string> = {
-  FATURA: 'Factura',
-  NOTA_CREDITO: 'Nota de crédito',
-  NOTA_DEBITO: 'Nota de débito',
-};
+import { DocumentosSemLancamento } from '../../../../_components/documentos-sem-lancamento';
 
 function TextoRecusa({
   codigo,
@@ -70,17 +64,7 @@ function TextoRecusa({
           {info.titulo}
         </p>
         <p className="text-muted-foreground">{info.descricao}</p>
-        {documentos?.length ? (
-          <ul className="pt-1 space-y-0.5 text-muted-foreground">
-            {documentos.map((d) => (
-              <li key={`${d.tipo}-${d.id}`} className="flex gap-2">
-                <span className="w-32 shrink-0">{ROTULO_TIPO[d.tipo]}</span>
-                <span className="font-mono">{d.numero}</span>
-                <span className="text-xs self-center">{formatarData(d.dataEmissao)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {documentos?.length ? <DocumentosSemLancamento documentos={documentos} /> : null}
         {sessoes?.length ? <SessoesPOSPorIntegrar sessoes={sessoes} /> : null}
         <p className="text-xs text-muted-foreground font-mono">Código: {codigo}</p>
       </div>

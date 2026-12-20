@@ -20,6 +20,8 @@ import { Button } from '@/components/ui/button';
 import { fecharPeriodo } from '@/server/actions/contabilidade.actions';
 import { TEXTO_IMPEDIMENTO_FECHO } from '@/lib/textos-recusa-contabilidade';
 import { SessoesPOSPorIntegrar, type SessaoPOSPorIntegrarVista } from '../../_components/sessoes-pos-por-integrar';
+import { DocumentosSemLancamento } from '../../_components/documentos-sem-lancamento';
+import type { DocumentoSemLancamento } from '@/server/services/financas/apuramento-iva.interface';
 
 
 function textoImpedimento(codigo: string): string {
@@ -34,11 +36,13 @@ function FecharPeriodoButton({ periodoId }: { periodoId: string }) {
   const [aCorrer, iniciarTransicao] = useTransition();
   const [impedimentos, setImpedimentos] = useState<string[]>([]);
   const [sessoesPOS, setSessoesPOS] = useState<SessaoPOSPorIntegrarVista[]>([]);
+  const [documentos, setDocumentos] = useState<DocumentoSemLancamento[]>([]);
   const router = useRouter();
 
   function fechar() {
     setImpedimentos([]);
     setSessoesPOS([]);
+    setDocumentos([]);
     iniciarTransicao(async () => {
       const res = await fecharPeriodo({ id: periodoId });
       if (!res.ok) {
@@ -50,6 +54,7 @@ function FecharPeriodoButton({ periodoId }: { periodoId: string }) {
       if (!resultado.ok) {
         setImpedimentos(resultado.impedimentos ?? []);
         setSessoesPOS(resultado.sessoesPOSPorIntegrar ?? []);
+        setDocumentos(resultado.documentosSemLancamento ?? []);
         return;
       }
       toast.success('Período fechado');
@@ -88,6 +93,7 @@ function FecharPeriodoButton({ periodoId }: { periodoId: string }) {
               <li key={c} className="text-muted-foreground list-disc">
                 {textoImpedimento(c)}
                 {c === 'VENDAS_POS_POR_INTEGRAR' && <SessoesPOSPorIntegrar sessoes={sessoesPOS} />}
+                {c === 'DOCUMENTO_SEM_LANCAMENTO' && <DocumentosSemLancamento documentos={documentos} />}
               </li>
             ))}
           </ul>
