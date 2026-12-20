@@ -112,8 +112,18 @@ describe.skipIf(semBaseEfemera)('seed demo — inventário, activos, produção 
     }
   });
 
-  it('não regulariza inventário (a primeira regularização lançaria no primeiro período aberto)', () => {
-    expect(primeira.RegularizacaoInventario).toBe(0);
+  // Antes as goldens (relógio em 2026-09) apanhariam as regularizações em 2026-01; agora o helper
+  // delas corre o seed com SEED_PARA_GOLDENS=1, que as salta. O `pnpm db:seed` regulariza.
+  it('regulariza os meses terminados, sem CMV negativo, e a segunda corrida não acrescenta nenhuma', async () => {
+    expect(primeira.RegularizacaoInventario).toBeGreaterThan(0);
+    expect(segunda.RegularizacaoInventario).toBe(primeira.RegularizacaoInventario);
+    const r = await comCliente(url, (c) =>
+      c.query<{ codigo: string; cmv: string }>(`
+        SELECT p.codigo, r.cmv::text AS cmv FROM "RegularizacaoInventario" r
+        JOIN "PeriodoContabil" p ON p.id = r."periodoId"
+        WHERE r.estado = 'REGULARIZADA' AND r.cmv < 0 ORDER BY p."dataInicio"`),
+    );
+    expect(r.rows, 'meses com CMV negativo (mercadoria sem compra no período)').toEqual([]);
   });
 
   it('a recepção semeada não abriu conta a pagar nem lançou', async () => {

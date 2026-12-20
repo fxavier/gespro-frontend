@@ -12,9 +12,11 @@
  * O QUE FICA DE FORA, E PORQUÊ — os oráculos golden (`test/integration/financas-golden/`)
  * semeiam este tenant com o relógio ancorado em 2026-09-23 e conferem sentinelas que estes
  * dados partiriam:
- *  - CompromissoTesouraria NO SEED DAS GOLDENS: a projecção exige `compromissosManuais: 0` e lê-os
- *    nos números. O helper das goldens corre o seed com `SEED_SEM_COMPROMISSOS=1`; o `pnpm db:seed`
- *    cria-os (`seedCompromissos`, pelo `criarCompromisso` do serviço).
+ *  - NO SEED DAS GOLDENS (o helper corre-o com `SEED_PARA_GOLDENS=1`; o `pnpm db:seed` cria-os):
+ *    · CompromissoTesouraria — a projecção exige `compromissosManuais: 0` e lê-os nos números
+ *      (`seedCompromissos`, pelo `criarCompromisso` do serviço);
+ *    · RegularizacaoInventario — cada uma lança D 223 / C 211 e D 6112 / C 223 nos meses que a
+ *      DFC e o balancete conferem (`seedRegularizacoes`, pelo `regularizarInventario` do serviço).
  *  - Lançamentos de qualquer espécie (apuramento do IVA, fecho/reabertura de período, que exige
  *    o IVA apurado e o período anterior fechado, encerramento e aplicação do resultado):
  *    a DFC confere o movimento LANCADO+ESTORNADO de 2026-01 a 2026-09 lançamento a lançamento,
@@ -44,6 +46,11 @@ import {
 import { importarExtracto } from '../../src/server/services/reconciliacao/importacao.service';
 import { abrirPeriodo, executarReconciliacao } from '../../src/server/services/reconciliacao/reconciliacao.service';
 import { criarCompromisso } from '../../src/server/services/financas/projecao.service';
+import {
+  definirSistemaInventario,
+  preverRegularizacao,
+  regularizarInventario,
+} from '../../src/server/services/financas/regularizacao-inventario.service';
 
 const LOG = '[seed:demo-financas-extra]';
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
@@ -307,6 +314,50 @@ async function seedCompromissos(prisma: PrismaClient, tenantId: string, hoje: Di
 }
 
 // ---------------------------------------------------------------------------
+// Regularizações de inventário (sistema periódico, ADR-0042)
+// ---------------------------------------------------------------------------
+
+/**
+ * Passa o tenant a inventário PERIÓDICO e regulariza, por ordem, cada mês já terminado do exercício
+ * — como o contabilista faria no ecrã. Os custos que a pré-visualização pede (inventário inicial e
+ * produtos sem Ei nem compra) levam a sugestão do próprio formulário, o `precoCompra`.
+ * Idempotente: um mês já regularizado salta; o primeiro impedimento (ex.: período fechado à mão)
+ * pára a sequência, porque as seguintes dependem da anterior.
+ */
+async function seedRegularizacoes(prisma: PrismaClient, tenantId: string, ctx: { tenantId: string; userId: string }) {
+  await definirSistemaInventario({ sistema: 'PERIODICO' }, ctx);
+  const periodos = await prisma.periodoContabil.findMany({
+    where: { tenantId, ordem: { not: 13 }, dataFim: { lt: new Date() }, exercicio: { estado: 'ABERTO' } },
+    orderBy: { dataInicio: 'asc' },
+    select: { id: true, codigo: true },
+  });
+  let criadas = 0;
+  for (const periodo of periodos) {
+    const feita = await prisma.regularizacaoInventario.count({
+      where: { tenantId, periodoId: periodo.id, estado: 'REGULARIZADA' },
+    });
+    if (feita) continue;
+    const previsao = await preverRegularizacao({ periodoId: periodo.id }, ctx);
+    if (previsao.impedimentos.length) {
+      console.log(`${LOG} regularização de ${periodo.codigo} parada: ${previsao.impedimentos.join(', ')}.`);
+      break;
+    }
+    const sugestoes = (l: { produtoId: string; sugestao: string }[]) =>
+      Object.fromEntries(l.map((x) => [x.produtoId, x.sugestao]));
+    await regularizarInventario(
+      {
+        periodoId: periodo.id,
+        custosIniciais: sugestoes(previsao.inicialEmFalta),
+        custosDeclarados: sugestoes(previsao.semCusto),
+      },
+      ctx,
+    );
+    criadas++;
+  }
+  return criadas;
+}
+
+// ---------------------------------------------------------------------------
 // Entrada
 // ---------------------------------------------------------------------------
 
@@ -370,13 +421,14 @@ export async function seedDemoFinancasExtra(prisma: PrismaClient, tenantId: stri
     // movimentos do banco sem contrapartida no razão ficam nas excepções.
     if (standardMexido) await executarReconciliacao(standard, ctx);
 
-    // As goldens da projecção exigem zero compromissos (ver cabeçalho).
-    const compromissos =
-      process.env.SEED_SEM_COMPROMISSOS === '1' ? 0 : await seedCompromissos(prisma, tenantId, hoje, ctx);
+    // As goldens proíbem compromissos e lançamentos novos (ver cabeçalho).
+    const paraGoldens = process.env.SEED_PARA_GOLDENS === '1';
+    const compromissos = paraGoldens ? 0 : await seedCompromissos(prisma, tenantId, hoje, ctx);
+    const regularizacoes = paraGoldens ? 0 : await seedRegularizacoes(prisma, tenantId, ctx);
 
     console.log(
       `${LOG} centros de custo: ${centros} criados; movimentos bancários importados: ${importados}; ` +
-        `compromissos de tesouraria: ${compromissos} criados.`,
+        `compromissos de tesouraria: ${compromissos} criados; regularizações de inventário: ${regularizacoes}.`,
     );
   });
 }
