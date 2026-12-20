@@ -50,6 +50,12 @@ export function ConfirmarEncomendaForm({ encomendaId, localizacoes }: Props) {
       if (result.ok) {
         toast.success('Encomenda confirmada; stock reservado.');
         router.push(destino);
+      } else if (result.error.code === 'STOCK_INSUFICIENTE') {
+        // A encomenda continua em rascunho: corrige-se a quantidade (ou tira-se a linha) na edição.
+        toast.error(result.error.message, {
+          duration: 15_000,
+          action: { label: 'Editar encomenda', onClick: () => router.push(`${destino}/editar`) },
+        });
       } else {
         toast.error(result.error.message);
       }

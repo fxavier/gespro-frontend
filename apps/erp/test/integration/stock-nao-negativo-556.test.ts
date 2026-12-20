@@ -80,7 +80,16 @@ describe.skipIf(skip)('#556 — stock não negativo — DB efémera', () => {
     const c = await cenario();
     await reservar(c, 4);
 
-    await expect(baixar(c, 7)).rejects.toMatchObject({ code: 'STOCK_INSUFICIENTE' });
+    // A mensagem nomeia o produto e o details leva-o, para o POS marcar a linha.
+    await expect(baixar(c, 7)).rejects.toMatchObject({
+      code: 'STOCK_INSUFICIENTE',
+      message: 'Stock insuficiente de «Cimento»: disponível 6, pedido 7.',
+      details: { produtoId: c.produtoId, disponivel: '6', solicitado: '7', produtoNome: 'Cimento' },
+    });
+    await expect(reservar(c, 7)).rejects.toMatchObject({
+      code: 'STOCK_INSUFICIENTE',
+      message: 'Stock insuficiente de «Cimento»: disponível 6, pedido 7.',
+    });
     await baixar(c, 6);
     expect(await lerSaldo(c.saldoId)).toEqual({ saldo: '4', reservado: '4' });
   });
