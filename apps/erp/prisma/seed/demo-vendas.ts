@@ -992,14 +992,14 @@ async function seedStock(
   saidas: Saidas,
 ): Promise<void> {
   const rnd = gerador(0x570c);
-  // O stock inicial é o inventário de ABERTURA do exercício: a 1 de Janeiro (Maputo), ou antes da
-  // janela de vendas se ela começar no ano anterior. Datado a meio do ano, a regularização de
-  // inventário (sistema periódico, que começa no primeiro período) via-o como mercadoria sem
-  // compra e o CMV desse mês saía negativo.
+  // O stock inicial é o inventário de ABERTURA do exercício: na véspera do 1 de Janeiro (Maputo), ou
+  // antes da janela de vendas se ela começar no ano anterior. Dentro de um período (a meio do ano, ou
+  // mesmo a 1 de Janeiro), a regularização de inventário (sistema periódico) via-o como mercadoria
+  // sem compra nesse mês: Ef > Ei + Compras e o CMV saía negativo (6112 credora).
   const anoCorrente = Number(
     new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Maputo', year: 'numeric' }).format(HOJE),
   );
-  const aberturaDoExercicio = new Date(Date.UTC(anoCorrente, 0, 1, 8)); // 10:00 em Maputo
+  const aberturaDoExercicio = new Date(Date.UTC(anoCorrente - 1, 11, 31, 8)); // 31/12, 10:00 em Maputo
   const antesDasVendas = diasAtras(MESES_HISTORICO * 30 + 5);
   const dataEntrada = antesDasVendas < aberturaDoExercicio ? antesDasVendas : aberturaDoExercicio;
 
