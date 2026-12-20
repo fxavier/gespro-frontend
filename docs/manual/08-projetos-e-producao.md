@@ -16,8 +16,6 @@ O objectivo é dar **controlo a trabalho que não é uma simples venda**: um pro
 | **O que sai** | Kanban, cronograma, relatórios de progresso, matriz de risco, horas aprovadas; custo planeado de cada produto, materiais reservados e consumidos, produto acabado em stock, indicadores de produção. |
 | **Liga-se a** | [Recursos Humanos](07-recursos-humanos.md) (colaboradores nas timesheets), [Inventário](03-inventario.md) (reserva e consumo dos materiais, entrada do produto acabado). |
 
-Algumas funções que existem no sistema ainda não têm botão no ecrã: estão assinaladas em caixas **Atenção**.
-
 ## Exemplo prático — abrir uma segunda loja e fabricar blocos
 
 **Situação:** a Ferragens Boa Obra vai abrir uma loja na Matola e começar a fabricar blocos de cimento no quintal do armazém. A Marta (Gestor) gere os dois.
@@ -110,9 +108,7 @@ Algumas funções que existem no sistema ainda não têm botão no ecrã: estão
 | Qualidade (produção) | `/producao/qualidade` | Estado de qualidade e taxa de conclusão das ordens | Todos |
 | Relatórios (produção) | `/producao/relatorios` | Totais de ordens, custo realizado face ao estimado, taxa de qualidade, progresso médio | Todos |
 
-> **Atenção:** os ecrãs marcados com «—» ainda não têm entrada no menu lateral. Abra-os escrevendo o endereço na barra do navegador (por exemplo, `/projetos/riscos`).
-
-> **Nota:** o GestPro ainda não guarda documentos ao nível do projecto. O antigo ecrã `/projetos/documentos`, que os guardava só no navegador, foi retirado.
+Os ecrãs marcados com «—» abrem-se escrevendo o endereço na barra do navegador (por exemplo, `/projetos/riscos`).
 
 <!-- captura: 08-projetos-e-producao/projetos-lista.png | /projetos/lista -->
 ![Lista de projectos](img/08-projetos-e-producao/projetos-lista.png)
@@ -182,8 +178,6 @@ O código da tarefa é único na empresa: um código repetido é recusado com «
 
 **Resultado:** «Marco criado.»; o marco fica **Pendente** e aparece no separador **Marcos** da ficha e no cronograma.
 
-> **Atenção:** ainda não há botão para mudar o estado de um marco (Em Andamento, Atrasado, Concluído).
-
 ### Como registar horas (timesheet)
 
 **Antes de começar:** perfil Administrador, Gestor ou Operador; o colaborador tem de existir em [Recursos Humanos](07-recursos-humanos.md).
@@ -216,8 +210,6 @@ O código da tarefa é único na empresa: um código repetido é recusado com «
 
 **Resultado:** «Risco criado com sucesso»; fica **Identificado**, com a severidade calculada. Cores da matriz: **Baixo (1-2)**, **Médio (3-6)**, **Alto (7-12)**, **Crítico (13-16)**. Em **Editar**, mudar probabilidade ou impacto recalcula a severidade; um risco **Fechado** já não se edita.
 
-> **Atenção:** ainda não há botão para mudar o estado de um risco (Em Mitigação, Materializado, Fechado).
-
 <!-- captura: 08-projetos-e-producao/riscos.png | /projetos/riscos -->
 ![Riscos e matriz de risco](img/08-projetos-e-producao/riscos.png)
 
@@ -227,17 +219,15 @@ O código da tarefa é único na empresa: um código repetido é recusado com «
 
 | Registo | Ecrã › botão | Campos | Resultado |
 |---|---|---|---|
-| Equipa | `/projetos/equipa` › **Nova Equipa** | **Nome** (obrigatório), **Descrição** › **Criar Equipa** | «Equipa criada com sucesso.» Ainda não se adicionam membros nem se associa a um projecto no ecrã. |
+| Equipa | `/projetos/equipa` › **Nova Equipa** | **Nome** (obrigatório), **Descrição** › **Criar Equipa** | «Equipa criada com sucesso.» |
 | Orçamento | `/projetos/orcamento` › **Novo Orçamento** | **Projecto \***; em **Categorias**, por rubrica **Nome**, **Tipo** (Mão de Obra, Material, Equipamento, Serviço, Outro) e **Valor Planeado** (**Adicionar categoria** para mais; **Total Planeado** soma-se sozinho); **Observações** › **Criar Orçamento** | «Orçamento criado com sucesso.» |
-| Qualidade | `/projetos/qualidade` › **Novo Registo** | **Projecto**, **Tipo** (Não Conformidade, Inspeção, Auditoria, Revisão), **Descrição** (obrigatória), **Acção Correctiva** › **Guardar** | «Registo de qualidade criado com sucesso»; fica **Aberta**. Ainda não há botão para mudar o estado. |
+| Qualidade | `/projetos/qualidade` › **Novo Registo** | **Projecto**, **Tipo** (Não Conformidade, Inspeção, Auditoria, Revisão), **Descrição** (obrigatória), **Acção Correctiva** › **Guardar** | «Registo de qualidade criado com sucesso»; fica **Aberta**. |
 | Comunicação | `/projetos/comunicacoes` › **Nova Comunicação** | **Projecto**, **Tipo** (Reunião, Ata, Decisão, Anúncio, Relatório), **Data**, **Participantes** (um por linha), **Resumo / Ata** › **Guardar** | «Comunicação registada com sucesso»; não se edita depois. |
 
 ### Como consultar o cronograma e os relatórios
 
 - `/projetos/cronograma`: **Total de Projectos**, **Em Andamento**, **Com Atraso**, **Progresso Médio**; clique num projecto para o Gantt das tarefas e marcos. Só mostra projectos em Planeamento, Em Andamento ou Pausado.
 - `/projetos/relatorios`: **Total de Projectos**, **Em Andamento**, **Concluídos**, **Horas Registadas** e o gráfico **Progresso por Projecto**.
-
-> **Atenção:** o relatório de um só projecto (**Progresso**, **Tarefas Concluídas**, **Horas (est./real)**, **Desvio Orçamental** e marcos em atraso) existe, mas ainda não há no ecrã uma forma de escolher o projecto.
 
 ### Como configurar um projecto
 
@@ -330,8 +320,6 @@ O cartão **Controlo de qualidade** mostra a **Avaliação** (Pendente, Aprovada
 
 **Efeitos noutros módulos:** os movimentos aparecem em [Inventário › Movimentações](03-inventario.md#como-consultar-as-movimentações). Para vender ao balcão, transfira o produto acabado para o armazém de onde o POS vende. A produção não cria lançamentos contabilísticos.
 
-> **Atenção:** ainda não há botão para pausar uma ordem nem para registar o andamento das operações do roteiro.
-
 ## Estados
 
 Estados finais (sem saída) marcados com —.
@@ -372,8 +360,6 @@ Transições: Administrador, Gestor, Operador.
 
 ### Risco e registo de qualidade
 
-Transições: Administrador, Gestor — ainda sem botão no ecrã.
-
 | Risco | Pode passar a | | Qualidade | Pode passar a |
 |---|---|---|---|---|
 | Identificado | Em Mitigação, Fechado, Materializado | | Aberta | Em Análise, Fechada |
@@ -390,7 +376,7 @@ Transições: Administrador, Gestor, Operador.
 | Planeada | Criada, à espera de libertação. | Liberada (**Liberar ordem**), Cancelada |
 | Liberada | Materiais da estrutura reservados no MP. | Em Produção (**Iniciar produção**), Cancelada |
 | Em Produção | Em fabrico; aceita consumos e avaliação de qualidade. | Concluída (**Concluir ordem**, só com qualidade aprovada), Cancelada |
-| Pausada | Fabrico interrompido (sem botão para pausar). | Cancelada |
+| Pausada | Fabrico interrompido. | Cancelada |
 | Concluída | Materiais baixados e produto acabado no PA. | — |
 | Cancelada | Anulada; reservas libertadas. | — |
 
@@ -403,8 +389,6 @@ Transições: Administrador, Gestor, Operador.
 | Activo | Em uso: a estrutura activa é usada ao liberar; os roteiros activos escolhem-se nas ordens. | Inactivo (**Desactivar**), Substituído |
 | Inactivo | Fora de uso. | Activo (**Activar**) |
 | Substituído | Trocado por outra versão; já não se edita. | — |
-
-As passagens a Em Revisão e a Substituído ainda não têm botão.
 
 ## Erros frequentes
 
@@ -433,9 +417,6 @@ As passagens a Em Revisão e a Substituído ainda não têm botão.
 | Erro interno | Erro inesperado — por exemplo, **Código** de tarefa repetido. | Use outro código; se persistir, contacte o suporte. |
 
 ## Perguntas frequentes
-
-**A pesquisa na lista de tarefas não filtra nada.**
-Use os filtros **Estado** e **Prioridade**: a caixa de pesquisa de **Tarefas** ainda não tem efeito. Nas listas de projectos, marcos, equipas, orçamentos, timesheet, ordens, estruturas e roteiros, a pesquisa funciona.
 
 **O Operador pode criar projectos?**
 Não. O Operador consulta projectos, cria e edita tarefas, move-as no Kanban, regista horas e trabalha na produção. Criar, editar e mudar o estado de projectos, aprovar horas e criar marcos, riscos, qualidade, comunicações, equipas, orçamentos e configurações é para Administrador e Gestor.

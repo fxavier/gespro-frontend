@@ -156,7 +156,7 @@ A série **não se escolhe** nos formulários: cada documento é numerado na sé
 
 **Resultado:** «Fatura emitida com sucesso.» A fatura fica **Emitida**, com o número seguinte da série (por exemplo `FAT/2026/000105`), e não pode ser alterada.
 
-> **Atenção:** uma fatura (ou nota de crédito) cuja **Data de Emissão** caia num mês com o **IVA já apurado ou declarado** é recusada antes de ser numerada — mesmo que só tenha linhas a 0 %, porque entra na base da declaração. Use uma data de um período por apurar, ou peça à contabilidade que estorne o apuramento.
+> **Importante:** uma fatura (ou nota de crédito) cuja **Data de Emissão** caia num mês com o **IVA já apurado ou declarado** é recusada antes de ser numerada — mesmo que só tenha linhas a 0 %, porque entra na base da declaração. Use uma data de um período por apurar, ou peça à contabilidade que estorne o apuramento.
 
 **Efeitos noutros módulos**
 - **Contabilidade:** lançamento automático no diário de vendas: débito Clientes c/c (411), crédito Vendas (711) e, se houver IVA, crédito IVA liquidado (44331). Veja [Contabilidade](05-contabilidade.md).
@@ -200,7 +200,8 @@ Em **Faturação › Ver todas as faturas**, clique numa linha (ou **⋯ › Ver
 A partir do **dia seguinte** ao vencimento, uma fatura **Emitida** ou **Parcialmente Paga** mostra **Marcar como vencida** (permissão de gerir faturas: Administrador, Gestor, Financeiro). Clique e confirme em **Marcar como vencida** («O prazo de pagamento já passou. A factura passa ao estado Vencida e continua a aceitar pagamentos.»).
 
 **Resultado:** «Factura ‹número› marcada como vencida». A fatura continua a aceitar pagamentos.
-> **Atenção:** o sistema **não** marca as faturas como vencidas sozinho. Faça-o na rotina de cobranças (por exemplo, todas as segundas-feiras, filtrando a lista por **Emitida**).
+
+Faça-o na rotina de cobranças (por exemplo, todas as segundas-feiras, filtrando a lista por **Emitida**).
 
 ### Como criar e enviar uma cotação
 <!-- captura: 06-faturacao-caixa-tesouraria/cotacoes-lista.png | /faturacao/cotacoes -->
@@ -250,7 +251,7 @@ Cotações e proformas não pedem motivo de isenção: na fatura convertida, as 
 2. **Factura a creditar** (pesquisa pelo número; só aparecem faturas com valor por creditar, «… · saldo …»), **Data de Emissão** e **Motivo** (série activa de notas de crédito do ano da emissão).
 3. **Linhas da Nota de Crédito**: itens e valores a creditar; uma linha a 0 % pede o **Motivo de isenção**, como na fatura. **Emitir Nota de Crédito**.
 
-**Resultado:** «Nota de crédito emitida com sucesso.» Fica **Emitida**, com número da série `NC`, e é criado automaticamente o lançamento contabilístico. Não se emite nota de crédito sobre uma fatura cancelada, nem com data num mês de IVA apurado ou declarado (ver a caixa **Atenção** em [Como emitir uma fatura](#como-emitir-uma-fatura)). Se a fatura vem de uma venda com comissão, a comissão do vendedor é [acertada](04-vendas-e-pos.md#o-que-acontece-à-comissão-quando-a-venda-muda) na proporção creditada.
+**Resultado:** «Nota de crédito emitida com sucesso.» Fica **Emitida**, com número da série `NC`, e é criado automaticamente o lançamento contabilístico. Não se emite nota de crédito sobre uma fatura cancelada, nem com data num mês de IVA apurado ou declarado (ver a caixa **Importante** em [Como emitir uma fatura](#como-emitir-uma-fatura)). Se a fatura vem de uma venda com comissão, a comissão do vendedor é [acertada](04-vendas-e-pos.md#o-que-acontece-à-comissão-quando-a-venda-muda) na proporção creditada.
 
 ### Como liquidar uma nota de crédito
 
@@ -440,7 +441,7 @@ Em ambas, as transições são feitas por Financeiro, Gestor e Administrador.
 | Estado | Cotação: pode passar a | Proforma: pode passar a |
 |---|---|---|
 | Rascunho (criada, não enviada) | Enviada, Cancelada (**Enviar**, **Cancelar**) | Enviada, Cancelada (**Enviar**, **Cancelar**) |
-| Enviada (entregue ao cliente) | Aceite, Rejeitada (**Aceitar**, **Rejeitar**; Expirada ainda sem botão) | Aceite, Cancelada (**Aceitar**, **Cancelar**; Expirada ainda sem botão) |
+| Enviada (entregue ao cliente) | Aceite, Rejeitada (**Aceitar**, **Rejeitar**) | Aceite, Cancelada (**Aceitar**, **Cancelar**) |
 | Aceite (cliente aceitou) | Convertida (**Converter em proforma**) | Convertida, Cancelada (**Converter em factura**, **Cancelar**) |
 | Rejeitada (cliente recusou, com motivo) | — (final) | — |
 | Convertida (deu origem a proforma / fatura) | — (final) | — (final) |

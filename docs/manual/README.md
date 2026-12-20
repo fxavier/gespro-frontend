@@ -8,9 +8,6 @@ produto.
 
 **Autor:** Xavier Francisco Nhagumbe — Engenheiro de Software
 
-> **Versão:** corresponde ao GestPro de 24 de Outubro de 2026 (`origin/main` em `c00b3e28`). Onde uma função existe mas ainda não
-> está completa, o capítulo diz-o numa caixa **Atenção** — preferimos avisar a deixar descobrir.
-
 ## Por onde começar
 
 1. [Primeiros passos](00-primeiros-passos.md) — registar a empresa, entrar, conhecer o ecrã, perfis.
@@ -98,3 +95,7 @@ python3 docs/manual/tools/build_pdf.py   # --manual tecnico gera o manual técni
 
 Para engenheiros: o [manual técnico](../sistema/README.md) descreve a arquitectura, os dados, a segurança,
 a API, a operação e o desenvolvimento.
+
+## Limitações conhecidas
+
+O que o produto ainda não faz está em [`limitacoes-conhecidas.md`](limitacoes-conhecidas.md) — uso interno, fora do PDF.

@@ -162,11 +162,11 @@ def render_chapter(num: str, path: Path, file_to_num: dict[str, str]) -> tuple[s
     # listas de verificação «- [ ]» (GitHub) → caixa
     body = re.sub(r"<li>\[ \]\s*", '<li class="check">', body)
 
-    # caixas Atenção / Nota / Dica
+    # caixas Atenção / Importante / Nota / Dica
     def callout(m: re.Match) -> str:
         inner = m.group(1)
         kind = "note"
-        if re.search(r"<strong>\s*Atenção", inner):
+        if re.search(r"<strong>\s*(Atenção|Importante)", inner):
             kind = "warn"
         elif re.search(r"<strong>\s*(Dica|Regra de ouro)", inner):
             kind = "tip"

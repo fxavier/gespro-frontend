@@ -57,16 +57,20 @@ de manutenção de 350,00 aparece em **Excepções** → **Contabilizar** propõ
 
 Descarrega o **Suporte Declaração Periódica — Modelo A** e os mapas de clientes e fornecedores.
 
-**5. Balancete e fecho** → [Como gerar o Balancete](#como-gerar-o-balancete) · [Como fechar um período](#como-fechar-um-período-mês):
+**5. Regularizar o inventário de Outubro** → [Como regularizar o inventário](#como-regularizar-o-inventário-custo-das-vendas):
+em **Regularização de inventário**, na linha `2026-10`, **Regularizar**; confere o **Inventário final por produto** e o
+**Custo das mercadorias vendidas** e grava com **Regularizar 2026-10** — é este lançamento que põe a margem na DRE.
+
+**6. Balancete e fecho** → [Como gerar o Balancete](#como-gerar-o-balancete) · [Como fechar um período](#como-fechar-um-período-mês):
 Balancete 2026, períodos 10..10 → **Balancete equilibrado**; em **Exercícios**, **Fechar período** em `2026-10`. Depois
 de entregar a declaração à AT, **Marcar declarado**.
 
-**6. No fim do ano** o Sérgio (Administrador) encerra o exercício e aplica o resultado quando os sócios aprovarem as
+**7. No fim do ano** o Sérgio (Administrador) encerra o exercício e aplica o resultado quando os sócios aprovarem as
 contas — exemplo numérico em [Como encerrar o exercício](#como-encerrar-o-exercício-fim-do-ano).
 
 **Resultado esperado:** `2026-10` **Fechado** (lançar com data de Outubro é recusado com «O período 2026-10 está fechado
 e não aceita lançamentos. Para lançar nele, reabra-o em Contabilidade › Exercícios (período 2026-10 → Reabrir),
-indicando o motivo.»); IVA **Apurado** (ou **Declarado à AT**); BCI reconciliado.
+indicando o motivo.»); IVA **Apurado** (ou **Declarado à AT**); inventário **Regularizado**; BCI reconciliado.
 
 ## Conceitos
 
@@ -82,6 +86,8 @@ indicando o motivo.»); IVA **Apurado** (ou **Declarado à AT**); BCI reconcilia
 | Plano de contas | As contas PGC-NIRF da empresa. Só as **contas de movimento** («Aceita Lançamentos» ligado) recebem lançamentos; as outras agregam. |
 | Apuramento do IVA | Lançamento mensal que salda IVA liquidado, dedutível e regularizações contra 4435 e passa o resultado para 4437 (a pagar) ou 4438 (a recuperar). |
 | Reconciliação bancária | Comparação entre o extracto do banco e a conta PGC desse banco. |
+| Regularização de inventário | Lançamento mensal do sistema de inventário periódico que apura o custo das mercadorias vendidas: CMV = inventário inicial + compras do período − inventário final. |
+| Integração das vendas POS | Quando a venda POS chega ao diário de vendas: **Imediata** (um lançamento por venda) ou **Por sessão POS** (um lançamento por sessão e período, ao fechar a sessão). |
 
 ### Como se relacionam exercício, períodos e lançamentos
 
@@ -115,7 +121,8 @@ indicando o motivo.»); IVA **Apurado** (ou **Declarado à AT**); BCI reconcilia
 | Centros de Custo | `/contabilidade/centros-custo` | Dimensão analítica cruzada com as partidas | — |
 | Contas Bancárias | `/contabilidade/contas-bancarias` | Contas, conta PGC ligada, tolerâncias; criar, editar, desactivar, reactivar (também pelo botão em Reconciliação) | Administrador, Gestor, Financeiro |
 | Apuramento de IVA | `/contabilidade/iva` | Apurar, estornar e declarar; mapas | Ver cada tarefa |
-| Configurações | `/contabilidade/configuracoes` · `…/meios-pagamento-pos` · `…/contas-vendas-familia` | Abertura automática do exercício, fecho automático (inactivo), naturezas de nota de débito, contas dos meios de pagamento do POS, contas de vendas por família | Administrador, Financeiro, Gestor |
+| Regularização de inventário | `/contabilidade/regularizacao-inventario` | Sistema de inventário; por período, estado, inventário final e custo das vendas; **Regularizar**, **Ver detalhe**, **Estornar** | Administrador, Financeiro |
+| Configurações | `/contabilidade/configuracoes` · `…/meios-pagamento-pos` · `…/contas-vendas-familia` · `…/integracao-pos` | Abertura automática do exercício, naturezas de nota de débito, contas dos meios de pagamento do POS, contas de vendas por família, integração das vendas POS | Administrador, Financeiro, Gestor |
 
 Faturação, Séries de documento, Caixa, Tesouraria e Compromissos, também neste grupo do menu, estão em
 [Faturação, Caixa e Tesouraria](06-faturacao-caixa-tesouraria.md). Cada entrada só aparece a quem a pode consultar; o
@@ -294,12 +301,67 @@ Normalmente não é preciso (abre sozinho). Permissão de abrir exercício (Admi
 exercício, os 13 períodos (**Aberto**) e as séries do ano. Se já existia: «Exercício 2027 já existia — operação
 idempotente.» e nada muda.
 
+### Como escolher o sistema de inventário
+
+Decide se o custo das mercadorias vendidas entra na contabilidade. Permissão de fechar período (Administrador e
+Financeiro).
+
+Em **Finanças & Contabilidade › Regularização de inventário**, no topo, **Sistema de inventário**:
+
+- **Periódico — regularização mensal**: para quem vende mercadorias. Cada mês fecha com uma
+  [regularização de inventário](#como-regularizar-o-inventário-custo-das-vendas).
+- **Não aplicável — sem mercadorias**: para quem só presta serviços. Sem o sistema periódico, as vendas não têm custo na
+  DRE, e um período em que houve movimentos de stock **não fecha** enquanto o sistema não for escolhido.
+
+**Guardar** → «Sistema de inventário guardado».
+
+### Como regularizar o inventário (custo das vendas)
+
+O stock sai nas vendas sem lançar o custo; o custo das mercadorias vendidas (CMV) apura-se uma vez por mês:
+**CMV = inventário inicial (Ei) + compras do período − inventário final (Ef)**, com cada produto valorizado ao **custo
+médio do período** — (valor do Ei + valor recebido) ÷ (quantidade do Ei + quantidade recebida).
+
+**Antes de começar:** sistema **Periódico**; o mês já terminou e está **Aberto**; o mês anterior já regularizado (as
+regularizações fazem-se por ordem: o inventário final de um mês é o inicial do seguinte); permissão de fechar período
+(Administrador e Financeiro).
+
+1. Em **Regularização de inventário**, a lista mostra cada período com **Estado do período**, **Regularização**
+   (**Por regularizar** ou **Regularizada** com a versão), **Inventário final** e **Custo das vendas**. Na linha do mês,
+   **Regularizar**.
+2. O ecrã **Regularizar inventário ‹período›** mostra **Inventário inicial (Ei)**, **Compras do período**, **Inventário
+   final (Ef)** e **Custo das mercadorias vendidas**, o **Lançamento a gravar** e, por produto, **Qtd. inicial**, **Valor
+   inicial**, **Qtd. recebida**, **Valor recebido**, **Qtd. final**, **Custo unitário**, **Valor final** e **Origem do
+   custo**.
+3. Na **primeira** regularização (feita no primeiro período aberto), declare em **Inventário inicial — custo unitário**
+   o custo de cada produto que tinha stock no início do mês; o preço de compra do catálogo aparece só como sugestão.
+4. Em **Produtos sem custo conhecido** (com stock no fim do mês, mas sem inventário inicial nem compra no período),
+   declare o custo unitário de cada um.
+5. **Recalcular** para ver os números com os custos declarados; depois **Regularizar ‹período›**.
+
+**Resultado:** «Inventário de ‹período› regularizado»; o período fica **Regularizada** (v1). Sem movimento, a
+regularização fica registada sem lançamento.
+
+**Efeitos noutros módulos:** lançamento no diário de Operações, com a data do último dia do mês: débito **223** /
+crédito **211** (as compras do período) e débito **6112** / crédito **223** (o custo das vendas). A conta 223 fica com o
+inventário final. Na primeira regularização, um saldo antigo de 211 vai também a 223, com a diferença em **6112** e, na
+parte de exercícios já encerrados, em **59 Resultados transitados** (linhas **Saldo de compras anterior (211)**, **Custo
+anterior levado a 6112** e **Levado a 59 Resultados transitados**). O balancete e a DRE passam a mostrar a margem.
+
+**Corrigir:** no detalhe do período (**Ver detalhe**), **Estornar** › **Motivo (mínimo 10 caracteres)** › **Estornar
+regularização** → «Regularização v‹n› estornada»; o período volta a **Por regularizar** e a próxima regularização é a
+versão seguinte. Nada se apaga. Estornam-se da última para trás, e só num período aberto. Se depois da regularização
+entrar uma compra com data nesse mês, o fecho recusa até estornar e regularizar de novo.
+
+<!-- captura: 05-contabilidade/regularizacao-inventario.png | /contabilidade/regularizacao-inventario -->
+![Regularização de inventário](img/05-contabilidade/regularizacao-inventario.png)
+
 ### Como fechar um período (mês)
 
 Fechar tranca o período: nenhum lançamento — manual ou de outro módulo — entra com data nesse mês.
 
 **Antes de começar:** permissão de fechar período (Administrador e Financeiro). Ordem recomendada: conferir documentos →
-confirmar rascunhos → reconciliar bancos → **apurar o IVA** → **fechar o período** → declarar o IVA à AT.
+confirmar rascunhos → fechar sessões POS e caixas → reconciliar bancos → **apurar o IVA** → **regularizar o inventário** →
+**fechar o período** → declarar o IVA à AT.
 
 1. Em **Exercícios**, cada exercício mostra os 13 períodos (Período, Código, Início, Fim, Estado, Fechado em, Acções).
 2. Na linha do período, **Fechar período** → «Período fechado», estado **Fechado**; ou o quadro «N impedimentos para
@@ -310,10 +372,14 @@ confirmar rascunhos → reconciliar bancos → **apurar o IVA** → **fechar o p
 | Existem lançamentos em rascunho no período. | Em **Lançamentos**, filtro **Rascunho**: confirme, corrija ou anule ([Como corrigir ou anular um rascunho](#como-corrigir-ou-anular-um-rascunho)). |
 | Existe pelo menos uma sessão de caixa aberta com abertura neste período. | Feche a sessão em **Caixa** ou, se aberta por engano e sem movimentos, cancele-a ([capítulo 6](06-faturacao-caixa-tesouraria.md#caixa)). |
 | Existe uma reconciliação bancária em curso que abrange datas deste período. | Em **Reconciliação**, feche ou cancele o período de reconciliação **Aberto** ou **Em reconciliação** que toca o mês. |
-| Existem facturas, notas de crédito ou notas de débito emitidas neste período sem o lançamento contabilístico correspondente. | Não é normal e um lançamento manual não resolve (o documento continua sem ligação): contacte o suporte. |
+| Há vendas POS deste período à espera de serem lançadas na contabilidade: a integração por sessão faz o lançamento ao fechar a sessão POS. … | Só com a integração **Por sessão POS**. O quadro lista as sessões: feche-as (ou o caixa delas) — ver [Como fechar a sessão POS](04-vendas-e-pos.md#como-fechar-a-sessão-pos). |
+| Existem facturas, notas de crédito ou notas de débito emitidas neste período sem o lançamento contabilístico correspondente. | O quadro lista cada documento, com ligação para o seu detalhe. Não é normal e um lançamento manual não resolve (o documento continua sem ligação): contacte o suporte com os números. |
 | O balancete do período não está equilibrado — o total dos débitos é diferente do total dos créditos. | Veja o **Balancete** do mês e corrija com estornos. |
 | O período anterior ainda está aberto. | Feche primeiro o mês anterior. |
 | O apuramento do IVA do período ainda não foi executado. | Apure em **Apuramento de IVA** (mesmo com resultado zero). |
+| O inventário do período ainda não foi regularizado, e sem isso a DRE não tem o custo das mercadorias vendidas. … | Sistema periódico: [regularize o inventário](#como-regularizar-o-inventário-custo-das-vendas) do mês. |
+| Houve movimentos de stock neste período, mas o sistema de inventário ainda não foi escolhido, por isso o custo das vendas não é apurado. … | Escolha o sistema em **Regularização de inventário** (ver [Como escolher o sistema de inventário](#como-escolher-o-sistema-de-inventário)). |
+| Depois da regularização do inventário entraram compras com data neste período. … | **Estorne** a regularização e regularize de novo. |
 
 Com o período fechado, é recusada qualquer operação que lance com data nesse mês — facturas, notas de crédito ou de
 débito, contas a pagar e os seus pagamentos, recepções de compras, salários, estornos.
@@ -335,11 +401,6 @@ auditoria) › **Reabrir período** → «Período 2026-03 reaberto com sucesso�
 o refazer, estorne-o.
 
 ### Como apurar o IVA de um período
-
-> **Atenção — conformidade legal por confirmar:** o apuramento segue as alterações ao Código do IVA da Lei n.º 10/2025
-> (taxa normal 16 %, reduzida 5 %, fim dos regimes especiais a partir de Janeiro de 2026), numa leitura de consultoras
-> **ainda não confirmada contra o Boletim da República nem junto da AT**. Confira os valores com o seu contabilista
-> certificado antes de entregar a declaração.
 
 **Antes de começar**
 - Permissão de apurar IVA (Administrador, Financeiro, Gestor).
@@ -473,8 +534,7 @@ e Financeiro. A conta PGC tem de existir: subconta de movimento da classe 1, só
   **Agência**, **Número de Conta**, **Tipo de Conta** — **Corrente**, **Poupança**, **Depósito a prazo** ou **Carteira
   móvel (M-Pesa, e-Mola)** —, **Moeda**), **Ligação Contabilística** (**Conta PGC**) e, se quiser, **Reconciliação** ›
   **Guardar** → «Conta bancária criada.», estado **Activo**. O saldo não se escreve: lê-se do razão da conta PGC.
-- **Moeda:** só **MZN**. Ainda não há câmbio: um recebimento ou pagamento lança na conta o montante em meticais, e uma
-  conta noutra moeda ficaria com um saldo que não é o do banco. Uma conta antiga noutra moeda mantém-se e pode editar-se
+- **Moeda:** só **MZN**: um recebimento ou pagamento lança na conta o montante em meticais. Uma conta antiga noutra moeda mantém-se e pode editar-se
   com a sua moeda, mas não aparece nos pagamentos nem nos meios do POS; se a escolher por outra via, o pedido é recusado
   («… só se recebe e paga por contas em meticais (MZN) …»). Se a conta for de facto em meticais, mude a **Moeda** para
   **MZN** e volta a poder usá-la.
@@ -483,7 +543,7 @@ e Financeiro. A conta PGC tem de existir: subconta de movimento da classe 1, só
   nos pagamentos (facturas, contas a pagar, salários, notas de crédito), sai da reconciliação e do saldo de abertura da
   Tesouraria; o histórico mantém-se e a mudança fica no trilho de auditoria.
 
-> **Atenção:** se a conta estiver em **Meios de pagamento do POS**, a confirmação avisa «Atenção: esta conta está
+> **Importante:** se a conta estiver em **Meios de pagamento do POS**, a confirmação avisa «Atenção: esta conta está
 > configurada no POS para …». A configuração **não muda sozinha** — as vendas continuam a debitá-la. Escolha outra em
 > [Meios de pagamento do POS](#como-configurar-as-contas-dos-meios-de-pagamento-do-pos), onde aparece «(inactiva)».
 
@@ -524,18 +584,12 @@ resultado aplica-se já no exercício seguinte.
 4. **Encerramento definitivo** (contas aprovadas): **Encerrar definitivamente** › confirmar. **Irreversível** — nenhum
    período volta a aceitar lançamentos.
 
-> **Atenção:** a separação entre 81 e 82 (resultados operacionais e financeiros) segue a regra do produto e aguarda
-> validação do contabilista. Confira os lançamentos do encerramento no **Razão Geral** antes do definitivo.
-
 ### Como configurar a abertura automática do exercício
 
 Permissão de configuração financeira (Administrador, Financeiro, Gestor; sem ela, «Acesso não autorizado»). Em
 **Configurações › Calendário contabilístico**, **Abertura automática do exercício** com **Dia** (1–28) e **Mês** (1–12)
 — por omissão 1 de Dezembro › **Guardar configurações** → «Configurações guardadas com sucesso.». No dia escolhido abre o
 exercício seguinte com os 13 períodos e as séries; desligada, abre-se à mão em **Exercícios**.
-
-> **Atenção:** **Fecho automático de períodos** (interruptor e «Dias após o fim do mês») está visível mas
-> **desactivado** — o processo agendado ainda não existe. Os períodos fecham-se à mão.
 
 ### Como configurar a conta de cada natureza de nota de débito
 
@@ -555,6 +609,25 @@ financeira; contas bancárias activas. **Configurações** › **Meios de pagame
 pagamento** › por meio, a conta (M-Pesa e e-Mola só carteiras móveis; cartão e transferência, contas bancárias; **Sem
 conta — debita 121 Depósitos à ordem** volta à omissão) › **Guardar** → «Cartão: conta guardada.» (ou o meio alterado).
 Vale para as vendas seguintes.
+
+### Como escolher como as vendas POS chegam à contabilidade
+
+O documento fiscal (Factura-Recibo ou Factura) sai sempre no momento da venda; o que se escolhe é quando a venda é
+lançada no diário de vendas. Permissão de configuração financeira (Administrador, Financeiro, Gestor).
+
+**Configurações** › **Integração das vendas POS** › **Configurar integração das vendas POS** › **Modo de integração das
+vendas POS**:
+
+- **Imediata — um lançamento por venda** (por omissão): cada venda lança no momento em que é feita.
+- **Por sessão POS — um lançamento por sessão e período**: o lançamento junta as vendas da sessão e é feito ao fechar a
+  sessão POS (ou o caixa). Enquanto a sessão estiver aberta, o período não fecha e o IVA não se apura.
+
+**Guardar** → «Modo de integração guardado. Vale para as sessões POS abertas a partir de agora.» Cada sessão POS fica com o
+modo em vigor quando abriu. Notas de crédito, liquidações e recebimentos lançam sempre no acto. O que acontece ao fechar
+a sessão está em [Como fechar a sessão POS](04-vendas-e-pos.md#como-fechar-a-sessão-pos).
+
+<!-- captura: 05-contabilidade/integracao-pos.png | /contabilidade/configuracoes/integracao-pos -->
+![Integração das vendas POS](img/05-contabilidade/integracao-pos.png)
 
 ### Como configurar a conta de vendas de cada família de produtos
 
@@ -576,16 +649,16 @@ Criados automaticamente, já **Lançados**, com a data do documento:
 |---|---|
 | Emitir factura · nota de crédito | Vendas: débito 411; crédito da conta de vendas da família de cada linha (711 sem conta) e 44331 · o inverso, na parte creditada. |
 | Emitir nota de débito | Vendas: débito 411; crédito da conta da natureza (711, 781, 769 ou a escolhida) e 44331. |
-| Vender no POS ([Vendas e POS](04-vendas-e-pos.md)) | Vendas, pelo documento (Factura-Recibo ou Factura): débito da conta do meio (111 dinheiro, 411 crédito, a configurada ou 121); crédito da conta de vendas da família de cada linha (711 sem conta) e 44331. |
+| Vender no POS ([Vendas e POS](04-vendas-e-pos.md)) | Vendas, pelo documento (Factura-Recibo ou Factura): débito da conta do meio (111 dinheiro, 411 crédito, a configurada ou 121); crédito da conta de vendas da família de cada linha (711 sem conta) e 44331. Com a integração **Por sessão POS**, um lançamento por sessão e período, ao fechar a sessão. |
 | Anular uma venda POS | Nota de crédito (inverso da venda) e devolução: débito 411; crédito das contas dos meios originais. |
 | Conta a pagar ou recepção de compra | Compras: débito da conta de gasto/existências (e 4432x, só com o documento do fornecedor completo); crédito 421. A recepção não lança IVA dedutível. |
 | Pagar conta a pagar · receber factura ([capítulo 6](06-faturacao-caixa-tesouraria.md#como-registar-o-pagamento-de-uma-fatura)) | Caixa ou Banco: débito 421 / crédito 111 ou conta do banco · débito 111 ou conta do banco / crédito 411. |
 | Processar e pagar a folha ([Recursos Humanos](07-recursos-humanos.md)) | Salários; o pagamento, na data indicada, credita 111 (numerário) ou a conta bancária. |
+| Regularizar o inventário | Operações, último dia do mês: débito 223 / crédito 211 (compras do período) · débito 6112 / crédito 223 (custo das vendas). |
 | Encerrar · abrir · aplicar resultado · apurar IVA | EN, Período 13 (6/7 → 81/82 → 83; 851/4411; → 88) · AB, 1 de Janeiro (classes 1–5 e 8) · Operações, data da deliberação (88 → 59) · Operações, último dia do mês. |
 
 Com o período fechado, a operação é recusada com «O período … está fechado e não aceita lançamentos. …» (no POS: «O
-período contabilístico … está fechado — não é possível vender nele. …»). **Ainda não lança:** o **custo das vendas**
-(não debita 61 nem credita 32 — balancete e DRE sem margem) e as vendas POS anteriores à emissão de documentos.
+período contabilístico … está fechado — não é possível vender nele. …»).
 
 ## Estados
 

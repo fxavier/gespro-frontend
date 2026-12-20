@@ -159,10 +159,14 @@ Só o **Solicitante**, só com o ticket **Fechado**, e só uma vez.
 
 **Resultado:** «Artigo criado com sucesso.»; aparece na lista com título, resumo, categoria, visualizações e quantas vezes foi marcado como útil.
 
-> **Atenção:** ainda não é possível abrir um artigo para o ler por inteiro, editá-lo ou publicá-lo a partir do ecrã. A lista mostra só o título e o resumo.
-
 <!-- captura: 10-suporte/base-conhecimento.png | /tickets/base-conhecimento -->
 ![Base de Conhecimento](img/10-suporte/base-conhecimento.png)
+
+### Como ler um artigo da Base de Conhecimento
+
+Em **Base de Conhecimento**, clique no artigo. A página do artigo mostra o título e o resumo, a categoria, «Interno» se
+o artigo for só para a equipa, as visualizações, quantas vezes foi marcado útil e não útil, o autor e a data da última
+actualização, o conteúdo completo e as tags.
 
 ## Estados
 

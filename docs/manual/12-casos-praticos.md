@@ -126,8 +126,7 @@ outro fornecedor, cuja compra não se segue aqui). **Quem faz:** Ana (requisiç�
 - **Contas a Pagar:** conta **Aberta** de **252 880,00** à Cimentos do Índico, «Recepção de mercadoria do pedido …»,
   a vencer **3 dias depois da recepção** (data da recepção + prazo de entrega do pedido, não os 30 dias das condições).
 - **Contabilidade** (diário de Compras): D 211 Mercadorias 218 000,00 · D 44311 IVA suportado 34 880,00 / C 421
-  Fornecedores c/c 252 880,00. O IVA fica em 44311, não dedutível: a factura do fornecedor ainda não se regista sobre
-  esta conta.
+  Fornecedores c/c 252 880,00. O IVA fica em 44311 (IVA suportado), não deduzido.
 - **Stock `ARM-01`:** CIM-50 **200** · VAR-12 **300** · TIN-20 **30**.
 
 **Confirmar:** requisição **Convertida**, cotação **Adjudicada**, pedido **Recebido** · três entradas em
@@ -178,8 +177,8 @@ Operador não anula.
 | NC anulação 4 | 711 3 600,00 · 44331 576,00 | 411 4 176,00 |
 | Devolução 4 | 411 4 176,00 | Carteira M-Pesa 4 176,00 |
 
-Fundo inicial, reforço e contagem ficam na sessão de caixa, sem lançamento. A venda POS **não lança o custo das
-mercadorias vendidas** (61/32): a margem ainda não aparece na contabilidade.
+Fundo inicial, reforço e contagem ficam na sessão de caixa, sem lançamento. O custo das mercadorias vendidas não
+se lança venda a venda: entra no fim do mês, com a regularização de inventário (Caso 10).
 
 **Saldos do dia:** 711 **52 200,00 (C)** · 44331 **8 352,00 (C)** · 411 Construções Machava **37 700,00 (D)** · 111
 **11 716,00 (D)** · Stock CIM-50 **140** · VAR-12 **280** · TIN-20 **29** (−1 −1 +1) · comissões **Pendentes** da Ana
@@ -347,7 +346,7 @@ e o e-mail do colaborador igual ao do utilizador vendedor ([Como aprovar uma com
 | Processar na contabilidade | 622 (bruto) · 623 (INSS entidade) | 449 (INSS trabalhador + entidade) · 442 (IRPS) · 451 (outros descontos) · 4622 (líquido) |
 | Marcar como paga | 4622 (líquido) | Conta PGC do BCI — **111 Caixa** se em numerário |
 
-> **Atenção às datas:** o processamento lança no **último dia do mês de referência** (31 de Outubro), seja qual for o
+> **Importante — datas:** o processamento lança no **último dia do mês de referência** (31 de Outubro), seja qual for o
 > dia do clique — se Outubro já estiver **fechado**, é recusado sem gravar nada: processe **antes do Caso 10** ou
 > reabra o período. O pagamento lança na **Data do pagamento** (entre o processamento e hoje): a 2 de Novembro, fica
 > em Novembro e fora da reconciliação de Outubro.
@@ -361,7 +360,8 @@ verifica todos os impedimentos de uma vez.
 
 ```
 1 Conferir documentos → 2 Confirmar rascunhos → 3 Fechar caixas → 4 Reconciliar bancos
-      → 5 Apurar o IVA → 6 Balancete → 7 Fechar o período → 8 Declarar o IVA à AT
+      → 5 Apurar o IVA → 6 Regularizar o inventário → 7 Balancete → 8 Fechar o período
+      → 9 Declarar o IVA à AT
 ```
 
 1. **Documentos:** todas as facturas e notas do mês têm lançamento (o fecho recusa se faltar algum).
@@ -397,18 +397,22 @@ verifica todos os impedimentos de uma vez.
    mais documentos:** uma factura ou nota com data de Outubro é recusada com «O período 2026-10 já tem o IVA apurado ou
    declarado: não aceita documentos nem movimentos nas contas de IVA. Use uma data de um período por apurar, ou estorne
    o apuramento desse período.»
-6. **Balancete** de 2026, períodos 10 a 10 → **Balancete equilibrado**; código da conta → **Razão Geral**; **Exportar
+6. **Regularizar o inventário** de `2026-10` →
+   [Como regularizar o inventário](05-contabilidade.md#como-regularizar-o-inventário-custo-das-vendas): na primeira vez,
+   em **Regularização de inventário**, **Sistema de inventário** › **Periódico — regularização mensal** › **Guardar**;
+   depois, na linha `2026-10`, **Regularizar**. Os itens da compra do Caso 2 não estão ligados ao catálogo, por isso
+   CIM-50, VAR-12 e TIN-20 aparecem em **Produtos sem custo conhecido**: declare os preços de compra (520,00, 380,00 e
+   2 900,00), **Recalcular** e **Regularizar 2026-10**. O lançamento (Operações, 31/10) passa as compras de 211 para 223 e
+   leva o custo das vendas a 6112.
+7. **Balancete** de 2026, períodos 10 a 10 → **Balancete equilibrado**; código da conta → **Razão Geral**; **Exportar
    PDF** (ou CSV / Excel) → [Como gerar o Balancete](05-contabilidade.md#como-gerar-o-balancete).
-7. **Exercícios** › `2026-10` › **Fechar período**; com «N impedimentos para fechar», resolva-os todos e repita
+8. **Exercícios** › `2026-10` › **Fechar período**; com «N impedimentos para fechar», resolva-os todos e repita
    → [Como fechar um período](05-contabilidade.md#como-fechar-um-período-mês).
-8. **Declarar à AT** depois de entregar: **Marcar declarado** (Data de entrega e Referência) → **Confirmar
+9. **Declarar à AT** depois de entregar: **Marcar declarado** (Data de entrega e Referência) → **Confirmar
    declaração**. **Irreversível:** o período deixa de poder ser reaberto; correcções por regularização num mês seguinte.
 
-> **Atenção — conformidade:** a regra de apuramento do IVA ainda está em validação. Confirme os valores com o seu
-> contabilista certificado antes de entregar a declaração.
-
 **Confirmar:** `2026-10` **Fechado** e `2026-11` **Aberto** em **Exercícios** · apuramento **Apurado** (ou **Declarado
-à AT**) · período do BCI fechado com diferença zero · uma factura com data de Outubro é recusada com «O período 2026-10
+à AT**) · inventário de `2026-10` **Regularizada** · período do BCI fechado com diferença zero · uma factura com data de Outubro é recusada com «O período 2026-10
 está fechado e não aceita lançamentos. Para lançar nele, reabra-o em Contabilidade › Exercícios (período 2026-10 →
 Reabrir), indicando o motivo.» — e só o Sérgio o pode reabrir.
 
@@ -470,11 +474,9 @@ documentos são fiscais como quaisquer outros. Para treinar, use uma conta de te
 soma as linhas, com cálculo exacto (0,5 × 2,01 dá 1,01). Uma calculadora que aplica 16 % ao total pode diferir em
 cêntimos; o valor certo é o do documento emitido.
 
-**Porque é que o custo das vendas não aparece no balancete?** Nesta versão as saídas de stock não lançam 61/32; a margem
-vê-se fora da contabilidade até essa funcionalidade existir.
+**Porque é que o custo das vendas não aparece no balancete?** As saídas de stock não lançam custo: o custo das
+mercadorias vendidas entra no fim do mês, quando regulariza o inventário (Caso 10, passo 6). Antes disso, o balancete do
+mês ainda não tem a margem.
 
 **Porque é que a compra do Caso 2 não entrou no stock sozinha?** Os itens de Compras não ficam ligados ao catálogo: a
 recepção cria a conta a pagar e o lançamento, a entrada faz-se em **Movimentações** com **Recebimento de compra**.
-
-**Onde vejo o que ainda não está disponível?** Nas caixas **Atenção** de cada capítulo; a lista técnica completa está
-em [`docs/sistema/08-lacunas-conhecidas.md`](../sistema/08-lacunas-conhecidas.md).

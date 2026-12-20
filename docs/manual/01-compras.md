@@ -33,7 +33,7 @@ O grupo **Compras & Procurement** só aparece no menu a quem pode consultar Comp
 | 6 | Marta | **Converter em pedido** com essa cotação | [Converter](#como-converter-uma-requisição-aprovada-em-pedido-de-compra) | Pedido em **Rascunho**; requisição **Convertida** |
 | 7 | Marta | **Enviar pedido**, **Confirmar pedido**, **Marcar em trânsito** | [Acompanhar](#como-enviar-confirmar-e-acompanhar-um-pedido-de-compra) | **Enviado** → **Confirmado** → **Em Trânsito** |
 | 8 | Ana | **Registar recepção** em «Armazém Central (ARM-01)», com o número da guia, 200 e 300 | [Recepção](#como-registar-a-recepção-de-mercadoria) | **Recebido** |
-| 9 | Ana | Entrada em [Inventário › Movimentações](03-inventario.md#como-dar-entrada-de-stock), Tipo de documento **Recebimento de compra** e o número da guia — necessária porque os itens do pedido não estão ligados ao catálogo ([Limites](#limites-desta-versão)) | — | Stock em `ARM-01` |
+| 9 | Ana | Entrada em [Inventário › Movimentações](03-inventario.md#como-dar-entrada-de-stock), Tipo de documento **Recebimento de compra** e o número da guia — necessária porque os itens do pedido não estão ligados ao catálogo | — | Stock em `ARM-01` |
 
 Propostas recebidas (passo 4):
 
@@ -105,7 +105,7 @@ Endereços antigos que reencaminham: `/procurement/...` (requisições, cotaçõ
 **Antes de começar:** perfil Administrador ou Gestor. Sem circuito activo, uma requisição submetida fica aprovada de imediato.
 
 1. Abra **Compras & Procurement › Circuitos de aprovação** › **Novo circuito**.
-2. Em **Circuito**: **Nome**; **Tipo de documento** (**Requisições de compra** ou **Pedidos de compra** — ver [Limites](#limites-desta-versão)); **Activo** (um só activo por tipo).
+2. Em **Circuito**: **Nome**; **Tipo de documento** (**Requisições de compra** ou **Pedidos de compra**); **Activo** (um só activo por tipo).
 3. Em **Nível 1**: **Nome do nível**, **Valor mínimo (MT)**, **Valor máximo (MT)** e **Quórum**.
 4. Em **Aprovadores**, **Adicionar aprovador…** e pesquise por nome ou email (o **X** retira). **Adicionar nível** / **Remover nível** gerem mais níveis.
 5. Clique em **Criar circuito** («Circuito «‹nome›» criado.»).
@@ -230,7 +230,7 @@ Para encomendar sem requisição (por exemplo, reposição combinada com o forne
 | Confirmado | **Marcar em trânsito** (a mercadoria saiu) | «Pedido marcado em trânsito.» | Em Trânsito |
 | Rascunho, Enviado, Confirmado | **Cancelar pedido** › **Motivo** (obrigatório, até 500; junta-se às observações) › **Cancelar pedido** | «Pedido cancelado.» | Cancelado |
 
-**Enviar pedido** regista o envio mas não o manda ao fornecedor. Um pedido Em Trânsito já não se cancela, e nesta versão não há ecrã para editar um pedido depois de criado.
+**Enviar pedido** regista o envio mas não o manda ao fornecedor. Um pedido Em Trânsito já não se cancela.
 
 ### Como registar a recepção de mercadoria
 
@@ -260,15 +260,6 @@ Para quando o fornecedor entregou **parte** e **não vai entregar o resto**: o p
 
 **Resultado:** «Pedido fechado em falta.»; estado **Fechado em falta** (final), com o **Motivo do fecho em falta** no detalhe. Não lança nada na contabilidade nem mexe nas contas a pagar. Irreversível.
 
-### Limites desta versão
-
-- **Stock:** os itens de requisição, cotação e pedido não se ligam a produtos do catálogo, por isso a recepção não lhes dá entrada no stock — registe-a em [Inventário › Movimentações](03-inventario.md#como-dar-entrada-de-stock) com **Recebimento de compra** e o número da guia.
-- **Rejeitar mercadoria:** a recepção só regista quantidades aceites; não há quantidades rejeitadas nem motivo de rejeição.
-- **Preços do pedido convertido:** vêm da requisição, não da proposta, e o endereço fica «A definir». Como o pedido não se edita, se os preços forem diferentes use **Novo Pedido** em vez de converter.
-- **Circuitos de pedidos de compra:** podem criar-se, mas enviar um pedido não inicia aprovação; só os de requisições têm efeito.
-- **IVA dedutível:** a conta da recepção deixa o IVA em 44311 (IVA suportado), **não deduzido**, porque a factura do fornecedor costuma chegar depois; ainda não há caminho para o completar.
-- **Validade das cotações:** passada a data, a cotação não muda sozinha para **Vencida**.
-
 ## Estados
 
 ### Requisição de compra
@@ -289,7 +280,7 @@ Para quando o fornecedor entregou **parte** e **não vai entregar o resto**: o p
 | Enviada | Enviada aos fornecedores | Respondida, Cancelada | Administrador, Gestor |
 | Respondida (filtro: «Com resposta») | Pelo menos uma resposta | Adjudicada, Cancelada | Administrador, Gestor |
 | Adjudicada · Cancelada | Finais | — | — |
-| Vencida | Validade passada (final). Nesta versão não é atribuída automaticamente | — | — |
+| Vencida | Validade passada (final) | — | — |
 
 Cada fornecedor convidado tem estado próprio em **Fornecedores**: **Pendente** até a resposta ser registada, depois **Respondida**.
 
@@ -338,6 +329,6 @@ Cada fornecedor convidado tem estado próprio em **Fornecedores**: **Pendente** 
 
 **Porque é que algumas requisições mostram o Solicitante como «Utilizador» seguido de quatro caracteres?** São anteriores à gravação do nome do utilizador; as novas mostram o nome.
 
-**Recebi a mercadoria mas o stock não mudou. Porquê?** Os itens de Compras não estão ligados ao catálogo — ver [Limites desta versão](#limites-desta-versão).
+**Recebi a mercadoria mas o stock não mudou. Porquê?** Os itens criados nos formulários de Compras não estão ligados a produtos do catálogo: dê entrada em [Inventário › Movimentações](03-inventario.md#como-dar-entrada-de-stock) com **Recebimento de compra** e o número da guia.
 
 **Posso cancelar a conta a pagar de uma recepção?** Não, em Contas a Pagar não se cancela; se a mercadoria tiver de ser devolvida, o ajuste faz-se com uma nota de crédito do fornecedor. O pagamento regista-se em [Fornecedores › Contas a Pagar](02-fornecedores-e-servicos.md#como-registar-um-pagamento-a-um-fornecedor).

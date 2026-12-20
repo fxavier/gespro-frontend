@@ -35,8 +35,6 @@ O recrutamento (vagas e candidatos), os benefícios e a lista geral de documento
 - No dia do inventário a Ana entra às 08:00 e sai às 20:00: 12 horas entre a entrada e a saída, **4 horas extra** (tudo o que passa das 8).
 - A Ana pede 5 dias de férias em Dezembro, no período aquisitivo dela: o pedido fica **Pendente** e os dias ficam reservados. O gestor aprova-o: passa a **Aprovada** e os 5 dias são descontados do saldo.
 
-> **Atenção:** as horas extra usam só a **Entrada** e a **Saída** — as horas de almoço registadas não são descontadas.
-
 **3. Processar a folha** → [Como processar a folha de salários](#como-processar-a-folha-de-salários-do-mês)
 
 **Processar Folha do Mês** → Outubro 2026 → 3 colaboradores. Proventos da Ana:
@@ -115,7 +113,7 @@ A gerência decide um prémio de 1 000,00 para a Ana: **Adicionar ajuste** → T
 
 1. **Recursos Humanos › Colaboradores** › **Novo Colaborador**.
 2. Preencha:
-   - **Dados Básicos:** Código (ex.: COL-001), Nome Completo, Data de Nascimento, Género, Estado Civil, Nacionalidade.
+   - **Dados Básicos:** Código (ex.: COL-001), Nome Completo, Data de Nascimento, Género, Estado Civil, **Número de dependentes** (escolhe a tabela de retenção do IRPS; 0 por omissão), Nacionalidade.
    - **Documentos de Identificação:** BI/DIRE, NUIT (9 dígitos), NISS (11 dígitos, opcional).
    - **Contactos:** Email, Telefone, Rua, Número, Bairro, Cidade, Província, Província de Naturalidade, Distrito de Naturalidade.
    - **Contacto de Emergência:** Nome, Parentesco, Telefone.
@@ -176,7 +174,7 @@ Só os colaboradores **Activos** entram na folha. Um colaborador admitido pelo r
 
 A decisão não se desfaz. Uma **Falta** não justificada ou uma **Licença sem Vencimento** aprovada é descontada no salário do mês em que começa, a 1/30 do salário base por dia, quando a folha desse mês for processada.
 
-> **Atenção:** a aprovação **não** recalcula uma folha já criada; se a do mês já existir, a janela avisa «A folha salarial deste mês já existe: tem de ser recalculada para descontar esta ausência.» Com a folha Pendente, processe o mês de novo (ou **Recalcular** no recibo); se já estiver Processada, cancele-a e processe-a de novo.
+> **Importante:** a aprovação **não** recalcula uma folha já criada; se a do mês já existir, a janela avisa «A folha salarial deste mês já existe: tem de ser recalculada para descontar esta ausência.» Com a folha Pendente, processe o mês de novo (ou **Recalcular** no recibo); se já estiver Processada, cancele-a e processe-a de novo.
 
 ### Como pedir férias
 <!-- captura: 07-recursos-humanos/ferias-nova.png | /rh/ferias/nova -->
@@ -247,7 +245,7 @@ A coluna **Participantes** da lista mostra quantos inscritos há.
 
 **Resultado:** «Folha MM/AAAA processada para N colaborador(es).» Em **Folhas mensais** surge o mês (total de colaboradores, Bruto, Líquido, Custo total), **Pendente**; em **Payrolls individuais**, uma linha por colaborador. Para cada um, o sistema calcula:
 - **Proventos:** salário base, os subsídios da ficha (alimentação, transporte, habitação, outros), as horas extra do mês, as comissões do mês já **aprovadas**, menos os acertos (ver a caixa abaixo) e a parte da empresa nos benefícios **tributáveis** atribuídos (uma linha «Benefício: ‹nome›» por benefício). As comissões ligam-se ao colaborador pelo email: o do colaborador tem de ser igual ao do utilizador vendedor.
-- **Descontos:** INSS do trabalhador, IRPS (retenção na fonte), faltas não remuneradas aprovadas (faltas não justificadas e licenças sem vencimento) a 1/30 do salário base por dia, e a parte do colaborador nos benefícios atribuídos.
+- **Descontos:** INSS do trabalhador, IRPS (retenção na fonte, sobre o bruto e sem deduzir o INSS, pela tabela do **Número de dependentes** do colaborador), faltas não remuneradas aprovadas (faltas não justificadas e licenças sem vencimento) a 1/30 do salário base por dia, e a parte do colaborador nos benefícios atribuídos.
 - **Encargo patronal:** o INSS da entidade, que se soma ao custo total da empresa.
 
 > **Comissões na folha:** entram as comissões criadas no mês e já aprovadas, com os [acertos](04-vendas-e-pos.md#o-que-acontece-à-comissão-quando-a-venda-muda) delas, e os acertos de comissões pagas em meses anteriores. Se os acertos de um vendedor forem maiores do que as suas comissões, a folha leva **zero** de comissões, o salário não é descontado e o saldo passa para a folha seguinte. Uma comissão aprovada depois de a folha do seu mês estar processada já não entra em nenhuma: pague-a à parte, ou cancele a folha e processe-a de novo. Uma comissão de uma venda anulada não é paga.
@@ -273,10 +271,10 @@ Depois de **Processar na contabilidade**, os valores ficam fixos e os botões de
 
 1. **Recursos Humanos › Payroll** › **Tabelas INSS/IRPS**: vigências de INSS (Início, Trabalhador, Entidade, Descrição) e escalões de IRPS (Escalão, De, Até, Taxa %, Parcela a abater).
 2. **Nova vigência INSS**: **Mês** e **Ano** de início, **Taxa do trabalhador (%)**, **Taxa da entidade (%)**, **Teto de incidência** (vazio = sem teto) e **Descrição** (decreto ou diploma de origem).
-3. **Nova vigência IRPS**: início e escalões da tabela geral (sem dependentes) — **De (MZN)**, **Até (MZN)**, **Taxa (%)** e **Parcela a abater**; **Adicionar escalão** / **Remover escalão**; o **último escalão** fica com **Até** vazio.
+3. **Nova vigência IRPS**: início e escalões da tabela geral (sem dependentes) — **De (MZN)**, **Até (MZN)**, **Taxa (%)** e **Parcela a abater**; **Adicionar escalão** / **Remover escalão**; o **último escalão** fica com **Até** vazio. Se a lei fixar tabelas por número de dependentes, **Adicionar tabela para 1 dependente** (e seguintes) cria uma tabela nova, que começa como cópia da geral; **Remover tabela de ‹n› dependentes** retira a última. Com tabelas por dependentes, a **Descrição** (diploma do Boletim da República) é obrigatória. A nova vigência já vem preenchida com as tabelas em vigor.
 4. **Guardar vigência**.
 
-**Resultado:** a nova vigência aparece na lista e **fecha automaticamente a anterior** no dia anterior ao início. As tabelas são *append-only* (não se editam nem se apagam). Duas regras protegem as folhas fechadas: a vigência começa **no mês corrente ou num mês futuro**; e não pode começar num mês que tenha (ou seguido de meses que tenham) uma folha **Processada** ou **Paga** — para corrigir uma tabela usada por uma folha Processada, cancele primeiro a folha.
+**Resultado:** cada colaborador é tributado pela tabela do seu **Número de dependentes** (com mais dependentes do que a maior tabela, usa a maior). A nova vigência aparece na lista e **fecha automaticamente a anterior** no dia anterior ao início. As tabelas são *append-only* (não se editam nem se apagam). Duas regras protegem as folhas fechadas: a vigência começa **no mês corrente ou num mês futuro**; e não pode começar num mês que tenha (ou seguido de meses que tenham) uma folha **Processada** ou **Paga** — para corrigir uma tabela usada por uma folha Processada, cancele primeiro a folha.
 
 ### Como confirmar a folha na contabilidade
 
@@ -323,7 +321,7 @@ Em **Payrolls individuais**, clique na linha do colaborador. O **Recibo de Venci
 
 Na linha de uma folha **Processada** ou **Paga**, **Mapa INSS** ou **Mapa IRPS** descarrega um CSV (separado por `;`, abre no Excel): `mapa-inss-AAAA-MM.csv` (código, nome, NUIT, NISS, salário bruto, INSS do trabalhador, INSS da entidade e total) ou `mapa-irps-AAAA-MM.csv` (código, nome, NUIT, salário bruto e IRPS retido).
 
-> **Atenção:** os mapas são um resumo para preparar as declarações; não estão no formato oficial de submissão do INSS nem da Autoridade Tributária. Mapas e recibos em PDF contam para o limite de exportações por utilizador: se descarregar muitos seguidos, aguarde um minuto.
+Os mapas são um resumo para preparar as declarações. Mapas e recibos em PDF contam para o limite de exportações por utilizador: se descarregar muitos seguidos, aguarde um minuto.
 
 ### Como abrir uma vaga e gerir candidatos
 <!-- captura: 07-recursos-humanos/vaga-detalhe.png | /rh/recrutamento >primeiro -->
@@ -343,7 +341,7 @@ Na linha de uma folha **Processada** ou **Paga**, **Mapa INSS** ou **Mapa IRPS**
 
 **Resultado:** «Colaborador criado com sucesso!» e abre-se a ficha, em **Período Experimental**. A candidatura passa a **Contratado** e a vaga conta mais uma posição preenchida; com todas preenchidas, a vaga fecha sozinha.
 
-> **Atenção:** **Mover Etapa › Marcar como Contratado** muda a etapa mas **não** cria o colaborador. A candidatura continua a mostrar **Admitir como Colaborador**: use-o para criar a ficha.
+> **Importante:** **Mover Etapa › Marcar como Contratado** muda a etapa mas **não** cria o colaborador. A candidatura continua a mostrar **Admitir como Colaborador**: use-o para criar a ficha.
 
 ### Como eliminar os dados de um candidato
 
@@ -386,8 +384,8 @@ Suspensa ou terminada, deixa de entrar nas folhas processadas (ou recalculadas) 
 |---|---|---|---|---|
 | Colaborador | Período Experimental | Admitido pelo recrutamento, em experiência | Activo, Inactivo | Administrador, Gestor |
 | | Activo | A trabalhar; entra na folha | Inactivo, Férias, Afastado | Administrador, Gestor |
-| | Férias | De férias (não há botão para este estado) | Activo | Administrador, Gestor |
-| | Afastado | Afastado temporariamente (não há botão para este estado) | Activo, Inactivo | Administrador, Gestor |
+| | Férias | De férias | Activo | Administrador, Gestor |
+| | Afastado | Afastado temporariamente | Activo, Inactivo | Administrador, Gestor |
 | | Inactivo | Saiu da empresa; já não se edita | — (só arquivar) | Administrador |
 | Pedido de férias | Pendente | Submetido; dias reservados | Aprovada, Rejeitada (com motivo) · Cancelada | Administrador, Gestor · quem submeteu (Cancelada) |
 | | Aprovada | Dias descontados ao saldo; não se desfaz no ecrã | — | — |

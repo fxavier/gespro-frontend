@@ -67,6 +67,7 @@ O objectivo é **governar a conta**: cada pessoa com o acesso de que precisa e n
 | Notificações (sino) | `/notificacoes` | Centro de notificações; **Preferências** em `/notificacoes/preferencias` | Todos |
 | Plataforma › Início *(equipa GestPro)* | `/plataforma` | «Administração da plataforma» | Administrador de plataforma |
 | Plataforma › Planos *(equipa GestPro)* | `/plataforma/planos` | Catálogo, arquivados incluídos, com o número de assinaturas; **Novo plano** (`…/novo`); detalhe `…/[id]` com **Editar**, **Arquivar** / **Desarquivar**, **Apagar**; `…/[id]/editar` (o código não muda) | Administrador de plataforma |
+| Plataforma › Empresas *(equipa GestPro)* | `/plataforma/tenants` | Empresas com plano, **Situação comercial**, **Decisão da GestPro** e **Acesso**; **Desactivar** / **Reactivar** | Administrador de plataforma |
 
 A barra lateral só mostra o que o seu perfil pode consultar; todos os perfis de sistema têm `analytics:ver`, `core_tenancy:ver` e `assinatura:ver`. Quem abrir um ecrã sem a permissão vê **Sem permissão**. A área **Plataforma** tem cabeçalho e menu próprios (**Início** e **Planos**), sem a barra lateral das empresas; para quem não é administrador de plataforma, o endereço responde como se não existisse («página não encontrada»).
 
@@ -94,8 +95,6 @@ Abra **Plataforma & Analytics › Analytics**. Os valores calculam-se na hora a 
 
 <!-- captura: 11-plataforma-e-administracao/core-tenancy.png | /core-tenancy -->
 ![Administração da Plataforma](img/11-plataforma-e-administracao/core-tenancy.png)
-
-> **Atenção:** o cartão **Configuração Fiscal** mostra sempre «Activa» e não é uma ligação; para ver e alterar a configuração fiscal, use **Editar Dados da Empresa**.
 
 ### Como alterar os dados da empresa e a configuração fiscal
 
@@ -215,7 +214,7 @@ Um utilizador inactivo deixa de conseguir entrar; a sessão que tiver aberta ter
 - **Editar:** **⋯** › **Editar** (ou **Editar** na ficha) › **Nome do Papel**, **Descrição**, **Permissões** › **Guardar Alterações**. Aplica-se a todos os utilizadores com o papel (sessões abertas: em 15 minutos, no máximo).
 - **Remover** (só papéis criados pela empresa): **⋯** › **Remover** › **Remover papel?** › **Confirmar Remoção**. Permanente: quem tinha o papel perde as permissões associadas.
 
-> **Atenção:** os papéis de sistema não podem ser removidos. A ficha de um papel de sistema indica «Papel de sistema (não editável)» e não mostra **Editar**, mas a lista ainda oferece **Editar** para eles. Evite alterar os papéis de sistema: são a referência descrita neste manual.
+> **Importante:** os papéis de sistema não podem ser removidos; a ficha indica «Papel de sistema (não editável)». Não os altere: são a referência descrita neste manual.
 
 ### Como consultar o Registo de Auditoria
 
@@ -285,7 +284,7 @@ Os limites de **utilizadores** e **armazéns** (localizações do tipo Armazém)
 1. No ecrã **Subscrição**, cartão **Os dados da empresa**, clique em **Exportar todos os dados**.
 2. Guarde o ficheiro `gestpro-exportacao-integral-<data>.zip`.
 
-**Resultado:** um ZIP com um ficheiro CSV por tipo de registo (`dados/Cliente.csv`, `dados/Fatura.csv`, `dados/Lancamento.csv`…) com **todos** os registos da empresa, incluindo os desactivados e apagados; um `manifesto.json` com o número de registos de cada ficheiro e um `LEIAME.txt` que explica o formato (separador `;`, UTF-8, ponto decimal, datas ISO). Os ficheiros anexados (documentos digitalizados) ainda não vêm no ZIP — só as suas referências. Pode exportar no máximo 10 vezes por minuto.
+**Resultado:** um ZIP com um ficheiro CSV por tipo de registo (`dados/Cliente.csv`, `dados/Fatura.csv`, `dados/Lancamento.csv`…) com **todos** os registos da empresa, incluindo os desactivados e apagados; um `manifesto.json` com o número de registos de cada ficheiro e um `LEIAME.txt` que explica o formato (separador `;`, UTF-8, ponto decimal, datas ISO). Os ficheiros carregados (documentos digitalizados e outros anexos) vêm na pasta `documentos/` do ZIP, e o `manifesto.json` lista-os. Pode exportar no máximo 10 vezes por minuto.
 
 ### O que pode e não pode fazer em cada estado da subscrição
 
@@ -332,7 +331,7 @@ As tarefas seguintes são do **administrador de plataforma**. Um ADMIN de empres
 
 **Antes de começar:** a conta tem de ter o papel de administrador de plataforma, atribuído pela equipa técnica no serviço de identidade — não se pede nem se atribui dentro do GestPro.
 
-Entre pelo ecrã de entrada normal. É levado para **Administração da plataforma** (`/plataforma`), com **Início**, **Planos** e **Sair**. A área não mostra dados de nenhuma empresa; um endereço de empresa (ex.: `/dashboard`) reenvia para `/plataforma`.
+Entre pelo ecrã de entrada normal. É levado para **Administração da plataforma** (`/plataforma`), com **Início**, **Planos**, **Empresas** e **Sair**. Fora de **Empresas**, a área não mostra dados de nenhuma empresa; um endereço de empresa (ex.: `/dashboard`) reenvia para `/plataforma`.
 
 #### Como consultar o catálogo de planos
 
@@ -352,7 +351,7 @@ Um Price ID vindo da configuração do servidor aparece como «Price da variáve
 
 **Resultado:** «Plano criado.» (fica logo disponível no site, no registo e no ecrã **Subscrição**) ou «Plano guardado.».
 
-> **Atenção:** os novos limites valem logo para todas as empresas com esse plano, incluindo as que já o têm. O preço cobrado depende do Price do Stripe: mudar o preço de exibição não muda o que o Stripe cobra.
+> **Importante:** os novos limites valem logo para todas as empresas com esse plano, incluindo as que já o têm. O preço cobrado depende do Price do Stripe: mudar o preço de exibição não muda o que o Stripe cobra.
 
 #### Como arquivar, desarquivar ou apagar um plano
 
@@ -364,9 +363,17 @@ O catálogo nunca fica sem planos activos: não se arquiva nem apaga o último.
 
 #### Gestão de empresas
 
-Criar, alterar, desactivar e reactivar uma empresa (tenant) é exclusivo do administrador de plataforma: o GestPro recusa estas operações a qualquer utilizador de uma empresa, incluindo o ADMIN. Desactivar não apaga os dados da empresa e é reversível.
+Criar, alterar, desactivar e reactivar uma empresa (tenant) é exclusivo do administrador de plataforma: o GestPro recusa estas operações a qualquer utilizador de uma empresa, incluindo o ADMIN. As empresas novas nascem pelo registo (ver [Primeiros passos](00-primeiros-passos.md)).
 
-> **Atenção:** ainda não há ecrã na área **Plataforma** para gerir empresas; estas operações são feitas pela equipa técnica GestPro. As empresas novas continuam a nascer pelo registo (ver [Primeiros passos](00-primeiros-passos.md)).
+Em **Plataforma › Empresas** (`/plataforma/tenants`), cada empresa mostra o nome, o identificador e o NUIT, o **Plano**, a
+**Situação comercial** (estado da subscrição, ou «Sem assinatura»), a **Decisão da GestPro** e o **Acesso** que daí
+resulta. As duas causas de falta de acesso — a comercial e a decisão da GestPro — aparecem em separado.
+
+- **Desactivar** › **Desactivar ‹empresa›?** › **Desactivar** → «‹empresa› desactivada»; a coluna **Decisão da GestPro**
+  mostra «Desactivada em ‹data›». É uma decisão independente do pagamento: a empresa fica sem acesso mesmo que pague, na
+  próxima renovação da sessão (até 15 minutos). Nada é apagado.
+- **Reactivar** › **Reactivar ‹empresa›?** › **Reactivar** → «‹empresa› reactivada»; o acesso volta a depender só da
+  situação comercial.
 
 Cada criação, alteração, arquivo e remoção de planos, e cada criação, alteração, desactivação e reactivação de empresas, fica num trilho de auditoria próprio da plataforma, com quem o fez — separado do Registo de Auditoria das empresas.
 
