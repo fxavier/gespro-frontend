@@ -1,5 +1,6 @@
 import 'server-only'; // A5: serviços são server-only
 import type { SessaoPOSPorIntegrar } from './integracao-pos-pendentes';
+import type { DocumentoSemLancamento } from './apuramento-iva.interface';
 import { BusinessRuleError } from '@/lib/errors';
 import type {
   AplicacaoResultado as AplicacaoResultadoModelo,
@@ -396,6 +397,8 @@ export type ResultadoFechoPeriodo =
       impedimentos: string[];
       /** Com `VENDAS_POS_POR_INTEGRAR` (ADR-0057 §4): as sessões POS que é preciso fechar. */
       sessoesPOSPorIntegrar?: SessaoPOSPorIntegrar[];
+      /** Com `DOCUMENTO_SEM_LANCAMENTO`: os documentos, para o ecrã ligar a cada um. */
+      documentosSemLancamento?: DocumentoSemLancamento[];
     };
 
 /** Campos do calendário contabilístico lidos ou gravados pelo serviço. */

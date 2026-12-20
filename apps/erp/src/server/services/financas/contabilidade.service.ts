@@ -100,6 +100,7 @@ import {
   sessoesPOSPorIntegrarEmTx,
   type SessaoPOSPorIntegrar,
 } from './integracao-pos-pendentes';
+import type { DocumentoSemLancamento } from './apuramento-iva.interface';
 
 /**
  * `documentoOrigemTipo` do lançamento da aplicação do resultado (#364, ADR-0035 §5) e do estorno
@@ -2354,6 +2355,7 @@ export async function fecharPeriodo(
 
     const impedimentos: string[] = [];
     let sessoesPOSPorIntegrar: SessaoPOSPorIntegrar[] | undefined;
+    let documentosSemLancamento: DocumentoSemLancamento[] | undefined;
 
     // 1. Nenhum lançamento em RASCUNHO no período
     const rascunhos = await tx.lancamento.count({
@@ -2405,23 +2407,53 @@ export async function fecharPeriodo(
         impedimentos.push('VENDAS_POS_POR_INTEGRAR');
         sessoesPOSPorIntegrar = await sessoesPOSPorIntegrarEmTx(tx, ctx.tenantId, periodoFiltro);
       }
+      // Devolve QUAIS são, com id para a ligação no ecrã — «há documentos sem lançamento» obrigava
+      // o utilizador a procurá-los à mão num mês inteiro.
+      const seleccao = { select: { id: true, numero: true, dataEmissao: true }, orderBy: { dataEmissao: 'asc' } } as const;
       const [faturasSL, ncSL, ndSL] = await Promise.all([
-        tx.fatura.count({
+        tx.fatura.findMany({
           where: {
             tenantId: ctx.tenantId,
             status: { in: ['EMITIDA', 'PAGA', 'PARCIALMENTE_PAGA', 'VENCIDA'] },
             lancamentoId: null,
             dataEmissao: periodoFiltro,
           },
-        }).then((n) => n - porIntegrar.emitidas), // as por integrar não são «sem lançamento»
-        tx.notaCredito.count({
-          where: { tenantId: ctx.tenantId, status: { in: ['EMITIDA', 'LIQUIDADA'] }, lancamentoId: null, dataEmissao: periodoFiltro },
+          ...seleccao,
         }),
-        tx.notaDebito.count({
+        tx.notaCredito.findMany({
           where: { tenantId: ctx.tenantId, status: { in: ['EMITIDA', 'LIQUIDADA'] }, lancamentoId: null, dataEmissao: periodoFiltro },
+          ...seleccao,
+        }),
+        tx.notaDebito.findMany({
+          where: { tenantId: ctx.tenantId, status: { in: ['EMITIDA', 'LIQUIDADA'] }, lancamentoId: null, dataEmissao: periodoFiltro },
+          ...seleccao,
         }),
       ]);
-      if (faturasSL + ncSL + ndSL > 0) impedimentos.push('DOCUMENTO_SEM_LANCAMENTO');
+      // As por integrar (com partidas diferidas) não são «sem lançamento»: têm impedimento próprio.
+      const diferidas = new Set(
+        porIntegrar.total > 0 && faturasSL.length > 0
+          ? (
+              await tx.partidaVendaPOSDiferida.findMany({
+                where: { tenantId: ctx.tenantId, faturaId: { in: faturasSL.map((f) => f.id) } },
+                select: { faturaId: true },
+              })
+            ).map((p) => p.faturaId)
+          : [],
+      );
+      const listar = (
+        docs: { id: string; numero: string; dataEmissao: Date }[],
+        tipo: DocumentoSemLancamento['tipo'],
+      ): DocumentoSemLancamento[] =>
+        docs.map((d) => ({ tipo, id: d.id, numero: d.numero, dataEmissao: d.dataEmissao.toISOString() }));
+      const semLancamento = [
+        ...listar(faturasSL.filter((f) => !diferidas.has(f.id)), 'FATURA'),
+        ...listar(ncSL, 'NOTA_CREDITO'),
+        ...listar(ndSL, 'NOTA_DEBITO'),
+      ];
+      if (semLancamento.length > 0) {
+        impedimentos.push('DOCUMENTO_SEM_LANCAMENTO');
+        documentosSemLancamento = semLancamento;
+      }
     }
 
     // 5. Balancete equilibrado — total débitos === total créditos no período
@@ -2461,7 +2493,12 @@ export async function fecharPeriodo(
     }
 
     if (impedimentos.length > 0) {
-      return { ok: false, impedimentos, ...(sessoesPOSPorIntegrar ? { sessoesPOSPorIntegrar } : {}) };
+      return {
+        ok: false,
+        impedimentos,
+        ...(sessoesPOSPorIntegrar ? { sessoesPOSPorIntegrar } : {}),
+        ...(documentosSemLancamento ? { documentosSemLancamento } : {}),
+      };
     }
 
     // Todos os impedimentos passaram → fechar o período
