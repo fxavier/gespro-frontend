@@ -197,7 +197,7 @@ export function RegistoForm({
 
   return (
     <Form {...form}>
-      <form onSubmit={aoSubmeter} className="space-y-6" noValidate>
+      <form method="post" onSubmit={aoSubmeter} className="space-y-6" noValidate>
         {estado.fase === 'erro' && (
           <div
             role="alert"
