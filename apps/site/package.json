@@ -16,7 +16,7 @@
   "dependencies": {
     "@gespro/brand": "workspace:*",
     "lucide-react": "^0.454.0",
-    "motion": "^12.42.2",
+    "motion": "^15.0.3",
     "next": "16.4.6",
     "next-intl": "^4.13.3",
     "next-themes": "^0.4.4",
