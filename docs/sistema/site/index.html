@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GestPro — Manual técnico</title>
+<script>try{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}catch(_){document.documentElement.dataset.tema="claro"}</script>
+<link rel="icon" href="assets/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/estilo.css">
+</head>
+<body>
+<a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+<header class="topo">
+  <button class="botao-menu" type="button" aria-label="Abrir o índice" aria-expanded="false" aria-controls="lateral">☰</button>
+  <a class="marca" href="index.html"><span class="logo" aria-hidden="true">G</span><span>GestPro <em>Manual técnico</em></span></a>
+  <div class="pesquisa" role="search">
+    <input id="pesquisa" type="search" placeholder="Pesquisar ( / )" autocomplete="off" aria-label="Pesquisar no manual" aria-controls="resultados">
+    <ol id="resultados" class="resultados" hidden></ol>
+  </div>
+  <button class="botao-tema" type="button" aria-label="Alternar tema claro/escuro"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</header>
+<div class="grelha">
+  <aside id="lateral" class="lateral"><nav aria-label="Capítulos"><ul><li class=actual><a href="index.html" aria-current=page>Início</a></li><li><a href="01-visao-geral.html">1. Visão geral</a></li><li><a href="02-arquitectura.html">2. Arquitectura</a></li><li><a href="03-dominios-e-dados.html">3. Domínios e dados</a></li><li><a href="04-seguranca-e-identidade.html">4. Segurança e identidade</a></li><li><a href="05-api.html">5. API HTTP</a></li><li><a href="06-operacao.html">6. Operação</a></li><li><a href="07-desenvolvimento.html">7. Desenvolvimento</a></li><li><a href="08-lacunas-conhecidas.html">8. Lacunas conhecidas</a></li></ul></nav></aside>
+  <main id="conteudo">
+    <article class="documento"><h1 id="manual-técnico--gestpro-erp">Manual técnico — GestPro ERP</h1>
+<p>Para engenheiros que vão manter, operar ou integrar com o GestPro. Descreve o sistema <strong>tal como está</strong>
+em <code>origin/main</code> (estado de cada capítulo no seu cabeçalho); o racional de cada decisão vive nos
+<a href="../../decisions/README.md" class="fonte" title="Ficheiro no repositório">ADRs</a> e as regras normativas de código em <a href="../../../CLAUDE.md" class="fonte" title="Ficheiro no repositório"><code>CLAUDE.md</code></a> e
+<code>.claude/skills/*</code>.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Capítulo</th>
+<th>Responde a</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><a href="01-visao-geral.html">Visão geral</a></td>
+<td>O que é, números, estado de produção (Railway, ADR-0050), diagrama de contexto, stack e versões, casos de uso</td>
+</tr>
+<tr>
+<td>2</td>
+<td><a href="02-arquitectura.html">Arquitectura</a></td>
+<td>Monólito modular, camadas, fluxo de dados, contratos entre domínios, padrões transversais (tenant, Decimal, séries, trancas), UI, gates</td>
+</tr>
+<tr>
+<td>3</td>
+<td><a href="03-dominios-e-dados.html">Domínios e dados</a></td>
+<td>Mapa de domínios e modelos, invariantes (tenant, dinheiro, séries, ciclo contabilístico e encerramento, estados, planos)</td>
+</tr>
+<tr>
+<td>4</td>
+<td><a href="04-seguranca-e-identidade.html">Segurança e identidade</a></td>
+<td>Keycloak e login, sessão, RBAC, administrador de plataforma, isolamento, Leitura, defesas HTTP, auditoria, riscos</td>
+</tr>
+<tr>
+<td>5</td>
+<td><a href="05-api.html">API HTTP</a></td>
+<td>Route handlers, envelopes, erros, autenticação, rate-limit, Server Actions</td>
+</tr>
+<tr>
+<td>6</td>
+<td><a href="06-operacao.html">Operação</a></td>
+<td>Ambiente de referência, produção no Railway e deploy, configuração, cron, observabilidade/SLO, continuidade, runbooks, IaC, CI</td>
+</tr>
+<tr>
+<td>7</td>
+<td><a href="07-desenvolvimento.html">Desenvolvimento</a></td>
+<td>Arranque, estrutura, verificação, convenções, receita de funcionalidade, migrações</td>
+</tr>
+<tr>
+<td>8</td>
+<td><a href="08-lacunas-conhecidas.html">Lacunas conhecidas</a></td>
+<td>O que está partido ou incompleto hoje, por gravidade</td>
+</tr>
+</tbody>
+</table></div>
+<p>Diagramas (fonte <code>.drawio</code>, exportações <code>.png</code>/<code>.svg</code>): <a href="../../diagramas/" class="fonte" title="Ficheiro no repositório"><code>../diagramas/</code></a>. A pasta antiga
+<code>../diagrams/</code> fica como histórico.</p>
+<p>Manual para utilizadores finais: <a href="../../manual/README.md" class="fonte" title="Ficheiro no repositório"><code>../manual/</code></a>.</p>
+<h2 id="versão-em-pdf">Versão em PDF<a class="ancora" href="#versão-em-pdf" aria-label="Ligação para esta secção">#</a></h2>
+<p><code>GestPro-Manual-Tecnico.pdf</code> (nesta pasta) junta os oito capítulos e os diagramas num único ficheiro para
+handover e revisão. Gera-se a partir destes Markdown — nunca se edita à mão:</p>
+<pre><code class="language-bash">python3 docs/manual/tools/build_pdf.py --manual tecnico   # mesmas dependências do manual de utilizador
+</code></pre>
+<h2 id="versão-html">Versão HTML<a class="ancora" href="#versão-html" aria-label="Ligação para esta secção">#</a></h2>
+<p><code>site/</code> (nesta pasta) é o mesmo manual como site navegável: uma página por capítulo, índice lateral, «Nesta página»,
+pesquisa e tema escuro. Abre-se directamente no browser (<code>site/index.html</code>, funciona em <code>file://</code>) ou serve-se como
+estático. Gera-se a partir destes Markdown — nunca se edita à mão:</p>
+<pre><code class="language-bash">python3 docs/sistema/tools/build_site.py   # requer: pip install markdown-it-py
+</code></pre>
+<h2 id="manutenção">Manutenção<a class="ancora" href="#manutenção" aria-label="Ligação para esta secção">#</a></h2>
+<p><a href="../../decisions/ADR-0023-governacao-documentacao.md" class="fonte" title="Ficheiro no repositório">ADR-0023 §4</a>: regenerado a cada fecho de <em>wave</em>. Uma
+alteração de arquitectura que contradiga estes capítulos entre <em>waves</em> obriga a nota datada em
+<a href="../../status.md" class="fonte" title="Ficheiro no repositório"><code>status.md</code></a>. Se um capítulo contradisser o código, o código ganha.</p>
+</article>
+    <nav class="paginacao" aria-label="Capítulos"><span></span><a class="seg" href="01-visao-geral.html"><span>Seguinte</span>1. Visão geral</a></nav>
+    <footer class="rodape">Fonte: <a class="fonte" href="../README.md">docs/sistema/README.md</a> · gerado em 21 de Dezembro de 2026 a partir de 82850d25 · Gerado por <code>docs/sistema/tools/build_site.py</code> — não editar à mão.</footer>
+  </main>
+  <aside class="nesta-pagina" aria-label="Nesta página"><p>Nesta página</p><ul><li class="n2"><a href="#versão-em-pdf">Versão em PDF</a></li><li class="n2"><a href="#versão-html">Versão HTML</a></li><li class="n2"><a href="#manutenção">Manutenção</a></li></ul></aside>
+</div>
+<script src="assets/pesquisa.js"></script>
+<script src="assets/site.js"></script>
+
+</body>
+</html>

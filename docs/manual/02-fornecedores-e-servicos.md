@@ -69,7 +69,7 @@ O objectivo é duplo: **saber a quem se deve, quanto e até quando** — e pagar
 | Novo Serviço · Detalhe · Editar | /servicos/novo · /servicos/lista/‹id› · …/editar | Criar · consultar (**Informações**, **Avaliações**, Categoria) · alterar | Criar/editar: Administrador, Gestor, Operador |
 | Agendamentos | /servicos/agendamentos | Indicadores **Total de Agendamentos**, **Pendentes**, **Confirmados**, **Concluídos**; pesquisa por serviço, cliente ou código; filtro **Estado**; colunas Código, Serviço, Cliente, Técnico, Data, Estado, Total | Todos consultam |
 | Novo Agendamento · Detalhe · Concluir | /servicos/agendamentos/novo · …/‹id› · …/‹id›/concluir | Agendar · consultar e mudar estado · concluir com notas | Administrador, Gestor, Operador |
-| Contratos | /servicos/contratos | Indicadores **Total de contratos**, **Activos**, **Pausados**, **A expirar (30 dias)**; filtro **Estado** | Todos consultam |
+| Contratos | /servicos/contratos | Indicadores **Total de contratos**, **Activos**, **Pausados**, **A expirar ou expirados (30 dias)**; filtro **Estado** | Todos consultam |
 | Novo Contrato · Detalhe | /servicos/contratos/novo · …/‹id› | Criar · consultar (**Informações**, **Serviços**) | Criar: Administrador, Gestor |
 | Categorias de serviço (sem entrada no menu) | /servicos/categorias (…/novo, …/‹id›/editar) | Lista, **Nova Categoria**, **Editar** | Administrador, Gestor |
 
@@ -123,7 +123,7 @@ Ver **Arquivar** e **Reactivar** em [Operações comuns na ficha do fornecedor](
 
 ### Como consultar as contas a pagar
 
-Abra **Fornecedores › Contas a Pagar** (indicadores e colunas no [quadro dos Ecrãs](#ecrãs)). A caixa de pesquisa (*Pesquisar por número ou fornecedor…*) ainda não filtra a lista nesta versão. O filtro **Estado › Vencida** mostra só as contas gravadas com esse estado; para todas as que estão fora de prazo, use o indicador **Vencidas** e os dias de atraso.
+Abra **Fornecedores › Contas a Pagar** (indicadores e colunas no [quadro dos Ecrãs](#ecrãs)). O filtro **Estado › Vencida** mostra só as contas gravadas com esse estado; para todas as que estão fora de prazo, use o indicador **Vencidas** e os dias de atraso.
 
 **De onde vêm as contas:** cada recepção de mercadoria de um pedido de compra cria uma, pelo valor recebido ([Compras](01-compras.md#como-registar-a-recepção-de-mercadoria)); dívidas sem pedido (renda, serviços, uma factura avulsa) registam-se [à mão](#como-criar-uma-conta-a-pagar-à-mão).
 
@@ -208,8 +208,6 @@ Abra **Fornecedores › Contas a Pagar** (indicadores e colunas no [quadro dos E
 
 **Resultado:** «Agendamento criado com sucesso.»; **Pendente**, código AGD-00001…, total = (Preço − Desconto) × (1 + Taxa IVA). O detalhe mostra, em **Informações**, serviço, cliente e contactos, técnico, data, horário, duração, local e observações; ao lado Código, Estado, Preço, Desconto, Taxa IVA e Total.
 
-> **Atenção:** nesta versão não há ecrã para atribuir um técnico a um agendamento.
-
 <!-- captura: 02-fornecedores-e-servicos/agendamentos-lista.png | /servicos/agendamentos -->
 ![Lista de agendamentos](img/02-fornecedores-e-servicos/agendamentos-lista.png)
 
@@ -239,8 +237,6 @@ Abra **Fornecedores › Contas a Pagar** (indicadores e colunas no [quadro dos E
 5. Clique em **Criar contrato**.
 
 **Resultado:** «Contrato criado com sucesso.»; **Activo**. O detalhe mostra em **Informações** Cliente, Periodicidade, Início, Fim, Renovação automática e Dias para expirar; em **Serviços**, os serviços incluídos com ligação; ao lado Código, Estado e Valor mensal.
-
-> **Atenção:** nesta versão não há ecrã para pausar, renovar ou encerrar um contrato; a pesquisa da lista (*Pesquisar por código ou cliente…*) ainda não filtra, e **A expirar (30 dias)** conta todos os contratos, não só os que terminam nos próximos 30 dias.
 
 <!-- captura: 02-fornecedores-e-servicos/contratos-lista.png | /servicos/contratos -->
 ![Lista de contratos de serviço](img/02-fornecedores-e-servicos/contratos-lista.png)
@@ -289,7 +285,7 @@ Todas as mudanças: Administrador, Gestor, Operador.
 
 ### Contrato de serviço
 
-**Activo** (inicial), **Pausado**, **Encerrado**, **Cancelado** — nesta versão não há ecrã para mudar o estado.
+**Activo** (inicial), **Pausado**, **Encerrado**, **Cancelado**.
 
 ## Erros frequentes
 

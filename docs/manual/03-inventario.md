@@ -140,8 +140,6 @@ O plano de subscrição limita as localizações activas do tipo **Armazém**: 1
 - **Editar:** **Editar** (detalhe ou **⋯**) › **Guardar Alterações** — «Produto actualizado com sucesso.» O SKU não muda.
 - **Arquivar:** **⋯ › Arquivar** e confirme — «Produto "…" arquivado.»; fica **Inactivo** e deixa de poder ser editado.
 
-> **Atenção:** o separador **Variantes** é só de consulta: ainda não se criam variantes neste ecrã.
-
 ### Como dar entrada de stock
 
 1. **Movimentações** › **Nova Movimentação** › cartão **Entrada**.
@@ -173,8 +171,6 @@ Só sai o stock **disponível** (saldo − reservado): com saldo 10 e 10 reserva
 
 **Resultado:** painel **Transferência concluída** com o **Movimento de saída** na origem e o **Movimento de entrada** no destino; o saldo total não muda. **Registar outra** repete; **Ver transferências** abre **Transferências de Stock** (Produto, Qtd, Origem, Destino, Data — cada transferência em duas linhas; botões **Nova Transferência** e **Ver Todas as Movimentações**).
 
-> **Atenção:** em **Transferências de Stock**, **Produto**, **Origem** e **Destino** mostram ainda códigos internos. Para ver nomes, use **Movimentações** com **Tipo** «Transferência (saída)» ou «Transferência (entrada)».
-
 ### Como consultar as movimentações
 
 **Movimentações** lista os movimentos mais recentes (**Tipo**, **Produto** com nome e SKU, **Qtd**, **Motivo**, **Data**) — os registados aqui e os de compras, vendas, produção e contagens. O filtro **Tipo** escolhe Entrada, Saída, Ajuste, Transferência (entrada) ou Transferência (saída); **Pesquisar movimentações…** procura no nome ou SKU e no motivo.
@@ -201,8 +197,6 @@ Abra /stock/reposicao (ou **Reposição** no Dashboard de Stock). Uma linha por 
 **Diferenças acima de 5 %** do **Saldo Sistema** (ou com saldo 0) precisam de aprovação: quem pode aprovar discrepâncias (Administrador, Gestor — não o Operador) clica em **Reconciliar** e fica registado como aprovador; para os outros, é recusada com «… acima do limiar de 5%. A reconciliação requer aprovação de um utilizador com permissão para aprovar discrepâncias.» Em alternativa, justifique o item.
 
 **Efeitos noutros módulos:** os ajustes aparecem em **Movimentações** e alteram o stock disponível para vendas e POS. Nenhum lançamento contabilístico.
-
-> **Atenção:** nas colunas **Produto** e **Localização** dos itens (e na mensagem acima de 5 %) aparecem ainda códigos internos.
 
 <!-- captura: 03-inventario/contagem-detalhe.png | /inventario/contagens >primeiro -->
 ![Detalhe de uma contagem de stock](img/03-inventario/contagem-detalhe.png)
@@ -268,8 +262,6 @@ Para alterar, **⋯ › Editar** › **Guardar Alterações** (o **Código** nã
 
 **Efeitos noutros módulos:** nenhum — **não cria lançamentos contabilísticos**; registe-os com um [lançamento manual](05-contabilidade.md#como-criar-um-lançamento-manual).
 
-> **Atenção:** só se processa o mês corrente. Um mês que ficou por processar já não se processa a partir deste ecrã.
-
 ### Como agendar e acompanhar uma manutenção
 
 1. **Manutenção** › **Nova Manutenção**.
@@ -279,7 +271,7 @@ Para alterar, **⋯ › Editar** › **Guardar Alterações** (o **Código** nã
 
 **Resultado:** cada mudança mostra «Manutenção transitada para …» (ou «Manutenção cancelada.»). Ao **Iniciar**, um activo **Em Uso** passa automaticamente a **Em Manutenção**; ao concluir, volta a **Em Uso**; cancelar não muda o activo. O activo e as peças têm de ser da própria empresa. O detalhe tem **Detalhes**, **Custos** e **Relatório**; as manutenções agendadas com data passada contam em «Manutenções Pendentes».
 
-> **Atenção:** ainda não se regista o **Custo Real** nos ecrãs. A edição altera título, prioridade, data agendada, descrição, custo estimado e observações.
+A edição altera título, prioridade, data agendada, descrição, custo estimado e observações.
 
 <!-- captura: 03-inventario/manutencao-lista.png | /inventario/manutencao -->
 ![Manutenção de Ativos](img/03-inventario/manutencao-lista.png)
@@ -300,10 +292,7 @@ Para alterar, **⋯ › Editar** › **Guardar Alterações** (o **Código** nã
 
 **Resultado:** **Concluído**, com totais de contados e discrepâncias. **Cancelar inventário** (antes de concluído) anula-o sem volta. Concluir não altera os activos: corrija-os na ficha ([estado](#como-mudar-o-estado-de-um-activo-colocar-em-uso-baixar-arquivar) ou [movimentação](#como-movimentar-um-activo-mudar-de-localização-ou-de-responsável)).
 
-> **Atenção:**
-> - A contagem inclui **todos** os activos da empresa, qualquer que seja a **Localização Principal**.
-> - O inventário não se edita depois de criado, e **Equipa** não permite acrescentar membros.
-> - Para contar **produtos**, use as [Contagens de Stock](#como-fazer-uma-contagem-de-stock-e-acertar-o-stock).
+Para contar **produtos**, use as [Contagens de Stock](#como-fazer-uma-contagem-de-stock-e-acertar-o-stock).
 
 <!-- captura: 03-inventario/fisico-lista.png | /inventario/fisico -->
 ![Inventário Físico](img/03-inventario/fisico-lista.png)

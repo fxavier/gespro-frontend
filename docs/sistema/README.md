@@ -30,6 +30,16 @@ handover e revisão. Gera-se a partir destes Markdown — nunca se edita à mão
 python3 docs/manual/tools/build_pdf.py --manual tecnico   # mesmas dependências do manual de utilizador
 ```
 
+## Versão HTML
+
+`site/` (nesta pasta) é o mesmo manual como site navegável: uma página por capítulo, índice lateral, «Nesta página»,
+pesquisa e tema escuro. Abre-se directamente no browser (`site/index.html`, funciona em `file://`) ou serve-se como
+estático. Gera-se a partir destes Markdown — nunca se edita à mão:
+
+```bash
+python3 docs/sistema/tools/build_site.py   # requer: pip install markdown-it-py
+```
+
 ## Manutenção
 
 [ADR-0023 §4](../decisions/ADR-0023-governacao-documentacao.md): regenerado a cada fecho de *wave*. Uma

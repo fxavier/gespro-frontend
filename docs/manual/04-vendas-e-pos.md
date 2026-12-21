@@ -31,7 +31,7 @@ Séries de numeração, painel de faturação, proformas, cotações e pagamento
 >
 > Assim fica sempre registado o que foi faturado e porque é que mudou.
 
-> **Atenção — confirme o seu e-mail antes de emitir documentos fiscais.** Se a empresa foi registada pelo site e
+> **Importante — confirme o seu e-mail antes de emitir documentos fiscais.** Se a empresa foi registada pelo site e
 > ainda não abriu a ligação de confirmação recebida por e-mail, pode usar o sistema (configurar, importar, exportar),
 > mas **não pode emitir faturas, notas de crédito nem notas de débito — nem vender no POS**, porque cada venda POS emite
 > um documento fiscal, que é irreversível e tem efeito para terceiros. Abra a ligação; se já confirmou há pouco e o
@@ -197,17 +197,17 @@ seu perfil pode consultar (sem a permissão de ver vendas, não aparecem os ecr�
 **Efeitos noutros módulos**
 - **Stock:** sai do armazém activo principal (o mais antigo); sem stock suficiente a venda é recusada.
 - **Caixa:** só a parte em **dinheiro** (sem o troco) entra na sua sessão, como «Venda VND/…».
-- **Contabilidade:** débito da conta de cada meio (uma linha por meio) e crédito de **711 Vendas** e **44331 IVA
-  liquidado**. Dinheiro → **111 Caixa**; crédito → **411 Clientes c/c**; cartão, transferência, M-Pesa e e-Mola → a
+- **Contabilidade:** débito da conta de cada meio (uma linha por meio) e crédito da conta de vendas da família de cada
+  produto (**711 Vendas** sem conta configurada) e de **44331 IVA liquidado**. Dinheiro → **111 Caixa**; crédito → **411 Clientes c/c**; cartão, transferência, M-Pesa e e-Mola → a
   conta configurada em **Contabilidade › Configurações › Meios de pagamento do POS** (sem configuração, **121
-  Depósitos à ordem**). Ver [Contabilidade](05-contabilidade.md).
+  Depósitos à ordem**). Com a integração **Por sessão POS**, o documento sai na venda e o lançamento junta as vendas da
+  sessão quando ela fecha — ver [Como escolher como as vendas POS chegam à contabilidade](05-contabilidade.md#como-escolher-como-as-vendas-pos-chegam-à-contabilidade).
+  O custo das mercadorias vendidas não se lança venda a venda: entra no fim do mês, pela
+  [regularização de inventário](05-contabilidade.md#como-regularizar-o-inventário-custo-das-vendas).
 - **Comissões:** é registada, com a venda, uma comissão **Pendente** para quem vendeu.
 
-> **Atenção — limitações actuais do POS:**
-> - O **talão** (**Imprimir talão**, ou **Talão** no detalhe da venda) **não é documento fiscal**; o documento fiscal
->   está em **Faturas**.
-> - A venda **não lança o custo das vendas** (não debita 61 nem credita 32): a margem não aparece na contabilidade.
-> - As vendas POS feitas **antes** da emissão automática de documentos não têm documento fiscal nem lançamento.
+> **Importante:** o **talão** (**Imprimir talão**, ou **Talão** no detalhe da venda) **não é documento fiscal**; o
+> documento fiscal está em **Faturas**.
 
 <!-- captura: 04-vendas-e-pos/pos.png | /pos -->
 ![Terminal POS](img/04-vendas-e-pos/pos.png)
@@ -220,6 +220,13 @@ seu perfil pode consultar (sem a permissão de ver vendas, não aparecem os ecr�
 Enquanto o caixa continuar aberto, voltar ao POS abre uma nova sessão POS; para terminar o dia, feche o caixa
 ([capítulo 6](06-faturacao-caixa-tesouraria.md)). **Fechar só o caixa também serve:** fecha sozinho as sessões POS
 abertas nele.
+
+Com a integração **Por sessão POS**, fechar a sessão (ou o caixa) lança na contabilidade as vendas dessa sessão: um
+lançamento por período, com a data do último documento. O detalhe da sessão de caixa mostra, em **Integração
+contabilística das sessões POS**, cada sessão com a ligação ao seu lançamento («Lançamento ‹número› de ‹data› · N
+documentos · total»); uma sessão ainda aberta diz «As vendas desta sessão são lançadas na contabilidade quando a sessão
+fechar.». Esse lançamento não se estorna à mão: uma venda corrige-se por nota de crédito
+([anular](#como-anular-uma-venda-pos) ou [devolução](#como-registar-uma-devolução)).
 
 O fecho (da sessão POS ou do caixa) é **recusado enquanto houver vendas Pendentes** nessas sessões — só acontece com
 vendas antigas, porque as do POS nascem Concluídas ou Faturadas. Abra `/vendas`, filtre **Origem: POS** e **Estado:
@@ -242,7 +249,7 @@ onde **Descarregar PDF** descarrega o PDF fiscal; o talão também indica o docu
 
 Também se chega às acções pelo menu da linha na lista. O cancelamento não se reverte.
 
-> **Atenção:** uma venda **com documento fiscal** (as do POS e as convertidas de encomendas) não tem **Cancelar
+> **Importante:** uma venda **com documento fiscal** (as do POS e as convertidas de encomendas) não tem **Cancelar
 > Venda** e o sistema recusa cancelá-la ou dá-la como devolvida: «A venda … tem documento fiscal: use «Anular venda»
 > (nota de crédito total) ou registe uma devolução.» Venda POS → [Como anular uma venda POS](#como-anular-uma-venda-pos);
 > venda de encomenda → [nota de crédito](#como-emitir-uma-nota-de-crédito) ou [devolução](#como-registar-uma-devolução).
@@ -622,9 +629,8 @@ dois clientes com o mesmo NUIT na empresa).
 - Um cliente com facturas por pagar não se desactiva (dívida = facturas em aberto: total menos o pago e as notas de
   crédito emitidas).
 
-> **Atenção:** o **Utilizado** do quadro **Crédito** não acompanha facturas e pagamentos. Para saber quanto o cliente
-> deve, veja as facturas dele em **Faturas**, ou a **Dívida Total** e os maiores devedores em **Relatórios de
-> Clientes** (`/clientes/relatorios`), que contam pelas facturas em aberto.
+Para saber quanto o cliente deve, veja as facturas dele em **Faturas**, ou a **Dívida Total** e os maiores devedores em
+**Relatórios de Clientes** (`/clientes/relatorios`), que contam pelas facturas em aberto.
 
 <!-- captura: 04-vendas-e-pos/cliente-detalhe.png | /clientes >primeiro -->
 ![Ficha de cliente](img/04-vendas-e-pos/cliente-detalhe.png)
@@ -663,11 +669,11 @@ Não entram notas de crédito e de débito, anulações e devoluções, nem docu
 | Concluída | Terminada (venda POS paga). | Cancelada, só por **Anular venda** | Administrador, Gestor |
 | Cancelada · Devolvida | Anulada · mercadoria devolvida. | — (finais) | — |
 
-Só **Submeter**, **Confirmar**, **Cancelar Venda** e **Anular venda** têm botão; as passagens para Em Preparação,
-Faturada, Concluída ou Devolvida ainda não (o POS e a conversão de encomendas criam as vendas já no estado final).
+As acções disponíveis são **Submeter**, **Confirmar**, **Cancelar Venda** e **Anular venda**; o POS e a conversão de
+encomendas criam as vendas já no estado final.
 
 **Sessão POS:** **Aberta** (a vender) → **Fechada** (**Fechar Sessão**, ou ao fechar ou cancelar o caixa; Administrador,
-Gestor, Operador) ou **Suspensa** (pausa, ainda sem botão; volta a Aberta ou fecha com o caixa). **Fechada** é final.
+Gestor, Operador) ou **Suspensa** (pausa; volta a Aberta ou fecha com o caixa). **Fechada** é final.
 
 **Encomenda** (todas as acções: Administrador, Gestor)
 
@@ -675,7 +681,7 @@ Gestor, Operador) ou **Suspensa** (pausa, ainda sem botão; volta a Aberta ou fe
 |---|---|---|
 | Rascunho | Criada; pode ser editada. | Confirmada (**Confirmar**), Cancelada (**Cancelar Encomenda**) |
 | Confirmada | Aceite; stock reservado. | Concluída (**Converter em Venda**), Parcialmente Entregue, Cancelada |
-| Parcialmente Entregue | Parte entregue (ainda sem botão para registar entregas). | Concluída (**Converter em Venda**), Cancelada |
+| Parcialmente Entregue | Parte entregue. | Concluída (**Converter em Venda**), Cancelada |
 | Concluída | Convertida em venda. | — (final) |
 | Cancelada | Anulada; reserva libertada; sai da listagem. | — (final) |
 
@@ -709,7 +715,7 @@ depois entra num [acerto](#o-que-acontece-à-comissão-quando-a-venda-muda).
 |---|---|---|
 | Para emitir documentos fiscais é preciso confirmar o endereço de e-mail da conta — um documento fiscal é irreversível e tem efeito para terceiros. … | A conta ainda não confirmou o e-mail. | Abra a ligação de confirmação (o aviso no painel reenvia-a). Se já confirmou, termine a sessão e entre de novo. |
 | Sem permissão para esta operação | O perfil não tem a permissão (ex.: Financeiro a vender no POS, Operador a cancelar uma venda). | Peça a um Administrador ([Plataforma e Administração](11-plataforma-e-administracao.md)). |
-| Stock insuficiente. Disponível: …, solicitado: …. | Não há stock no armazém para a quantidade do carrinho. | Reduza a quantidade ou dê entrada em [Inventário](03-inventario.md). |
+| Stock insuficiente de «‹produto›»: disponível …, pedido …. | Não há stock no armazém para a quantidade do carrinho. | O POS volta ao carrinho e assinala a linha («Stock insuficiente: só há … disponível. Reduza a quantidade ou remova.»): reduza a quantidade, retire o produto ou dê entrada em [Inventário](03-inventario.md). |
 | Stock disponível insuficiente. Disponível: …, solicitado: …. | Ao confirmar uma encomenda, a localização não tem stock livre para reservar. | Outra localização, ou entrada de stock. |
 | Nenhum armazém activo encontrado. Crie pelo menos um armazém no módulo de stock. | A empresa não tem armazém activo. | Crie um em [Inventário](03-inventario.md). |
 | Sessão de caixa … não está aberta | A sessão de caixa do POS foi fechada. | Abra o caixa e volte ao POS. |

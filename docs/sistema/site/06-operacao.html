@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operação — GestPro — Manual técnico</title>
+<script>try{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}catch(_){document.documentElement.dataset.tema="claro"}</script>
+<link rel="icon" href="assets/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/estilo.css">
+</head>
+<body>
+<a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+<header class="topo">
+  <button class="botao-menu" type="button" aria-label="Abrir o índice" aria-expanded="false" aria-controls="lateral">☰</button>
+  <a class="marca" href="index.html"><span class="logo" aria-hidden="true">G</span><span>GestPro <em>Manual técnico</em></span></a>
+  <div class="pesquisa" role="search">
+    <input id="pesquisa" type="search" placeholder="Pesquisar ( / )" autocomplete="off" aria-label="Pesquisar no manual" aria-controls="resultados">
+    <ol id="resultados" class="resultados" hidden></ol>
+  </div>
+  <button class="botao-tema" type="button" aria-label="Alternar tema claro/escuro"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</header>
+<div class="grelha">
+  <aside id="lateral" class="lateral"><nav aria-label="Capítulos"><ul><li><a href="index.html">Início</a></li><li><a href="01-visao-geral.html">1. Visão geral</a></li><li><a href="02-arquitectura.html">2. Arquitectura</a></li><li><a href="03-dominios-e-dados.html">3. Domínios e dados</a></li><li><a href="04-seguranca-e-identidade.html">4. Segurança e identidade</a></li><li><a href="05-api.html">5. API HTTP</a></li><li class=actual><a href="06-operacao.html" aria-current=page>6. Operação</a><ul><li><a href="#produção-no-railway">Produção no Railway</a></li><li><a href="#ambiente-local-de-referência">Ambiente local de referência</a></li><li><a href="#configuração">Configuração</a></li><li><a href="#agendador">Agendador</a></li><li><a href="#observabilidade">Observabilidade</a></li><li><a href="#continuidade">Continuidade</a></li><li><a href="#runbooks">Runbooks</a></li><li><a href="#infraestrutura-como-código">Infraestrutura como código</a></li><li><a href="#ci">CI</a></li><li><a href="#antes-do-primeiro-cliente--humano">Antes do primeiro cliente — [HUMANO]</a></li></ul></li><li><a href="07-desenvolvimento.html">7. Desenvolvimento</a></li><li><a href="08-lacunas-conhecidas.html">8. Lacunas conhecidas</a></li></ul></nav></aside>
+  <main id="conteudo">
+    <article class="documento"><h1 id="6-operação">6. Operação</h1>
+<blockquote class="estado">
+<p><strong>Estado a 2026-10-24</strong> — <code>origin/main</code> em <code>c00b3e2</code>. Regenerado a cada fecho de <em>wave</em> (ADR-0023 §4).</p>
+<p><strong>Alvo de produção: Railway</strong> (<a href="../../decisions/ADR-0050-producao-no-railway.md" class="fonte" title="Ficheiro no repositório">ADR-0050</a>, estado
+<strong>Proposto</strong> — aceitá-lo é um acto humano). O IaC está escrito e revisto; <strong>o primeiro deploy ainda
+não foi feito</strong> — os passos que exigem a conta estão marcados [HUMANO] no
+<a href="../../runbooks/deploy-railway.md" class="fonte" title="Ficheiro no repositório">runbook de deploy</a>. Até lá, o ambiente exercitado é a <strong>pilha local
+de referência</strong> (<code>docker compose --profile full</code>), que usa a mesma imagem.</p>
+</blockquote>
+<h2 id="produção-no-railway">Produção no Railway<a class="ancora" href="#produção-no-railway" aria-label="Ligação para esta secção">#</a></h2>
+<figure><a href="img/10-deploy-railway.png" target="_blank" rel="noopener"><img src="img/10-deploy-railway.png" alt="Topologia de produção no Railway" loading="lazy"></a><figcaption>Topologia de produção no Railway</figcaption></figure>
+<p>Um projecto <code>gespro</code>, ambiente <code>production</code>, região <strong><code>europe-west4-drams3a</code></strong> (Amesterdão) — a única
+europeia do Railway; a latência Maputo↔Amesterdão está <strong>por medir</strong> (ADR-0050 §1).</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Serviço</th>
+<th>O que é</th>
+<th>Exposto</th>
+<th>Declarado em</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>erp</code></td>
+<td>Imagem do <code>Dockerfile</code> da raiz, <strong>2 réplicas</strong>, pre-deploy de migrações, <code>healthcheck: /api/ready</code> (120 s)</td>
+<td><code>app.gespro.mz</code></td>
+<td><code>.railway/railway.ts</code></td>
+</tr>
+<tr>
+<td><code>erp-db</code></td>
+<td>Postgres gerido com PITR</td>
+<td>rede privada</td>
+<td><code>.railway/railway.ts</code></td>
+</tr>
+<tr>
+<td><code>keycloak</code></td>
+<td><code>quay.io/keycloak/keycloak:26.7.0</code>, <code>start --optimized</code>, realm de produção (sem utilizadores de demonstração)</td>
+<td><strong>nenhum</strong> (consola só por túnel SSH, porta local 18080)</td>
+<td><code>infra/railway/servicos.ts</code></td>
+</tr>
+<tr>
+<td><code>keycloak-db</code></td>
+<td>Postgres gerido próprio do Keycloak, com PITR</td>
+<td>rede privada</td>
+<td><code>servicos.ts</code></td>
+</tr>
+<tr>
+<td><code>keycloak-borda</code></td>
+<td>Caddy 2.11: só deixa passar <code>/realms/gespro/*</code> e <code>/resources/*</code> (ADR-0012 §4)</td>
+<td><code>auth.gespro.mz</code></td>
+<td><code>servicos.ts</code></td>
+</tr>
+<tr>
+<td><code>valkey</code></td>
+<td><code>valkey/valkey:8.1.10-alpine</code>, sem persistência nem palavra-passe</td>
+<td>rede privada</td>
+<td><code>servicos.ts</code></td>
+</tr>
+<tr>
+<td><code>cron-&lt;rota&gt;</code> ×6</td>
+<td><code>alpine</code> + <code>curl</code>; chama <code>/api/cron/&lt;rota&gt;</code> por <code>erp.railway.internal</code> e termina (<code>restartPolicyType: NEVER</code>)</td>
+<td>—</td>
+<td><code>servicos.ts</code> (<code>ROTAS_CRON</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Documentos fora do Railway.</strong> Os Railway Buckets não têm versionamento, Object Lock nem ciclo de
+vida; anexos e PDF fiscais vão para um <strong>bucket S3 da AWS na UE</strong> provisionado por
+<code>infra/modules/storage</code> (ADR-0050 §2): Object Lock em GOVERNANCE com retenção por omissão de 10 anos,
+réplica para segunda região, versionamento, POST assinado com <code>content-length-range</code> e SHA-256 do
+ficheiro (#575, #640), <code>prevent_destroy</code> em prod (#644). A app chega lá por <code>STORAGE_DRIVER=s3</code>,
+<code>S3_BUCKET</code>, <code>S3_REGION</code> e chave IAM dedicada (sem <code>BypassGovernanceRetention</code>) — ainda não há
+federação OIDC Railway→AWS, o que fica como desvio ao ADR-0022 §3.</p>
+<h3 id="iac-railwayrailwayts">IaC: <code>.railway/railway.ts</code><a class="ancora" href="#iac-railwayrailwayts" aria-label="Ligação para esta secção">#</a></h3>
+<p>O Config as Code (<code>railway.json</code>) está descontinuado pelo Railway (serviços novos não o podem adoptar;
+deixa de ser lido a 2026-12-01). O IaC é <strong>um</strong> ficheiro TypeScript com o SDK <code>railway</code>
+(<code>defineRailway</code>), que compõe <code>servicosDeApoio()</code> e <code>agendador()</code> de <code>infra/railway/servicos.ts</code>:</p>
+<pre><code class="language-bash">railway config plan      # rever — o que o ficheiro omitir é APAGADO no apply
+railway config apply
+</code></pre>
+<ul>
+<li><strong>Zero segredos no ficheiro.</strong> Segredos são variáveis partilhadas (<code>ctx.shared.X</code> →
+<code>${{shared.X}}</code>) ou <code>preserve()</code> (valor posto à mão, selado). Os dois são [HUMANO] e vêm antes do
+primeiro <code>apply</code>.</li>
+<li>O <code>erp</code> só faz deploy de commits cujos checks do GitHub passaram (<code>checkSuites: true</code>) e só quando
+mudam <code>apps/erp/**</code>, <code>packages/**</code>, <code>Dockerfile</code>, lockfile ou workspace (<code>watchPatterns</code>).</li>
+<li>Fica na consola (e no runbook): criar o projecto, activar PITR, valores dos segredos, domínios,
+webhooks e monitores.</li>
+</ul>
+<h3 id="imagem">Imagem<a class="ancora" href="#imagem" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>Dockerfile</code> multi-stage na raiz, <code>output: 'standalone'</code>, utilizador <code>nextjs</code> (não-root), porta 3000,
+<code>HEALTHCHECK</code> em <code>/api/health</code>, <code>HOSTNAME=&quot;::&quot;</code> (dual-stack: a rede privada do Railway é IPv6-first). <strong>Node 22 LTS fixado por digest</strong> (<code>ARG NODE_IMAGE=node:22.23.4-alpine@sha256:…</code>,
+#577). O job <code>image</code> do CI constrói a imagem, confirma que o Node da imagem é o <code>NODE_VERSION</code> do CI e
+faz um smoke contra Postgres; o Railway reconstrói a partir do mesmo <code>Dockerfile</code> só depois de os checks
+passarem. <code>APP_VERSION</code> = <code>RAILWAY_GIT_COMMIT_SHA</code> (visível em <code>/api/health</code>).</p>
+<h3 id="migrações-pre-deploy-nunca-no-arranque-574">Migrações: pre-deploy, nunca no arranque (#574)<a class="ancora" href="#migrações-pre-deploy-nunca-no-arranque-574" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>apps/erp/docker-entrypoint.sh</code>:</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Invocação</th>
+<th>Efeito</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>docker-entrypoint.sh migrar</code></td>
+<td><code>prisma migrate deploy</code> e termina — é o <strong><code>preDeploy</code></strong> do <code>erp</code> (<code>preDeployTimeoutSeconds: 900</code>, dimensionado pelo <em>backfill</em> de <code>20260919014129_exercicio_e_periodo_contabilistico</code>)</td>
+</tr>
+<tr>
+<td>sem argumentos</td>
+<td>arranca o servidor; só migra se <code>MIGRAR_NO_ARRANQUE=1</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>O pre-deploy corre <strong>uma vez</strong> por deploy, na rede privada, antes de a versão nova receber tráfego; se
+falhar, o deploy falha e a versão anterior continua. Na pilha local <strong>só o <code>erp-1</code> migra</strong>
+(<code>MIGRAR_NO_ARRANQUE=1</code>); o <code>erp-2</code> espera que o <code>erp-1</code> esteja saudável. O «instantâneo antes da
+migração» (ADR-0020 §2) é o instante anterior ao pre-deploy, registado no log — recupera-se por PITR.
+Migrações destrutivas em duas fases (ADR-0022 §6); <code>migrate dev</code> nunca.</p>
+<h3 id="activação-e-drenagem">Activação e drenagem<a class="ancora" href="#activação-e-drenagem" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>healthcheck: /api/ready</code> com 120 s: uma versão que não chega à base <strong>nunca recebe tráfego</strong>.
+<code>restartPolicyType: ON_FAILURE</code> (10 tentativas), <code>drainingSeconds: 30</code>. <code>TRUSTED_PROXY_HOPS=1</code> (a borda
+do Railway, #552). O <code>healthcheckPath</code> só decide a activação — <strong>não é sonda contínua</strong> (ver Alertas).</p>
+<h2 id="ambiente-local-de-referência">Ambiente local de referência<a class="ancora" href="#ambiente-local-de-referência" aria-label="Ligação para esta secção">#</a></h2>
+<pre><code class="language-bash">docker compose --profile full up -d --build   # segredos por .env na raiz (ver .env.example)
+</code></pre>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Serviço</th>
+<th>Imagem</th>
+<th>Endereço</th>
+<th>Papel</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>proxy</code></td>
+<td><code>caddy:2.11.4-alpine</code></td>
+<td>http://localhost:8080</td>
+<td>Balanceia <code>erp-1</code>/<code>erp-2</code>; cabeçalho <code>X-Gespro-Instancia</code></td>
+</tr>
+<tr>
+<td><code>erp-1</code>, <code>erp-2</code></td>
+<td><code>gespro-erp:local</code> (Dockerfile de produção)</td>
+<td>via proxy</td>
+<td>Só o <code>erp-1</code> migra (<code>MIGRAR_NO_ARRANQUE=1</code>)</td>
+</tr>
+<tr>
+<td><code>db</code> + <code>db-init</code></td>
+<td><code>postgres:17-alpine</code></td>
+<td>:5432</td>
+<td>Bases <code>gespro</code> e <code>keycloak</code>; <code>archive_mode=on</code> (WAL arquivado)</td>
+</tr>
+<tr>
+<td><code>keycloak</code></td>
+<td><code>quay.io/keycloak/keycloak:26.7.0</code></td>
+<td>http://localhost:8081</td>
+<td>Realm <code>gespro</code> de <code>infra/keycloak/</code></td>
+</tr>
+<tr>
+<td><code>valkey</code></td>
+<td><code>valkey/valkey:8-alpine</code></td>
+<td>—</td>
+<td>Rate-limit partilhado</td>
+</tr>
+<tr>
+<td><code>minio</code> + <code>minio-init</code></td>
+<td><code>cgr.dev/chainguard/minio</code> (os dois, fixada por digest, #662)</td>
+<td>consola :9001</td>
+<td>Documentos (API S3)</td>
+</tr>
+<tr>
+<td><code>otel-lgtm</code></td>
+<td><code>grafana/otel-lgtm:0.31.0</code></td>
+<td>Grafana :3002, OTLP 4317/4318</td>
+<td>Logs, métricas, traces, alertas</td>
+</tr>
+<tr>
+<td><code>mailpit</code></td>
+<td><code>axllent/mailpit:v1.30.7</code></td>
+<td>http://localhost:8025</td>
+<td>SMTP de teste</td>
+</tr>
+<tr>
+<td><code>cron</code></td>
+<td><code>alpine:3.22</code></td>
+<td>—</td>
+<td>Chama <code>/api/cron/*</code> com <code>CRON_SECRET</code> (<code>infra/local/cron/crontab</code>)</td>
+</tr>
+<tr>
+<td><code>webhook-receptor</code></td>
+<td><code>mendhak/http-https-echo:41</code></td>
+<td>—</td>
+<td>Alvo dos webhooks de alerta</td>
+</tr>
+</tbody>
+</table></div>
+<p>Sem <code>--profile full</code> sobem só <code>db</code>, <code>db-init</code> e <code>keycloak</code> (desenvolvimento com <code>pnpm dev</code>).</p>
+<h2 id="configuração">Configuração<a class="ancora" href="#configuração" aria-label="Ligação para esta secção">#</a></h2>
+<p>Regra (ADR-0022 §4): <strong>ambientes divergem por variáveis, nunca por código</strong>. Inventário completo por
+serviço no <a href="../../runbooks/deploy-railway.md#variáveis-por-serviço" class="fonte" title="Ficheiro no repositório">runbook de deploy §Variáveis</a>; as do
+<code>erp</code> em produção:</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Grupo</th>
+<th>Variáveis</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base</td>
+<td><code>DATABASE_URL</code>, <code>DIRECT_URL</code> (referências ao <code>erp-db</code>)</td>
+</tr>
+<tr>
+<td>Sessão e URLs</td>
+<td><code>AUTH_SECRET</code>, <code>NEXTAUTH_URL</code>, <code>APP_URL</code>, <code>SITE_URL</code>, <code>ALLOWED_ORIGINS</code>, <code>AUTH_SESSION_MAX_AGE=900</code>, <code>KEYCLOAK_SSO_MAX_SECONDS=43200</code></td>
+</tr>
+<tr>
+<td>Keycloak</td>
+<td><code>KEYCLOAK_ISSUER</code> (público), <code>KEYCLOAK_ISSUER_INTERNO</code> (rede privada), <code>KEYCLOAK_CLIENT_SECRET</code> (partilhada)</td>
+</tr>
+<tr>
+<td>Segurança</td>
+<td><code>TRUSTED_PROXY_HOPS=1</code>, <code>RATE_LIMIT_DRIVER=valkey</code> + <code>VALKEY_URL</code> (<strong>obrigatórios</strong>: sem eles o processo responde 500 a tudo, #552), <code>METRICS_SECRET</code>, <code>CRON_SECRET</code>, <code>EMAIL_VERIFY_SECRET</code>. <code>CSP_ENFORCE=true</code> (CSP estrita em vez de <em>report-only</em>; declarado no IaC e na pilha local desde o #739 — violações em <code>/api/csp-report</code>, log <code>csp.violacao</code>, métrica <code>csp_violacoes_total</code>)</td>
+</tr>
+<tr>
+<td>Anti-abuso</td>
+<td><code>CAPTCHA_PROVIDER=turnstile</code>, <code>CAPTCHA_SECRET_KEY</code>, <code>NEXT_PUBLIC_TURNSTILE_SITE_KEY</code> (<strong>build-time</strong>: mudá-la exige rebuild)</td>
+</tr>
+<tr>
+<td>E-mail</td>
+<td><code>EMAIL_PROVIDER=smtp</code>, <code>SMTP_*</code> (partilhadas com o Keycloak; STARTTLS 587)</td>
+</tr>
+<tr>
+<td>Documentos</td>
+<td><code>STORAGE_DRIVER=s3</code>, <code>S3_BUCKET</code>, <code>S3_PESSOAL_BUCKET</code> (ADR-0056), <code>S3_REGION</code>, <code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code></td>
+</tr>
+<tr>
+<td>Faturação</td>
+<td><code>STRIPE_SECRET_KEY</code>, <code>STRIPE_WEBHOOK_SECRET</code> (Price IDs na tabela <code>Plano</code> ou <code>STRIPE_PRICE_&lt;CODIGO&gt;_&lt;CICLO&gt;</code>, ADR-0049). Com chave live (<code>sk_live_</code>/<code>rk_live_</code>) a cobrança só abre com <code>COBRANCA_AUTORIZADA=true</code> — acto humano, depois de o ADR-0021 passar a Aceite (#704); sem ela, <code>COBRANCA_NAO_AUTORIZADA</code> (503)</td>
+</tr>
+<tr>
+<td>Telemetria</td>
+<td><code>OTEL_SERVICE_NAME=gespro-erp</code>, <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>, <code>OTEL_EXPORTER_OTLP_HEADERS</code> (sem endpoint, o SDK OTLP não arranca — destino por decidir, D4). Opcionais: <code>OTEL_BLRP_*</code> afinam o lote de logs (#904, omissões do SDK)</td>
+</tr>
+</tbody>
+</table></div>
+<p>A validação de <code>process.env</code> no arranque (falhar cedo com a lista do que falta) continua por fazer (#572).</p>
+<h2 id="agendador">Agendador<a class="ancora" href="#agendador" aria-label="Ligação para esta secção">#</a></h2>
+<p>Contrato inalterado entre ambientes (<a href="../../runbooks/agendador.md" class="fonte" title="Ficheiro no repositório">runbook</a>): <code>GET</code> + <code>Bearer &lt;CRON_SECRET&gt;</code>, horário UTC. Fonte única dos horários: <code>infra/local/cron/crontab</code>, espelhada em
+<code>ROTAS_CRON</code>; <code>infra/railway/cron/verificar-horarios.sh</code> impede que divirjam.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Hora (UTC)</th>
+<th>Rota</th>
+<th>Efeito</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>02:00</td>
+<td><code>abrir-exercicio</code></td>
+<td>Exercício + 13 períodos + séries, no dia configurado em <code>ConfiguracaoFiscal</code></td>
+</tr>
+<tr>
+<td>03:00</td>
+<td><code>expirar-trials</code></td>
+<td>Trial → Leitura; aviso a 7 dias; Leitura → Fechada</td>
+</tr>
+<tr>
+<td>03:10</td>
+<td><code>expirar-registos-nao-verificados</code></td>
+<td>Expurgo de registos sem e-mail confirmado (&gt; 7 dias)</td>
+</tr>
+<tr>
+<td>03:15</td>
+<td><code>reconciliar-identidades</code></td>
+<td>Keycloak ↔ <code>User</code>: reporta, não repara</td>
+</tr>
+<tr>
+<td>03:30</td>
+<td><code>transporte-alertas</code></td>
+<td>Estado dos documentos de frota e notificações</td>
+</tr>
+<tr>
+<td>a cada 15 min</td>
+<td><code>despachar-notificacoes</code></td>
+<td>Reenvio dos e-mails de notificação por entregar (#758)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Local: um contentor <code>cron</code> com <code>crond</code>. Railway: <strong>seis serviços</strong> <code>cron-&lt;rota&gt;</code> (um horário por
+serviço); o <code>chamar.sh</code> faz o pedido e, <strong>só com 2xx</strong>, bate em <code>CRON_HEARTBEAT_URL</code>. Limites: o
+horário pode variar alguns minutos; sem tranca para corridas sobrepostas (#572).</p>
+<h2 id="observabilidade">Observabilidade<a class="ancora" href="#observabilidade" aria-label="Ligação para esta secção">#</a></h2>
+<ul>
+<li><strong>Logs</strong> JSON (pino) com <code>requestId</code>, <code>tenantId</code>, <code>userId</code>, rota, estado e duração; PII e segredos
+redigidos. <code>x-request-id</code> em todas as respostas do <code>withApi</code>; um 5xx leva o mesmo valor em
+<code>error.traceId</code>. Cada registo, <strong>já redigido</strong>, sai por dois caminhos (#693, ADR-0019 §1): o stdout
+(que a plataforma recolhe e onde contam os filtros de métrica) e a API de logs do OpenTelemetry,
+exportada por OTLP para o Loki com o <code>trace_id</code>/<code>span_id</code> do pedido — o Grafana salta do log ao trace.
+Sem <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> a API é no-op e só fica o stdout. A exportação é <strong>em lote</strong>
+(<code>BatchLogRecordProcessor</code>, #904): um pedido OTLP por lote — até 512 linhas ou 1 s, afinável pelas
+variáveis padrão <code>OTEL_BLRP_MAX_EXPORT_BATCH_SIZE</code>, <code>OTEL_BLRP_SCHEDULE_DELAY</code>, <code>OTEL_BLRP_MAX_QUEUE_SIZE</code>
+(2048; acima disso as linhas novas perdem-se no OTLP, não no stdout) e <code>OTEL_BLRP_EXPORT_TIMEOUT</code>. No
+SIGTERM o lote pendente é despejado antes de o processo sair: o <code>process.exit(143)</code> do Next espera pelo
+<code>sdk.shutdown()</code>, com tecto de 5 s (<code>server/observability/otel-lote.ts</code>).</li>
+<li><strong>Métricas</strong> RED por rota e tenant, sondas de Keycloak e Valkey e sinais de negócio em <code>/api/metrics</code>
+(<a href="05-api.html#36-sondas">API §3.6</a>); <strong>traces</strong> OTLP com instrumentação Prisma. A imagem standalone
+liga o NodeSDK no arranque (linha <code>[instrumentation] OpenTelemetry activo</code> no log, #692); o job
+«Docker image (build + smoke)» do CI prova-o contra um <code>otel-lgtm</code> real — span de <code>/api/ready</code> no
+Tempo e linha do logger no Loki.</li>
+<li><strong>Local</strong>: <code>otel-lgtm</code> raspa <code>/api/metrics</code> (<code>infra/local/observabilidade/prometheus.yaml</code>), com
+painéis provisionados (<code>dashboards/01-visao-geral</code>, <code>02-latencia-por-rota</code>, <code>03-erros-por-tenant</code>,
+<code>04-sinais-negocio</code>) e alertas em <code>alerts/rules.yaml</code> + <code>alertmanager.yaml</code> → <code>webhook-receptor</code>.</li>
+<li><strong>Produção</strong>: destino OTLP <strong>por escolher</strong> (D4; o ADR-0019 §1 nomeia Grafana Cloud como candidato).</li>
+</ul>
+<p>SLOs (<a href="../../decisions/ADR-0019-telemetria-slo.md" class="fonte" title="Ficheiro no repositório">ADR-0019</a>):</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Serviço</th>
+<th>Objectivo</th>
+<th>Janela</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Disponibilidade do ERP</td>
+<td>99,5 %</td>
+<td>30 dias</td>
+</tr>
+<tr>
+<td>Disponibilidade do login</td>
+<td>99,5 %</td>
+<td>30 dias</td>
+</tr>
+<tr>
+<td>Latência de leitura p95</td>
+<td>&lt; 800 ms</td>
+<td>7 dias</td>
+</tr>
+<tr>
+<td>Latência de mutação p95</td>
+<td>&lt; 1 200 ms</td>
+<td>7 dias</td>
+</tr>
+<tr>
+<td>Erros 5xx</td>
+<td>&lt; 0,1 %</td>
+<td>7 dias</td>
+</tr>
+<tr>
+<td>Webhook Stripe processado</td>
+<td>99,9 % em 5 min</td>
+<td>30 dias</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="alertas-576">Alertas (#576)<a class="ancora" href="#alertas-576" aria-label="Ligação para esta secção">#</a></h3>
+<p>O Railway vê a plataforma, não a aplicação (<a href="../../runbooks/deploy-railway.md#alertas-576" class="fonte" title="Ficheiro no repositório">runbook de deploy §Alertas</a>):</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Falha</th>
+<th>Quem vê</th>
+<th>Estado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deploy <code>Failed</code>, serviço <code>Crashed</code></td>
+<td>Webhook de projecto do Railway → canal de serviço</td>
+<td>[HUMANO] configurar</td>
+</tr>
+<tr>
+<td>CPU, RAM, disco, volume das bases</td>
+<td>Monitores do Railway (plano Pro)</td>
+<td>[HUMANO] configurar</td>
+</tr>
+<tr>
+<td><code>/api/ready</code> a 503 (base inacessível, contentor vivo)</td>
+<td><strong>Nada no Railway</strong> → monitor externo HTTP de 1 em 1 min, 5 falhas (≤ 6 min; critério ≤ 10 min)</td>
+<td>proposta; serviço por escolher (D5)</td>
+</tr>
+<tr>
+<td>Login em baixo (borda ou Keycloak)</td>
+<td>Monitor externo em <code>/realms/gespro/.well-known/openid-configuration</code></td>
+<td>idem</td>
+</tr>
+<tr>
+<td>Cron falhou ou não correu</td>
+<td>Heartbeat por rota (24 h, tolerância 1 h) via <code>CRON_HEARTBEAT_URL</code></td>
+<td>idem</td>
+</tr>
+</tbody>
+</table></div>
+<p>O módulo <code>infra/modules/monitoring</code> (CloudWatch + SNS + health check Route 53 de <code>/api/ready</code>; alarmes
+<code>PAGINA-*</code>/<code>AVISO-*</code>, <a href="../../runbooks/alertas-producao.md" class="fonte" title="Ficheiro no repositório">runbook</a>) cumpre o #576 <strong>para o alvo AWS</strong>, que
+o ADR-0050 arquivou: está testado com <code>terraform test</code>, nunca aplicado, e não cobre o Railway.</p>
+<h2 id="continuidade">Continuidade<a class="ancora" href="#continuidade" aria-label="Ligação para esta secção">#</a></h2>
+<p>Objectivos (<a href="../../decisions/ADR-0020-continuidade-recuperacao.md" class="fonte" title="Ficheiro no repositório">ADR-0020</a>): <strong>RPO 5 min, RTO 4 h</strong>,
+base do ERP e do Keycloak tratadas como um sistema.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th></th>
+<th>Local</th>
+<th>Railway</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Base</td>
+<td>WAL arquivado (<code>archive_timeout=60</code>) + <code>infra/local/scripts/backup-base.sh</code></td>
+<td><strong>PITR</strong> gerido (pgBackRest) em <code>erp-db</code> e <code>keycloak-db</code>; restauro cria serviço novo; um restauro coerente leva as <strong>duas</strong> ao mesmo instante</td>
+</tr>
+<tr>
+<td>Retenção</td>
+<td>sem limite (vigiar o volume de WAL — CLAUDE.md)</td>
+<td>~4 semanas no plano Pro, <strong>abaixo dos 35 dias</strong> do ADR-0020 §2 — D3, a confirmar</td>
+</tr>
+<tr>
+<td>Documentos</td>
+<td>MinIO</td>
+<td>S3 com versionamento, Object Lock e réplica</td>
+</tr>
+<tr>
+<td>Ensaio</td>
+<td><code>infra/local/scripts/ensaio-restauro.sh</code>, trimestral</td>
+<td>[HUMANO] antes de haver clientes; registo em <a href="../../runbooks/ensaio-restauro.md" class="fonte" title="Ficheiro no repositório">ensaio-restauro</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>Desvios declarados no ADR-0050: sem RTO de 30 min por falha de zona; uma região só («região inteira
+em baixo — não coberto»).</p>
+<h2 id="runbooks">Runbooks<a class="ancora" href="#runbooks" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Runbook</th>
+<th>Para quê</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../runbooks/deploy-railway.md" class="fonte" title="Ficheiro no repositório">deploy-railway</a></td>
+<td>Topologia, primeiro deploy por ordem, variáveis por serviço, Keycloak, PITR, alertas, verificação, limitações</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/agendador.md" class="fonte" title="Ficheiro no repositório">agendador</a></td>
+<td>Contrato das rotas <code>/api/cron/*</code>, horários, como testar e o que fazer se falharem</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/alerta-erp-indisponivel.md" class="fonte" title="Ficheiro no repositório">alerta-erp-indisponivel</a></td>
+<td>ERP não responde</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/alerta-db-inacessivel.md" class="fonte" title="Ficheiro no repositório">alerta-db-inacessivel</a></td>
+<td><code>/api/ready</code> a 503 / base inacessível</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/alerta-keycloak-indisponivel.md" class="fonte" title="Ficheiro no repositório">alerta-keycloak-indisponivel</a></td>
+<td>Ninguém consegue entrar</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/alerta-taxa-erro-elevada.md" class="fonte" title="Ficheiro no repositório">alerta-taxa-erro-elevada</a></td>
+<td>Taxa de 5xx acima do SLO</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/alertas-producao.md" class="fonte" title="Ficheiro no repositório">alertas-producao</a></td>
+<td>Alarmes CloudWatch + SNS do alvo AWS (arquivado; nunca exercido)</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/restauro-bd.md" class="fonte" title="Ficheiro no repositório">restauro-bd</a></td>
+<td>Restaurar a base do ERP (local e PITR)</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/restauro-keycloak.md" class="fonte" title="Ficheiro no repositório">restauro-keycloak</a></td>
+<td>Restaurar a identidade</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/identidade-orfa-registo.md" class="fonte" title="Ficheiro no repositório">identidade-orfa-registo</a></td>
+<td>Registo falhado deixou identidade no Keycloak e o e-mail ficou bloqueado (#581)</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/purga-dados-pessoais.md" class="fonte" title="Ficheiro no repositório">purga-dados-pessoais</a></td>
+<td>Pedido de eliminação do titular: o que a aplicação apaga, o que fica retido, purga sob Object Lock</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/eliminacao-tenant.md" class="fonte" title="Ficheiro no repositório">eliminacao-tenant</a></td>
+<td>Pedido do cliente para eliminar a empresa inteira: pré-condições, simulação, <code>scripts/eliminar-tenant.ts</code>, ficheiros, o que fica retido</td>
+</tr>
+<tr>
+<td><a href="../../runbooks/ensaio-restauro.md" class="fonte" title="Ficheiro no repositório">ensaio-restauro</a></td>
+<td>Registo dos ensaios cronometrados</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="infraestrutura-como-código">Infraestrutura como código<a class="ancora" href="#infraestrutura-como-código" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Pasta</th>
+<th>Conteúdo</th>
+<th>Estado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.railway/railway.ts</code> + <code>infra/railway/</code></td>
+<td>Projecto Railway: <code>servicos.ts</code>, imagens de <code>keycloak</code> (realm de produção por <code>realm-producao.jq</code>), <code>keycloak-borda</code> (<code>Caddyfile</code>), <code>cron</code> (<code>chamar.sh</code>, <code>verificar-horarios.sh</code>)</td>
+<td><strong>Activo</strong>; nunca aplicado</td>
+</tr>
+<tr>
+<td><code>infra/modules/storage</code></td>
+<td>Bucket de documentos (Object Lock, réplica, CORS, IAM mínima)</td>
+<td><strong>Activo</strong> (ADR-0050 §2); <code>terraform test</code> no CI</td>
+</tr>
+<tr>
+<td><code>infra/modules/{network,rds,app,secrets,monitoring}</code>, <code>infra/live/{dev,prod}</code></td>
+<td>Stack AWS completa (VPC, RDS com PITR 35 dias, App Runner, Secrets Manager, CloudWatch)</td>
+<td>Arquivado pelo ADR-0050 §6, <strong>mas ainda no caminho</strong> e testado no CI (ver <a href="08-lacunas-conhecidas.html">Lacunas</a>)</td>
+</tr>
+<tr>
+<td><code>infra/bootstrap</code></td>
+<td>Bucket de estado e tranca</td>
+<td>Para o stack de storage</td>
+</tr>
+<tr>
+<td><code>infra/keycloak</code></td>
+<td>Realm de desenvolvimento, tema <code>gespro</code>, script de importação</td>
+<td>Activo</td>
+</tr>
+<tr>
+<td><code>infra/local</code></td>
+<td>Pilha de referência (cron, MinIO, observabilidade, Postgres, proxy, scripts de cópia/restauro)</td>
+<td>Activo</td>
+</tr>
+</tbody>
+</table></div>
+<p>Providers: <code>aws ~&gt; 5.80</code> nos módulos; os stacks commitam <code>.terraform.lock.hcl</code> multi-plataforma
+(<code>linux_amd64</code>, <code>darwin_*</code>; #642), os módulos ignoram-no (<a href="../../../infra/README.md" class="fonte" title="Ficheiro no repositório"><code>infra/README.md</code></a>).</p>
+<h2 id="ci">CI<a class="ancora" href="#ci" aria-label="Ligação para esta secção">#</a></h2>
+<p><code>.github/workflows/ci.yml</code> (push e PR):</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Job</th>
+<th>O que garante</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>lint-type</code></td>
+<td><code>prisma validate</code>, <code>tsc</code>, ESLint</td>
+</tr>
+<tr>
+<td><code>gates</code></td>
+<td><code>pnpm gates</code> — os cinco gates de arquitectura (<a href="07-desenvolvimento.html#verificação">Desenvolvimento</a>)</td>
+</tr>
+<tr>
+<td><code>sca</code></td>
+<td><code>pnpm audit --prod --audit-level=high</code> (#761; correcções por override limitado à major em <code>pnpm-workspace.yaml</code>, excepções só por GHSA em <code>auditConfig.ignoreGhsas</code>)</td>
+</tr>
+<tr>
+<td><code>test</code></td>
+<td>Migrações + seed + Vitest com cobertura</td>
+</tr>
+<tr>
+<td><code>integration</code></td>
+<td>Testcontainers contra Postgres real (status check obrigatório; MinIO por <code>cgr.dev/chainguard/minio</code> fixado por digest — a mesma referência do compose, #614/#662)</td>
+</tr>
+<tr>
+<td><code>e2e</code></td>
+<td>Playwright contra o <strong>standalone do <code>next build</code></strong> (<code>apps/erp/scripts/ci-standalone.sh</code>), com Postgres + Keycloak do <code>docker compose</code> (#763). Três corridas: smoke <code>e2e/*.smoke.ts</code> (retries 0: cabeçalhos do proxy em produção, <code>/novo</code> por navegação client-side, POS e emissão de factura), a suite inteira, e o <code>07-sessao</code> com o servidor rearrancado com <code>AUTH_SESSION_MAX_AGE=8</code>. Instáveis (passaram só à 2.ª tentativa) no resumo do job, sem bloquear</td>
+</tr>
+<tr>
+<td><code>a11y</code></td>
+<td>Playwright + axe do ERP, contra o mesmo standalone (#763); o do site corre no job <code>site</code></td>
+</tr>
+<tr>
+<td><code>site</code></td>
+<td>Build e testes de <code>apps/site</code></td>
+</tr>
+<tr>
+<td><code>build</code></td>
+<td><code>next build</code> (standalone)</td>
+</tr>
+<tr>
+<td><code>image</code></td>
+<td><code>docker build</code> da raiz, Node da imagem = <code>NODE_VERSION</code>, smoke: sem <code>MIGRAR_NO_ARRANQUE</code> o arranque <strong>não</strong> migra (#574, #577)</td>
+</tr>
+<tr>
+<td><code>terraform</code></td>
+<td>Só quando <code>infra/**</code> ou <code>ci.yml</code> mudam: <code>terraform fmt -check -recursive infra</code> e <code>terraform test</code> dos módulos e de <code>live/prod</code>, com cache de plugins (#641)</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>perf.yml</code> (PR) corre os cenários k6 (<a href="../../../perf/README.md" class="fonte" title="Ficheiro no repositório"><code>perf/README.md</code></a>) com
+<code>RATE_LIMIT_MEMORIA_EM_PRODUCAO=1</code>.</p>
+<h2 id="antes-do-primeiro-cliente--humano">Antes do primeiro cliente — [HUMANO]<a class="ancora" href="#antes-do-primeiro-cliente--humano" aria-label="Ligação para esta secção">#</a></h2>
+<p>Do ADR-0050 e do runbook, por esta ordem:</p>
+<ol>
+<li>Aceitar o ADR-0050; criar o projecto Railway (Pro) e as variáveis partilhadas.</li>
+<li><code>railway config plan</code> / <code>apply</code>; <code>preserve()</code> por serviço; PITR nas duas bases e confirmar a janela (D3).</li>
+<li><code>terraform apply</code> do storage (região UE + réplica) e chave IAM da app.</li>
+<li>Domínios <code>app.</code> e <code>auth.</code>; primeiro deploy pela ordem das dependências; smoke autenticado; medir latência.</li>
+<li>Keycloak: apagar o administrador temporário do <code>master</code>; provar que <code>/admin</code> não responde pela borda; provar que um <code>X-Forwarded-For</code> forjado não chega aos eventos de login.</li>
+<li>Webhook de projecto, monitores, monitor externo + 5 heartbeats (D5); ensaio sintético do alerta (≤ 10 min).</li>
+<li>Ensaio de restauro cronometrado das duas bases para o mesmo instante.</li>
+<li>Parecer jurídico sobre residência dos dados na UE (D1, com o #55); fiscalidade da subscrição (ADR-0021); <code>Price</code> USD no Stripe e smoke em test-mode.</li>
+<li>Correr <code>apps/erp/scripts/regularizar-vendas-encomenda.ts --aplicar</code> nos tenants (#612). Desde o #731, uma venda cuja data é anterior à da última factura (ou factura-recibo) da série desse ano sai <code>BLOQUEADA</code> com <code>DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE</code> — correr antes de emitir documentos novos nesse ano, ou decidir essas vendas à mão.</li>
+<li>Correr <code>apps/erp/scripts/regularizar-recepcoes-sem-divida.ts</code> nos tenants (#618), de <code>apps/erp/</code>: <code>npx tsx -C react-server scripts/regularizar-recepcoes-sem-divida.ts</code> (dry-run, omissão; <code>--tenant &lt;slug&gt;</code> para um só) e depois <code>--aplicar</code>. Cria a conta a pagar e o lançamento D 211 / D 44311 / C 421 de cada recepção parcial anterior ao #567 que meteu stock sem dívida, na data da recepção e pelo telescópio do pedido. Fica no relatório, sem escrita: período fechado (<code>PERIODO_FECHADO</code>), IVA apurado (<code>PERIODO_IVA_APURADO</code>) e pedido com conta a pagar sem recepção fora do regime antigo completo (<code>PEDIDO_COM_CONTA_PAGAR_SEM_RECEPCAO</code>, decisão manual). Idempotente; sai com código 2 se houver bloqueadas.</li>
+<li>Correr <code>apps/erp/scripts/regularizar-vendas-pos.ts</code> nos tenants (#335, #753), de <code>apps/erp/</code>: <code>npx tsx -C react-server scripts/regularizar-vendas-pos.ts</code> (dry-run, omissão; <code>--tenant &lt;slug&gt;</code> para um só) e depois <code>--aplicar</code>. Cada venda POS <code>CONCLUIDA</code>/<code>FATURADA</code> sem documento (anteriores ao ADR-0041) ganha a Factura-Recibo (ou Factura, se tem parte a crédito; sem cliente, ao Consumidor Final) e o lançamento D meio de pagamento / C 711 / C 44331, ambos com a data da venda; caixa e stock não se tocam. Fica no relatório, sem escrita e sem re-datar: período fechado (<code>PERIODO_FECHADO</code>), IVA apurado (<code>PERIODO_IVA_APURADO</code>), venda anterior ao último documento da série desse ano (<code>DATA_ANTERIOR_AO_ULTIMO_DOCUMENTO_DA_SERIE</code>, #731 — por isso correr <strong>antes</strong> de emitir documentos novos nesse ano), e para decisão manual <code>VENDA_JA_COM_DOCUMENTO</code>, <code>VENDA_COM_DEVOLUCAO</code>, <code>VENDA_COM_LANCAMENTO</code>. As bloqueadas são as excepções aceites da #753: guardar o relatório. Idempotente; sai com código 2 se houver bloqueadas. Os tenants <code>perf-*</code> (dados sintéticos, ADR-0018) não se regularizam — usar <code>--tenant</code>.</li>
+</ol>
+</article>
+    <nav class="paginacao" aria-label="Capítulos"><a class="ant" href="05-api.html"><span>Anterior</span>5. API HTTP</a><a class="seg" href="07-desenvolvimento.html"><span>Seguinte</span>7. Desenvolvimento</a></nav>
+    <footer class="rodape">Fonte: <a class="fonte" href="../06-operacao.md">docs/sistema/06-operacao.md</a> · gerado em 21 de Dezembro de 2026 a partir de 82850d25 · Gerado por <code>docs/sistema/tools/build_site.py</code> — não editar à mão.</footer>
+  </main>
+  <aside class="nesta-pagina" aria-label="Nesta página"><p>Nesta página</p><ul><li class="n2"><a href="#produção-no-railway">Produção no Railway</a></li><li class="n3"><a href="#iac-railwayrailwayts">IaC: .railway/railway.ts</a></li><li class="n3"><a href="#imagem">Imagem</a></li><li class="n3"><a href="#migrações-pre-deploy-nunca-no-arranque-574">Migrações: pre-deploy, nunca no arranque (#574)</a></li><li class="n3"><a href="#activação-e-drenagem">Activação e drenagem</a></li><li class="n2"><a href="#ambiente-local-de-referência">Ambiente local de referência</a></li><li class="n2"><a href="#configuração">Configuração</a></li><li class="n2"><a href="#agendador">Agendador</a></li><li class="n2"><a href="#observabilidade">Observabilidade</a></li><li class="n3"><a href="#alertas-576">Alertas (#576)</a></li><li class="n2"><a href="#continuidade">Continuidade</a></li><li class="n2"><a href="#runbooks">Runbooks</a></li><li class="n2"><a href="#infraestrutura-como-código">Infraestrutura como código</a></li><li class="n2"><a href="#ci">CI</a></li><li class="n2"><a href="#antes-do-primeiro-cliente--humano">Antes do primeiro cliente — [HUMANO]</a></li></ul></aside>
+</div>
+<script src="assets/pesquisa.js"></script>
+<script src="assets/site.js"></script>
+
+</body>
+</html>

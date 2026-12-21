@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domínios e dados — GestPro — Manual técnico</title>
+<script>try{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}catch(_){document.documentElement.dataset.tema="claro"}</script>
+<link rel="icon" href="assets/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/estilo.css">
+</head>
+<body>
+<a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+<header class="topo">
+  <button class="botao-menu" type="button" aria-label="Abrir o índice" aria-expanded="false" aria-controls="lateral">☰</button>
+  <a class="marca" href="index.html"><span class="logo" aria-hidden="true">G</span><span>GestPro <em>Manual técnico</em></span></a>
+  <div class="pesquisa" role="search">
+    <input id="pesquisa" type="search" placeholder="Pesquisar ( / )" autocomplete="off" aria-label="Pesquisar no manual" aria-controls="resultados">
+    <ol id="resultados" class="resultados" hidden></ol>
+  </div>
+  <button class="botao-tema" type="button" aria-label="Alternar tema claro/escuro"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</header>
+<div class="grelha">
+  <aside id="lateral" class="lateral"><nav aria-label="Capítulos"><ul><li><a href="index.html">Início</a></li><li><a href="01-visao-geral.html">1. Visão geral</a></li><li><a href="02-arquitectura.html">2. Arquitectura</a></li><li class=actual><a href="03-dominios-e-dados.html" aria-current=page>3. Domínios e dados</a><ul><li><a href="#mapa-de-domínios">Mapa de domínios</a></li><li><a href="#invariantes-de-dados">Invariantes de dados</a></li><li><a href="#datas-e-fuso">Datas e fuso</a></li><li><a href="#migrações">Migrações</a></li><li><a href="#seeds">Seeds</a></li></ul></li><li><a href="04-seguranca-e-identidade.html">4. Segurança e identidade</a></li><li><a href="05-api.html">5. API HTTP</a></li><li><a href="06-operacao.html">6. Operação</a></li><li><a href="07-desenvolvimento.html">7. Desenvolvimento</a></li><li><a href="08-lacunas-conhecidas.html">8. Lacunas conhecidas</a></li></ul></nav></aside>
+  <main id="conteudo">
+    <article class="documento"><h1 id="3-domínios-e-dados">3. Domínios e dados</h1>
+<blockquote class="estado">
+<p><strong>Estado a 2026-10-24</strong> — <code>origin/main</code> em <code>c00b3e28</code>. Contagens de <code>prisma/schema/*.prisma</code>.</p>
+</blockquote>
+<p>Vocabulário: <a href="../../../CONTEXT.md" class="fonte" title="Ficheiro no repositório"><code>CONTEXT.md</code></a> é o glossário canónico. Convenções de modelação
+normativas: <a href="../../../.claude/skills/prisma-conventions/SKILL.md" class="fonte" title="Ficheiro no repositório"><code>prisma-conventions</code></a>; fixar vocabulário
+antes de modelar: <a href="../../../.claude/skills/domain-modeling/SKILL.md" class="fonte" title="Ficheiro no repositório"><code>domain-modeling</code></a>. Mapa histórico de
+propriedade de entidades e conflitos arbitrados:
+<a href="../../handoff/00-mapa-entidades-conflitos.md" class="fonte" title="Ficheiro no repositório"><code>handoff/00-mapa-entidades-conflitos.md</code></a>.</p>
+<h2 id="mapa-de-domínios">Mapa de domínios<a class="ancora" href="#mapa-de-domínios" aria-label="Ligação para esta secção">#</a></h2>
+<p>192 modelos em 10 ficheiros de schema (<code>schema.prisma</code> só tem o gerador e o datasource).</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>WS</th>
+<th>Schema (modelos)</th>
+<th>Serviços</th>
+<th>Modelos principais</th>
+<th>Contratos que expõe</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>— Fundação</td>
+<td><code>tenant.prisma</code> (1), <code>auth.prisma</code> (6)</td>
+<td><code>plataforma/</code></td>
+<td>Tenant · User, Role, Permission, UserRole, RolePermission, AuditLog</td>
+<td>—</td>
+</tr>
+<tr>
+<td>A — Inventário</td>
+<td><code>inventario.prisma</code> (19)</td>
+<td><code>inventario/</code></td>
+<td>Produto, CategoriaProduto, VarianteProduto, Localizacao, MovimentoStock, SaldoStock, ReservaStock, ContagemStock · Ativo, MovimentacaoAtivo, ManutencaoAtivo, PecaManutencao, AmortizacaoCalculo, InventarioFisico</td>
+<td><code>entradaStock</code>, <code>baixarStock</code>, <code>reservarStock</code>, <code>confirmarConsumoStock</code>, <code>libertarStock</code></td>
+</tr>
+<tr>
+<td>B — Compras</td>
+<td><code>compras.prisma</code> (27)</td>
+<td><code>compras/</code></td>
+<td>Fornecedor, RequisicaoCompra, ConfiguracaoWorkflow/NivelAprovacao/AprovadorNivel, Cotacao, PedidoCompra, RecebimentoCompra, ContaPagar, Pagamento · Servico, AgendamentoServico, ContratoServico</td>
+<td>—</td>
+</tr>
+<tr>
+<td>C — Comercial</td>
+<td><code>comercial.prisma</code> (18)</td>
+<td><code>comercial/</code></td>
+<td>Cliente, SessaoPOS, Venda, ItemVenda, PagamentoVenda, HistoricoEstadoVenda, Encomenda, Devolucao, Troca, Vendedor, RegraComissao, Comissao</td>
+<td>—</td>
+</tr>
+<tr>
+<td>D — Finanças</td>
+<td><code>financas.prisma</code> (34)</td>
+<td><code>financas/</code></td>
+<td><strong>Contabilidade:</strong> ContaPGC, Diario, CentroCusto, ExercicioContabil, PeriodoContabil, ReaberturaPeriodo, Lancamento, PartidaLancamento, ApuramentoIva, LinhaApuramentoIva · <strong>Encerramento:</strong> EncerramentoExercicio, ReaberturaExercicio, AplicacaoResultado · <strong>Faturação:</strong> SerieDocumento, Fatura, NotaCredito, NotaDebito, ContaNaturezaNotaDebito, Proforma, CotacaoComercial (+ linhas) · <strong>Caixa/POS:</strong> TerminalPOS, SessaoCaixa, MovimentoCaixa, ContaMeioPagamentoPOS · <strong>Tesouraria/DFC:</strong> ContaBancaria, CompromissoTesouraria, RubricaFluxoCaixa, MapeamentoContaFluxo, VersaoMapeamentoFluxo</td>
+<td><code>registarLancamentoContabilistico</code>, <code>proximoNumeroSerie</code>, <code>emitirDocumentoEmTx</code>, <code>emitirNotaCreditoEmTx</code>, <code>registarMovimentoCaixa</code></td>
+</tr>
+<tr>
+<td>D′ — Reconciliação</td>
+<td><code>reconciliacao.prisma</code> (8)</td>
+<td><code>reconciliacao/</code></td>
+<td>ImportacaoExtracto, MovimentoBancario, MovimentoContabilistico, CorrespondenciaBancaria (+ linhas), PeriodoReconciliacao, RegraSugestaoLancamento</td>
+<td>—</td>
+</tr>
+<tr>
+<td>E — Pessoas &amp; Projectos</td>
+<td><code>pessoas-projetos.prisma</code> (50)</td>
+<td><code>pessoas-projetos/</code></td>
+<td>Colaborador, Departamento, Cargo, Ausencia, Ferias, RegistoAssiduidade, Avaliacao, Formacao · FolhaPagamento, LinhaPayroll, Payroll, TabelaINSS, EscalaoIRPS · Vaga, Candidatura · Beneficio · Projeto, TarefaProjeto, Timesheet, Marco, OrcamentoProjeto, RiscoProjeto, RegistoQualidade · CentroTrabalho, EstruturaProduto, Roteiro, OrdemProducao, ConsumoProducao</td>
+<td><code>linhasPayrollDeBeneficios</code></td>
+</tr>
+<tr>
+<td>F — Operações</td>
+<td><code>operacoes.prisma</code> (21)</td>
+<td><code>operacoes/</code></td>
+<td>Viatura, Motorista, Rota, PontoEntrega, Entrega, Atividade, Abastecimento · Ticket, CategoriaTicket, EquipeSuporte, BaseConhecimento</td>
+<td>—</td>
+</tr>
+<tr>
+<td>G — Plataforma</td>
+<td><code>plataforma.prisma</code> (8)</td>
+<td><code>plataforma/</code></td>
+<td>ConfiguracaoFiscal, Notificacao, PreferenciaNotificacao, Assinatura, <strong>Plano</strong>, <strong>AuditoriaPlataforma</strong>, EventoWebhookStripe, ChaveIdempotencia</td>
+<td><code>estadoDeAcesso()</code> (em <code>lib/state-machines.ts</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Separação Pessoas/Projectos: <a href="../../decisions/ADR-0025-separacao-dominio-pessoas-projetos.md" class="fonte" title="Ficheiro no repositório">ADR-0025</a>.
+O payroll segue a skill <a href="../../../.claude/skills/fiscalidade-mz/SKILL.md" class="fonte" title="Ficheiro no repositório"><code>fiscalidade-mz</code></a> (tabelas por
+vigência, cálculo em <code>Decimal</code>); tesouraria e DFC seguem
+<a href="../../../.claude/skills/fluxo-de-caixa-conventions/SKILL.md" class="fonte" title="Ficheiro no repositório"><code>fluxo-de-caixa-conventions</code></a>.</p>
+<blockquote class="nota">
+<p><strong>Domínio orçamental e de financiamentos (ADR-0043 a 0048): não existe no código.</strong> Os seis ADRs
+estão <code>Proposto</code> e não há modelo nem serviço correspondente — <code>OrcamentoProjeto</code> (Projectos) e o valor
+<code>FINANCIAMENTO</code> de um enum de finanças são anteriores e não o implementam.</p>
+</blockquote>
+<p>Núcleo das classes e das relações (FK com <code>@relation</code> vs FK escalar entre domínios):</p>
+<figure><a href="img/05-classes-dominio.png" target="_blank" rel="noopener"><img src="img/05-classes-dominio.png" alt="Classes do núcleo do domínio" loading="lazy"></a><figcaption>Classes do núcleo do domínio</figcaption></figure>
+<h2 id="invariantes-de-dados">Invariantes de dados<a class="ancora" href="#invariantes-de-dados" aria-label="Ligação para esta secção">#</a></h2>
+<h3 id="multi-tenancy">Multi-tenancy<a class="ancora" href="#multi-tenancy" aria-label="Ligação para esta secção">#</a></h3>
+<ul>
+<li>Todo o modelo de negócio tem <code>tenantId</code>; excepções globais: <code>Tenant</code>, <code>Plano</code> e
+<code>AuditoriaPlataforma</code> (e <code>EventoWebhookStripe.tenantId</code> é opcional). A <code>tenant-extension</code> injecta o <code>tenantId</code> em
+<code>create</code>/<code>findMany</code>/<code>count</code> etc. <strong><code>findUnique</code>/<code>update</code>/<code>delete</code>/<code>upsert</code> não são scoped</strong> — os
+serviços filtram explicitamente (o #550 fechou o último caso conhecido, nas escritas da manutenção de
+activos).</li>
+<li><code>tenantId</code> <strong>nunca</strong> vem do cliente; vem da sessão via contexto. Uma acção de plataforma recusa
+<code>tenantId</code> no input.</li>
+<li>Acesso a recurso de outro tenant devolve <code>NotFoundError</code> (404), nunca 403.</li>
+<li>Dentro de <code>prismaBase.$transaction</code> (cliente cru) e em <code>$queryRaw</code> (trancas) o <code>tenantId</code> vai à mão
+em todas as escritas e no <code>WHERE</code>.</li>
+<li>Chaves de armazenamento de objectos têm prefixo do tenant, verificado na escrita e antes de assinar
+GET/DELETE.</li>
+</ul>
+<h3 id="dinheiro-e-documentos">Dinheiro e documentos<a class="ancora" href="#dinheiro-e-documentos" aria-label="Ligação para esta secção">#</a></h3>
+<ul>
+<li>Dinheiro é sempre <code>Prisma.Decimal</code> (<code>@db.Decimal(18,2)</code> em valores de negócio). IVA guardado como
+fracção (<code>0.16</code>). Desconto de linha nunca excede <code>quantidade × preço</code> (validação em
+<code>lib/validations/faturacao.ts</code>, #617).</li>
+<li>Documentos transaccionais (facturas emitidas, notas, lançamentos) são <strong>append-only</strong>. Correcções por
+estorno ou nota de crédito/débito, nunca <code>UPDATE</code> de valores
+(<a href="../../decisions/ADR-0015-auditoria-documentos-financeiros.md" class="fonte" title="Ficheiro no repositório">ADR-0015</a>).</li>
+<li>Quem emite um documento guarda o lançamento que criou (<code>Fatura.lancamentoId</code>, notas idem). Sem isso o
+período fica inapurável (<code>DOCUMENTO_SEM_LANCAMENTO</code>).</li>
+<li>Documento a <strong>0 %</strong> de IVA é recusado em período com IVA já apurado (#622), como os restantes.</li>
+<li>Soft delete (<code>deletedAt</code>) nos modelos que o declaram; a extensão filtra-os nas leituras. O catálogo
+de planos usa <code>Plano.arquivadoEm</code> em vez de apagar (FK <code>Restrict</code> a partir de <code>Assinatura</code>).</li>
+</ul>
+<h3 id="numeração-de-documentos">Numeração de documentos<a class="ancora" href="#numeração-de-documentos" aria-label="Ligação para esta secção">#</a></h3>
+<p><code>SerieDocumento</code> por tenant, <strong>tipo e ano</strong>, com uma só série activa por tipo+ano e <code>numeroInicial</code>
+configurável (<code>/faturacao/series</code>, incluindo criar as séries do ano seguinte).
+<code>proximoNumeroSerie(tx, tipo, ctx, data)</code> faz <code>UPDATE … RETURNING</code> com tranca e devolve
+<code>PREFIXO/ANO/NNNNNN</code> sem lacunas, dentro da transacção do documento; a data é a <strong>do documento</strong>.
+Estender <code>enum TipoSerieDocumento</code> exige acrescentar a série a <code>SERIES_INICIAIS</code>
+(<code>src/server/provisioning/tenant-bootstrap.ts</code>) e um <code>INSERT … SELECT … ON CONFLICT DO NOTHING</code> na
+migração para os tenants existentes.</p>
+<h3 id="ciclo-contabilístico">Ciclo contabilístico<a class="ancora" href="#ciclo-contabilístico" aria-label="Ligação para esta secção">#</a></h3>
+<pre class="mermaid">flowchart LR
+  EX[ExercicioContabil&lt;br/&gt;ABERTO → ENCERRADO_PROVISORIO → ENCERRADO] --&gt; P1[PeriodoContabil 1..12&lt;br/&gt;ABERTO / FECHADO]
+  EX --&gt; P13[Período 13&lt;br/&gt;apuramento e encerramento]
+  P1 --&gt; L[Lancamento + PartidaLancamento&lt;br/&gt;RASCUNHO → LANCADO → ESTORNADO · RASCUNHO → ANULADO]
+  P1 -.-&gt; AI[ApuramentoIva]
+  P13 -.-&gt; AR[AplicacaoResultado 88 → 59&lt;br/&gt;no exercício seguinte]
+  EX -.abertura automática.-&gt; AB[Diário AB do ano seguinte&lt;br/&gt;classes 1–5 e 8]
+</pre>
+<ul>
+<li>Cada <code>Lancamento</code> tem <code>periodoId</code> obrigatório, resolvido por <code>periodoFiscalDe(data)</code> em
+<code>Africa/Maputo</code>. Só <code>criarLancamento</code>/<code>registarLancamentoContabilistico</code> escrevem lançamentos
+(<code>gate-periodo</code>); recusam períodos fechados. Rascunhos editam-se e anulam-se (<code>ANULADO</code>, com
+<code>motivoAnulacao</code>, #137) — ficam com número e sem efeito.</li>
+<li><code>fecharPeriodo</code> verifica as pré-condições sob tranca (<code>FOR SHARE</code> na escrita, <code>FOR UPDATE</code> no fecho)
+e devolve <strong>todos</strong> os impedimentos de uma vez. Reabertura regista <code>ReaberturaPeriodo</code>.</li>
+<li><strong>Encerramento do exercício</strong> (<code>financas/encerramento-exercicio.service.ts</code>,
+<a href="../../decisions/ADR-0035-encerramento-exercicio.md" class="fonte" title="Ficheiro no repositório">ADR-0035</a>): <code>encerrarExercicio</code> (provisório: três
+lançamentos no período 13 e fotografia dos mapas), <code>reabrirExercicio</code> (regista <code>ReaberturaExercicio</code>),
+<code>encerrarExercicioDefinitivo</code> (terminal) e arquivo dos mapas em PDF no armazenamento. Só o ADMIN.
+<code>EM_ENCERRAMENTO</code> existe no enum mas não se usa. Diários <code>EN</code>/<code>AB</code> são reservados. A aplicação do
+resultado (<code>aplicacao-resultado.service.ts</code>) move 88 → 59 na data da deliberação.</li>
+<li>Leitores <strong>por datas</strong> (DRE, razão, DFC, projecção) excluem período 13 e abertura automática
+(<code>fora-de-fecho-e-abertura.ts</code>); as vistas <strong>por período</strong> usam o AB.</li>
+<li>Mapas filtram por <code>FILTRO_LANCAMENTO_MAPA</code> (<code>LANCADO</code> + <code>ESTORNADO</code>). O ecrã do balancete usa
+<code>gerarBalanceteVerificacao</code> (modelo PHC, <a href="../../decisions/ADR-0040-balancete-verificacao-phc.md" class="fonte" title="Ficheiro no repositório">ADR-0040</a>);
+<code>gerarBalancete</code> é contrato da DFC e não se mexe.</li>
+<li>Plano PGC-NIRF em <code>prisma/seed/data/plano-contas-pgc.json</code> (505 contas); natureza DEVEDORA/CREDORA
+por conta.</li>
+<li>IVA: <a href="../../decisions/ADR-0034-apuramento-iva.md" class="fonte" title="Ficheiro no repositório">ADR-0034</a> — parte legal <strong>por confirmar</strong> contra o
+Boletim da República (#64). POS e custo das vendas: <a href="../../decisions/ADR-0041-pos-documento-fiscal-contabilidade.md" class="fonte" title="Ficheiro no repositório">ADR-0041</a>,
+<a href="../../decisions/ADR-0042-custo-das-vendas-inventario.md" class="fonte" title="Ficheiro no repositório">ADR-0042</a> (ambos com decisão legal pendente).</li>
+</ul>
+<h3 id="máquinas-de-estado">Máquinas de estado<a class="ancora" href="#máquinas-de-estado" aria-label="Ligação para esta secção">#</a></h3>
+<p>Mapas <code>TRANSICOES_*</code> nos serviços; os que o cliente precisa estão em <code>src/lib/state-machines.ts</code>
+(client-safe, 29 mapas). <code>transitar*</code> lança <code>BusinessRuleError('TRANSICAO_INVALIDA')</code> (409) — trancado por
+<code>services/__tests__/mensagens-jargao-107.test.ts</code>. A decisão corre <strong>depois</strong> da tranca da linha
+(ver <a href="02-arquitectura.html#padrões-transversais">Arquitectura § Padrões transversais</a>). Exemplos de regras
+que vivem nas transições: venda com documento fiscal não transita para <code>DEVOLVIDA</code>/<code>CANCELADA</code>
+(<code>VENDA_COM_DOCUMENTO</code> — usa-se «Anular venda» ou devolução, #559); folha de payroll de mês futuro é
+recusada (<code>MES_REFERENCIA_FUTURO</code>, #613).</p>
+<p>Regra de processo: toda a coluna lida por um predicado de decisão tem de ter <strong>escritor em produção</strong> e
+teste da transição (<a href="../../decisions/ADR-0011-fronteira-autorizacao.md" class="fonte" title="Ficheiro no repositório">ADR-0011</a> D9; skill
+<code>estado-com-escritor</code>).</p>
+<h3 id="acesso-subscrição-e-planos">Acesso, subscrição e planos<a class="ancora" href="#acesso-subscrição-e-planos" aria-label="Ligação para esta secção">#</a></h3>
+<ul>
+<li><code>Assinatura.estado</code> (<code>TRIAL</code>, <code>ATIVA</code>, <code>LEITURA</code>, <code>FECHADA</code>; <code>SUSPENSA</code>/<code>CANCELADA</code>/<code>EXPIRADO</code> só em
+linhas antigas, <code>@deprecated</code>) e <code>Tenant.deletedAt</code> decidem o acesso; o árbitro é <code>estadoDeAcesso()</code>.
+Em <code>LEITURA</code> (30 dias, <code>leituraFim</code>) a sessão abre e as escritas são recusadas com <code>ACESSO_LEITURA</code>.
+Nada se apaga. (<a href="../../decisions/ADR-0027-modelo-comercial-planos-limites.md" class="fonte" title="Ficheiro no repositório">ADR-0027 §6</a>,
+<a href="../../decisions/ADR-0032-aplicacao-da-leitura.md" class="fonte" title="Ficheiro no repositório">ADR-0032</a>).</li>
+<li><code>Plano</code> é a tabela global do catálogo (preços em USD, Price IDs Stripe opcionais com fallback
+<code>STRIPE_PRICE_&lt;CODIGO&gt;_&lt;CICLO&gt;</code>, limites de utilizadores e armazéns, funcionalidades, ordem, destaque,
+<code>arquivadoEm</code>). <code>Assinatura.planoAssinatura</code> referencia <code>Plano.codigo</code>.
+(<a href="../../decisions/ADR-0049-catalogo-planos-administrador-plataforma.md" class="fonte" title="Ficheiro no repositório">ADR-0049</a>).</li>
+<li>O webhook Stripe aplica eventos pela ordem de <code>created</code>, não de chegada (#561).</li>
+<li><code>ConfiguracaoFiscal.statusAtivo</code> está morto.</li>
+</ul>
+<h2 id="datas-e-fuso">Datas e fuso<a class="ancora" href="#datas-e-fuso" aria-label="Ligação para esta secção">#</a></h2>
+<p>O servidor corre em UTC; o dia fiscal é <code>Africa/Maputo</code> (UTC+2, sem hora de Verão). Usar
+<code>diaCivilEmMaputo</code>/<code>periodoFiscalDe</code>/<code>intervaloDoDiaMaputo</code> ou <code>AT TIME ZONE</code> em SQL. Os limites de
+<code>PeriodoContabil</code> são <strong>instantes</strong> de Maputo (o início de Março é <code>2026-02-28T22:00Z</code>). As páginas de
+mapas por datas passam o intervalo por <code>intervaloDoDiaMaputo</code> antes do schema Zod — o defeito antigo
+(fim de intervalo à meia-noite UTC a excluir o último dia) está corrigido nesse caminho.</p>
+<h2 id="migrações">Migrações<a class="ancora" href="#migrações" aria-label="Ligação para esta secção">#</a></h2>
+<p>Fora de desenvolvimento só <code>prisma migrate deploy</code>. Em produção corre <strong>uma vez por deploy</strong> como
+<code>preDeployCommand</code> do serviço <code>erp</code> (#574, ADR-0050 §5), já não no <code>docker-entrypoint.sh</code> de cada réplica;
+na pilha local só o <code>erp-1</code> migra. Geração não-interactiva, renomeações à mão e proibição de
+<code>prisma format</code>: <a href="07-desenvolvimento.html#migrações">Desenvolvimento</a>.</p>
+<h2 id="seeds">Seeds<a class="ancora" href="#seeds" aria-label="Ligação para esta secção">#</a></h2>
+<p><code>pnpm db:seed</code> (aditivo e idempotente): tenant <code>demo</code>, utilizadores de demonstração, RBAC, PGC, catálogo
+de planos, dados dos domínios e um exercício comercial completo. É também o mecanismo que leva uma
+permissão nova aos tenants existentes. <code>pnpm db:seed:volume</code>: tenants <code>perf-*</code> com volume de dois anos de
+PME (<a href="../../decisions/ADR-0018-desempenho-capacidade.md" class="fonte" title="Ficheiro no repositório">ADR-0018</a>).</p>
+</article>
+    <nav class="paginacao" aria-label="Capítulos"><a class="ant" href="02-arquitectura.html"><span>Anterior</span>2. Arquitectura</a><a class="seg" href="04-seguranca-e-identidade.html"><span>Seguinte</span>4. Segurança e identidade</a></nav>
+    <footer class="rodape">Fonte: <a class="fonte" href="../03-dominios-e-dados.md">docs/sistema/03-dominios-e-dados.md</a> · gerado em 21 de Dezembro de 2026 a partir de 82850d25 · Gerado por <code>docs/sistema/tools/build_site.py</code> — não editar à mão.</footer>
+  </main>
+  <aside class="nesta-pagina" aria-label="Nesta página"><p>Nesta página</p><ul><li class="n2"><a href="#mapa-de-domínios">Mapa de domínios</a></li><li class="n2"><a href="#invariantes-de-dados">Invariantes de dados</a></li><li class="n3"><a href="#multi-tenancy">Multi-tenancy</a></li><li class="n3"><a href="#dinheiro-e-documentos">Dinheiro e documentos</a></li><li class="n3"><a href="#numeração-de-documentos">Numeração de documentos</a></li><li class="n3"><a href="#ciclo-contabilístico">Ciclo contabilístico</a></li><li class="n3"><a href="#máquinas-de-estado">Máquinas de estado</a></li><li class="n3"><a href="#acesso-subscrição-e-planos">Acesso, subscrição e planos</a></li><li class="n2"><a href="#datas-e-fuso">Datas e fuso</a></li><li class="n2"><a href="#migrações">Migrações</a></li><li class="n2"><a href="#seeds">Seeds</a></li></ul></aside>
+</div>
+<script src="assets/pesquisa.js"></script>
+<script src="assets/site.js"></script>
+<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";const escuro=document.documentElement.dataset.tema==="escuro";m.initialize({startOnLoad:false,theme:escuro?"dark":"neutral",securityLevel:"strict"});m.run({querySelector:"pre.mermaid"}).catch(()=>{});</script>
+</body>
+</html>

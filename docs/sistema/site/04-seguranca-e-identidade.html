@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Segurança e identidade — GestPro — Manual técnico</title>
+<script>try{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}catch(_){document.documentElement.dataset.tema="claro"}</script>
+<link rel="icon" href="assets/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/estilo.css">
+</head>
+<body>
+<a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+<header class="topo">
+  <button class="botao-menu" type="button" aria-label="Abrir o índice" aria-expanded="false" aria-controls="lateral">☰</button>
+  <a class="marca" href="index.html"><span class="logo" aria-hidden="true">G</span><span>GestPro <em>Manual técnico</em></span></a>
+  <div class="pesquisa" role="search">
+    <input id="pesquisa" type="search" placeholder="Pesquisar ( / )" autocomplete="off" aria-label="Pesquisar no manual" aria-controls="resultados">
+    <ol id="resultados" class="resultados" hidden></ol>
+  </div>
+  <button class="botao-tema" type="button" aria-label="Alternar tema claro/escuro"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</header>
+<div class="grelha">
+  <aside id="lateral" class="lateral"><nav aria-label="Capítulos"><ul><li><a href="index.html">Início</a></li><li><a href="01-visao-geral.html">1. Visão geral</a></li><li><a href="02-arquitectura.html">2. Arquitectura</a></li><li><a href="03-dominios-e-dados.html">3. Domínios e dados</a></li><li class=actual><a href="04-seguranca-e-identidade.html" aria-current=page>4. Segurança e identidade</a><ul><li><a href="#autenticação">Autenticação</a></li><li><a href="#keycloak">Keycloak</a></li><li><a href="#autorização">Autorização</a></li><li><a href="#administrador-de-plataforma">Administrador de plataforma</a></li><li><a href="#isolamento-entre-tenants">Isolamento entre tenants</a></li><li><a href="#modo-de-leitura">Modo de Leitura</a></li><li><a href="#defesas-http">Defesas HTTP</a></li><li><a href="#auditoria">Auditoria</a></li><li><a href="#riscos-em-aberto">Riscos em aberto</a></li></ul></li><li><a href="05-api.html">5. API HTTP</a></li><li><a href="06-operacao.html">6. Operação</a></li><li><a href="07-desenvolvimento.html">7. Desenvolvimento</a></li><li><a href="08-lacunas-conhecidas.html">8. Lacunas conhecidas</a></li></ul></nav></aside>
+  <main id="conteudo">
+    <article class="documento"><h1 id="4-segurança-e-identidade">4. Segurança e identidade</h1>
+<blockquote class="estado">
+<p><strong>Estado a 2026-10-24</strong> — <code>origin/main</code> em <code>c00b3e28</code>.</p>
+</blockquote>
+<p>Princípio: <strong>o Keycloak responde «quem és»; o Postgres responde «o que podes»</strong>
+(<a href="../../decisions/ADR-0011-fronteira-autorizacao.md" class="fonte" title="Ficheiro no repositório">ADR-0011</a>).</p>
+<h2 id="autenticação">Autenticação<a class="ancora" href="#autenticação" aria-label="Ligação para esta secção">#</a></h2>
+<figure><a href="img/07-sequencia-login.png" target="_blank" rel="noopener"><img src="img/07-sequencia-login.png" alt="Sequência — início de sessão" loading="lazy"></a><figcaption>Sequência — início de sessão</figcaption></figure>
+<p><em>Fonte: <a href="../../diagramas/07-sequencia-login.drawio" class="fonte" title="Ficheiro no repositório"><code>diagramas/07-sequencia-login.drawio</code></a>.</em></p>
+<ul>
+<li><strong>Ecrã de login próprio</strong> por Direct Access Grant (<code>grant_type=password</code>, segredo do cliente só no
+servidor — <code>src/server/auth/direct-grant.ts</code>, <a href="../../decisions/ADR-0029-login-no-erp-direct-grant.md" class="fonte" title="Ficheiro no repositório">ADR-0029</a>).
+Decisão tomada <strong>contra</strong> a RFC 9700 §2.4, conscientemente: perde-se federação/SSO empresarial, MFA
+fica reduzida a OTP, e a protecção anti-força-bruta do Keycloak vê o IP do servidor — daí o limitador
+próprio. Se SSO ou WebAuthn voltarem a ser requisito, é este ADR que se substitui.</li>
+<li><strong>Login por Server Action</strong> (<code>src/app/(auth)/auth/login/actions.ts</code>, #657): <code>entrarComPalavraPasse</code>
+chama o <code>signIn</code> do Auth.js <strong>no servidor</strong>. Elimina a corrida do token CSRF do cliente (<code>GET /api/auth/csrf</code> concorrente com <code>GET /api/auth/session</code> emitia tokens diferentes → <code>MissingCSRF</code> com
+credenciais certas). A protecção de origem passa a ser a das Server Actions do Next. O mesmo padrão
+serve o registo e a mudança de palavra-passe, que não passam pelo <code>createSafeAction</code> (ainda não há
+sessão). Recusas viajam no <code>code</code> do <code>CredentialsSignin</code> (<code>MotivoRecusaLogin</code>); um destino ilegível
+conta como falha (<em>fail-closed</em>). Em <code>next dev</code>, <code>logging.serverFunctions: false</code> impede que as
+palavras-passe dos argumentos acabem nos logs.</li>
+<li><strong>Limitador de tentativas</strong> por IP <strong>e</strong> por conta (<code>loginLimiter</code>, <code>src/lib/auth.ts</code>); excedido, a
+resposta é a mesma de credenciais erradas. As falhas do Keycloak contam, excepto «indisponível».</li>
+<li><strong>Destino depois do login</strong> (#551): <code>destinoSeguro()</code> (<code>src/lib/destino-seguro.ts</code>), usado no formulário
+e no <code>src/proxy.ts</code>, só aceita caminho relativo da mesma origem — recusa <code>//host</code>, <code>/\host</code>, formas
+percent-encoded e pathnames que resolvem para <code>//</code>; omissão <code>/dashboard</code>. Fecha o <em>open redirect</em> por
+<code>callbackUrl</code>. O formulário faz carregamento completo (<code>location.assign</code>), não <code>router.push</code>.</li>
+<li>Realm único <code>gespro</code> para todos os tenants (<a href="../../decisions/ADR-0010-keycloak-fornecedor-identidade.md" class="fonte" title="Ficheiro no repositório">ADR-0010</a>);
+versionado em <code>infra/keycloak/realm-gespro.json</code> (<code>verifyEmail: false</code> obrigatório — ADR-0031 §2-ter).
+Produção importa uma variante <strong>sem</strong> os utilizadores de demonstração (ADR-0050 §3, #572).</li>
+<li><strong>Uma Identidade pertence a exactamente um tenant</strong>; o e-mail é único em todo o sistema. Uma identidade
+preexistente no realm <strong>nunca se reaproveita</strong>: <code>garantirUtilizador</code> devolve <code>criado: false</code> e quem o
+recebe recusa com <code>EMAIL_JA_REGISTADO</code> antes de escrever o que quer que seja (#549). Excepção única
+(#581): no registo público, a retoma de uma <code>Idempotency-Key</code> com o <strong>mesmo corpo</strong> (fingerprint com a
+palavra-passe) reclama a identidade que a tentativa anterior criou, se o <code>sub</code> devolvido for o gravado
+em <code>ChaveIdempotencia.keycloakSubCriado</code>. Órfã sem retoma possível: runbook
+<a href="../../runbooks/identidade-orfa-registo.md" class="fonte" title="Ficheiro no repositório"><code>identidade-orfa-registo.md</code></a>.</li>
+<li>Primeiro acesso: registo self-service com entrada imediata e e-mail por confirmar
+(<a href="../../decisions/ADR-0031-entrada-imediata-registo-publico.md" class="fonte" title="Ficheiro no repositório">ADR-0031</a>); convite por e-mail; ou
+palavra-passe atribuída com troca obrigatória (<a href="../../decisions/ADR-0030-palavra-passe-inicial-atribuida.md" class="fonte" title="Ficheiro no repositório">ADR-0030</a>).
+Se o e-mail do convite falhar, <strong>Reenviar convite</strong> na ficha do utilizador volta a enviá-lo enquanto a
+identidade tiver <code>VERIFY_EMAIL</code>/<code>UPDATE_PASSWORD</code> por cumprir; conta para o limite de convites (#583,
+adenda ao ADR-0013).
+Recuperação de palavra-passe self-service (<code>/auth/recuperar</code>) leva o browser ao domínio público do
+Keycloak.</li>
+<li>E-mail por confirmar bloqueia <strong>emitir documentos fiscais e convidar colegas</strong>
+(<code>exigirEmailConfirmadoParaEmitir</code>; no POS, na abertura da sessão). Ligação de confirmação assinada com
+<code>EMAIL_VERIFY_SECRET</code>, sem estado, válida 24 h (<code>src/server/auth/ligacao-verificacao.ts</code>).</li>
+<li><strong>Sessão</strong>: cookie Auth.js (JWT) com <code>maxAge</code> = <em>SSO Session Max</em> do realm (<code>KEYCLOAK_SSO_MAX_SECONDS</code>,
+omissão 12 h). Dentro do JWT, <code>resolverEm</code> força a <strong>re-resolução a cada 15 min</strong> (utilizador, papéis,
+permissões, estado de acesso): revogar papel, desactivar utilizador ou fechar subscrição produz efeito em
+<strong>≤ 15 min</strong> sem novo login.</li>
+<li>Acesso de suporte: o pessoal GestPro não tem identidade nos tenants; cria-se uma temporária por
+incidente (parecer jurídico pendente, #55).</li>
+</ul>
+<h2 id="keycloak">Keycloak<a class="ancora" href="#keycloak" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Controlo</th>
+<th>Estado</th>
+<th>Fonte</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Eventos de autenticação</td>
+<td><code>eventsEnabled</code> com <strong>22 tipos</strong> (login, credenciais, <code>EXECUTE_ACTION_TOKEN</code>, bloqueios por força-bruta…), retenção 90 dias; <code>adminEventsEnabled</code> <strong>sem</strong> detalhes (os corpos têm dados pessoais); listener <code>jboss-logging</code></td>
+<td><code>realm-gespro.json</code>, teste <code>realm-eventos.test.ts</code>, adenda ao ADR-0011 (#54)</td>
+</tr>
+<tr>
+<td>Força-bruta</td>
+<td><code>bruteForceProtected</code> ligado</td>
+<td><code>realm-gespro.json</code></td>
+</tr>
+<tr>
+<td>Consola de administração</td>
+<td><strong>Não pública.</strong> O serviço <code>keycloak</code> não tem domínio; o <code>keycloak-borda</code> (Caddy) só deixa passar <code>/realms/gespro/*</code> e <code>/resources/*</code>. A consola abre-se por <strong>túnel SSH</strong> (<code>KC_HOSTNAME_ADMIN=http://localhost:18080</code>, <code>ssh -L</code>)</td>
+<td>ADR-0050 §3 (D2, #664), <code>infra/railway/keycloak-borda/</code>, runbook <a href="../../runbooks/deploy-railway.md" class="fonte" title="Ficheiro no repositório"><code>deploy-railway</code></a></td>
+</tr>
+<tr>
+<td>ERP → Keycloak</td>
+<td>Rede privada (<code>KEYCLOAK_ISSUER_INTERNO</code>); issuer público só para o browser</td>
+<td>ADR-0050 §3</td>
+</tr>
+<tr>
+<td>Base de dados</td>
+<td><code>keycloak-db</code> própria, PITR, restauro para o mesmo instante que o <code>erp-db</code></td>
+<td>ADR-0050 §1, <a href="../../decisions/ADR-0020-continuidade-recuperacao.md" class="fonte" title="Ficheiro no repositório">ADR-0020</a></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="autorização">Autorização<a class="ancora" href="#autorização" aria-label="Ligação para esta secção">#</a></h2>
+<ul>
+<li>Catálogo de <strong>314 permissões</strong> (<code>modulo:accao[:sub]</code>) e 5 papéis de sistema em
+<code>apps/erp/prisma/seed/rbac.ts</code>, versionado com o código. Papéis por tenant (<code>Role</code>, <code>isSystem</code>), com
+papéis personalizados possíveis. Uma permissão nova só chega aos tenants existentes com <code>pnpm db:seed</code>
+(aditivo) ou migração que a ligue.</li>
+<li>Aplicação no <strong>servidor</strong>: cada Server Action declara <code>permission</code>; cada Route Handler declara a sua no
+<code>withApi</code>; cada módulo do dashboard tem guarda de consulta no <code>layout.tsx</code>
+(<code>exigirPermissaoPagina</code>). A barra lateral e as guardas partilham <code>PERMISSAO_POR_ROTA</code>
+(<code>src/lib/permissoes-rotas.ts</code>, #76) — só com códigos do catálogo (um código inexistente esconderia a
+rota a todos, como acontecia às Compras).</li>
+</ul>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Papel</th>
+<th>Âmbito (derivado de <code>ROLE_PERMISSIONS</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADMIN</td>
+<td>Tudo no tenant</td>
+</tr>
+<tr>
+<td>GESTOR</td>
+<td>Tudo excepto: permissões e integrações, <code>core_tenancy:configurar</code>, plano de contas, fecho e reabertura de período, <strong>abrir/encerrar/reabrir exercício e aplicar resultado</strong>, declaração de IVA, estorno de lançamentos, configuração/validação da DFC, séries, apagar colaboradores, <code>ativos:admin</code></td>
+</tr>
+<tr>
+<td>FINANCEIRO</td>
+<td><code>financas:*</code> (incl. <strong>abrir exercício</strong>, #143) excepto reabrir período, encerrar/reabrir exercício, aplicar resultado e validar a DFC; <code>faturacao:*</code>, <code>caixa:*</code>, <code>analytics:*</code>, <code>rh:payroll:*</code>, pagamentos e contas a pagar a fornecedores; leituras</td>
+</tr>
+<tr>
+<td>OPERADOR</td>
+<td>Leituras (sem utilizadores, auditoria, DFC nem exportação de mapas financeiros) + inventário (sem <code>inventario:admin</code> nem aprovar discrepâncias), produção, transporte, tickets, POS, caixa operacional, serviços, criar/submeter requisições e recepções, vendas básicas, <code>ativos:write</code>, self-service RH</td>
+</tr>
+<tr>
+<td>LEITURA</td>
+<td>Só consulta e exportação</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="administrador-de-plataforma">Administrador de plataforma<a class="ancora" href="#administrador-de-plataforma" aria-label="Ligação para esta secção">#</a></h2>
+<p>Pessoal GestPro que gere <strong>tenants e o catálogo de planos</strong> — não é um papel de tenant
+(<a href="../../decisions/ADR-0049-catalogo-planos-administrador-plataforma.md" class="fonte" title="Ficheiro no repositório">ADR-0049</a> §5, <code>CLAUDE.md</code>).</p>
+<ul>
+<li>Papel de realm Keycloak <code>plataforma-admin</code>; a sessão é <strong>sem <code>tenantId</code></strong> e o proxy leva-a para
+<code>/plataforma</code>. Uma sessão <strong>com</strong> tenant nunca tem <code>plataformaAdmin</code>, mesmo que a identidade tenha o papel
+(<code>auth.ts</code> descarta-o; #549).</li>
+<li>Guardas: <code>exigirPlataformaAdmin()</code> (<code>src/server/auth/plataforma-admin.ts</code>) nos Server Components e
+<code>createSafeAction({ plataforma: true })</code> nas actions — ambas devolvem <strong>404</strong> (a área não se revela) e
+recusam <code>tenantId</code> no input.</li>
+<li><strong>Gestão de tenants é só de plataforma</strong> (#41): <code>criar/actualizar/desactivar/reactivarTenant</code> eram
+<code>core_tenancy:configurar</code>, que o ADMIN de qualquer tenant tem — um cliente podia desactivar outro. Regra
+geral: uma action que recebe o id de um tenant do cliente é de plataforma.</li>
+<li>Trilho próprio: <code>AuditoriaPlataforma</code> (acção <code>CRIAR</code>/<code>ACTUALIZAR</code>/<code>ARQUIVAR</code>/<code>DESARQUIVAR</code>/<code>APAGAR</code>,
+<code>keycloakSub</code>, antes/depois, <code>requestId</code>), escrito à mão na mesma transacção
+(<code>tenant-admin.service.ts</code>, <code>plano-admin.service.ts</code>).</li>
+</ul>
+<h2 id="isolamento-entre-tenants">Isolamento entre tenants<a class="ancora" href="#isolamento-entre-tenants" aria-label="Ligação para esta secção">#</a></h2>
+<p>Ver <a href="03-dominios-e-dados.html#multi-tenancy">Domínios e dados § Multi-tenancy</a>. Resumo: contexto por
+<code>AsyncLocalStorage</code>, <code>tenantId</code> nunca do cliente, filtros explícitos nos métodos não-scoped e em <code>$queryRaw</code>,
+404 em acesso cruzado, prefixo de tenant nas chaves de armazenamento. Cada revisão de <em>wave</em> procura
+activamente fugas cross-tenant; as mais recentes fechadas: #41 (gestão de tenants), #550 (manutenção de
+activo aceitava activo e peças de outro tenant), #865 e #659.</p>
+<ul>
+<li><strong>#865</strong> — documentos de viatura e motorista só registam um anexo cuja key esteja na pasta do próprio
+registo (<code>keyDoRecurso</code>, senão <code>STORAGE_KEY_OUTRO_REGISTO</code>); o documento de activo confirma que o activo é
+do tenant antes de o criar (404).</li>
+<li><strong>#659</strong> — a contagem do inventário físico recusa uma <code>localizacaoEncontradaId</code> de outro tenant (404); a
+reconciliação ignora as que contagens antigas tenham deixado, em vez de mover o activo para lá; o abate e o
+arquivo de activo filtram por <code>tenantId</code> na leitura e na escrita. Segunda parte: todas as FKs que o
+inventário recebe do cliente (manutenção — técnico, responsável, fornecedor; activo — categoria, local,
+fornecedor, responsável, departamento, projecto; categoria-mãe; categoria do produto; local-mãe e
+responsável da localização; produto/variante/local da entrada de stock; local, categoria e responsável da
+contagem; locais, categorias, responsável e equipa do inventário físico; «confirmada por» da movimentação)
+passam por <code>exigirReferenciasDoTenant</code> (<code>services/inventario/referencias-tenant.ts</code>), que conta
+<code>{ id, tenantId }</code> no modelo de destino e devolve 404. As escritas por id do domínio levam <code>tenantId</code> no
+<code>where</code> mesmo quando uma leitura scoped as precede.</li>
+</ul>
+<p>Padrão destas correcções: um id que vem do cliente e aponta para outra entidade confirma-se com
+<code>findFirst({ id, tenantId })</code> antes de gravar; dados antigos já gravados não se apagam — quem os lê ignora-os.</p>
+<h2 id="modo-de-leitura">Modo de Leitura<a class="ancora" href="#modo-de-leitura" aria-label="Ligação para esta secção">#</a></h2>
+<p><code>createSafeAction</code> e <code>withApi</code> recusam escritas com <code>ACESSO_LEITURA</code> quando a assinatura está em
+<code>LEITURA</code>. Leituras declaram <code>permiteEmLeitura: true</code> (imposto por <code>gate-leitura</code>). Pagar e exportar
+nunca se travam (<a href="../../decisions/ADR-0032-aplicacao-da-leitura.md" class="fonte" title="Ficheiro no repositório">ADR-0032</a>).</p>
+<h2 id="defesas-http">Defesas HTTP<a class="ancora" href="#defesas-http" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Controlo</th>
+<th>Implementação</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Headers</td>
+<td><code>src/proxy.ts</code> é o dono único: CSP com nonce por pedido (aplicada com <code>CSP_ENFORCE=true</code> em produção e na pilha local, #739; relatórios em <code>/api/csp-report</code>; excepção para o Turnstile em <code>/registo</code>; <strong>nenhuma página é estática</strong> — o nonce não cabe em HTML prerendered, e o job <code>build</code> do CI falha com uma página no <code>prerender-manifest.json</code>, <a href="../../decisions/ADR-0053-csp-nonce-sem-paginas-estaticas.md" class="fonte" title="Ficheiro no repositório">ADR-0053</a>, #61), HSTS, <code>X-Frame-Options</code>, <code>nosniff</code>, Referrer-Policy, Permissions-Policy</td>
+</tr>
+<tr>
+<td>Rotas públicas</td>
+<td><code>PUBLIC_PATHS</code> em <code>src/proxy.ts</code>: <code>/auth/</code>, <code>/api/auth/</code>, probes, <code>/api/publico/*</code>, webhooks, <code>/api/cron/</code> (com segredo próprio)</td>
+</tr>
+<tr>
+<td>CORS</td>
+<td>Allowlist <code>ALLOWED_ORIGINS</code>; nunca wildcard</td>
+</tr>
+<tr>
+<td>IP do cliente</td>
+<td><code>ipDoCliente()</code> (<code>src/server/security/ip-cliente.ts</code>, #552): <code>X-Forwarded-For</code> lido <strong>pela direita</strong>, descontando <code>TRUSTED_PROXY_HOPS</code> (omissão 1); <code>x-real-ip</code> só sem XFF. Substituiu seis leituras do primeiro valor (forjável) em login, registo, recuperação, verificação de e-mail e webhook. O site de marketing aplica a mesma regra (e a mesma variável) no limite do formulário de contacto — <code>identificarCliente()</code>, <code>apps/site/src/lib/rate-limit.ts</code> (#661)</td>
+</tr>
+<tr>
+<td>Limitação de tráfego</td>
+<td>Porta com adaptador memória ou Valkey (<a href="../../decisions/ADR-0014-cache-e-rate-limit-distribuido.md" class="fonte" title="Ficheiro no repositório">ADR-0014</a>). <strong>Em produção o Valkey é obrigatório</strong> (<code>verificarDriverRateLimit</code>, <code>src/server/security/arranque-rate-limit.ts</code>): sem <code>RATE_LIMIT_DRIVER=valkey</code> e <code>VALKEY_URL</code>, a instrumentação falha e <strong>todos os pedidos respondem 500</strong>, <code>/api/health</code> incluído — é o health check que impede a instância de entrar ao serviço. Excepção explícita <code>RATE_LIMIT_MEMORIA_EM_PRODUCAO=1</code> só no <code>perf.yml</code>. Detalhe em <a href="05-api.html">API §1</a></td>
+</tr>
+<tr>
+<td>Anti-abuso no registo</td>
+<td>Campo-armadilha + rate-limit + Cloudflare Turnstile (<code>CAPTCHA_PROVIDER</code>; <code>none</code> é recusado em produção — <em>fail-closed</em>) (<a href="../../decisions/ADR-0016-anti-abuso-registo.md" class="fonte" title="Ficheiro no repositório">ADR-0016</a>)</td>
+</tr>
+<tr>
+<td>Uploads</td>
+<td>POST assinado com <code>content-length-range</code> e <strong>SHA-256 do ficheiro</strong> na política; o driver <code>s3</code> recusa assinar sem checksum na AWS real (#575, #643)</td>
+</tr>
+<tr>
+<td>Webhooks Stripe</td>
+<td>Assinatura verificada; idempotência por <code>EventoWebhookStripe</code>; eventos aplicados por ordem de <code>created</code> (#561); transições de assinatura por compare-and-set; eventos não resolvidos → 503 para o Stripe reentregar</td>
+</tr>
+<tr>
+<td>Segredos</td>
+<td>Zero no repositório; <code>.env</code> local não versionado; em produção variáveis seladas do Railway</td>
+</tr>
+<tr>
+<td>Métricas</td>
+<td><code>/api/metrics</code> exige <code>Authorization: Bearer &lt;METRICS_SECRET&gt;</code> e <strong>recusa (503) sem a variável</strong> (<em>fail-closed</em>, #191)</td>
+</tr>
+<tr>
+<td>Dependências</td>
+<td>Next 16.4.1 corrige GHSA-2464-fhr4-w9xw e GHSA-673q-mjm6-r5xr (RCE)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="auditoria">Auditoria<a class="ancora" href="#auditoria" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Trilho</th>
+<th>O quê</th>
+<th>Onde</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AuditLog</code> (por tenant)</td>
+<td>Automático em escritas <strong>singulares</strong> de modelos em <code>AUDIT_MODELS</code> (quem, quando, antes/depois). <code>upsert</code>/<code>*Many</code> <strong>não</strong> são auditados: escritas que têm de ficar no trilho usam <code>findFirst</code> + operação singular. Gravado na mesma transacção, com <code>requestId</code> e <code>keycloakSub</code>, e com NIB, BI, NUIT, NISS e salários redigidos</td>
+<td><code>src/server/db/audit-extension.ts</code>; consulta em <code>/core-tenancy/auditoria</code> e <code>GET /api/audit</code></td>
+</tr>
+<tr>
+<td><code>AuditoriaPlataforma</code> (global)</td>
+<td>Acções do administrador de plataforma (tenants, planos)</td>
+<td>Ver acima</td>
+</tr>
+<tr>
+<td>Eventos do Keycloak</td>
+<td>Autenticação e administração (90 dias)</td>
+<td>Realm <code>gespro</code></td>
+</tr>
+<tr>
+<td>Documentos financeiros</td>
+<td>Append-only; estorno/nota em vez de <code>UPDATE</code></td>
+<td><a href="../../decisions/ADR-0015-auditoria-documentos-financeiros.md" class="fonte" title="Ficheiro no repositório">ADR-0015</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>O <code>AuditLog</code> é append-only na base (#749): triggers recusam <code>UPDATE</code>, <code>DELETE</code> e <code>TRUNCATE</code>. Só o expurgo de um tenant
+nunca verificado (<code>apagarTenantEmTx</code>) abre uma passagem, para o <code>DELETE</code> desse tenant e até ao fim da transacção. Isto
+protege contra erros e contra a aplicação; não protege contra quem é dono da base. O <code>AuditoriaPlataforma</code> não tem esta
+protecção.</p>
+<p>Os dados que o titular pode mandar apagar não entram no trilho: <code>Candidato</code>, <code>Candidatura</code>, <code>Entrevista</code> e
+<code>DocumentoColaborador</code> estão fora de <code>AUDIT_MODELS</code> de propósito (#750). O serviço regista a eliminação só com ids e
+contagens. Ver <a href="../../runbooks/purga-dados-pessoais.md" class="fonte" title="Ficheiro no repositório">purga-dados-pessoais</a>.</p>
+<h2 id="riscos-em-aberto">Riscos em aberto<a class="ancora" href="#riscos-em-aberto" aria-label="Ligação para esta secção">#</a></h2>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Risco</th>
+<th>Impacto</th>
+<th>Mitigação actual / próximo passo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Direct grant (RFC 9700)</td>
+<td>Sem SSO/WebAuthn</td>
+<td>Limitador próprio por IP e conta; reavaliar ao primeiro cliente que exija SSO</td>
+</tr>
+<tr>
+<td>CSP em report-only (resolvido no #739)</td>
+<td>XSS não bloqueado pelo browser</td>
+<td><code>CSP_ENFORCE=true</code> no Railway e na pilha local; violações em <code>/api/csp-report</code></td>
+</tr>
+<tr>
+<td>Produção nunca exercida</td>
+<td>Consola do Keycloak, borda e <code>X-Forwarded-For</code> só provados localmente</td>
+<td>Provas <code>[HUMANO]</code> do runbook <code>deploy-railway</code> (<code>/admin</code> pelo domínio público não pode devolver a consola; XFF forjado não chega aos eventos)</td>
+</tr>
+<tr>
+<td>Credencial AWS da app por chave estática</td>
+<td>Não cumpre o ADR-0022 §3 (federação)</td>
+<td>Utilizador IAM dedicado, política mínima sem <code>BypassGovernanceRetention</code>, rotação <code>[HUMANO]</code> até haver OIDC Railway→AWS (ADR-0050 §2)</td>
+</tr>
+<tr>
+<td>Residência dos dados na UE (D1)</td>
+<td>Conformidade com a Lei 3/2017 e Convenção de Malabo não verificada</td>
+<td>Parecer jurídico (#55, ADR-0050 §Riscos)</td>
+</tr>
+<tr>
+<td>Destino OTLP e alertas por decidir (D4, D5)</td>
+<td>Incidentes de segurança sem alerta</td>
+<td>ADR-0050 §7</td>
+</tr>
+</tbody>
+</table></div>
+</article>
+    <nav class="paginacao" aria-label="Capítulos"><a class="ant" href="03-dominios-e-dados.html"><span>Anterior</span>3. Domínios e dados</a><a class="seg" href="05-api.html"><span>Seguinte</span>5. API HTTP</a></nav>
+    <footer class="rodape">Fonte: <a class="fonte" href="../04-seguranca-e-identidade.md">docs/sistema/04-seguranca-e-identidade.md</a> · gerado em 21 de Dezembro de 2026 a partir de 82850d25 · Gerado por <code>docs/sistema/tools/build_site.py</code> — não editar à mão.</footer>
+  </main>
+  <aside class="nesta-pagina" aria-label="Nesta página"><p>Nesta página</p><ul><li class="n2"><a href="#autenticação">Autenticação</a></li><li class="n2"><a href="#keycloak">Keycloak</a></li><li class="n2"><a href="#autorização">Autorização</a></li><li class="n2"><a href="#administrador-de-plataforma">Administrador de plataforma</a></li><li class="n2"><a href="#isolamento-entre-tenants">Isolamento entre tenants</a></li><li class="n2"><a href="#modo-de-leitura">Modo de Leitura</a></li><li class="n2"><a href="#defesas-http">Defesas HTTP</a></li><li class="n2"><a href="#auditoria">Auditoria</a></li><li class="n2"><a href="#riscos-em-aberto">Riscos em aberto</a></li></ul></aside>
+</div>
+<script src="assets/pesquisa.js"></script>
+<script src="assets/site.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lacunas conhecidas — GestPro — Manual técnico</title>
+<script>try{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}catch(_){document.documentElement.dataset.tema="claro"}</script>
+<link rel="icon" href="assets/icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/estilo.css">
+</head>
+<body>
+<a class="saltar" href="#conteudo">Saltar para o conteúdo</a>
+<header class="topo">
+  <button class="botao-menu" type="button" aria-label="Abrir o índice" aria-expanded="false" aria-controls="lateral">☰</button>
+  <a class="marca" href="index.html"><span class="logo" aria-hidden="true">G</span><span>GestPro <em>Manual técnico</em></span></a>
+  <div class="pesquisa" role="search">
+    <input id="pesquisa" type="search" placeholder="Pesquisar ( / )" autocomplete="off" aria-label="Pesquisar no manual" aria-controls="resultados">
+    <ol id="resultados" class="resultados" hidden></ol>
+  </div>
+  <button class="botao-tema" type="button" aria-label="Alternar tema claro/escuro"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+</header>
+<div class="grelha">
+  <aside id="lateral" class="lateral"><nav aria-label="Capítulos"><ul><li><a href="index.html">Início</a></li><li><a href="01-visao-geral.html">1. Visão geral</a></li><li><a href="02-arquitectura.html">2. Arquitectura</a></li><li><a href="03-dominios-e-dados.html">3. Domínios e dados</a></li><li><a href="04-seguranca-e-identidade.html">4. Segurança e identidade</a></li><li><a href="05-api.html">5. API HTTP</a></li><li><a href="06-operacao.html">6. Operação</a></li><li><a href="07-desenvolvimento.html">7. Desenvolvimento</a></li><li class=actual><a href="08-lacunas-conhecidas.html" aria-current=page>8. Lacunas conhecidas</a><ul><li><a href="#resumo">Resumo</a></li><li><a href="#abertas">Abertas</a></li><li><a href="#fechadas-desde-2026-10-08">Fechadas desde 2026-10-08</a></li><li><a href="#como-manter-este-capítulo">Como manter este capítulo</a></li></ul></li></ul></nav></aside>
+  <main id="conteudo">
+    <article class="documento"><h1 id="8-lacunas-conhecidas">8. Lacunas conhecidas</h1>
+<blockquote class="estado">
+<p><strong>Estado a 2026-10-24</strong> — <code>origin/main</code> em <code>c00b3e2</code>. Revisão item a item da edição de 2026-10-08
+contra o código e o <code>git log</code> (o acesso às issues do GitHub não estava disponível nesta revisão: o
+fecho de cada lacuna é dado pelo commit que a corrige, <strong>não</strong> pelo estado da issue — várias issues
+corrigidas podem continuar abertas). Itens marcados <em>não reverificado</em> foram mantidos da edição
+anterior sem nova confirmação no código.</p>
+<p><strong>Gravidade</strong> — <strong>A</strong>: dados ou valores errados, efeito contabilístico/fiscal, ou segurança ·
+<strong>M</strong>: fluxo de negócio sem saída, ou bloqueio operacional · <strong>B</strong>: cosmético, incoerência,
+documentação.</p>
+</blockquote>
+<h2 id="resumo">Resumo<a class="ancora" href="#resumo" aria-label="Ligação para esta secção">#</a></h2>
+<p>Das ~70 lacunas abertas a 2026-10-08, <strong>todas as de <em>last-mile</em></strong> (serviço sem ecrã) e de estado sem
+escritor foram fechadas pelas ondas de 2026-10-08 a 2026-10-11 (PR #450 a #521) — ver
+<a href="#fechadas-desde-2026-10-08">Fechadas</a>. O que resta divide-se em três grupos:</p>
+<ol>
+<li><strong>Prontidão para produção</strong> — o alvo (Railway, ADR-0050) está escrito mas não aplicado; alertas da
+aplicação, destino de telemetria e janela de PITR estão por decidir.</li>
+<li><strong>Decisões contabilísticas/legais pendentes</strong> — custo das vendas (ADR-0042), vendas POS antigas
+sem documento, mapeamento da DFC, residência dos dados.</li>
+<li><strong>Seguimentos da auditoria pré-produção de 2026-10-22</strong> (#659–#662) e dívida menor.</li>
+</ol>
+<h2 id="abertas">Abertas<a class="ancora" href="#abertas" aria-label="Ligação para esta secção">#</a></h2>
+<h3 id="a">A<a class="ancora" href="#a" aria-label="Ligação para esta secção">#</a></h3>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Lacuna</th>
+<th>Onde</th>
+<th>Origem</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Horas extra não descontam o almoço</strong>: <code>horasExtras = max(0, (saída − entrada) − 8)</code>; <code>saidaAlmoco</code>/<code>retornoAlmoco</code> gravam-se mas não entram no cálculo — e as horas extra somam à folha. Um dia de 8 h com 1 h de almoço gera 1 h extra paga</td>
+<td><code>rh.service.ts</code> (registo de assiduidade) → <code>payroll.service.ts</code> (<code>_sum.horasExtras</code>)</td>
+<td>achado do manual (2026-10-07), confirmado</td>
+</tr>
+<tr>
+<td><strong>Custo das vendas não lançado</strong>: a baixa de stock da venda não gera D 61 / C 32 — a DRE não mostra margem</td>
+<td>venda/POS → contabilidade</td>
+<td>ADR-0042 <strong>Proposto</strong> (sistema de inventário à espera de confirmação legal); <a href="https://github.com/fxavier/gespro-frontend/issues/332" target="_blank" rel="noopener" class="externa">#332</a></td>
+</tr>
+<tr>
+<td><strong>Inventário físico aceita <code>localizacaoEncontradaId</code> sem verificar o tenant</strong> (referência para localização de outro tenant)</td>
+<td><code>inventario-fisico.service.ts</code> <code>registarContagem</code></td>
+<td>#659 (auditoria 2026-10-22)</td>
+</tr>
+<tr>
+<td><strong>Produção não aprovisionada</strong>: ADR-0050 Proposto; projecto Railway, PITR, segredos, domínios, storage e primeiro deploy por fazer</td>
+<td><a href="06-operacao.html#antes-do-primeiro-cliente--humano">Operação</a></td>
+<td>ADR-0050 [HUMANO] 1–10</td>
+</tr>
+<tr>
+<td><strong>Sem alerta de aplicação em produção</strong>: <code>/api/ready</code> a 503, login em baixo e cron falhado/não corrido não chegam a ninguém no Railway; monitor externo + heartbeats por escolher</td>
+<td><code>docs/runbooks/deploy-railway.md</code> §Alertas</td>
+<td>#576 parcial; ADR-0050 D5</td>
+</tr>
+<tr>
+<td><strong>Janela de PITR do Railway (~4 semanas) abaixo dos 35 dias do ADR-0020 §2</strong> e RTO de zona não prometido</td>
+<td>Railway <code>erp-db</code>/<code>keycloak-db</code></td>
+<td>ADR-0050 D3</td>
+</tr>
+<tr>
+<td><strong>Residência dos dados na UE</strong> sem parecer jurídico (Malabo art. 14 n.º 6; Lei 3/2017 art. 65 n.º 3)</td>
+<td>—</td>
+<td>ADR-0050 D1, junto com #55</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="m">M<a class="ancora" href="#m" aria-label="Ligação para esta secção">#</a></h3>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Lacuna</th>
+<th>Onde</th>
+<th>Origem</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Facturas não passam a vencidas sozinhas</strong>: <code>marcarVencida</code> só pelo botão «Marcar como vencida»; nenhum cron o faz (as contas a pagar derivam «vencida» na leitura, as facturas não)</td>
+<td><code>faturacao.service.ts</code>; <code>/api/cron/*</code></td>
+<td>achado do manual (2026-10-07), confirmado</td>
+</tr>
+<tr>
+<td>Validação de <code>process.env</code> no arranque e tranca consultiva (<code>pg_try_advisory_lock</code>, 409) contra corridas sobrepostas do mesmo cron</td>
+<td><code>withCron</code>, arranque</td>
+<td>#572 (resto)</td>
+</tr>
+<tr>
+<td>Destino OTLP por escolher — sem ele, logs/métricas/traces de produção não saem do processo</td>
+<td><code>OTEL_EXPORTER_OTLP_*</code> em <code>preserve()</code></td>
+<td>ADR-0050 D4</td>
+</tr>
+<tr>
+<td>Site de marketing ainda usa o <strong>primeiro</strong> <code>x-forwarded-for</code> no limitador (o ERP lê pela direita desde o #552)</td>
+<td><code>apps/site/src/lib/rate-limit.ts</code></td>
+<td>#661</td>
+</tr>
+<tr>
+<td>Regularização das vendas de encomenda sem factura: script entregue, <code>--aplicar</code> por correr nos tenants</td>
+<td><code>apps/erp/scripts/regularizar-vendas-encomenda.ts</code></td>
+<td>#612</td>
+</tr>
+<tr>
+<td>Regularização das recepções parciais anteriores ao #567 (stock sem dívida): script entregue, <code>--aplicar</code> por correr nos tenants</td>
+<td><code>apps/erp/scripts/regularizar-recepcoes-sem-divida.ts</code></td>
+<td>#618</td>
+</tr>
+<tr>
+<td>Regularização das vendas POS anteriores ao ADR-0041 (sem documento nem lançamento): script entregue, <code>--aplicar</code> por correr nos tenants; as bloqueadas (período fechado, IVA apurado, #731) ficam como excepções registadas</td>
+<td><code>apps/erp/scripts/regularizar-vendas-pos.ts</code></td>
+<td>#335, #753</td>
+</tr>
+<tr>
+<td>DFC mostra «Mapeamento por validar» até ao parecer contabilístico [HUMANO]</td>
+<td><code>/contabilidade/dfc</code></td>
+<td>#153</td>
+</tr>
+<tr>
+<td>Conta de vendas por artigo/família (modelo PHC)</td>
+<td>faturação</td>
+<td><a href="https://github.com/fxavier/gespro-frontend/issues/333" target="_blank" rel="noopener" class="externa">#333</a></td>
+</tr>
+<tr>
+<td>Integração contabilística do POS em modo diferido, por configuração do tenant</td>
+<td>POS</td>
+<td><a href="https://github.com/fxavier/gespro-frontend/issues/334" target="_blank" rel="noopener" class="externa">#334</a></td>
+</tr>
+<tr>
+<td>Tenant <code>demo</code> recebe <code>PRORATA_NAO_SUPORTADO</code> nos períodos de 2026 com vendas a 0 % — impede apurar o IVA nas demonstrações (<em>não reverificado</em>)</td>
+<td>seed <code>demo</code></td>
+<td>efeito do #208</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="b">B<a class="ancora" href="#b" aria-label="Ligação para esta secção">#</a></h3>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Lacuna</th>
+<th>Onde</th>
+<th>Origem</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tecto do desconto (#617) só no servidor das linhas de documento: os formulários com schema local não o mostram; <code>desconto</code> sem tecto em agendamentos de serviço e em linhas de compra</td>
+<td><code>lib/validations/servicos.ts</code> (agendamento), <code>lib/validations/compras.ts</code></td>
+<td>#617 (parte)</td>
+</tr>
+<tr>
+<td>Botão do PDF da factura com dois nomes: «Baixar PDF» em Vendas › Facturas, «Descarregar PDF» em Faturação e no recibo</td>
+<td><code>vendas/faturas/[id]/page.tsx</code></td>
+<td>achado do manual, confirmado</td>
+</tr>
+<tr>
+<td>Anular venda POS sem caixa aberta mostra a mensagem de pagamento («Para pagar em numerário…»)</td>
+<td><code>meio-pagamento.service.ts</code> (<code>SESSAO_CAIXA_NECESSARIA</code>)</td>
+<td>revisão do PR #448, confirmado</td>
+</tr>
+<tr>
+<td><code>trancarLinha</code> não é exportado: <code>contabilidade.service.ts</code> tem as suas próprias cópias de <code>SELECT … FOR UPDATE</code></td>
+<td><code>faturacao.service.ts:99</code></td>
+<td>confirmado</td>
+</tr>
+<tr>
+<td>Terraform AWS «arquivado» pelo ADR-0050 §6 mas <code>infra/live/{dev,prod}</code> continua a compor a stack inteira (incl. <code>monitoring</code>) e corre no job <code>terraform</code> do CI</td>
+<td><code>infra/live/*</code></td>
+<td>contradição ADR ↔ código</td>
+</tr>
+<tr>
+<td>O teste do índice de ADRs que o ADR-0023 §1 dá como mecanismo (<code>docs/decisions/__tests__/adr-index.test.ts</code>) não existe</td>
+<td><code>docs/decisions/</code></td>
+<td>confirmado (RUN <code>railway</code>)</td>
+</tr>
+<tr>
+<td>Documentos vivos ainda a citar o alvo AWS: <code>docs/runbooks/agendador.md</code> (alertas) e <code>.claude/agents/w8-*</code></td>
+<td>—</td>
+<td>RUN <code>railway</code></td>
+</tr>
+<tr>
+<td>Issues do balancete PHC (#279–#286) entregues pelo ADR-0040, por fechar</td>
+<td>GitHub</td>
+<td><em>não reverificado</em></td>
+</tr>
+<tr>
+<td>E2E <code>20-balancete</code> sem caso positivo de «Saldo contra natureza» (o seed deixou de o ter)</td>
+<td><code>e2e/20-balancete*</code></td>
+<td><em>não reverificado</em></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="fechadas-desde-2026-10-08">Fechadas desde 2026-10-08<a class="ancora" href="#fechadas-desde-2026-10-08" aria-label="Ligação para esta secção">#</a></h2>
+<p>Fecho pelo commit/PR que corrige; a linha da edição anterior foi retirada.</p>
+<div class="tabela"><table>
+<thead>
+<tr>
+<th>Issue(s)</th>
+<th>Lacuna</th>
+<th>Fecho</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>#101, #265</td>
+<td>Formulários com id colado em vez de pesquisa</td>
+<td>PR #464</td>
+</tr>
+<tr>
+<td>#102, #103</td>
+<td><code>StatusBadge</code>: «Acesso Fechado» e estados sem etiqueta</td>
+<td>PR #471</td>
+</tr>
+<tr>
+<td>#104</td>
+<td>KPIs sobre <code>take: 1/100</code></td>
+<td>PR #476</td>
+</tr>
+<tr>
+<td>#105, #106</td>
+<td>Filtros com valores fora do enum; <code>q</code> ignorado</td>
+<td>PR #481</td>
+</tr>
+<tr>
+<td>#107</td>
+<td>Mensagens com jargão</td>
+<td>PR #486, #506</td>
+</tr>
+<tr>
+<td>#114, #115</td>
+<td>Rotas inexistentes de compras/serviços; arquivar fornecedor irreversível</td>
+<td>PR #474</td>
+</tr>
+<tr>
+<td>#116</td>
+<td>Valores do formulário de compras ignorados</td>
+<td>PR #479</td>
+</tr>
+<tr>
+<td>#117, #118</td>
+<td>Inventário físico de activos; movimentação e amortização</td>
+<td>PR #451, #455</td>
+</tr>
+<tr>
+<td>#120–#123</td>
+<td>Transferências vazias, dois «Concluir», ligações 404</td>
+<td>PR #483</td>
+</tr>
+<tr>
+<td>#124</td>
+<td><code>inventario:admin</code> no OPERADOR</td>
+<td>PR #485</td>
+</tr>
+<tr>
+<td>#125</td>
+<td>IVA do produto (placeholder 0.17)</td>
+<td>PR #490</td>
+</tr>
+<tr>
+<td>#126</td>
+<td>Reposição com ids truncados</td>
+<td>PR #492</td>
+</tr>
+<tr>
+<td>#128</td>
+<td>POS com um só meio de pagamento, 60 produtos, sem troco</td>
+<td>PR #459</td>
+</tr>
+<tr>
+<td>#131</td>
+<td>Comissões sem transições na UI</td>
+<td>PR #460</td>
+</tr>
+<tr>
+<td>#134, #135</td>
+<td>Histórico de clientes só pelo seed; comissões pelo id errado</td>
+<td>PR #477</td>
+</tr>
+<tr>
+<td>#136</td>
+<td>Motivo da desactivação de cliente</td>
+<td>PR #482</td>
+</tr>
+<tr>
+<td>#142, #143</td>
+<td>Etiquetas de classe no formulário de conta; FINANCEIRO não abria exercício</td>
+<td>PR #473, #475</td>
+</tr>
+<tr>
+<td>#144, #145</td>
+<td>Mensagens de recusa; Centros de Custo e Contas Bancárias fora do menu</td>
+<td>PR #478, #466</td>
+</tr>
+<tr>
+<td>#150</td>
+<td><code>/caixa/fechamento</code> ignorava <code>?sessaoId=</code></td>
+<td>PR #496</td>
+</tr>
+<tr>
+<td>#154, #259</td>
+<td>Menus de cotações/pró-formas em qualquer estado</td>
+<td>PR #472</td>
+</tr>
+<tr>
+<td>#158, #159</td>
+<td>Tabelas INSS/IRPS sem regras de vigência; recalcular payroll</td>
+<td>PR #450, #454</td>
+</tr>
+<tr>
+<td>#160, #161</td>
+<td>Duplicados → «Erro interno»; formulário do colaborador incompleto</td>
+<td>PR #487, #273</td>
+</tr>
+<tr>
+<td>#162, #163</td>
+<td>Benefícios: editar e suspender/terminar; upload na ficha do colaborador</td>
+<td>PR #504, #498</td>
+</tr>
+<tr>
+<td>#164–#166</td>
+<td>Produção: ordens, BOM/roteiro, centros, qualidade</td>
+<td>PR #461, #458, #452</td>
+</tr>
+<tr>
+<td>#167, #168</td>
+<td>Projectos: transições, tarefas, timesheets, marcos; configurações sem efeito</td>
+<td>PR #453, <code>19e8f76</code></td>
+</tr>
+<tr>
+<td>#169, #173</td>
+<td>Tickets: agente, comentários; «Cancelar» em resolvidos, SLA, KPI</td>
+<td>PR #456/#457, #515</td>
+</tr>
+<tr>
+<td>#170</td>
+<td>Rotas 404 em detalhes de tarefas, ordens, BOM, roteiros</td>
+<td>rotas <code>[id]</code> existem (sem commit que cite a issue)</td>
+</tr>
+<tr>
+<td>#171, #172, #174</td>
+<td>Transporte no menu; código de projecto duplicado; estados de viatura/motorista</td>
+<td>PR #503, #508, #512</td>
+</tr>
+<tr>
+<td>#180, #202</td>
+<td>«Cancelar subscrição» fora de estado; papéis sem detalhe</td>
+<td>PR #497</td>
+</tr>
+<tr>
+<td>#182, #183, #184, #185</td>
+<td>Pesquisa do cabeçalho; exportar relatório; notificações em Leitura; convite e palavra-passe provisória</td>
+<td>PR #488, <code>bbe1140</code>, #495</td>
+</tr>
+<tr>
+<td>#187, #188, #189</td>
+<td><code>traceId</code>, Zod e envelope no <code>withApi</code></td>
+<td>PR #493</td>
+</tr>
+<tr>
+<td>#192</td>
+<td>Runbook do agendador desalinhado</td>
+<td>PR #499</td>
+</tr>
+<tr>
+<td>#193</td>
+<td>Download exigia permissão de escrita; <code>colaborador</code> sem download</td>
+<td>PR #511</td>
+</tr>
+<tr>
+<td>#197</td>
+<td>Preflight de <code>/api/publico/planos</code></td>
+<td>PR #494</td>
+</tr>
+<tr>
+<td>#59</td>
+<td>Site caía em silêncio no catálogo de demonstração de planos</td>
+<td>PR #532 (envelope, funcionalidades) + PR do #59 (queda registada)</td>
+</tr>
+<tr>
+<td>#199, #200</td>
+<td>Mapa de declaração do IVA; data e cache do recibo</td>
+<td>PR #513, #507</td>
+</tr>
+<tr>
+<td>#241</td>
+<td>Série de NC escolhida à mão na devolução/troca</td>
+<td>PR #484</td>
+</tr>
+<tr>
+<td>#267</td>
+<td>Vários terminais POS com caixa própria</td>
+<td>PR #462</td>
+</tr>
+<tr>
+<td>#298</td>
+<td>Conta órfã acima do grau máximo no balancete</td>
+<td>PR #480</td>
+</tr>
+<tr>
+<td>#325, #326, #328</td>
+<td>Núcleos de liquidação de NC e de emissão; <code>TRANSICOES_VENDA</code></td>
+<td>PR #519, #520, #517</td>
+</tr>
+<tr>
+<td>#343, #345</td>
+<td>Selector do razão; <code>ComboboxRemoto</code> perdia o rótulo</td>
+<td>PR #509, #500</td>
+</tr>
+<tr>
+<td>#373</td>
+<td>E2E 36 dependente do limite do <code>/registo</code></td>
+<td>PR #521</td>
+</tr>
+<tr>
+<td>#429</td>
+<td>Tenants sem <code>Assinatura</code> ignorados pelos crons</td>
+<td>PR #516</td>
+</tr>
+<tr>
+<td>#430</td>
+<td>Tamanho máximo não imposto pela assinatura S3</td>
+<td>política POST (<code>38b4f42</code>), checksum SHA-256 (<code>aa67147</code>, #575), recusa sem checksum na AWS (<code>82b72f7</code>, #643)</td>
+</tr>
+<tr>
+<td>#445</td>
+<td>Circuito de aprovação sem editar/desactivar; decisão de pedido terminal</td>
+<td>PR #463</td>
+</tr>
+<tr>
+<td>#41</td>
+<td>Gestão de tenants por administrador de tenant</td>
+<td><code>040c826</code> — só por acção de plataforma, com <code>AuditoriaPlataforma</code></td>
+</tr>
+<tr>
+<td>#54</td>
+<td>Eventos de autenticação do Keycloak desligados</td>
+<td><code>6b05253</code>, <code>d452399</code></td>
+</tr>
+<tr>
+<td>#550</td>
+<td>Manutenção de activo aceitava activo e peças de outro tenant</td>
+<td><code>351d88a</code>, <code>7bcc97b</code></td>
+</tr>
+<tr>
+<td>#551</td>
+<td><code>callbackUrl</code> do login aceitava destinos externos</td>
+<td><code>6f95bcd</code>, <code>1565b5a</code></td>
+</tr>
+<tr>
+<td>#552</td>
+<td>IP do primeiro <code>x-forwarded-for</code>; limitador em memória em produção</td>
+<td><code>27e68e9</code></td>
+</tr>
+<tr>
+<td>#554, #555, #557, #558, #559</td>
+<td>Corridas em transições (duplo clique)</td>
+<td>trancas <code>FOR UPDATE</code> — <code>1dd2dee</code>, <code>6062119</code>, <code>4d5ace7</code> e anteriores</td>
+</tr>
+<tr>
+<td>#561</td>
+<td>Webhook Stripe aplicava eventos fora de ordem</td>
+<td><code>e76a38b</code></td>
+</tr>
+<tr>
+<td>#574, #577</td>
+<td>Migrações no arranque de cada réplica; imagem nunca construída no CI</td>
+<td><code>5c8b28d</code>, <code>dca2f80</code>; job <code>image</code></td>
+</tr>
+<tr>
+<td>#575</td>
+<td>Continuidade abaixo do ADR-0020 (storage)</td>
+<td><code>aa67147</code> e módulo <code>storage</code> (Object Lock, réplica)</td>
+</tr>
+<tr>
+<td>#613</td>
+<td>Folha de mês de referência futuro aceite</td>
+<td><code>cdb71a7</code> (<code>MES_REFERENCIA_FUTURO</code>)</td>
+</tr>
+<tr>
+<td>#614</td>
+<td>CI de integração/E2E vermelho (MinIO, Keycloak)</td>
+<td>PR #650, <code>272b3ae</code>, <code>8b8ee9e</code></td>
+</tr>
+<tr>
+<td>#617 (núcleo)</td>
+<td>Desconto maior do que a linha</td>
+<td><code>a795140</code></td>
+</tr>
+<tr>
+<td>#622</td>
+<td>Documento a 0 % emitido em período com IVA apurado</td>
+<td><code>aa48f24</code> (<code>PERIODO_IVA_APURADO</code>)</td>
+</tr>
+<tr>
+<td>#641–#644</td>
+<td>Terraform: CI, locks, buckets em dev, checksum</td>
+<td>PR #645–#648</td>
+</tr>
+<tr>
+<td>#657</td>
+<td>Login recusado com <code>MissingCSRF</code> (credenciais certas)</td>
+<td><code>c831d67</code> — login por Server Action</td>
+</tr>
+<tr>
+<td>#658</td>
+<td>E2E vermelhos por defeito de teste/dados</td>
+<td>PR #669, #671</td>
+</tr>
+<tr>
+<td>—</td>
+<td>Grupo «Compras &amp; Procurement» invisível (achado do manual)</td>
+<td>já fechado por #100/PR #394: o menu exige <code>compras:ver</code> (<code>lib/permissoes-rotas.ts</code>)</td>
+</tr>
+<tr>
+<td>—</td>
+<td>Integração no <code>main</code> com violação de FK na <code>audit-extension</code></td>
+<td>PR #668</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="como-manter-este-capítulo">Como manter este capítulo<a class="ancora" href="#como-manter-este-capítulo" aria-label="Ligação para esta secção">#</a></h2>
+<ul>
+<li>Uma lacuna <strong>nova</strong> entra com gravidade, sítio no código e issue.</li>
+<li>Uma lacuna <strong>fechada</strong> sai da secção «Abertas» e entra em «Fechadas» com o commit ou PR que a
+corrige — e fecha-se a issue no mesmo PR.</li>
+<li>Revê-se a lista inteira a cada fecho de <em>wave</em> (ADR-0023 §4); se o estado das issues estiver
+acessível, cruza-se com ele.</li>
+</ul>
+</article>
+    <nav class="paginacao" aria-label="Capítulos"><a class="ant" href="07-desenvolvimento.html"><span>Anterior</span>7. Desenvolvimento</a><span></span></nav>
+    <footer class="rodape">Fonte: <a class="fonte" href="../08-lacunas-conhecidas.md">docs/sistema/08-lacunas-conhecidas.md</a> · gerado em 21 de Dezembro de 2026 a partir de 82850d25 · Gerado por <code>docs/sistema/tools/build_site.py</code> — não editar à mão.</footer>
+  </main>
+  <aside class="nesta-pagina" aria-label="Nesta página"><p>Nesta página</p><ul><li class="n2"><a href="#resumo">Resumo</a></li><li class="n2"><a href="#abertas">Abertas</a></li><li class="n3"><a href="#a">A</a></li><li class="n3"><a href="#m">M</a></li><li class="n3"><a href="#b">B</a></li><li class="n2"><a href="#fechadas-desde-2026-10-08">Fechadas desde 2026-10-08</a></li><li class="n2"><a href="#como-manter-este-capítulo">Como manter este capítulo</a></li></ul></aside>
+</div>
+<script src="assets/pesquisa.js"></script>
+<script src="assets/site.js"></script>
+
+</body>
+</html>

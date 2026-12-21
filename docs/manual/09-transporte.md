@@ -16,7 +16,7 @@ O objectivo é **pôr a mercadoria no cliente com a viatura e o motorista em con
 | **O que sai** | Alertas de documentos a expirar, entregas com prova, consumo médio (km/L) e custo de combustível. |
 | **Liga-se a** | [Vendas](04-vendas-e-pos.md) (o que se entrega), [Inventário](03-inventario.md) (a viatura como activo). |
 
-> **Atenção:** os registos deste módulo não mexem no stock, na caixa nem na contabilidade. Uma entrega **Entregue** não baixa stock (a saída aconteceu na venda), a taxa de entrega não gera movimento de caixa e o combustível não lança na contabilidade — a factura do posto regista-se como despesa pelo circuito de fornecedores.
+> **Importante:** os registos deste módulo não mexem no stock, na caixa nem na contabilidade. Uma entrega **Entregue** não baixa stock (a saída aconteceu na venda), a taxa de entrega não gera movimento de caixa e o combustível não lança na contabilidade — a factura do posto regista-se como despesa pelo circuito de fornecedores.
 
 ## Exemplo prático — entregar 100 sacos na obra da Machava
 
@@ -111,7 +111,7 @@ As acções desta secção exigem o perfil Administrador, Gestor ou Operador.
 
 **Resultado:** «Documento carregado com sucesso.»; aparece na lista com **Descarregar ficheiro** e com o estado dado pela validade (**Válido**, **A Expirar** nos próximos 30 dias, ou **Expirado**).
 
-> **Atenção:** preencha todos os campos **antes** de escolher o ficheiro — o documento é gravado no momento em que o ficheiro é carregado.
+> **Importante:** preencha todos os campos **antes** de escolher o ficheiro — o documento é gravado no momento em que o ficheiro é carregado.
 
 ### Como mudar o estado de uma viatura, registar manutenção ou inspecção
 
@@ -174,8 +174,6 @@ Para o marcar indisponível: separador **Disponibilidade** › **Gerir Disponibi
 
 <!-- captura: 09-transporte/entrega-nova.png | /transporte/entregas/nova -->
 ![Formulário Nova Entrega](img/09-transporte/entrega-nova.png)
-
-> **Atenção:** o **Código do Cliente** é texto livre; o sistema não o liga à ficha do cliente em [Vendas](04-vendas-e-pos.md).
 
 ### Como registar e executar uma actividade de transporte
 
