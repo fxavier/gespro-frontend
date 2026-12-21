@@ -37,7 +37,7 @@ export function RecuperarPalavraPasseForm() {
   }
 
   return (
-    <form onSubmit={aoSubmeter} className="space-y-5" noValidate>
+    <form method="post" onSubmit={aoSubmeter} className="space-y-5" noValidate>
       {erro && (
         <div
           role="alert"
