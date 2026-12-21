@@ -40,6 +40,8 @@ except ImportError:  # pragma: no cover
     sys.exit("Falta o markdown-it-py: pip install markdown-it-py")
 
 SISTEMA = Path(__file__).resolve().parent.parent
+# Favicon: o símbolo da marca, o mesmo do ERP (packages/brand).
+ICONE = SISTEMA.parent.parent / "packages" / "brand" / "logo" / "gespro-mark.svg"
 REPO = SISTEMA.parent.parent
 CHAPTER_RE = re.compile(r"^(\d{2})-[\w-]+\.md$")
 TITULO_SITE = "GestPro — Manual técnico"
@@ -228,6 +230,7 @@ def pagina_html(p: Pagina, pags: list[Pagina], gerado: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(titulo_pag)}</title>
 <script>try{{const t=localStorage.getItem("gestpro-doc-tema");document.documentElement.dataset.tema=t||(matchMedia("(prefers-color-scheme: dark)").matches?"escuro":"claro")}}catch(_){{document.documentElement.dataset.tema="claro"}}</script>
+<link rel="icon" href="assets/icone.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/estilo.css">
 </head>
 <body>
@@ -464,6 +467,7 @@ def main() -> None:
     (site / "img").mkdir()
     for origem, nome in imagens.items():
         shutil.copy2(origem, site / "img" / nome)
+    shutil.copy2(ICONE, site / "assets" / "icone.svg")
     (site / "assets" / "estilo.css").write_text(CSS.strip() + "\n", encoding="utf-8")
     (site / "assets" / "site.js").write_text(JS.strip() + "\n", encoding="utf-8")
     indice = json.dumps(indice_pesquisa(pags), ensure_ascii=False, separators=(",", ":"))
